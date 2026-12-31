@@ -8,10 +8,8 @@
 //    further is sent;
 //  * no stamp (a server that sends none), a matching stamp (any case, extra
 //    whitespace, a proxy-repeated "a, a") or no row at all (a reset) leave
-//    the request exactly as today;
+//    the request as it is;
 //  * the scope's plain client is not affected.
-// The primitive is what a new write path (uploads) builds on, so
-// these cases use verbs and routes no current caller uses.
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

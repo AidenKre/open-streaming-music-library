@@ -207,9 +207,6 @@ void main() {
     });
   });
 
-  // The request shape of the
-  // single-track read and the metadata edit, before the client's retry arms
-  // are folded into one check.
   group('TracksApi.getTrack and patchTrack (request shape)', () {
     test('getTrack is one GET of /tracks/<uuid> with Accept json, '
         'parsed into the track', () async {

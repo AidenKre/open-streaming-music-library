@@ -62,6 +62,9 @@ class RetryPolicy extends ValueEqual {
     );
   }
 
+  /// These rules for a request whose failure must not take the app offline.
+  RetryPolicy get withoutOfflineHook => throw UnimplementedError();
+
   @override
   List<Object?> get fields => [
     maxAttempts,

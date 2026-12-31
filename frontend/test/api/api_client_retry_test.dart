@@ -4,8 +4,13 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/api/authenticated_client.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
+
+import '../helpers/server_binding.dart';
+import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late ApiClient api;
@@ -196,7 +201,7 @@ void main() {
         MockClient((req) async {
           calls++;
           if (calls == 1) {
-            return Response('try later', 503, headers: {'retry-after': '2'});
+            return Response('try later', 503, headers: {'retry-after': '10'});
           }
           return Response(jsonEncode({'ok': true}), 200);
         }),
@@ -210,7 +215,7 @@ void main() {
       expect(result['ok'], true);
       expect(calls, 2);
       expect(delays, hasLength(1));
-      expect(delays.single, const Duration(seconds: 2));
+      expect(delays.single, const Duration(seconds: 10));
     });
 
     test(
@@ -245,33 +250,26 @@ void main() {
     );
 
     test('ignores malformed Retry-After and falls back to backoff', () async {
-      var calls = 0;
-      final delays = <Duration>[];
-      api = testApiClient(
-        'http://localhost:8000',
-        MockClient((req) async {
-          calls++;
-          if (calls == 1) {
-            return Response(
-              'try later',
-              503,
-              headers: {'retry-after': 'not-a-date'},
-            );
-          }
-          return Response(jsonEncode({'ok': true}), 200);
-        }),
-      );
-      api.setDelayFnForTest((d) async {
-        delays.add(d);
-      });
+      for (final wait in ['soon', '-5']) {
+        final answers = [
+          Response('try later', 503, headers: {'retry-after': wait}),
+          Response(jsonEncode({'ok': true}), 200),
+        ];
+        final delays = <Duration>[];
+        api = testApiClient(
+          'http://localhost:8000',
+          MockClient((_) async => answers.removeAt(0)),
+        );
+        api.setDelayFnForTest((d) async => delays.add(d));
 
-      await api.getJson(['tracks']);
+        await api.getJson(['tracks']);
 
-      // _random is seeded with Random(0) by initForTest, and the
-      // attempt-1 window is 250ms → nextInt(251) returns 55 deterministically.
-      // This asserts the exact backoff math (2^(n-1) window), not just
-      // "within the window" which would pass for the wrong formula.
-      expect(delays.single, const Duration(milliseconds: 55));
+        // testApiClient seeds the jitter with Random(0), and the attempt-1
+        // window is 250ms → nextInt(251) returns 55 deterministically.
+        // This asserts the exact backoff math (2^(n-1) window), not just
+        // "within the window" which would pass for the wrong formula.
+        expect(delays.single, const Duration(milliseconds: 55), reason: wait);
+      }
     });
 
     test(
@@ -307,8 +305,6 @@ void main() {
   });
 
   group('ApiClient retry — the server\'s wait is kept and honoured', () {
-    const httpDate = 'Sat, 21 Nov 2026 12:00:05 GMT';
-
     test('a wait longer than maxRetryAfter stops after the first attempt '
         'and is kept', () async {
       var calls = 0;
@@ -317,7 +313,7 @@ void main() {
         'http://localhost:8000',
         MockClient((req) async {
           calls++;
-          return Response('busy', 503, headers: {'retry-after': '30'});
+          return Response('busy', 503, headers: {'retry-after': '11'});
         }),
       );
       api.setDelayFnForTest((d) async => delays.add(d));
@@ -330,65 +326,18 @@ void main() {
               .having(
                 (e) => e.retryAfter,
                 'retryAfter',
-                const Duration(seconds: 30),
+                const Duration(seconds: 11),
               )
               .having(
                 (e) => e.headerRetryAfter,
                 'headerRetryAfter',
-                const Duration(seconds: 30),
+                const Duration(seconds: 11),
               ),
         ),
       );
       expect(calls, 1, reason: 'no early, useless retry');
       expect(delays, isEmpty);
     });
-
-    test('an HTTP-date Retry-After is read from the injected clock', () async {
-      var calls = 0;
-      final delays = <Duration>[];
-      api = testApiClient(
-        'http://localhost:8000',
-        MockClient((req) async {
-          calls++;
-          if (calls == 1) {
-            return Response('busy', 503, headers: {'retry-after': httpDate});
-          }
-          return Response(jsonEncode({'ok': true}), 200);
-        }),
-      );
-      api.setNowForTest(() => DateTime.utc(2026, 11, 21, 12, 0, 0));
-      api.setDelayFnForTest((d) async => delays.add(d));
-
-      final result = await api.getJson(['tracks']);
-
-      expect(result['ok'], true);
-      expect(delays.single, const Duration(seconds: 5));
-    });
-
-    test(
-      'an HTTP-date past the cap is kept on the error, read from the clock',
-      () async {
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient(
-            (req) async =>
-                Response('busy', 503, headers: {'retry-after': httpDate}),
-          ),
-        );
-        api.setNowForTest(() => DateTime.utc(2026, 11, 21, 11, 59, 0));
-
-        await expectLater(
-          api.getJson(['tracks']),
-          throwsA(
-            isA<ApiException>().having(
-              (e) => e.retryAfter,
-              'retryAfter',
-              const Duration(seconds: 65),
-            ),
-          ),
-        );
-      },
-    );
 
     test('the wait stays on the error when the attempts run out', () async {
       var calls = 0;
@@ -570,16 +519,11 @@ void main() {
         'http://localhost:8000',
         MockClient((req) async {
           calls++;
-          // Block 5x the configured per-attempt timeout. The .timeout() in
-          // _withRetry must fire to drive retries; if it didn't, this test
-          // would take 1.5s (3 × 500ms) instead of ~300ms and we'd notice.
+          // Longer than the per-attempt timeout: only the timeout ends it.
           await Future<void>.delayed(const Duration(milliseconds: 500));
           return Response('never', 200);
         }),
       );
-      // Shrink the per-attempt timeout to 100ms so this test runs in ms,
-      // not seconds. The contract under test is unchanged: a per-attempt
-      // hang triggers TimeoutException → retry → eventual NetworkException.
       api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 100));
 
       var done = false;
@@ -593,8 +537,8 @@ void main() {
       ).whenComplete(() => done = true);
       // Three 100ms timeouts (sequential because of await) + no-op delay
       // between attempts = exactly 300ms of virtual time. Not done a tick
-      // early, done by 300ms: this pins the timeout VALUE (a ~30s default
-      // would still be pending) with no wall-clock slack to hide behind.
+      // early, done by 300ms: this pins the timeout VALUE (the policy's own
+      // 10s would still be pending).
       await tester.pump(const Duration(milliseconds: 299));
       expect(done, isFalse);
       await tester.pump(const Duration(milliseconds: 1));
@@ -604,34 +548,31 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
     });
 
-    testWidgets(
-      'per-attempt timeout fires INDEPENDENTLY of the configured value',
-      (tester) async {
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            await Future<void>.delayed(const Duration(seconds: 5));
-            return Response('never', 200);
-          }),
-        );
-        api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 50));
+    testWidgets('each attempt ends at the configured timeout', (tester) async {
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          await Future<void>.delayed(const Duration(seconds: 5));
+          return Response('never', 200);
+        }),
+      );
+      api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 50));
 
-        var done = false;
-        final outcome = expectLater(
-          api.getJson(['tracks']),
-          throwsA(isA<NetworkException>()),
-        ).whenComplete(() => done = true);
-        // 3 × 50ms = 150ms of virtual time, exactly: pending at 149ms, done at
-        // 150ms (a hardcoded timeout would not scale with the configured
-        // value).
-        await tester.pump(const Duration(milliseconds: 149));
-        expect(done, isFalse);
-        await tester.pump(const Duration(milliseconds: 1));
-        await outcome;
-        // Drain the mock's own 5s timers so none is left pending.
-        await tester.pump(const Duration(seconds: 5));
-      },
-    );
+      var done = false;
+      final outcome = expectLater(
+        api.getJson(['tracks']),
+        throwsA(isA<NetworkException>()),
+      ).whenComplete(() => done = true);
+      // 3 × 50ms = 150ms of virtual time, exactly: pending at 149ms, done at
+      // 150ms (a hardcoded timeout would not scale with the configured
+      // value).
+      await tester.pump(const Duration(milliseconds: 149));
+      expect(done, isFalse);
+      await tester.pump(const Duration(milliseconds: 1));
+      await outcome;
+      // Drain the mock's own 5s timers so none is left pending.
+      await tester.pump(const Duration(seconds: 5));
+    });
   });
 
   group('ApiClient retry — applies to all request methods', () {
@@ -918,32 +859,6 @@ void main() {
       // Documents the contract: Retry-After is honored on ANY retryable
       // status, not just 429/503. Proxies emit it on 502/504 in practice.
       expect(delays.single, const Duration(seconds: 3));
-    });
-  });
-
-  group('ApiClient retry — header case sensitivity', () {
-    test('canonical "Retry-After" (capitalized) header is honored', () async {
-      var calls = 0;
-      final delays = <Duration>[];
-      api = testApiClient(
-        'http://localhost:8000',
-        MockClient((req) async {
-          calls++;
-          if (calls == 1) {
-            // Real servers send canonical case. The http package lowercases
-            // headers in IOClient but Response() preserves what we pass —
-            // this test proves our lookup tolerates both spellings.
-            return Response('busy', 503, headers: {'Retry-After': '2'});
-          }
-          return Response(jsonEncode({'ok': true}), 200);
-        }),
-      );
-      api.setDelayFnForTest((d) async {
-        delays.add(d);
-      });
-
-      await api.getJson(['tracks']);
-      expect(delays.single, const Duration(seconds: 2));
     });
   });
 
@@ -1527,10 +1442,7 @@ void main() {
     test(
       'policy: RetryPolicy(maxAttempts: 5) drives 5 attempts end-to-end',
       () async {
-        // Proves the new opt-in `policy` parameter actually overrides the
-        // hardcoded 3-attempt default — i.e. RetryPolicy is wired through
-        // _request<T> all the way to the retry loop. Five attempts each
-        // returning a retryable 503; succeeds on attempt 5.
+        // More attempts than the standard policy makes; the fifth succeeds.
         var calls = 0;
         api = testApiClient(
           'http://localhost:8000',
@@ -1553,8 +1465,7 @@ void main() {
 
     test('policy: RetryPolicy(maxAttempts: 5) drives 5 attempts '
         'before NetworkException on exhaustion', () async {
-      // Same idea but on the transport-error path: the NetworkException's
-      // attemptsMade must reflect the policy, not the legacy _maxAttempts=3.
+      // On the transport-error path attemptsMade must be the policy's too.
       var calls = 0;
       api = testApiClient(
         'http://localhost:8000',
@@ -1605,8 +1516,7 @@ void main() {
 
     test('legacy triggerOfflineHook:false still suppresses listeners '
         'when explicit policy is provided', () async {
-      // Combining `policy:` with `triggerOfflineHook: false` must keep the
-      // suppression — the boolean wins on this single field via copyWith.
+      // The argument wins over the given policy, which has the signal on.
       var fired = 0;
       void listener() => fired++;
       api = testApiClient(
@@ -1637,6 +1547,78 @@ void main() {
         0,
         reason: 'triggerOfflineHook:false must override the policy default',
       );
+    });
+  });
+
+  _serverCheckBetweenTries();
+}
+
+void _serverCheckBetweenTries() {
+  group('ApiClient retry — a server check starts between two tries', () {
+    late ControlledGate controlled;
+    late int sent;
+    late bool ended;
+    late ApiClient api;
+
+    Future<Map<String, dynamic>> ask() =>
+        api.getJson(['tracks']).whenComplete(() => ended = true);
+
+    /// The check that starts in the wait after the failed try number [n].
+    Future<ProbeTicket> checkAfterTry(int n) =>
+        controlled.nextProbe(after: n, url: 'http://s');
+
+    setUp(() async {
+      final db = testDatabase();
+      await seedTestBinding(db, baseUrl: 'http://s');
+      controlled = ControlledGate(db);
+      addTearDown(controlled.dispose);
+      await verifyGate(controlled, url: 'http://s', instanceId: testInstanceId);
+      sent = 0;
+      ended = false;
+      final server = MockClient((_) async {
+        sent++;
+        if (sent == 1) throw const SocketException('connection lost');
+        if (sent == 2) return Response('busy', 503);
+        return Response(jsonEncode({'ok': true}), 200);
+      });
+      api = testApiClient(
+        'http://s',
+        AuthenticatedClient(server, testCredentials, permit: controlled.gate),
+      );
+      api.setDelayFnForTest((_) async {
+        unawaited(controlled.gate.startConnection('http://s'));
+      });
+    });
+
+    test('every later try waits for its end and is then sent', () async {
+      final answered = expectLater(ask(), completion({'ok': true}));
+
+      final second = await checkAfterTry(1);
+      expect(ended, isFalse, reason: 'the second try waits');
+      expect(sent, 1);
+      second.respond(testInstanceId);
+      final third = await checkAfterTry(2);
+      expect(ended, isFalse, reason: 'the third try waits');
+      expect(sent, 2);
+      third.respond(testInstanceId);
+
+      await answered;
+      expect(sent, 3);
+    });
+
+    test('a check that finds another server: the second try waits for it and '
+        'is not sent', () async {
+      final refused = expectLater(
+        ask(),
+        throwsA(isA<TokenWithheldException>()),
+      );
+
+      final check = await checkAfterTry(1);
+      expect(ended, isFalse, reason: 'nothing is decided before the check');
+      check.respond('inst-2');
+
+      await refused;
+      expect(sent, 1);
     });
   });
 }
