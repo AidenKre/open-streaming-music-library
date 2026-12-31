@@ -117,7 +117,7 @@ void _pickedTests() {
     final run = await _onlyRun(h);
     expect((run.alreadyOnServer, run.filesPrepared), (null, 1));
     expect(run.state, 'done');
-    expect(await _runLine(h), '1 file · 1 skipped (already in your library)');
+    expect(await _runLine(h), '1 file · 1 not imported: a duplicate');
   });
 
   test('three such files among five give three rows in the order they were '
@@ -298,7 +298,7 @@ void _countTests() {
     );
     expect(
       overview.runs.single.tallyLine,
-      '5 files · 1 imported · 4 skipped (already in your library)',
+      '5 files · 1 imported · 4 not imported: duplicates',
     );
     expect(overview.runs.single.keptCount, 5);
   });

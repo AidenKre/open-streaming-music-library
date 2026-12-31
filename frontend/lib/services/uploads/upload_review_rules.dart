@@ -132,7 +132,6 @@ class ReviewItemView {
       paused: !moving,
       fromArchive: item.parentItemUuid != null,
       retryOffered: tryAgain != null && moving,
-      displayName: item.filename,
       holdReason: item.holdReason,
       fromOtherDevice: sentFromOtherDevice(
         state,

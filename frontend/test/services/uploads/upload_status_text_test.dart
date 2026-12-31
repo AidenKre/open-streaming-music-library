@@ -166,7 +166,7 @@ void main() {
       expect(uploadStatusText(.reviewReady), 'Ready for review');
       expect(uploadStatusText(.committing), 'Importing');
       expect(uploadStatusText(.imported), 'Imported');
-      expect(uploadStatusText(.duplicate), 'Already in your library');
+      expect(uploadStatusText(.duplicate), 'Not imported: a duplicate');
       expect(uploadStatusText(.expanded), 'Archive unpacked');
       expect(uploadStatusText(.failed), 'Failed');
       expect(uploadStatusText(.duplicateConflict), 'Needs a decision');
@@ -214,18 +214,9 @@ void main() {
         'status words of their state', () {
       for (final state in ['rejected', 'failed']) {
         expect(
-          uploadDetailText(
-            .of(state),
-            errorCode: 'storage_limit_exceeded',
-            displayName: 'Song.flac',
-          ),
-          storageLimitFileText,
-          reason: state,
-        );
-        expect(
           uploadDetailText(.of(state), errorCode: 'storage_limit_exceeded'),
           storageLimitFileText,
-          reason: '$state without a name',
+          reason: state,
         );
       }
       expect(
@@ -238,53 +229,12 @@ void main() {
       );
     });
 
-    test('a failed row named Album.ZIP reads the archive sentence, whatever '
-        'the case', () {
-      for (final name in ['Album.ZIP', 'album.zip', 'Album.Zip']) {
-        expect(
-          uploadDetailText(
-            .failed,
-            errorCode: 'storage_limit_exceeded',
-            displayName: name,
-          ),
-          storageLimitArchiveText,
-          reason: name,
-        );
-      }
-      expect(
-        uploadDetailText(
-          .failed,
-          errorCode: 'storage_limit_exceeded',
-          displayName: 'zip.flac',
-        ),
-        storageLimitFileText,
-      );
-    });
-
-    test('uploadItemTexts passes the name to the detail', () {
-      final texts = uploadItemTexts(
-        UploadItemState.failed,
-        errorCode: 'storage_limit_exceeded',
-        bytesHere: true,
-        paused: false,
-        fromOtherDevice: false,
-        displayName: 'Album.ZIP',
-      );
-      expect(texts.status, 'Failed');
-      expect(texts.detail, storageLimitArchiveText);
-    });
-
-    test('the two sentences are the approved words', () {
+    test('the sentence is the approved words', () {
       expect(
         storageLimitFileText,
         "This upload would take your library past its storage limit. Delete "
-        "tracks or ask the server's admin to raise it.",
-      );
-      expect(
-        storageLimitArchiveText,
-        "This archive would take your library past its storage limit. "
-        "Nothing was unpacked. Delete tracks or ask the server's admin to "
-        "raise the limit.",
+        "tracks or ask the server's admin to raise the limit, then add the "
+        "files again.",
       );
     });
   });
@@ -385,7 +335,8 @@ void main() {
     test('duplicate_conflict and expired explain what happened', () {
       expect(
         uploadDetailText(.duplicateConflict),
-        'A matching track was added to your library after review.',
+        'A matching track was added to your library before this file was '
+        'imported.',
       );
       expect(
         uploadDetailText(.expired),
@@ -537,10 +488,6 @@ void main() {
         )!;
         expect(withRetry, contains('Try again'));
         expect(without, isNot(contains('Try again')));
-        expect(
-          without,
-          uploadDetailText(.failed, errorCode: code, fromArchive: true),
-        );
       });
     }
 
@@ -625,7 +572,12 @@ void main() {
       test(code, () {
         for (final state in ['failed', 'rejected']) {
           expect(
-            uploadDetailText(.of(state), errorCode: code, fromArchive: true),
+            uploadDetailText(
+              .of(state),
+              errorCode: code,
+              fromArchive: true,
+              retryOffered: false,
+            ),
             archive,
             reason: '$state, a file of an archive',
           );

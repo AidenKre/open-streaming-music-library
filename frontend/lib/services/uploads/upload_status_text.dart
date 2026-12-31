@@ -125,13 +125,8 @@ const archiveFileListGoneText =
 /// at its content request. The numbers are on the usage line.
 const storageLimitFileText =
     "This upload would take your library past its storage limit. Delete "
-    "tracks or ask the server's admin to raise it.";
-
-/// The same refusal for a ZIP, whose unpack was refused.
-const storageLimitArchiveText =
-    "This archive would take your library past its storage limit. Nothing "
-    "was unpacked. Delete tracks or ask the server's admin to raise the "
-    "limit.";
+    "tracks or ask the server's admin to raise the limit, then add the files "
+    "again.";
 
 /// What a picked file says that the server had already, so it was never sent.
 const ({String status, String? detail}) skippedUnsentTexts = (
@@ -174,7 +169,6 @@ const archiveFileSourceMissingText =
   required bool fromOtherDevice,
   bool fromArchive = false,
   bool retryOffered = true,
-  String? displayName,
   UploadHoldReason? holdReason,
 }) => (
   // Only the row being received is uploading; a waiting one still waits.
@@ -194,7 +188,6 @@ const archiveFileSourceMissingText =
           bytesHere: bytesHere,
           fromArchive: fromArchive,
           retryOffered: retryOffered,
-          displayName: displayName,
         ),
 );
 
@@ -221,20 +214,19 @@ String uploadStatusText(
   (
     UploadItemState.allocated,
     'upload_slots_busy' || 'upload_write_failed' || 'free_space_unknown',
-  ) =>
-    'Waiting for the server',
+  ) ||
+  (UploadItemState.reviewSubmitted, _) => 'Waiting for the server',
   (UploadItemState.allocated, 'insufficient_storage') => 'Waiting for space',
   (UploadItemState.allocating || UploadItemState.allocated, _) => 'Waiting',
   (UploadItemState.transferring || UploadItemState.receiving, _) =>
     paused ? 'Paused' : 'Uploading',
   (UploadItemState.validating, _) => 'Checking',
-  (UploadItemState.reviewSubmitted, _) => 'Sending',
   (UploadItemState.reviewReady, 'upload_library_changed') =>
     "Can't be imported",
   (UploadItemState.reviewReady, _) => holdReasonText(holdReason),
   (UploadItemState.committing, _) => 'Importing',
   (UploadItemState.imported, _) => 'Imported',
-  (UploadItemState.duplicate, _) => 'Already in your library',
+  (UploadItemState.duplicate, _) => 'Not imported: a duplicate',
   (UploadItemState.expanded, _) => 'Archive unpacked',
   (UploadItemState.failed, _) => 'Failed',
   (UploadItemState.duplicateConflict, _) => 'Needs a decision',
@@ -251,18 +243,15 @@ String uploadStatusText(
 /// A longer explanation for an item in [state], or null when the status
 /// says it all. [bytesHere]: this device holds the file's bytes (it was
 /// picked here); false for an adopted row. [fromArchive]: a file of an
-/// unpacked archive (a ZIP child). [displayName]: a refusal for the storage
-/// limit reads the archive's sentence for a name ending in `.zip`, whatever
-/// the case, and the file's sentence otherwise. [retryOffered]: the screen
-/// offers a Retry for this item; false drops "Try again" from the sentences
-/// that end with it.
+/// unpacked archive (a ZIP child). [retryOffered]: the screen offers a Retry
+/// for this item; false drops "Try again" from the sentences that end with
+/// it.
 String? uploadDetailText(
   UploadItemState state, {
   String? errorCode,
   bool bytesHere = true,
   bool fromArchive = false,
   bool retryOffered = true,
-  String? displayName,
 }) => switch (state) {
   UploadItemState.allocated => switch (errorCode) {
     'upload_slots_busy' =>
@@ -280,13 +269,10 @@ String? uploadDetailText(
     'upload_incomplete' => 'The upload was interrupted. It will start again.',
     _ => null,
   },
-  // Only a device that holds the bytes sends it. Shown only while no
-  // other device is seen sending the upload (otherDeviceSendingText
-  // then); also reached on the device that added it, after it lost its
-  // record (a sign-out and sign-in, a reset), so name no device.
+  // Also reached on the device that added it, after it lost its record.
   UploadItemState.onOtherDevice =>
-    "This device cannot find this file, so it can't send it. Cancel it "
-        'and add it again.',
+    'This file is sent from the device it was added on. If that device no '
+        'longer has it, cancel it here and add it again.',
   UploadItemState.needsReselect =>
     'This app can no longer open the file. Pick the same file again to '
         'continue.',
@@ -297,39 +283,30 @@ String? uploadDetailText(
     archiveChildrenHeldCode => archiveChildrenHeldText,
     'upload_too_large' => 'This file is larger than the server accepts.',
     'upload_limit_exceeded' => 'This upload is over a limit set by the server.',
-    'storage_limit_exceeded' =>
-      displayName != null && displayName.toLowerCase().endsWith('.zip')
-          ? storageLimitArchiveText
-          : storageLimitFileText,
+    'storage_limit_exceeded' => storageLimitFileText,
     'upload_digest_mismatch' || 'upload_length_mismatch' =>
       'The server received different bytes than the file you picked.',
     'upload_write_failed' => 'The server could not store the file.',
-    // An archive's file list offers no Retry or Cancel for a file.
-    'insufficient_storage' when fromArchive || !retryOffered =>
-      "The server doesn't have enough free space.",
     'insufficient_storage' =>
-      "The server doesn't have enough free space. Try again later.",
-    'free_space_unknown' when fromArchive || !retryOffered =>
-      "The server can't check its free space right now.",
+      "The server doesn't have enough free space."
+          '${retryOffered ? ' Try again later.' : ''}',
     'free_space_unknown' =>
-      "The server can't check its free space right now. Try again later.",
+      "The server can't check its free space right now."
+          '${retryOffered ? ' Try again later.' : ''}',
     'upload_item_not_receivable' => 'The server no longer accepts this file.',
     'source_unavailable' => "The file couldn't be read.",
     'upload_invalid_audio' => "This file isn't readable audio.",
     'upload_unsupported_audio' =>
       "The server doesn't accept this audio format.",
-    'probe_timeout' when fromArchive || !retryOffered =>
-      "The server couldn't check this file in time.",
     'probe_timeout' =>
-      "The server couldn't check this file in time. Try again.",
-    'probe_unavailable' when fromArchive || !retryOffered =>
-      "The server can't check files right now.",
+      "The server couldn't check this file in time."
+          '${retryOffered ? ' Try again.' : ''}',
     'probe_unavailable' =>
-      "The server can't check files right now. Try again later.",
-    'upload_validation_failed' when fromArchive || !retryOffered =>
-      "The server couldn't finish checking this file.",
+      "The server can't check files right now."
+          '${retryOffered ? ' Try again later.' : ''}',
     'upload_validation_failed' =>
-      "The server couldn't finish checking this file. Try again.",
+      "The server couldn't finish checking this file."
+          '${retryOffered ? ' Try again.' : ''}',
     // Retry needs the bytes again: only a device that has them can
     // send it. The device that added it is not named: it often can't
     // retry either.
@@ -363,7 +340,8 @@ String? uploadDetailText(
   },
   UploadItemState.reviewReady => _reviewReadyText(errorCode, fromArchive),
   UploadItemState.duplicateConflict =>
-    'A matching track was added to your library after review.',
+    'A matching track was added to your library before this file was '
+        'imported.',
   UploadItemState.expired when errorCode == batchForgottenCode =>
     'The server no longer has a record of this upload. Check your '
         "library, and add the file again if it isn't there.",
@@ -436,7 +414,7 @@ String folderUnreadableText(String folderName) =>
 
 /// The last line of a notice that lists only part of the left-out files.
 String moreLeftOutText(int n) =>
-    n == 1 ? 'and 1 more file' : 'and ${formatCount(n)} more files';
+    'and ${countText(n, '1 more file', 'more files')}';
 
 /// How many files of [run] the storage limit kept from being uploaded; null
 /// when there are none, while the number is unknown, and while the run is still
@@ -472,9 +450,7 @@ String? runLine(
     const ask = 'Choose the folder again to continue';
     final left = run.filesLeft;
     if (run.filesFound == null || left == null || left <= 0) return ask;
-    return left == 1
-        ? '$ask (1 file left)'
-        : '$ask (${formatCount(left)} files left)';
+    return '$ask (${countText(left, '1 file', 'files')} left)';
   }
   final notUploaded = notUploadedText(run);
   if (notUploaded != null) return notUploaded;
@@ -510,16 +486,19 @@ String? reselectOutcomeText(ReselectOutcome outcome) => switch (outcome) {
 /// The notice after Try again: how many failed imports were sent again, and
 /// how many were kept for review because they hold edits.
 String retryFailedImportsText(int sent, {int kept = 0}) {
-  final sentText = switch (sent) {
-    0 => 'No failed import could be sent again.',
-    1 => '1 file was sent to be imported again.',
-    _ => '${formatCount(sent)} files were sent to be imported again.',
-  };
+  final sentText = sent == 0
+      ? 'No failed import could be sent again.'
+      : countText(
+          sent,
+          '1 file was sent to be imported again.',
+          'files were sent to be imported again.',
+        );
   if (kept == 0) return sentText;
-  final keptText = kept == 1
-      ? '1 file you started editing was kept for review.'
-      : '${formatCount(kept)} files you started editing were kept for '
-            'review.';
+  final keptText = countText(
+    kept,
+    '1 file you started editing was kept for review.',
+    'files you started editing were kept for review.',
+  );
   return '$sentText $keptText';
 }
 
@@ -539,14 +518,16 @@ String? tallyText({
     if (total != null) countText(total, '1 file', 'files'),
     if (tally.imported > 0) '${formatCount(tally.imported)} imported',
     if (tally.skipped > 0)
-      '${formatCount(tally.skipped)} skipped (already in your library)',
+      countText(
+        tally.skipped,
+        '1 not imported: a duplicate',
+        'not imported: duplicates',
+      ),
     if (tally.needReview > 0)
-      '${formatCount(tally.needReview)} '
-          '${tally.needReview == 1 ? 'needs' : 'need'} review',
+      countText(tally.needReview, '1 needs review', 'need review'),
     if (tally.failed > 0) '${formatCount(tally.failed)} failed',
     if (needAttention > 0)
-      '${formatCount(needAttention)} '
-          '${needAttention == 1 ? 'needs' : 'need'} attention',
+      countText(needAttention, '1 needs attention', 'need attention'),
     if (tally.waitingToCheck > 0)
       '${formatCount(tally.waitingToCheck)} waiting to be checked',
     if (tally.queued > 0) '${formatCount(tally.queued)} queued',

@@ -320,8 +320,8 @@ void main() {
     // hedge.
     expect(
       row.detailText,
-      "This device cannot find this file, so it can't send it. Cancel it "
-      'and add it again.',
+      'This file is sent from the device it was added on. If that device no '
+      'longer has it, cancel it here and add it again.',
     );
     expect(row.offersCancel, isTrue);
     expect(row.canCancel, isTrue);
@@ -409,19 +409,6 @@ void main() {
       ).rows.single;
       expect(failed.statusText, 'Failed');
       expect(failed.detailText, 'The server could not store the file.');
-    });
-
-    test('a failed item over the storage limit reads the archive sentence for '
-        'a .zip and the file sentence for any other name', () {
-      String detail(String name) => overviewOfIntents(
-        intents: [
-          _intent('i', 'failed', code: 'storage_limit_exceeded', name: name),
-        ],
-        progress: const {},
-        availability: UploadsAvailability.available,
-      ).rows.single.detailText!;
-      expect(detail('Album.ZIP'), storageLimitArchiveText);
-      expect(detail('Song.flac'), storageLimitFileText);
     });
 
     test('a sending item shows bytes sent of the total and a fraction', () {
@@ -762,7 +749,7 @@ void main() {
         UploadRunSummary(_run('r1', filesFound: 9), {
           .imported: 2,
         }).notAddedLine,
-        '7 files were not added.',
+        '7 files were not added because the app was closed. Add them again.',
       );
       expect(
         UploadRunSummary(_run('r1', filesFound: 9, state: 'preparing'), {
@@ -778,20 +765,26 @@ void main() {
         _run('r1', filesFound: 5, filesPrepared: 2),
         {.allocated: 2},
       );
-      expect(sending.notAddedLine, '3 files were not added.');
+      expect(
+        sending.notAddedLine,
+        '3 files were not added because the app was closed. Add them '
+        'again.',
+      );
       expect(sending.offersCancel, isTrue);
       expect(
         UploadRunSummary(
           _run('r1', filesFound: 5, filesPrepared: 2, state: 'done'),
           {.imported: 2},
         ).notAddedLine,
-        '3 files were not added.',
+        '3 files were not added because the app was closed. Add them '
+        'again.',
       );
       expect(
         UploadRunSummary(_run('r1', filesFound: 1001, filesPrepared: 1), {
           .allocated: 1,
         }).notAddedLine,
-        '1,000 files were not added.',
+        '1,000 files were not added because the app was closed. Add them '
+        'again.',
       );
       expect(
         UploadRunSummary(
@@ -1324,8 +1317,8 @@ void main() {
       );
       expect(
         o.runs.single.tallyLine,
-        '5,000 files · 4,812 imported · 131 skipped (already in your '
-        'library) · 10 need review · 16 failed · 220 queued',
+        '5,000 files · 4,812 imported · 131 not imported: duplicates · '
+        '10 need review · 16 failed · 220 queued',
       );
     });
 
@@ -1446,7 +1439,7 @@ void main() {
       );
       expect(
         o.runs.single.tallyLine,
-        '20 files · 5 skipped (already in your library) · 5 queued · '
+        '20 files · 5 not imported: duplicates · 5 queued · '
         '12 left out',
       );
     });
@@ -1733,7 +1726,7 @@ void main() {
       );
       expect(
         o.runs.single.tallyLine,
-        '55 files · 1 imported · 2 skipped (already in your library) · '
+        '55 files · 1 imported · 2 not imported: duplicates · '
         '3 need review · 4 failed · 5 waiting to be checked · 6 queued · '
         '7 uploading · 8 importing · 9 cancelled · 10 expired · 1 left out',
       );

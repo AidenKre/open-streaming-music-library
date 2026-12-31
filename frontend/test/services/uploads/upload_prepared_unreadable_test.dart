@@ -87,29 +87,4 @@ void main() {
     expect(v.canConfirm, isTrue);
     expect(v.canSkip, isTrue);
   });
-
-  test('a failed file over the storage limit reads the archive sentence for a '
-      '.zip and the file sentence for any other name', () {
-    String errorText(String filename) => ReviewItemView.of(
-      item: UploadItem.fromJson({
-        ...itemJson(
-          'i-1',
-          state: 'failed',
-          filename: filename,
-          expectedBytes: 3,
-          receivedBytes: 3,
-          error: {
-            'code': 'storage_limit_exceeded',
-            'message': 'raw server text',
-            'retryable': false,
-          },
-        ),
-        'tag_write_supported': true,
-        'result_track_uuid': null,
-      }),
-      online: true,
-    ).errorText!;
-    expect(errorText('Album.ZIP'), storageLimitArchiveText);
-    expect(errorText('Song.flac'), storageLimitFileText);
-  });
 }

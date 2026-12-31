@@ -1018,8 +1018,8 @@ void main() {
       await settle();
       expect(
         c.current!.errorText,
-        "This device cannot find this file, so it can't send it. Cancel it "
-        'and add it again.',
+        'This file is sent from the device it was added on. If that device no '
+        'longer has it, cancel it here and add it again.',
       );
       c.dispose();
     });

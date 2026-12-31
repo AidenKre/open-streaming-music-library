@@ -237,7 +237,12 @@ UploadChildEntry _file(
   name,
   state: state,
   statusText: uploadStatusText(state, errorCode: errorCode),
-  detailText: uploadDetailText(state, errorCode: errorCode, fromArchive: true),
+  detailText: uploadDetailText(
+    state,
+    errorCode: errorCode,
+    fromArchive: true,
+    retryOffered: false,
+  ),
   needsAttention: needsAttention,
   offersReview: state == .reviewReady,
 );

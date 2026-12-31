@@ -132,7 +132,7 @@ void main() {
         }
         expect(
           _view(_item(), intent: _intent('review_submitted')).statusText,
-          'Sending',
+          'Waiting for the server',
         );
         expect(
           _view(_item(), intent: _intent('committing')).statusText,

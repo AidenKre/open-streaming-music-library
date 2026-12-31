@@ -10,9 +10,8 @@ import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:path/path.dart' as p;
 
 /// The line saying how many archives a folder walk left out.
-String archivesNotIncludedText(int n) => n == 1
-    ? '1 archive is not included.'
-    : '${formatCount(n)} archives are not included.';
+String archivesNotIncludedText(int n) =>
+    countText(n, '1 archive is not included.', 'archives are not included.');
 
 /// How many files that are no audio files were left alone.
 String otherFilesIgnoredText(int n) =>
@@ -64,22 +63,24 @@ enum FolderLeftOut {
       otherFiles => walk.otherFiles,
     };
     if (n <= 0) return null;
-    final count = formatCount(n);
     return switch (this) {
-      unreadableFolders =>
-        n == 1
-            ? "1 folder couldn't be read in full, "
-                  'so not all of its files are included.'
-            : "$count folders couldn't be read in full, "
-                  'so not all of their files are included.',
-      unreadableAudioFiles =>
-        n == 1
-            ? "1 audio file couldn't be read and is not included."
-            : "$count audio files couldn't be read and are not included.",
-      links =>
-        n == 1
-            ? '1 linked folder or file is not included.'
-            : '$count linked folders or files are not included.',
+      unreadableFolders => countText(
+        n,
+        "1 folder couldn't be read in full, "
+            'so not all of its files are included.',
+        "folders couldn't be read in full, "
+            'so not all of their files are included.',
+      ),
+      unreadableAudioFiles => countText(
+        n,
+        "1 audio file couldn't be read and is not included.",
+        "audio files couldn't be read and are not included.",
+      ),
+      links => countText(
+        n,
+        '1 linked folder or file is not included.',
+        'linked folders or files are not included.',
+      ),
       archives => archivesNotIncludedText(n),
       otherFiles => otherFilesIgnoredText(n),
     };

@@ -16,7 +16,8 @@ void main() {
 
 const _limitText =
     'This upload would take your library past its storage limit. Delete '
-    "tracks or ask the server's admin to raise it.";
+    "tracks or ask the server's admin to raise the limit, then add the files "
+    'again.';
 
 Future<UploadsHarness> _open(List<UploadRunSummary> runs) async {
   final h = await UploadsHarness.create();

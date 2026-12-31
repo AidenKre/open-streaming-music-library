@@ -282,8 +282,7 @@ class UploadCounts {
       '${formatCount(waitingForFolder)} waiting for the folder',
     if (readyForReview > 0) '${formatCount(readyForReview)} ready for review',
     if (needsAttention > 0)
-      '${formatCount(needsAttention)} '
-          '${needsAttention == 1 ? 'needs' : 'need'} attention',
+      countText(needsAttention, '1 needs attention', 'need attention'),
     if (done > 0) '${formatCount(done)} done',
     if (cancelled > 0) '${formatCount(cancelled)} cancelled',
     if (expired > 0) '${formatCount(expired)} expired',
@@ -351,9 +350,13 @@ class UploadRunSummary {
             (state == UploadRunState.sending || state == UploadRunState.done));
     notAddedLine = !showsNotAdded || notAdded <= 0
         ? null
-        : notAdded == 1
-        ? '1 file was not added.'
-        : '${formatCount(notAdded)} files were not added.';
+        : state == UploadRunState.cancelled
+        ? countText(notAdded, '1 file was not added.', 'files were not added.')
+        : countText(
+            notAdded,
+            '1 file was not added because the app was closed. Add it again.',
+            'files were not added because the app was closed. Add them again.',
+          );
     // Those prepared that need their bytes, from the server's tally beside
     // the line where it is known (rows here can lag it after a kill), else
     // from the run's own rows.
@@ -412,9 +415,10 @@ class UploadRunSummary {
 
   /// A run that holds fewer files than it found: how many were not added. It
   /// shows on a cancelled run, whatever ended it, and on an Add files run
-  /// that is sending or done (a restart cut its preparation); null on a
-  /// folder run that is not cancelled, on a run still preparing, and while
-  /// the number is unknown.
+  /// that is sending or done, where it also says that the app was closed (that
+  /// is what cut its preparation) and what to do; null on a folder run that
+  /// is not cancelled, on a run still preparing, and while the number is
+  /// unknown.
   late final String? notAddedLine;
 
   /// The run waits for its folder to be chosen again: its line offers the pick.
@@ -543,9 +547,7 @@ class UploadRunSummary {
     // its bytes: a line of the run's own groups would list only some of them
     // as if they were the whole, so only the file count is shown.
     if (heldBatches.isEmpty &&
-        byState.entries.any(
-          (e) => e.value > 0 && UploadStateGroup.pastTheirBytes.contains(e.key),
-        )) {
+        UploadStateGroup.pastTheirBytes.countIn(byState) > 0) {
       return (
         line: tallyText(
           total: (byState[UploadItemState.expanded] ?? 0) > 0
@@ -573,10 +575,7 @@ class UploadRunSummary {
     final heldCancelled =
         (byState[UploadItemState.cancelled] ?? 0) + cancelling;
     final cancelled = math.max(serverCancelled, heldCancelled);
-    final waitingHeld = [
-      for (final state in UploadStateGroup.heldUnsent.states)
-        byState[state] ?? 0,
-    ].fold(0, (a, b) => a + b);
+    final waitingHeld = UploadStateGroup.heldUnsent.countIn(byState);
     final endedHere =
         cancelling +
         math.max<int>(
@@ -856,7 +855,6 @@ class UploadsOverview {
             paused: !online,
             fromOtherDevice: fromOtherDevice,
             retryOffered: offersRetry && online,
-            displayName: i.displayName,
           );
     // Without network nothing is moving, whatever state was last stored.
     final sending =

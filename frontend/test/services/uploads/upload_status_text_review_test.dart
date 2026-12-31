@@ -56,8 +56,8 @@ const _reviewCodes = [
 ];
 
 void main() {
-  test('a submitted review action reads "Sending"', () {
-    expect(uploadStatusText(.reviewSubmitted), 'Sending');
+  test('a submitted review action reads "Waiting for the server"', () {
+    expect(uploadStatusText(.reviewSubmitted), 'Waiting for the server');
     expect(uploadDetailText(.reviewSubmitted), isNull);
   });
 
@@ -181,7 +181,7 @@ void main() {
       availability: UploadsAvailability.available,
     );
     expect(overview.counts.inProgress, 1);
-    expect(overview.rows.single.statusText, 'Sending');
+    expect(overview.rows.single.statusText, 'Waiting for the server');
     expect(overview.rows.single.offersCancel, isFalse);
     expect(overview.rows.single.offersReviewTags, isFalse);
   });

@@ -72,8 +72,7 @@ class ZipChildren {
   final int? skipped;
 
   /// "3 valid · 1 failed · 2 other files ignored"; empty groups except valid
-  /// and failed left out; an unknown ignored count is left out. "Skipped" is
-  /// not used: on the tally line it means already in the library.
+  /// and failed left out; an unknown ignored count is left out.
   String get countsText => [
     '${formatCount(valid)} valid',
     '${formatCount(failed)} failed',
@@ -441,6 +440,7 @@ class UploadZipChildren {
             state,
             errorCode: code,
             fromArchive: true,
+            retryOffered: false,
           ),
           needsAttention: needsUserAttention(state, code),
           offersReviewTags: offersReview(state, code),

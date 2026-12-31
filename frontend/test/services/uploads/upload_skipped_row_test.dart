@@ -28,7 +28,7 @@ void main() {
       _duplicate(runId: 'r1', transferOperationUuid: 'sent'),
       _duplicate(),
     ]) {
-      expect(row.statusText, 'Already in your library');
+      expect(row.statusText, 'Not imported: a duplicate');
       expect(row.detailText, isNull);
       expect(row.sizeText, '26 MB');
     }
