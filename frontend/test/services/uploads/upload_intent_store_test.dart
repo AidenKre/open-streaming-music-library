@@ -394,7 +394,7 @@ void main() {
     });
 
     test(
-      'a ZIP child of an adopted archive, through either adoption path',
+      'a ZIP child of an adopted archive, listed with or without it',
       () async {
         await store.insertAll(token, [_intent('zip', 0)], state: .allocated);
         await store.adoptChildren(token, [
@@ -407,9 +407,7 @@ void main() {
           listed('zip', state: 'expanded'),
           listed('c-1', parent: 'zip'),
         ]);
-        await store.adoptListedChildren(current, [
-          listed('c-2', parent: 'zip'),
-        ]);
+        await store.adoptListedItems(current, [listed('c-2', parent: 'zip')]);
 
         for (final uuid in ['zip', 'c-1', 'c-2']) {
           final r = await rowOf(uuid);
@@ -2006,7 +2004,7 @@ void main() {
     });
   });
 
-  group('storeRetryable', () {
+  group('a listed archive that failed', () {
     Future<void> failedRow(String item, String code, bool? retryable) => db
         .into(db.uploadIntents)
         .insert(
@@ -2033,17 +2031,19 @@ void main() {
         'Retry when its batch is listed again', () async {
       await failedRow('i-1', 'upload_archive_children_held', false);
 
-      await store.storeRetryable(token, [
+      await store.mirrorServerStates(token, [
         listedFailed('i-1', 'upload_archive_children_held'),
       ]);
 
       expect((await store.find(token, 'i-1'))?.lastErrorRetryable, isFalse);
     });
 
-    test('a failed row with another code takes the server\'s flag', () async {
+    test('a failed row with the same code takes the server\'s flag', () async {
       await failedRow('i-2', 'upload_failed', false);
 
-      await store.storeRetryable(token, [listedFailed('i-2', 'upload_failed')]);
+      await store.mirrorServerStates(token, [
+        listedFailed('i-2', 'upload_failed'),
+      ]);
 
       expect((await store.find(token, 'i-2'))?.lastErrorRetryable, isTrue);
     });

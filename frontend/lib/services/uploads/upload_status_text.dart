@@ -23,6 +23,8 @@ import 'package:frontend/services/operations/submission_failure_rules.dart'
     show valuesRefusedCode;
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show archivesNotIncludedText;
+import 'package:frontend/services/uploads/upload_intent_store.dart'
+    show archiveChildrenHeldCode;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show UploadRunState;
 import 'package:frontend/services/uploads/upload_types.dart'
@@ -290,7 +292,7 @@ String? uploadDetailText(
     'The file changed after it was picked. Pick the original file again, '
         'or cancel it and add it again.',
   UploadItemState.failed || UploadItemState.rejected => switch (errorCode) {
-    'upload_archive_children_held' => archiveChildrenHeldText,
+    archiveChildrenHeldCode => archiveChildrenHeldText,
     'upload_too_large' => 'This file is larger than the server accepts.',
     'upload_limit_exceeded' => 'This upload is over a limit set by the server.',
     'storage_limit_exceeded' =>

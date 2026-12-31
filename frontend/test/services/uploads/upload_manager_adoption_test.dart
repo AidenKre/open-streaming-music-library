@@ -548,7 +548,7 @@ void main() {
   // server is still waiting for, stays failed with its Retry.
   group('a failed or unpacked row follows the server on page entry', () {
     /// This device's file u-2 (batch u-1) ends in [localState]; a failed one
-    /// carries a retryable error code.
+    /// is flagged retryable.
     Future<void> local(String localState) async {
       await h.verify();
       await h.manager.addFiles([await h.file('a.flac', 'abc')]);
@@ -556,9 +556,12 @@ void main() {
       h.api.openPuts.single.complete(state: localState, batchUuid: 'u-1');
       await h.pump();
       if (localState == 'failed') {
-        await h.store.update(h.token, [
-          'u-2',
-        ], lastErrorCode: const Value('probe_timeout'));
+        await h.store.update(
+          h.token,
+          ['u-2'],
+          lastErrorCode: const Value('probe_timeout'),
+          lastErrorRetryable: const Value(true),
+        );
       }
       expect((await row('u-2'))!['last_state'], localState);
     }

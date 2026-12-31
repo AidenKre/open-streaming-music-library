@@ -47,12 +47,14 @@ UploadIntentRecord _intent(
   String uuid = 'i-1',
   String batch = 'b-1',
   String? sha256,
+  bool? retryable,
 }) => intentRecord(
   uuid,
   batchUuid: batch,
   displayName: 'song.flac',
   state: state,
   lastErrorCode: code,
+  lastErrorRetryable: retryable,
   localBindingId: 'bind',
   expectedSha256: sha256,
 );
@@ -601,7 +603,12 @@ void main() {
                 UploadsAvailability.offline,
               ]) {
                 for (final paused in [false, true]) {
-                  final intent = _intent(state, code: code, sha256: sha);
+                  final intent = _intent(
+                    state,
+                    code: code,
+                    sha256: sha,
+                    retryable: true,
+                  );
                   final row = overviewOfIntents(
                     intents: [intent],
                     progress: const {},

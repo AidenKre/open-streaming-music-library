@@ -420,6 +420,31 @@ class TransferExecutor {
     }
   }
 
+  /// Ends a row whose bytes were refused with [code]: in the state of [ended],
+  /// else failed on this device.
+  Future<void> _writeRefused(
+    String token,
+    String itemUuid,
+    UploadItem? ended,
+    String code,
+  ) {
+    final startable = UploadStateGroup.awaitingBytes.states;
+    return ended == null
+        ? _intents.update(
+            token,
+            [itemUuid],
+            lastState: Value(UploadItemState.failed.wireName),
+            lastErrorCode: Value(code),
+            onlyIfStateIn: startable,
+          )
+        : _intents.takeServerState(
+            token,
+            ended,
+            code: ended.error?.code ?? code,
+            onlyIfStateIn: startable,
+          );
+  }
+
   /// What the server says about the item, as a submission status.
   (SubmissionStatus, UploadItem) _statusOf(UploadItem item) {
     final state = item.state;
@@ -624,14 +649,11 @@ class TransferExecutor {
         final dispatchable =
             item == null ||
             UploadStateGroup.awaitingOrReceivingBytes.contains(item.state);
-        await _intents.update(
+        await _writeRefused(
           token,
-          [intent.itemUuid],
-          lastState: Value(
-            dispatchable ? UploadItemState.failed.wireName : item.rawState,
-          ),
-          lastErrorCode: Value(dispatchable ? code : item.error?.code ?? code),
-          onlyIfStateIn: startable,
+          intent.itemUuid,
+          dispatchable ? null : item,
+          code,
         );
         // A 413 at the content request leaves the item `allocated` on the
         // server: the app cancels it once, so its bytes stop counting as

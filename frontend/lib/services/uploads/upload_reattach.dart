@@ -1,6 +1,5 @@
 import 'dart:developer' as developer;
 
-import 'package:drift/drift.dart' show Value;
 import 'package:frontend/api/gated_send.dart' show BindingWait;
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
@@ -60,11 +59,9 @@ class ServerCheckedReattach implements ReattachLookup {
       return;
     }
     for (final item in ended) {
-      await _intents.update(
+      await _intents.takeServerState(
         _token,
-        [item.itemUuid],
-        lastState: Value(item.state.wireName),
-        lastErrorCode: Value(item.error?.code),
+        item,
         onlyIfStateIn: UploadStateGroup.waitingForBytes.states,
       );
     }

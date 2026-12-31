@@ -121,7 +121,6 @@ class UploadReview {
     List<UploadItem> items,
     Map<String, UploadItemState> checking,
   ) async {
-    await _intents.storeRetryable(token, items);
     await _intents.mirrorServerStates(token, items);
     for (final item in items) {
       final before = checking[item.itemUuid];
@@ -130,13 +129,7 @@ class UploadReview {
           UploadStateGroup.awaitingOrReceivingBytes.contains(item.state)) {
         continue;
       }
-      await _intents.update(
-        token,
-        [item.itemUuid],
-        lastState: Value(item.rawState),
-        lastErrorCode: Value(item.error?.code),
-        onlyIfStateIn: {before},
-      );
+      await _intents.takeServerState(token, item, onlyIfStateIn: {before});
     }
   }
 

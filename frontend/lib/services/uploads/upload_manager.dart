@@ -1300,16 +1300,16 @@ class UploadManager {
         : const {UploadItemState.failed, UploadItemState.duplicateConflict};
     Future<bool> store(UploadItem item) async {
       final (took, reopened) = await _binding.runFenced(token, () async {
-        await _intents.update(
-          token,
-          [itemUuid],
-          lastState: Value(item.rawState),
-          lastErrorCode: Value(item.error?.code),
-          transferOperationUuid: item.state == UploadItemState.allocated
-              ? Value(_newUuid())
-              : const Value.absent(),
-          onlyIfStateIn: writable,
-        );
+        // Before the state, which may leave [writable].
+        if (item.state == UploadItemState.allocated) {
+          await _intents.update(
+            token,
+            [itemUuid],
+            transferOperationUuid: Value(_newUuid()),
+            onlyIfStateIn: writable,
+          );
+        }
+        await _intents.takeServerState(token, item, onlyIfStateIn: writable);
         final took =
             (await _intents.find(token, itemUuid))?.lastState == item.rawState;
         final runId = intent.runId;
@@ -1353,8 +1353,7 @@ class UploadManager {
           ? null
           : switch (e.errorCode) {
               'upload_item_not_retryable' => RetryOutcome.notRetryable,
-              'upload_archive_children_held' =>
-                RetryOutcome.archiveChildrenHeld,
+              archiveChildrenHeldCode => RetryOutcome.archiveChildrenHeld,
               'upload_review_version_conflict' => RetryOutcome.changed,
               _ => null,
             };
@@ -1373,12 +1372,11 @@ class UploadManager {
       }
       if (outcome == RetryOutcome.archiveChildrenHeld) {
         // The row keeps the reason, so it reads the sentence and offers no
-        // Retry: the server's own flag (the failed archive was retryable) is
-        // replaced, or it would win over the code.
+        // Retry, though the server flags the failed archive retryable.
         await _intents.update(
           token,
           [itemUuid],
-          lastErrorCode: const Value('upload_archive_children_held'),
+          lastErrorCode: const Value(archiveChildrenHeldCode),
           lastErrorRetryable: const Value(false),
           onlyIfStateIn: const {UploadItemState.failed},
         );
@@ -2050,13 +2048,10 @@ class UploadManager {
                 intent.itemUuid,
                 abortTrigger: _closing.future,
               );
-              await _intents.update(
+              await _intents.takeServerState(
                 token,
-                [intent.itemUuid],
-                lastState: Value(item.rawState),
-                lastErrorCode: Value(
-                  code == 'review_stale' ? item.error?.code ?? code : code,
-                ),
+                item,
+                code: code == 'review_stale' ? item.error?.code ?? code : code,
                 // A Cancel tapped during the read is never written over.
                 onlyIfStateIn: UploadStateGroup.reviewable.states,
               );
@@ -2167,7 +2162,6 @@ class UploadManager {
         )) {
           _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
           await _intents.adoptListedItems(token, items);
-          await _intents.storeRetryable(token, items);
           await _intents.mirrorServerStates(token, items);
         }
       }
@@ -2326,8 +2320,7 @@ class UploadManager {
           abortTrigger: _closing.future,
         )) {
           _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
-          await _intents.adoptListedChildren(token, items);
-          await _intents.storeRetryable(token, items);
+          await _intents.adoptListedItems(token, items);
           // A waiting row whose file arrived takes the server's state.
           await _intents.mirrorServerStates(token, [
             for (final item in items)
@@ -2340,11 +2333,9 @@ class UploadManager {
                     intent.lastErrorCode == item.error?.code)) {
               continue;
             }
-            await _intents.update(
+            await _intents.takeServerState(
               token,
-              [item.itemUuid],
-              lastState: Value(item.rawState),
-              lastErrorCode: Value(item.error?.code),
+              item,
               onlyIfStateIn: UploadStateGroup.serverDriven.states,
             );
             // A row that left the server's hands may have ended after the
@@ -2520,11 +2511,9 @@ class UploadManager {
         // cancel: the user's `cancelling` stays and is never undone.
         const sendable = UploadStateGroup.awaitingOrReceivingBytes;
         if (sendable.contains(item.state)) continue;
-        await _intents.update(
+        await _intents.takeServerState(
           token,
-          [intent.itemUuid],
-          lastState: Value(item.rawState),
-          lastErrorCode: Value(item.error?.code),
+          item,
           onlyIfStateIn: const {cancelling},
         );
         if (accepted) _polling.changedHere(intent.batchUuid);
