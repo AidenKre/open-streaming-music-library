@@ -130,7 +130,7 @@ void _addressTests() {
           throw const SocketException('Connection refused');
         }
         return _info();
-      }, device: macDevice);
+      }, device: linuxDevice);
       expect(
         await _ask(c, 'srv'),
         const ServerAnswered(Duration(milliseconds: 40), signupEnabled: null),
@@ -149,7 +149,7 @@ void _addressTests() {
         http.Response('', 301, headers: {'location': 'https://other/app/info'}),
       ]) {
         _requests.clear();
-        final c = _scope((_) => response, device: macDevice);
+        final c = _scope((_) => response, device: linuxDevice);
         expect(await _ask(c, 'srv'), const ServerSilent());
         expect(_requests, ['GET https://srv/app/info']);
       }
