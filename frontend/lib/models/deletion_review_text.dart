@@ -21,7 +21,11 @@ const notDeleteDownloadText =
     'This is not Delete download, which only removes the copy on this device.';
 
 /// What is loaded already plays on.
-String streamsStopText(int count) => throw UnimplementedError();
+String streamsStopText(int count) => count == 1
+    ? 'If this track is playing from the server on any device, it may stop '
+          'before its end.'
+    : 'Any of these tracks that is playing from the server may stop before '
+          'its end, on every device.';
 
 const cannotBeUndoneText = "This can't be undone.";
 

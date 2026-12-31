@@ -95,6 +95,7 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
         ?.serverRevision;
     if (revision == null) return;
     _selection = _selection.withRevision(id, revision);
+    request.onSelectionChanged?.call(_selection);
     _reviewAnew();
   }
 
@@ -102,6 +103,7 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
   void pressRemove(String id) {
     if (!_isOpen || _isSending || !_selection.contains(id)) return;
     final rest = _selection.without(id);
+    request.onSelectionChanged?.call(rest);
     if (rest.isEmpty) return pressCancel();
     _selection = rest;
     _reviewAnew();

@@ -77,7 +77,12 @@ class TrackPicks {
 
   /// Takes over what a review of the picks left of them, and the revisions it
   /// has them at. A track that is no longer picked stays so.
-  void takeOver(TrackSelection reviewed) => throw UnimplementedError();
+  void takeOver(TrackSelection reviewed) => _change(
+    reviewed.entries.fold(
+      _without((uuid) => !reviewed.contains(uuid)),
+      (picks, track) => picks.withRevision(track.uuid, track.baseRevision),
+    ),
+  );
 
   /// Follows the library for the tracks of [selection] from now on. An answer
   /// for the ones before no longer comes.

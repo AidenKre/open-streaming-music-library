@@ -79,7 +79,17 @@ class ManageLibraryViewModel extends ViewModel<ManageLibraryState>
   @override
   void pressReviewDeletion() {
     if (!canReviewDeletion(_reading, _picks)) return;
-    _open(OpenDeletionReview(DeletionRequest(_picks.selection.entries)));
+    _open(
+      OpenDeletionReview(
+        DeletionRequest(
+          _picks.selection.entries,
+          onSelectionChanged: (reviewed) {
+            // The review can outlast the page while it is sending.
+            if (ref.mounted) _picks.takeOver(reviewed);
+          },
+        ),
+      ),
+    );
   }
 
   @override
