@@ -38,7 +38,6 @@ from app.services.file_ops import flush_move, move_back, move_file, prune_empty_
 from app.services.identity_wakeup import Notifier
 from app.services.journal_recovery import (
     JournalOwnershipUnproven,
-    conversion_job_id_of,
     is_current_master,
     is_regular_file,
     mark_identity_stale,
@@ -46,6 +45,7 @@ from app.services.journal_recovery import (
     replay_staged_copy,
     row_root,
 )
+from app.services.lost_tracks import LossUnknown, is_gone
 from app.services.organizer import Organizer, OrganizerContext
 from app.services.path_sanitize import PathEscapesRoot, assert_name_within
 from app.services.recovery_audio import (
@@ -53,6 +53,7 @@ from app.services.recovery_audio import (
     MAKE_TRACK,
     PROBE_OK,
     PROBE_REFUSED,
+    PROBE_UNKNOWN,
     REDUNDANT,
     UNREADABLE,
     AudioReading,
@@ -121,7 +122,7 @@ def reconcile_journal(
         except Exception as e:  # noqa: BLE001
             reason = (
                 str(e)
-                if isinstance(e, (JournalOwnershipUnproven, JournalRowKept))
+                if isinstance(e, (JournalOwnershipUnproven, JournalRowKept, LossUnknown))
                 else type(e).__name__
             )
             operator_logger.warning(
@@ -144,7 +145,7 @@ def settle_journal_row(
         row.plan_relocating()
     else:
         row.plan_in_place()
-        if row.convert and conversion_job_id_of(entry) is not None:
+        if row.convert and entry["conversion_job_id"] is not None:
             row.plan_swap_job()
         row.refuse_redo_over_another_track()
     row.act(identity_signal, cover_art)
@@ -167,7 +168,7 @@ class _Row:
         self.N = Path(new) if self.relocating and new else None
         self.T = Path(entry["temp_path"]) if entry["temp_path"] else None
         self.D = database.get_track_file_path(self.uuid, owner_id=self.owner)
-        self.in_place = self.D is not None and _stat_regular(self.D)
+        self.in_place = self.D is not None and os.path.isfile(self.D)
         self.final: str | None = self.D  # the track's file once settled
         # Anything at the staged name (a dangling link too) means no move consumed it.
         self.t_lex = self.T is not None and os.path.lexists(self.T)
@@ -410,6 +411,9 @@ class _Row:
         """The track is gone: nothing to compare with. Library files become
         tracks when readable; a staged copy goes only when another copy is there,
         else it is the only copy and is placed under the recovered name."""
+        if self.S is None:
+            for path in filter(None, paths):
+                is_gone(path, self.root)  # raises while that cannot be told: the row stays
         self.orphans = [p for p in paths if self.usable(p, None)]
         if self.R is not None and self.S == self.R:
             self.orphans.append(self.R)
@@ -418,7 +422,7 @@ class _Row:
                 self.delete_temp = True
             else:
                 self.staged_orphan = True
-        self.phrases.append("the track is gone")
+        self.phrases.append("the track is gone" if self.O or self.T else "an import was cut off")
 
     def _staged_by_proof(self) -> None:
         """The track's own file is in place: the operation's staged copy goes (rule
@@ -525,6 +529,8 @@ class _Row:
                 self._apply_verdict(path, reference)
         for path in self.orphans:
             reading = self.read(path)
+            if reading.probe == PROBE_UNKNOWN:
+                raise JournalRowKept("a file could not be examined")
             if reading.probe == PROBE_OK:
                 self.in_library.append((path, reading))
             else:
@@ -653,11 +659,11 @@ class _Row:
         elif self.adopt_src is not None and identity_signal is not None:
             identity_signal.notify()  # the refresh marked it stale ('settle')
         if self.swap_outcome == SWAP_DONE:
-            # The bytes changed under the revision the conversion committed:
-            # clients must see the change. Then the job is done.
+            # The bytes changed under the committed revision: clients must see it.
             self.db.bump_track_revision(self.uuid, owner_id=self.owner)
             end_swap_job(self.db, self.entry, None)
-        self.db.delete_journal_entry(self.entry["id"], owner_id=self.owner)
+        late_file = self.entry["intent"] == "inplace" and str(self.O) == self.D
+        self.db.delete_journal_entry(self.entry["id"], owner_id=self.owner, late_file=late_file)
 
     def _register(self, organizer: Organizer, path: Path, reading: AudioReading) -> None:
         metadata = not_none(reading.metadata, "an OK reading's metadata")
@@ -781,7 +787,7 @@ def same_bitrate(a: float | None, b: float | None) -> bool:
 
 def job_settled_lost(database: Database, entry: dict) -> bool:
     """Whether this row's job was already ended "lost" (a crash came after it)."""
-    job_id = conversion_job_id_of(entry)
+    job_id = entry["conversion_job_id"]
     if job_id is None:
         return False
     job = database.get_conversion_job(job_id, owner_id=entry["owner_id"])
@@ -795,11 +801,11 @@ def job_settled_lost(database: Database, entry: dict) -> bool:
 
 def end_swap_job(database: Database, entry: dict, error_text: str | None) -> None:
     """Settle a convert row's job: done when ``error_text`` is None, else failed
-    with that final text. Not a convert row, or a name with no job id: nothing.
+    with that final text. Not a convert row, or one with no job: nothing.
     A failing update raises (the row is kept)."""
     if entry["intent"] != "convert":
         return
-    job_id = conversion_job_id_of(entry)
+    job_id = entry["conversion_job_id"]
     if job_id is None:
         return
     database.settle_swapped_conversion_job(
@@ -809,11 +815,3 @@ def end_swap_job(database: Database, entry: dict, error_text: str | None) -> Non
         error_text=error_text,
         retryable=None if error_text is None else SWAP_TEXT_RETRYABLE[error_text],
     )
-
-
-def _stat_regular(path: str) -> bool:
-    """Whether ``path`` (following a symlink) is a regular file."""
-    try:
-        return Path(path).is_file()
-    except OSError:
-        return False

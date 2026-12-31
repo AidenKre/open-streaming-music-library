@@ -204,7 +204,7 @@ void main() {
     // verified; it is refused at once when the verdict is already a
     // different server, no session or signed out, and the moment a negative
     // verdict lands while it waits.
-    group('a user action waits for a pending verdict (9-R2-03)', () {
+    group('a user action waits for a pending verdict', () {
       for (final name in mutations) {
         test(
           '$name right after a resume is sent once the probe verifies',
@@ -360,7 +360,7 @@ void main() {
     // A refusal says why, from the gate's state, so the page can
     // say what is true: a pending verdict may still verify; a different
     // server or no session never does by itself.
-    group('why a call was refused (9-R2-04)', () {
+    group('why a call was refused', () {
       Matcher refused(BindingRefusal why) =>
           isA<BindingNotVerified>().having((e) => e.reason, 'reason', why);
 
@@ -446,7 +446,7 @@ void main() {
       });
     });
 
-    group('the gate (D24, 9-R1-38 fast fail)', () {
+    group('the gate (fast fail)', () {
       for (final name in mutations) {
         test(
           '$name fails at once on a different server, sends nothing',
@@ -597,7 +597,7 @@ void main() {
         expect(jsonDecode(r.body), {'track_uuid': _track});
       });
 
-      test('an SC-22 error keeps its code (each route)', () async {
+      test('a server error keeps its code (each route)', () async {
         final cases = {
           'connect': (429, 'lastfm_too_soon'),
           'complete': (410, 'lastfm_approval_expired'),
@@ -619,7 +619,7 @@ void main() {
       });
     });
 
-    group('one attempt; no offline flip (§7.8, §7.10)', () {
+    group('one attempt; no offline flip', () {
       setUp(verify);
 
       for (final name in ['connect', 'complete', 'enable', 'nowPlaying']) {
@@ -647,7 +647,7 @@ void main() {
       }
     });
 
-    group('another server answers (SC-01 rule 6)', () {
+    group('another server answers', () {
       setUp(verify);
 
       for (final name in calls().keys) {

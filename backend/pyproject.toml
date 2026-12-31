@@ -50,7 +50,13 @@ extend-immutable-calls = ["fastapi.Depends", "app.core.bounded_body.json_body"]
 [tool.ruff.lint.per-file-ignores]
 "app/services/journal_settle.py" = ["E741"]
 "scripts/*.py" = ["T201"]
-"tests/**" = ["S101", "S103", "S105", "S106", "S108", "S301", "S311", "S603", "S607", "S608"]
+"tests/**" = ["S101", "S103", "S105", "S106", "S311", "S603", "S607", "S608"]
+# Reason: these tests use fake /tmp paths that are never opened on disk.
+"tests/test_database.py" = ["S108"]
+"tests/test_user_delete.py" = ["S108"]
+# Reason: these tests round-trip their own pickled data between linked test ends.
+"tests/fake_matching_pool.py" = ["S301"]
+"tests/test_matching_helper_child.py" = ["S301"]
 # Reason: the simulator tests pass "0.0.0.0" to check that a non-loopback bind is refused.
 "tests/test_lastfm_simulator.py" = ["S104"]
 "tests/lastfm_simulator.py" = ["T201"]

@@ -12,7 +12,7 @@ from app.database import (
     TrackNotFound,
     TrackPendingDeletion,
 )
-from app.library import Library, current_library, permission_folder_error
+from app.library import Library, current_library, permission_folder_error, writable_library
 from app.models import DeleteJobResponse, GetJobsResponse, JobResponse
 from app.services.conversion import (
     ConversionJobStatus,
@@ -28,6 +28,7 @@ from app.services.conversion import (
 )
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.job_request import PostJobRequest
+from app.services.track_edit_errors import revision_conflict, track_not_found
 
 router = APIRouter()
 
@@ -50,7 +51,7 @@ def _job_to_response(job: dict) -> JobResponse:
 @router.post("/jobs", response_model=JobResponse)
 def post_job(
     http_request: Request,
-    library: Library = Depends(current_library),
+    library: Library = Depends(writable_library),
     request: PostJobRequest = Depends(json_body(PostJobRequest, JSON_BODY_LIMIT)),
 ) -> JobResponse:
     """Create an async job. Only ``type="conversion"`` exists today (the
@@ -71,7 +72,7 @@ def post_job(
             base_revision=request.base_revision,
         )
     except TrackNotFound as err:
-        raise HTTPException(status_code=404, detail="Track not found") from err
+        raise track_not_found() from err
     except TrackPendingDeletion as err:
         raise track_pending_deletion_error(409) from err
     except MasterNotFound as err:
@@ -88,13 +89,7 @@ def post_job(
             retryable=False,
         ) from e
     except RevisionConflict as e:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "revision_conflict",
-                "current_revision": e.current_revision,
-            },
-        ) from e
+        raise revision_conflict(e.current_revision) from e
     except ConversionJobActive as e:
         raise HTTPException(
             status_code=409, detail={"error": "job_active", "job_id": e.job_id}

@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:path/path.dart' as p;
+import 'package:riverpod/riverpod.dart';
 
 /// The session event lines kept in a small file in the app's support folder,
 /// so a release build keeps them too: one line per event, a UTC timestamp, a

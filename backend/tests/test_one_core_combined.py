@@ -54,6 +54,7 @@ from app.services.track_edit import TrackPatchRequest
 from app.services.track_locks import TrackLocks
 from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_validation import UploadValidationWorker
+from app.services.work_budget import base_budget, hard_maximum
 from app.services.work_pool import (
     AGEING_S,
     TICK_S,
@@ -64,8 +65,6 @@ from app.services.work_pool import (
     UserTurns,
     WorkLevel,
     WorkPool,
-    base_budget,
-    hard_maximum,
 )
 from tests import identity_worker_fakes, tool_call_capture
 from tests.conftest import LockOrderGuard
@@ -206,6 +205,11 @@ class Playback:
         self.coordinator = _make_coordinator(tmp_path, transcode_fn=transcode)
         self.coordinator.pool = rig.pool
         self.coordinator.owner_lookup = lambda uuid_id: ADMIN_OWNER
+        # A prefetch starts no probe; a warm-up does.
+        known = encoder_coordinator.SourceAudio(None, 1000)
+        self.coordinator.stored_audio_lookup = lambda uuid_id: (
+            known if uuid_id.startswith("prefetch-") else None
+        )
 
     @property
     def started(self) -> bool:
@@ -218,7 +222,7 @@ class Playback:
         self._end.clear()
         self._thread = threading.Thread(
             target=self.coordinator._prefetch_one,
-            args=(f"prefetch-{len(self.seen)}", "320", 1000),
+            args=(f"prefetch-{len(self.seen)}", "320"),
             name="playback",
             daemon=True,
         )
@@ -553,6 +557,7 @@ class TagEdit:
             tags: dict[str, str | None],
             *,
             options: ToolOptions = NO_OPTIONS,
+            **kwargs: object,
         ) -> None:
             pool = rig.pool
             self.writes.append(
@@ -1018,7 +1023,7 @@ def test_a_tag_edit_without_its_slot_in_time_answers_busy_and_changes_nothing_th
         lambda: rig.waiting(WorkLevel.INTERACTIVE, "tag_edit") == 1,
         "the tag edit asking for its slot",
     )
-    rig.clock.advance(tracks_router.TAG_EDIT_SLOT_WAIT_S)
+    rig.clock.advance(tracks_router.TAG_EDIT_WAIT_S)
     rig.until(lambda: "answer" in answer, "the tag edit's answer after its wait")
     busy = answer["answer"]
     assert isinstance(busy, HTTPException), busy

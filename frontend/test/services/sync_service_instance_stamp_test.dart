@@ -14,7 +14,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/sync_service.dart';
@@ -24,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
+import '../helpers/test_sync_service.dart';
 
 const _bound = '3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
 const _other = '9d8e7f6a-5b4c-4d3e-8f2a-1b0c9d8e7f6a';
@@ -84,12 +84,7 @@ void main() {
         );
       }),
     );
-    return SyncService(
-      db: db,
-      api: TracksApi(api: api),
-      queueRepository: QueueRepository(db),
-      bindingToken: token,
-    );
+    return testSyncService(db, TracksApi(api: api), token);
   }
 
   Future<List<String>> trackUuids() async => [

@@ -8,10 +8,10 @@ item back at ``review_ready`` (version + 1, retryable), this operation's own
 file removed, created art released, outcome ``"failed"``; crash seam
 ``after_failure_journal``."""
 
+import contextlib
 import errno
 import json
 import os
-import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Iterator
@@ -26,10 +26,12 @@ from app.services import audio_identity, file_ops
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.upload_publish import SimulatedCrash
 from app.services.upload_receipt import ReceiptFiles
+from tests.chmod_denial import without_access
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.upload_commit_fixtures import (
     FakeArt,
@@ -434,7 +436,7 @@ def test_a_full_database_while_publishing_is_recorded_as_a_full_disk(
     commit, _ = setup(db, music)
 
     def full(**kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(db, "publish_upload_commit", full)
 
@@ -744,19 +746,16 @@ def album_folder_closed_after_prepare() -> Iterator[tuple[Callable[[dict], None]
     """A ``before`` hook that sets the import's album folder to mode 000 once
     the prepared journal is written, under a library folder the server may
     enter; its mode is given back before the test ends."""
-    if os.geteuid() == 0:
-        pytest.skip("root is not stopped by a folder's mode")
     seen = {}
 
     def before(prepared: dict) -> None:
         folder = Path(prepared["final_path"]).parent
         folder.mkdir(parents=True, exist_ok=True)
-        folder.chmod(0)
-        seen.update(final=Path(prepared["final_path"]), folder=folder)
+        closed.enter_context(without_access(folder))
+        seen["final"] = Path(prepared["final_path"])
 
-    yield before, seen
-    if "folder" in seen:
-        seen["folder"].chmod(0o755)
+    with contextlib.ExitStack() as closed:
+        yield before, seen
 
 
 def test_an_album_folder_closed_after_preparing_gives_the_sentence(

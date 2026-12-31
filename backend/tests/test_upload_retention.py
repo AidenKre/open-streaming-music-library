@@ -22,7 +22,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.rows import must
-from tests.sqlite_helpers import sql_dicts, trace_connections
+from tests.sqlite_helpers import sql_dicts, sqlite_error, trace_connections
 from tests.upload_validation_fixtures import stage_item
 
 DAY = 86_400
@@ -86,7 +86,7 @@ def ended_item(
     return staged
 
 
-def batch_rows(db: OwnedTestDatabase, staged: dict) -> list:
+def batch_rows(db: OwnedTestDatabase, staged: dict) -> list[dict]:
     return sql(
         db,
         "SELECT batch_uuid FROM upload_batches WHERE owner_id = ? AND batch_uuid = ?",
@@ -106,7 +106,7 @@ def add_receipt(db: OwnedTestDatabase, staged: dict, op: str) -> None:
     sql(
         db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
-        " result_ref) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
+        " result) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
         (staged["owner_id"], op, "a" * 64, staged["item_uuid"]),
     )
 
@@ -406,7 +406,7 @@ def _review_item(db: OwnedTestDatabase, music: Path) -> dict:
 
 
 def _end_through_the_transition(
-    db: OwnedTestDatabase, staged: dict, state: str, fields: dict
+    db: OwnedTestDatabase, staged: dict, state: str, fields: dict[str, object]
 ) -> None:
     with db._connection(commit=True, immediate=True) as conn:
         assert db._transition_upload_item_in(
@@ -642,7 +642,7 @@ def _count_write_transactions(
             if before is not None:
                 before(writes[-1])
             if writes[-1] == fail_on:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(type(db), "_connection", counting)
