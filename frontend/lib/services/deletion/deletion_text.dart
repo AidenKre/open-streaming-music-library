@@ -8,13 +8,16 @@ import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/deletion_preview.dart';
 
-/// What a preview verdict means for one target.
-String previewVerdictText(PreviewVerdict verdict) => switch (verdict) {
+/// What a preview verdict means for one target. It names Refresh only where the
+/// review [offersRefresh].
+String previewVerdictText(
+  PreviewVerdict verdict, {
+  bool offersRefresh = true,
+}) => switch (verdict) {
+  PreviewVerdict.conflict when !offersRefresh =>
+    'This track changed since you selected it.',
   PreviewVerdict.unknownTrack => 'Track not found on the server.',
   PreviewVerdict.alreadyDeleted => 'Already deleted on the server.',
-  PreviewVerdict.revisionUnknown =>
-    "The app doesn't know which version of this track you selected. Refresh "
-        "to review the server's current version.",
   PreviewVerdict.conflict =>
     'This track changed since you selected it. Refresh it or remove it from '
         'the selection.',
@@ -161,12 +164,12 @@ String awaitingAnswerText() =>
     'An earlier deletion of some of these tracks is still waiting for the '
     "server's answer. They can't be sent again until it's known.";
 
-/// The preview has targets that can't be deleted as they are.
-String notConfirmableText({required bool needsRefresh}) => needsRefresh
-    ? "The app doesn't know which version of some tracks you selected. "
-          'Refresh them first.'
-    : "Some tracks can't be deleted as they are: refresh or remove them "
-          'first.';
+/// The preview has targets that can't be deleted as they are. It names Refresh
+/// only where the review [offersRefresh].
+String notConfirmableText({bool offersRefresh = true}) => offersRefresh
+    ? "Some tracks can't be deleted as they are: refresh or remove them "
+          'first.'
+    : "This track can't be deleted as it is.";
 
 /// The confirmation shows something other than the current selection.
 String reviewOutOfDateText() =>

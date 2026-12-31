@@ -212,7 +212,7 @@ void main() {
     },
   );
 
-  group('5B.0c: command issuance vs. completion (SC-27 invariant 3)', () {
+  group('command issuance vs. completion', () {
     late Completer<Duration?> load;
 
     setUp(() {
@@ -244,37 +244,32 @@ void main() {
     }
 
     test(
-      'setSeed returns while the load is stalled; the load reports later',
+      'setSeed returns while the load is stalled; its end is no failure',
       () async {
-        final events = <EngineLoadEvent>[];
-        final sub = controller!.loadEvents.listen(events.add);
+        final loadFailures = <EngineLoadFailure>[];
+        final sub = controller!.loadFailures.listen(loadFailures.add);
         expect(
           await returned(controller!.setSeed(seed(), currentItemId: 2)),
           isTrue,
           reason: 'the lane must not wait for the load',
         );
-        expect(events, isEmpty);
         load.complete(const Duration(minutes: 3));
         await pumpEventQueue();
-        expect(events.single.outcome, EngineLoadOutcome.loaded);
-        expect(events.single.duration, const Duration(minutes: 3));
-        expect(events.single.playlistRevision, controller!.playlistRevision);
+        expect(loadFailures, isEmpty);
         await sub.cancel();
       },
     );
 
     test('a failed load is reported, never thrown into the lane', () async {
-      final events = <EngineLoadEvent>[];
-      final sub = controller!.loadEvents.listen(events.add);
+      final loadFailures = <EngineLoadFailure>[];
+      final sub = controller!.loadFailures.listen(loadFailures.add);
       expect(
         await returned(controller!.setSeed(seed(), currentItemId: 2)),
         isTrue,
       );
       load.completeError(ja.PlayerException(7, 'boom', 1));
       await pumpEventQueue();
-      expect(events.single.outcome, EngineLoadOutcome.failed);
-      expect(events.single.errorCode, 7);
-      expect(events.single.errorMessage, 'boom');
+      expect(loadFailures.single.errorCode, 7);
       await sub.cancel();
     });
 
@@ -355,8 +350,8 @@ void main() {
           initialPosition: any(named: 'initialPosition'),
         ),
       ).thenAnswer((_) => second.future);
-      final events = <EngineLoadEvent>[];
-      final sub = controller!.loadEvents.listen(events.add);
+      final loadFailures = <EngineLoadFailure>[];
+      final sub = controller!.loadFailures.listen(loadFailures.add);
       expect(
         await returned(
           controller!.setSeed([
@@ -388,10 +383,7 @@ void main() {
       load.complete(null);
       await pumpEventQueue();
       expect(inserted, [1], reason: "the old seed's queued insert is dropped");
-      expect(events.map((e) => e.outcome), [
-        EngineLoadOutcome.loaded,
-        EngineLoadOutcome.superseded,
-      ]);
+      expect(loadFailures, isEmpty);
       await sub.cancel();
     });
 
@@ -557,7 +549,7 @@ void main() {
     );
   });
 
-  group('5B.0c: observation provenance (SC-27 invariant 6)', () {
+  group('observation provenance', () {
     late List<PlaybackObservation> seen;
     late StreamSubscription<PlaybackObservation> sub;
 
@@ -753,7 +745,7 @@ void main() {
     });
   });
 
-  group('5B.0c: audio focus at the single play() (SC-27 invariant 5)', () {
+  group('audio focus at the single play()', () {
     test('play waits for focus and is skipped when denied', () async {
       when(() => player.play()).thenAnswer((_) async {});
       var granted = false;
@@ -781,11 +773,11 @@ void main() {
     });
   });
 
-  group('5B.0c audit (a) regressions', () {
+  group('seeds, rebuilds and desired play', () {
     setUp(() => when(() => player.play()).thenAnswer((_) async {}));
 
     test(
-      'M1: work of an old seed stops at its next step after a new seed',
+      'work of an old seed stops at its next step after a new seed',
       () async {
         await controller!.setSeed([
           _entry(itemId: 1, playPosition: 0),
@@ -826,50 +818,41 @@ void main() {
       },
     );
 
-    test(
-      'M2: a refresh puts its rebuilt sources into the issued model',
-      () async {
-        await controller!.setSeed([
-          _entry(itemId: 1, playPosition: 0),
-          _entry(itemId: 2, playPosition: 1),
-        ], currentItemId: 1);
-        await pumpEventQueue();
-        final calls = <String>[];
-        when(() => player.removeAudioSourceAt(any())).thenAnswer((i) async {
-          calls.add('remove@${i.positionalArguments[0]}');
-        });
-        when(() => player.insertAudioSource(any(), any())).thenAnswer((
-          i,
-        ) async {
-          calls.add('insert@${i.positionalArguments[0]}');
-        });
-        final downloaded = [
-          _entry(itemId: 1, playPosition: 0, filePath: '/a'),
-          _entry(itemId: 2, playPosition: 1),
-        ];
-        await controller!.refreshLoadedSourcesForAvailabilityChanges(
-          downloaded,
-        );
-        await pumpEventQueue();
-        expect(calls, ['remove@0', 'insert@0']);
-        calls.clear();
-        await controller!.refreshLoadedSourcesForAvailabilityChanges(
-          downloaded,
-        );
-        await pumpEventQueue();
-        expect(calls, isEmpty, reason: 'nothing changed the second time');
-        clearInteractions(player);
-        await controller!.rebuildCurrentSource('low', Duration.zero);
-        await pumpEventQueue();
-        expect(calls, [
-          'remove@0',
-          'insert@0',
-        ], reason: 'the current source is found and rebuilt');
-      },
-    );
+    test('a refresh puts its rebuilt sources into the issued model', () async {
+      await controller!.setSeed([
+        _entry(itemId: 1, playPosition: 0),
+        _entry(itemId: 2, playPosition: 1),
+      ], currentItemId: 1);
+      await pumpEventQueue();
+      final calls = <String>[];
+      when(() => player.removeAudioSourceAt(any())).thenAnswer((i) async {
+        calls.add('remove@${i.positionalArguments[0]}');
+      });
+      when(() => player.insertAudioSource(any(), any())).thenAnswer((i) async {
+        calls.add('insert@${i.positionalArguments[0]}');
+      });
+      final downloaded = [
+        _entry(itemId: 1, playPosition: 0, filePath: '/a'),
+        _entry(itemId: 2, playPosition: 1),
+      ];
+      await controller!.refreshLoadedSourcesForAvailabilityChanges(downloaded);
+      await pumpEventQueue();
+      expect(calls, ['remove@0', 'insert@0']);
+      calls.clear();
+      await controller!.refreshLoadedSourcesForAvailabilityChanges(downloaded);
+      await pumpEventQueue();
+      expect(calls, isEmpty, reason: 'nothing changed the second time');
+      clearInteractions(player);
+      await controller!.rebuildCurrentSource('low', Duration.zero);
+      await pumpEventQueue();
+      expect(calls, [
+        'remove@0',
+        'insert@0',
+      ], reason: 'the current source is found and rebuilt');
+    });
 
     test(
-      'M3: desired play is reported while an autoPlay load is pending',
+      'desired play is reported while an autoPlay load is pending',
       () async {
         final states = StreamController<ja.PlayerState>.broadcast();
         addTearDown(states.close);
@@ -909,118 +892,109 @@ void main() {
       },
     );
 
-    test(
-      'follow-up: a shuffle rebuild keeps the native order for later adds',
-      () async {
-        await controller!.setSeed([
+    test('a shuffle rebuild keeps the native order for later adds', () async {
+      await controller!.setSeed([
+        _entry(itemId: 1, playPosition: 0),
+        _entry(itemId: 2, playPosition: 1),
+        _entry(itemId: 3, playPosition: 2),
+      ], currentItemId: 2);
+      await pumpEventQueue();
+      await controller!.rebuildAroundCurrent(
+        currentItemId: 2,
+        entries: [
           _entry(itemId: 1, playPosition: 0),
-          _entry(itemId: 2, playPosition: 1),
-          _entry(itemId: 3, playPosition: 2),
-        ], currentItemId: 2);
-        await pumpEventQueue();
-        await controller!.rebuildAroundCurrent(
-          currentItemId: 2,
-          entries: [
-            _entry(itemId: 1, playPosition: 0),
-            _entry(itemId: 4, playPosition: 1),
-            _entry(itemId: 2, playPosition: 5),
-            _entry(itemId: 5, playPosition: 6),
-          ],
-        );
-        await pumpEventQueue();
-        final inserted = <int>[];
-        when(() => player.insertAudioSource(any(), any())).thenAnswer((
-          invocation,
-        ) async {
-          inserted.add(invocation.positionalArguments[0] as int);
-        });
-        await controller!.addEntries([_entry(itemId: 6, playPosition: 3)]);
-        await pumpEventQueue();
-        expect(controller!.loadedItemIds, [1, 4, 6, 2, 5]);
-        expect(inserted, [2], reason: 'before the current at its new position');
-      },
-    );
+          _entry(itemId: 4, playPosition: 1),
+          _entry(itemId: 2, playPosition: 5),
+          _entry(itemId: 5, playPosition: 6),
+        ],
+      );
+      await pumpEventQueue();
+      final inserted = <int>[];
+      when(() => player.insertAudioSource(any(), any())).thenAnswer((
+        invocation,
+      ) async {
+        inserted.add(invocation.positionalArguments[0] as int);
+      });
+      await controller!.addEntries([_entry(itemId: 6, playPosition: 3)]);
+      await pumpEventQueue();
+      expect(controller!.loadedItemIds, [1, 4, 6, 2, 5]);
+      expect(inserted, [2], reason: 'before the current at its new position');
+    });
 
-    test(
-      'round 3: metadata changed during a pending seed load survives it',
-      () async {
-        final load = Completer<Duration?>();
-        when(
-          () => player.setAudioSources(
-            any(),
-            initialIndex: any(named: 'initialIndex'),
-            initialPosition: any(named: 'initialPosition'),
-          ),
-        ).thenAnswer((invocation) {
-          currentIndex = invocation.namedArguments[#initialIndex] as int? ?? 0;
-          return load.future;
-        });
-        await controller!.setSeed([
+    test('metadata changed during a pending seed load survives it', () async {
+      final load = Completer<Duration?>();
+      when(
+        () => player.setAudioSources(
+          any(),
+          initialIndex: any(named: 'initialIndex'),
+          initialPosition: any(named: 'initialPosition'),
+        ),
+      ).thenAnswer((invocation) {
+        currentIndex = invocation.namedArguments[#initialIndex] as int? ?? 0;
+        return load.future;
+      });
+      await controller!.setSeed([
+        _entry(itemId: 1, playPosition: 0),
+        _entry(itemId: 2, playPosition: 1),
+        _entry(itemId: 3, playPosition: 2),
+      ], currentItemId: 2);
+      await controller!.rebuildAroundCurrent(
+        currentItemId: 2,
+        entries: [
           _entry(itemId: 1, playPosition: 0),
-          _entry(itemId: 2, playPosition: 1),
-          _entry(itemId: 3, playPosition: 2),
-        ], currentItemId: 2);
-        await controller!.rebuildAroundCurrent(
-          currentItemId: 2,
-          entries: [
-            _entry(itemId: 1, playPosition: 0),
-            _entry(itemId: 4, playPosition: 1),
-            _entry(itemId: 2, playPosition: 5),
-            _entry(itemId: 5, playPosition: 6),
-          ],
-        );
-        final inserted = <int>[];
-        when(() => player.insertAudioSource(any(), any())).thenAnswer((
-          invocation,
-        ) async {
-          inserted.add(invocation.positionalArguments[0] as int);
-        });
-        load.complete(null);
-        await pumpEventQueue();
-        inserted.clear();
-        await controller!.addEntries([_entry(itemId: 7, playPosition: 3)]);
-        await pumpEventQueue();
-        expect(controller!.loadedItemIds, [1, 4, 7, 2, 5]);
-        expect(inserted, [2]);
-      },
-    );
+          _entry(itemId: 4, playPosition: 1),
+          _entry(itemId: 2, playPosition: 5),
+          _entry(itemId: 5, playPosition: 6),
+        ],
+      );
+      final inserted = <int>[];
+      when(() => player.insertAudioSource(any(), any())).thenAnswer((
+        invocation,
+      ) async {
+        inserted.add(invocation.positionalArguments[0] as int);
+      });
+      load.complete(null);
+      await pumpEventQueue();
+      inserted.clear();
+      await controller!.addEntries([_entry(itemId: 7, playPosition: 3)]);
+      await pumpEventQueue();
+      expect(controller!.loadedItemIds, [1, 4, 7, 2, 5]);
+      expect(inserted, [2]);
+    });
 
-    test(
-      'round 3: a play dropped by a newer seed leaves no desired play',
-      () async {
-        final states = StreamController<ja.PlayerState>.broadcast();
-        addTearDown(states.close);
-        when(() => player.playerStateStream).thenAnswer((_) => states.stream);
-        final load = Completer<Duration?>();
-        when(
-          () => player.setAudioSources(
-            any(),
-            initialIndex: any(named: 'initialIndex'),
-            initialPosition: any(named: 'initialPosition'),
-          ),
-        ).thenAnswer((_) => load.future);
-        final engine = JustAudioEngine(player);
-        addTearDown(engine.dispose);
-        final seen = <EngineTransportState>[];
-        final sub = engine.transportStateStream.listen(seen.add);
-        await engine.setSeed(
-          [_entry(itemId: 1, playPosition: 0)],
-          currentItemId: 1,
-          autoPlay: true,
-        );
-        await engine.setSeed([
-          _entry(itemId: 2, playPosition: 0),
-        ], currentItemId: 2);
-        load.complete(null);
-        states.add(ja.PlayerState(false, ja.ProcessingState.ready));
-        await pumpEventQueue();
-        verifyNever(() => player.play());
-        expect(seen.last.playing, isFalse);
-        await sub.cancel();
-      },
-    );
+    test('a play dropped by a newer seed leaves no desired play', () async {
+      final states = StreamController<ja.PlayerState>.broadcast();
+      addTearDown(states.close);
+      when(() => player.playerStateStream).thenAnswer((_) => states.stream);
+      final load = Completer<Duration?>();
+      when(
+        () => player.setAudioSources(
+          any(),
+          initialIndex: any(named: 'initialIndex'),
+          initialPosition: any(named: 'initialPosition'),
+        ),
+      ).thenAnswer((_) => load.future);
+      final engine = JustAudioEngine(player);
+      addTearDown(engine.dispose);
+      final seen = <EngineTransportState>[];
+      final sub = engine.transportStateStream.listen(seen.add);
+      await engine.setSeed(
+        [_entry(itemId: 1, playPosition: 0)],
+        currentItemId: 1,
+        autoPlay: true,
+      );
+      await engine.setSeed([
+        _entry(itemId: 2, playPosition: 0),
+      ], currentItemId: 2);
+      load.complete(null);
+      states.add(ja.PlayerState(false, ja.ProcessingState.ready));
+      await pumpEventQueue();
+      verifyNever(() => player.play());
+      expect(seen.last.playing, isFalse);
+      await sub.cancel();
+    });
 
-    test('round 3: a stale focus refusal cannot cancel a newer play', () async {
+    test('a stale focus refusal cannot cancel a newer play', () async {
       final states = StreamController<ja.PlayerState>.broadcast();
       addTearDown(states.close);
       when(() => player.playerStateStream).thenAnswer((_) => states.stream);
@@ -1053,7 +1027,7 @@ void main() {
       await sub.cancel();
     });
 
-    test('audit (b): raw source failures carry the failing source', () async {
+    test('raw source failures carry the failing source', () async {
       when(() => player.play()).thenAnswer((_) async {});
       await controller!.setSeed(
         [
@@ -1073,8 +1047,6 @@ void main() {
       expect(failures.single.source?.sessionId, 4);
       expect(failures.single.uncertain, isFalse);
       expect(failures.single.errorCode, 404);
-      expect(failures.single.errorMessage, 'not found');
-      expect(failures.single.playlistRevision, controller!.playlistRevision);
       // While an edit is being applied the index may name the old playlist.
       final insert = Completer<void>();
       when(
@@ -1089,7 +1061,7 @@ void main() {
       await sub.cancel();
     });
 
-    test('branch audit: a failure during a transition is re-reported with '
+    test('a failure during a transition is re-reported with '
         'the settled identity when the plugin stopped on it', () async {
       when(() => player.play()).thenAnswer((_) async {});
       await controller!.setSeed(
@@ -1145,7 +1117,7 @@ void main() {
     // stuck loading the dead source) with `playing` still true, so neither a
     // seek, a play nor a plain new seed starts the next item. The next seed
     // resets the plugin first.
-    test('live gate: the first seed after a source error stops the plugin '
+    test('the first seed after a source error stops the plugin '
         'first; later seeds do not', () async {
       final calls = <String>[];
       when(() => player.stop()).thenAnswer((_) async => calls.add('stop'));
@@ -1181,41 +1153,38 @@ void main() {
       expect(calls, ['load'], reason: 'no error since: no reset');
     });
 
-    test(
-      'live gate: the reset keeps a desired play (the core plays on)',
-      () async {
-        when(() => player.stop()).thenAnswer((_) async {});
-        when(() => player.play()).thenAnswer((_) async {});
-        final seen = <EngineTransportState>[];
-        final sub = controller!.transportStateStream.listen(seen.add);
-        await controller!.setSeed(
-          [_entry(itemId: 1, playPosition: 0)],
-          currentItemId: 1,
-          autoPlay: true,
-        );
-        await pumpEventQueue();
-        when(() => player.playing).thenReturn(true); // the play was issued
-        errorController.add(ja.PlayerException(-1004, 'cannot connect', 0));
-        await pumpEventQueue();
-        // The recovery re-seeds without autoPlay and plays only if the
-        // desired transport is still playing.
-        await controller!.setSeed([
-          _entry(itemId: 2, playPosition: 1),
-        ], currentItemId: 2);
-        await pumpEventQueue();
-        expect(
-          seen.last.playing,
-          isTrue,
-          reason: 'the reset stop is not a dropped or reverted play',
-        );
-        await sub.cancel();
-      },
-    );
+    test('the reset keeps a desired play (the core plays on)', () async {
+      when(() => player.stop()).thenAnswer((_) async {});
+      when(() => player.play()).thenAnswer((_) async {});
+      final seen = <EngineTransportState>[];
+      final sub = controller!.transportStateStream.listen(seen.add);
+      await controller!.setSeed(
+        [_entry(itemId: 1, playPosition: 0)],
+        currentItemId: 1,
+        autoPlay: true,
+      );
+      await pumpEventQueue();
+      when(() => player.playing).thenReturn(true); // the play was issued
+      errorController.add(ja.PlayerException(-1004, 'cannot connect', 0));
+      await pumpEventQueue();
+      // The recovery re-seeds without autoPlay and plays only if the
+      // desired transport is still playing.
+      await controller!.setSeed([
+        _entry(itemId: 2, playPosition: 1),
+      ], currentItemId: 2);
+      await pumpEventQueue();
+      expect(
+        seen.last.playing,
+        isTrue,
+        reason: 'the reset stop is not a dropped or reverted play',
+      );
+      await sub.cancel();
+    });
 
     // A held failure belongs to the source the plugin was on; a seek
     // elsewhere, a stop or the seed's own load failure must not re-report it
     // against another item (that could mark a healthy download damaged).
-    group('review: a held failure is not blamed on another item', () {
+    group('a held failure is not blamed on another item', () {
       Future<List<EngineSourceFailure>> holdDuringInsert() async {
         when(() => player.play()).thenAnswer((_) async {});
         await controller!.setSeed(
@@ -1271,13 +1240,13 @@ void main() {
       });
 
       test(
-        "a seed whose load fails reports it once, as the load event",
+        "a seed whose load fails reports it once, as the load failure",
         () async {
           final failures = <EngineSourceFailure>[];
-          final loads = <EngineLoadEvent>[];
+          final loads = <EngineLoadFailure>[];
           final subs = [
             controller!.sourceFailures.listen(failures.add),
-            controller!.loadEvents.listen(loads.add),
+            controller!.loadFailures.listen(loads.add),
           ];
           when(
             () => player.setAudioSources(
@@ -1299,7 +1268,7 @@ void main() {
             _entry(itemId: 1, playPosition: 0),
           ], currentItemId: 1);
           await pumpEventQueue();
-          expect(loads.map((e) => e.outcome), [EngineLoadOutcome.failed]);
+          expect(loads, hasLength(1));
           expect(
             failures.where((f) => !f.uncertain),
             isEmpty,
@@ -1312,7 +1281,7 @@ void main() {
       );
     });
 
-    test('branch audit: a completion while the engine replaces sources is not '
+    test('a completion while the engine replaces sources is not '
         'the queue end; at settle a real one still is', () async {
       final states = StreamController<ja.PlayerState>.broadcast();
       addTearDown(states.close);
@@ -1366,7 +1335,7 @@ void main() {
     });
 
     test(
-      'round 4: reaching the end pauses the plugin and clears desired play',
+      'reaching the end pauses the plugin and clears desired play',
       () async {
         final states = StreamController<ja.PlayerState>.broadcast();
         addTearDown(states.close);
@@ -1395,7 +1364,7 @@ void main() {
       },
     );
 
-    test('follow-up: a refused play clears the desired transport', () async {
+    test('a refused play clears the desired transport', () async {
       final states = StreamController<ja.PlayerState>.broadcast();
       addTearDown(states.close);
       when(() => player.playerStateStream).thenAnswer((_) => states.stream);
@@ -1411,58 +1380,49 @@ void main() {
       await sub.cancel();
     });
 
-    test(
-      'follow-up: a play the plugin reverts clears the desired transport',
-      () async {
-        final states = StreamController<ja.PlayerState>.broadcast();
-        addTearDown(states.close);
-        when(() => player.playerStateStream).thenAnswer((_) => states.stream);
-        final engine = JustAudioEngine(player);
-        addTearDown(engine.dispose);
-        final seen = <EngineTransportState>[];
-        final sub = engine.transportStateStream.listen(seen.add);
-        await engine.play();
-        await pumpEventQueue();
-        verify(() => player.play()).called(1);
-        // Audio-session activation failed: the plugin reverted to paused.
-        when(() => player.playing).thenReturn(false);
-        states.add(ja.PlayerState(false, ja.ProcessingState.ready));
-        await pumpEventQueue();
-        expect(
-          seen.last,
-          const EngineTransportState(false, EngineProcessingState.ready),
-        );
-        await sub.cancel();
-      },
-    );
+    test('a play the plugin reverts clears the desired transport', () async {
+      final states = StreamController<ja.PlayerState>.broadcast();
+      addTearDown(states.close);
+      when(() => player.playerStateStream).thenAnswer((_) => states.stream);
+      final engine = JustAudioEngine(player);
+      addTearDown(engine.dispose);
+      final seen = <EngineTransportState>[];
+      final sub = engine.transportStateStream.listen(seen.add);
+      await engine.play();
+      await pumpEventQueue();
+      verify(() => player.play()).called(1);
+      // Audio-session activation failed: the plugin reverted to paused.
+      when(() => player.playing).thenReturn(false);
+      states.add(ja.PlayerState(false, ja.ProcessingState.ready));
+      await pumpEventQueue();
+      expect(
+        seen.last,
+        const EngineTransportState(false, EngineProcessingState.ready),
+      );
+      await sub.cancel();
+    });
 
-    test(
-      'follow-up: an offline rescue at settle names no unplayable item',
-      () async {
-        final offline = JustAudioEngine(player, isOfflineFn: () => true);
-        addTearDown(offline.dispose);
-        await offline.setSeed([
-          _entry(itemId: 1, playPosition: 0, filePath: '/a'),
-          _entry(itemId: 2, playPosition: 1),
-        ], currentItemId: 1);
-        await pumpEventQueue();
-        final seen = <PlaybackObservation>[];
-        final sub = offline.observations.listen(seen.add);
-        final insert = Completer<void>();
-        when(
-          () => player.insertAudioSource(any(), any()),
-        ).thenAnswer((_) => insert.future);
-        await offline.addEntries([_entry(itemId: 3, playPosition: 2)]);
-        currentIndex = 1;
-        insert.complete();
-        await pumpEventQueue();
-        expect(
-          seen.where((o) => !o.uncertain && o.source?.itemId == 2),
-          isEmpty,
-        );
-        await sub.cancel();
-      },
-    );
+    test('an offline rescue at settle names no unplayable item', () async {
+      final offline = JustAudioEngine(player, isOfflineFn: () => true);
+      addTearDown(offline.dispose);
+      await offline.setSeed([
+        _entry(itemId: 1, playPosition: 0, filePath: '/a'),
+        _entry(itemId: 2, playPosition: 1),
+      ], currentItemId: 1);
+      await pumpEventQueue();
+      final seen = <PlaybackObservation>[];
+      final sub = offline.observations.listen(seen.add);
+      final insert = Completer<void>();
+      when(
+        () => player.insertAudioSource(any(), any()),
+      ).thenAnswer((_) => insert.future);
+      await offline.addEntries([_entry(itemId: 3, playPosition: 2)]);
+      currentIndex = 1;
+      insert.complete();
+      await pumpEventQueue();
+      expect(seen.where((o) => !o.uncertain && o.source?.itemId == 2), isEmpty);
+      await sub.cancel();
+    });
 
     test('minor 1: offline, an advance during an edit onto a streaming-only '
         'entry is handed to the rescue', () async {
@@ -1538,14 +1498,14 @@ void main() {
           initialPosition: any(named: 'initialPosition'),
         ),
       ).thenAnswer((_) async => throw ja.PlayerInterruptedException('stop'));
-      final events = <EngineLoadEvent>[];
-      final sub = controller!.loadEvents.listen(events.add);
+      final loadFailures = <EngineLoadFailure>[];
+      final sub = controller!.loadFailures.listen(loadFailures.add);
       await controller!.setSeed([
         _entry(itemId: 1, playPosition: 0),
         _entry(itemId: 2, playPosition: 1),
       ], currentItemId: 1);
       await pumpEventQueue();
-      expect(events.single.outcome, EngineLoadOutcome.interrupted);
+      expect(loadFailures, isEmpty);
       await controller!.seekToItem(2);
       await pumpEventQueue();
       verify(() => player.seek(Duration.zero, index: 1)).called(1);
@@ -1553,7 +1513,7 @@ void main() {
     });
   });
 
-  group('5B.0c audit (c): exit proofs and fidelity', () {
+  group('what the engine reports of the plugin', () {
     test('buffering mapped through the engine, playing vs paused', () async {
       final states = StreamController<ja.PlayerState>.broadcast();
       addTearDown(states.close);
@@ -1645,7 +1605,7 @@ void main() {
         when(() => player.play()).thenAnswer((_) async {});
         final engine = JustAudioEngine(player);
         final events = <Object>[];
-        engine.loadEvents.listen(events.add);
+        engine.loadFailures.listen(events.add);
         engine.observations.listen(events.add);
         engine.sourceFailures.listen(events.add);
         await engine.setSeed(
@@ -1745,7 +1705,7 @@ void main() {
   // The player's stream URI is the ONE place a token appears in a URL: the
   // scope's media token as `?access_token=`, because just_audio can't send
   // headers on every platform.
-  group('Phase M: media token', () {
+  group('media token', () {
     Future<Uri> seededUri(JustAudioEngine engine, {String? quality}) async {
       if (quality != null) engine.setStreamQuality(quality);
       await engine.setSeed([
@@ -1820,13 +1780,13 @@ void main() {
   });
 
   // Player errors can quote the stream URL; the engine redacts the access_token
-  // value from what it logs and from the messages it reports onward.
-  group('Phase M: redacted player errors', () {
+  // value from what it logs, and reports no error text onward.
+  group('redacted player errors', () {
     const leaky =
         'Could not load http://scope:9/tracks/abc/stream'
         '?quality=256&access_token=media-token-A (404)';
 
-    test('a source failure is logged and reported without the token', () async {
+    test('a source failure is logged without the token', () async {
       final logs = <String>[];
       final engine = JustAudioEngine(
         player,
@@ -1840,9 +1800,6 @@ void main() {
         _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
       ], currentItemId: 1);
       await pumpEventQueue();
-      final failures = <EngineSourceFailure>[];
-      final sub = engine.sourceFailures.listen(failures.add);
-      addTearDown(sub.cancel);
       errorController.add(ja.PlayerException(404, leaky, 0));
       await pumpEventQueue();
 
@@ -1851,8 +1808,7 @@ void main() {
         expect(line, isNot(contains('media-token-A')));
       }
       expect(logs.join('\n'), contains('access_token='));
-      expect(failures.single.errorMessage, isNot(contains('media-token-A')));
-      expect(failures.single.errorMessage, contains('/tracks/abc/stream'));
+      expect(logs.join('\n'), contains('/tracks/abc/stream'));
     });
 
     test('the literal media token is redacted wherever it appears', () async {
@@ -1869,9 +1825,6 @@ void main() {
         _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
       ], currentItemId: 1);
       await pumpEventQueue();
-      final failures = <EngineSourceFailure>[];
-      final sub = engine.sourceFailures.listen(failures.add);
-      addTearDown(sub.cancel);
       errorController.add(
         ja.PlayerException(
           401,
@@ -1884,12 +1837,12 @@ void main() {
       for (final line in logs) {
         expect(line, isNot(contains('media-token-A')));
       }
-      expect(failures.single.errorMessage, isNot(contains('media-token-A')));
     });
 
     // Two more sites: a load error that is not a PlayerException and a held
     // failure re-reported at settle.
-    test('a non-player load error is reported without the token', () async {
+    test('a non-player load error is logged without the token', () async {
+      final logs = <String>[];
       when(
         () => player.setAudioSources(
           any(),
@@ -1901,57 +1854,59 @@ void main() {
         player,
         streamBaseUrl: 'http://scope:9',
         streamMediaToken: 'media-token-A',
-        log: (_) {},
+        log: logs.add,
       );
       addTearDown(engine.dispose);
-      final events = <EngineLoadEvent>[];
-      final sub = engine.loadEvents.listen(events.add);
+      final loadFailures = <EngineLoadFailure>[];
+      final sub = engine.loadFailures.listen(loadFailures.add);
       addTearDown(sub.cancel);
       await engine.setSeed([
         _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
       ], currentItemId: 1);
       await pumpEventQueue();
 
-      expect(events.single.outcome, EngineLoadOutcome.failed);
-      expect(events.single.errorMessage, isNot(contains('media-token-A')));
-      expect(events.single.errorMessage, contains('/tracks/abc/stream'));
+      expect(loadFailures, hasLength(1));
+      expect(logs.single, isNot(contains('media-token-A')));
+      expect(logs.single, contains('/tracks/abc/stream'));
     });
 
-    test('a held failure re-reported at settle carries no token', () async {
-      when(() => player.play()).thenAnswer((_) async {});
-      final engine = JustAudioEngine(
-        player,
-        streamBaseUrl: 'http://scope:9',
-        streamMediaToken: 'media-token-A',
-        log: (_) {},
-      );
-      addTearDown(engine.dispose);
-      await engine.setSeed([
-        _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
-        _entry(itemId: 2, playPosition: 1, uuidId: 'def'),
-      ], currentItemId: 1);
-      await pumpEventQueue();
-      final failures = <EngineSourceFailure>[];
-      final sub = engine.sourceFailures.listen(failures.add);
-      addTearDown(sub.cancel);
-      final insert = Completer<void>();
-      when(
-        () => player.insertAudioSource(any(), any()),
-      ).thenAnswer((_) => insert.future);
-      await engine.addEntries([_entry(itemId: 3, playPosition: 2)]);
-      errorController.add(ja.PlayerException(404, leaky, 0));
-      await pumpEventQueue();
-      when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
-      insert.complete();
-      await pumpEventQueue();
+    test(
+      'a held failure re-reported at settle is logged without the token',
+      () async {
+        final logs = <String>[];
+        when(() => player.play()).thenAnswer((_) async {});
+        final engine = JustAudioEngine(
+          player,
+          streamBaseUrl: 'http://scope:9',
+          streamMediaToken: 'media-token-A',
+          log: logs.add,
+        );
+        addTearDown(engine.dispose);
+        await engine.setSeed([
+          _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
+          _entry(itemId: 2, playPosition: 1, uuidId: 'def'),
+        ], currentItemId: 1);
+        await pumpEventQueue();
+        final failures = <EngineSourceFailure>[];
+        final sub = engine.sourceFailures.listen(failures.add);
+        addTearDown(sub.cancel);
+        final insert = Completer<void>();
+        when(
+          () => player.insertAudioSource(any(), any()),
+        ).thenAnswer((_) => insert.future);
+        await engine.addEntries([_entry(itemId: 3, playPosition: 2)]);
+        errorController.add(ja.PlayerException(404, leaky, 0));
+        await pumpEventQueue();
+        when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
+        insert.complete();
+        await pumpEventQueue();
 
-      expect(failures, hasLength(2), reason: 'held, then re-reported');
-      for (final failure in failures) {
-        expect(failure.errorMessage, isNot(contains('media-token-A')));
-      }
-    });
+        expect(failures, hasLength(2), reason: 'held, then re-reported');
+        expect(logs.single, isNot(contains('media-token-A')));
+      },
+    );
 
-    test('a failed load is logged and reported without the token', () async {
+    test('a failed load is logged without the token', () async {
       final logs = <String>[];
       when(
         () => player.setAudioSources(
@@ -1967,16 +1922,15 @@ void main() {
         log: logs.add,
       );
       addTearDown(engine.dispose);
-      final events = <EngineLoadEvent>[];
-      final sub = engine.loadEvents.listen(events.add);
+      final loadFailures = <EngineLoadFailure>[];
+      final sub = engine.loadFailures.listen(loadFailures.add);
       addTearDown(sub.cancel);
       await engine.setSeed([
         _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
       ], currentItemId: 1);
       await pumpEventQueue();
 
-      expect(events.single.outcome, EngineLoadOutcome.failed);
-      expect(events.single.errorMessage, isNot(contains('media-token-A')));
+      expect(loadFailures, hasLength(1));
       expect(logs, isNotEmpty);
       for (final line in logs) {
         expect(line, isNot(contains('media-token-A')));
@@ -1986,7 +1940,7 @@ void main() {
 
   // A native command that fails is a typed value on the engine's stream,
   // never only a log line.
-  group('7P.1 typed command failure', () {
+  group('typed command failure', () {
     late List<EngineCommandFailure> failures;
     late StreamSubscription<EngineCommandFailure> failureSub;
 
@@ -2046,8 +2000,6 @@ void main() {
         ),
       );
       expect(failure.seedRevision, seedRevision);
-      expect(failure.playlistRevision, controller!.playlistRevision);
-      expect(failure.runtimeId, controller!.runtimeId);
       expect(failure.errorCode, 7);
       expect(failure.cause, PlaybackTransitionCause.queueEdit);
       for (final text in ['$failure', '${failure.target}']) {
@@ -2116,7 +2068,7 @@ void main() {
   // After a native command failed the engine no longer knows what the
   // plugin holds. Nothing is settled, committed or labelled naturalAdvance
   // until the core reseeds (rebuild from queue data).
-  group('7P.1 divergence', () {
+  group('divergence', () {
     late List<PlaybackObservation> seen;
     late List<int?> items;
     late List<EngineCommandFailure> failures;
@@ -2282,7 +2234,7 @@ void main() {
       );
     });
 
-    test('U19-FE-PB-ENGINE-B-01: a source failure after the failed edit, '
+    test('a source failure after the failed edit, '
         'while diverged, is uncertain and names no item; the rebuild\'s seed '
         'drops it', () async {
       await seeded(); // item 2 plays at index 1
@@ -2383,7 +2335,7 @@ void main() {
 
   // just_audio's seek() returns without seeking while the plugin is
   // loading (just_audio 0.10.5 `seek`, `case ProcessingState.loading`).
-  group('7P.1 dropped seek', () {
+  group('dropped seek', () {
     late List<PlaybackObservation> seen;
     late List<int?> items;
     late List<EngineCommandFailure> failures;
@@ -2522,7 +2474,7 @@ void main() {
   // it can be explained: the same item, the next one, or the wrap to the
   // first under a native loop-all the engine asked for. A late report of the
   // old playlist is never committed.
-  group('7P.1 unexplained index', () {
+  group('unexplained index', () {
     late List<PlaybackObservation> seen;
     late List<int?> items;
     late List<EngineCommandFailure> failures;
@@ -2672,7 +2624,7 @@ void main() {
   // when the command that moved it was issued, never by the playlist now:
   // the stale index is not a natural advance and not a failure; the plugin's
   // fresh report confirms the item.
-  group('7-R1-05 stale index after an edit', () {
+  group('stale index after an edit', () {
     late List<PlaybackObservation> seen;
     late List<int?> items;
     late List<EngineCommandFailure> failures;
@@ -2737,7 +2689,7 @@ void main() {
     // A replacement queue seeded while reports of the old queue's steps are
     // still outstanding starts from a fresh trail: its settle and its first
     // reports are explained by the new queue only.
-    test('7-R2-12 a new seed drops the old queue\'s outstanding steps: the '
+    test('a new seed drops the old queue\'s outstanding steps: the '
         'new queue settles certain and advances normally', () async {
       await seeded(); // b plays at index 1
       await controller!.removeItem(1); // a removed: steps [1 (b), 0 (b)]
@@ -2961,7 +2913,7 @@ void main() {
     // explained by the step it belongs to; only the report of the last step
     // confirms the item, and the settle never confirms early because the
     // stale value happens to equal the current one.
-    group('review r1: reports belong to the steps, in order', () {
+    group('reports belong to the steps, in order', () {
       Future<void> reportAll(List<int> indices) async {
         for (final i in indices) {
           report(i);
@@ -2987,27 +2939,20 @@ void main() {
         _entry(itemId: 4, playPosition: 3, uuidId: 'd'),
       ];
 
-      test(
-        'P1: a rebuild whose every step is reported late, in order',
-        () async {
-          await seeded(current: 3); // c at 2
-          await controller!.rebuildAroundCurrent(
-            currentItemId: 3,
-            entries: shuffled,
-          );
-          await pumpEventQueue();
-          await reportAll([1, 0, 1]); // remove a, remove b, insert a
-          expectNothingMoved();
-          expect(
-            seen.last.uncertain,
-            isFalse,
-            reason: 'the last step confirms',
-          );
-          expect(seen.last.source?.itemId, 3);
-        },
-      );
+      test('a rebuild whose every step is reported late, in order', () async {
+        await seeded(current: 3); // c at 2
+        await controller!.rebuildAroundCurrent(
+          currentItemId: 3,
+          entries: shuffled,
+        );
+        await pumpEventQueue();
+        await reportAll([1, 0, 1]); // remove a, remove b, insert a
+        expectNothingMoved();
+        expect(seen.last.uncertain, isFalse, reason: 'the last step confirms');
+        expect(seen.last.source?.itemId, 3);
+      });
 
-      test('P2: a rebuild that leaves the item at its starting index, every '
+      test('a rebuild that leaves the item at its starting index, every '
           'step reported late', () async {
         await seeded(current: 3); // c at 2
         await controller!.rebuildAroundCurrent(
@@ -3055,7 +3000,7 @@ void main() {
       });
 
       test(
-        'P3: a remove and an insert before the item, both reported late',
+        'a remove and an insert before the item, both reported late',
         () async {
           await seeded(current: 3); // c at 2
           await controller!.removeItem(1); // c 2 -> 1
@@ -3070,7 +3015,7 @@ void main() {
       );
 
       test(
-        'P5: a remove before the item, then a skip, both reported late',
+        'a remove before the item, then a skip, both reported late',
         () async {
           when(
             () => player.seek(any(), index: any(named: 'index')),
@@ -3092,7 +3037,7 @@ void main() {
         },
       );
 
-      test('P8: a quality rebuild of the playing source (removed, re-inserted, '
+      test('a quality rebuild of the playing source (removed, re-inserted, '
           'seeked), reported late: nothing committed, no failure', () async {
         when(
           () => player.seek(any(), index: any(named: 'index')),
@@ -3111,7 +3056,7 @@ void main() {
         expect(seen.last.source?.itemId, 2);
       });
 
-      test('P8: a download landing for the playing track (its source '
+      test('a download landing for the playing track (its source '
           'refreshed), reported late: nothing committed, no failure', () async {
         when(
           () => player.seek(any(), index: any(named: 'index')),
@@ -3125,7 +3070,7 @@ void main() {
         expectNothingMoved(current: 2);
       });
 
-      test('P4: offline, an unavailable advance then the core\'s onward seek '
+      test('offline, an unavailable advance then the core\'s onward seek '
           'reported late: no failure', () async {
         when(
           () => player.seek(any(), index: any(named: 'index')),
@@ -3163,7 +3108,7 @@ void main() {
       });
 
       test(
-        'P7: a stop while reports are outstanding is a certain boundary',
+        'a stop while reports are outstanding is a certain boundary',
         () async {
           await seeded(); // b at 1
           await controller!.removeItem(1);
@@ -3183,7 +3128,7 @@ void main() {
     // The playing source is the last one; each recorded step carries the
     // item the plugin is on, so a report naming the committed item is a
     // certain observation even while later steps' reports are outstanding.
-    group('review r2: the playing source last, and certainty by item', () {
+    group('the playing source last, and certainty by item', () {
       setUp(() {
         when(
           () => player.seek(any(), index: any(named: 'index')),
@@ -3197,7 +3142,7 @@ void main() {
         }
       }
 
-      test('Q1: a quality rebuild of the last source, reported late (the '
+      test('a quality rebuild of the last source, reported late (the '
           'plugin falls back to the item before it, then the seek)', () async {
         await seeded(current: 4); // d at 3, last
         await controller!.rebuildCurrentSource(
@@ -3217,7 +3162,7 @@ void main() {
         expect(seen.last.source?.itemId, 4);
       });
 
-      test('Q2: a quality rebuild of the last source with only the final '
+      test('a quality rebuild of the last source with only the final '
           'report: certain on the playing item', () async {
         await seeded(current: 4);
         await controller!.rebuildCurrentSource(
@@ -3232,7 +3177,7 @@ void main() {
         expect(seen.last.source?.itemId, 4);
       });
 
-      test('Q5: a quality rebuild of the last source in the Darwin order '
+      test('a quality rebuild of the last source in the Darwin order '
           '(each report before its call returns)', () async {
         await seeded(current: 4);
         when(() => player.removeAudioSourceAt(any())).thenAnswer((inv) async {
@@ -3279,7 +3224,7 @@ void main() {
         },
       );
 
-      test('R3-1: a quality rebuild of every source while the first item '
+      test('a quality rebuild of every source while the first item '
           'plays, reported once: confirmed, ticks certain again', () async {
         await seeded(current: 1); // a at 0
         await controller!.rebuildAllSources('320', const Duration(seconds: 30));
@@ -3299,22 +3244,24 @@ void main() {
         expect(seen.last.source?.itemId, 1);
       });
 
-      test('the playing source replaced with only the final report (a '
-          'platform that coalesces): nothing committed, no failure; the '
-          'report is ambiguous (c sat at that index too), so uncertain '
-          '(DEV-7fixpb-05)', () async {
-        await seeded(); // b at 1
-        await controller!.rebuildCurrentSource(
-          '320',
-          const Duration(seconds: 30),
-        );
-        await pumpEventQueue();
-        await reportAll([1]);
-        expect(failures, isEmpty);
-        expect(items, isEmpty);
-        expect(controller!.currentItemId, 2);
-        expect(seen.last.uncertain, isTrue);
-      });
+      test(
+        'the playing source replaced with only the final report (a '
+        'platform that coalesces): nothing committed, no failure; the '
+        'report is ambiguous (c sat at that index too), so uncertain',
+        () async {
+          await seeded(); // b at 1
+          await controller!.rebuildCurrentSource(
+            '320',
+            const Duration(seconds: 30),
+          );
+          await pumpEventQueue();
+          await reportAll([1]);
+          expect(failures, isEmpty);
+          expect(items, isEmpty);
+          expect(controller!.currentItemId, 2);
+          expect(seen.last.uncertain, isTrue);
+        },
+      );
     });
 
     group('after an item seek', () {
@@ -3379,7 +3326,7 @@ void main() {
       });
     });
 
-    group('U19-FE-PB-ENGINE-B-01: a source failure is not pinned on a '
+    group('a source failure is not pinned on a '
         'guessed item while index reports are outstanding', () {
       late List<EngineSourceFailure> sourceFailures;
       late StreamController<ja.PlayerState> pluginStates;
@@ -3398,7 +3345,7 @@ void main() {
 
       tearDown(() => pluginStates.close());
 
-      test('review r1 #2: the index report never comes; the plugin stops on '
+      test('the index report never comes; the plugin stops on '
           'the failure: it is the playing item\'s', () async {
         await seeded(); // b plays at index 1
         currentIndex = 1;
@@ -3420,7 +3367,7 @@ void main() {
         expect(sourceFailures.last.source?.itemId, 2);
       });
 
-      test('review r1 #2: the plugin had already stopped when the failure '
+      test('the plugin had already stopped when the failure '
           'came: it is the playing item\'s at once', () async {
         await seeded();
         currentIndex = 1;
@@ -3497,7 +3444,7 @@ void main() {
 
   // Commands the engine sends the plugin directly are typed too. Only a
   // failed pause leaves the output untrusted (it may still be audible).
-  group('7P.1 direct command failures', () {
+  group('direct command failures', () {
     late List<EngineCommandFailure> failures;
     late List<EngineTransportState> transport;
     final subs = <StreamSubscription<Object?>>[];
@@ -3609,7 +3556,7 @@ void main() {
 
   // The core acknowledges window coverage only once the engine reports the
   // native work applied.
-  group('7P.1 whenApplied', () {
+  group('whenApplied', () {
     setUp(() => when(() => player.play()).thenAnswer((_) async {}));
 
     Future<void> seeded() async {
@@ -3671,7 +3618,7 @@ void main() {
 
   // The seeks that follow a source replacement go through the same
   // dropped-seek check.
-  group('7P.1 review r1 engine', () {
+  group('failed rebuilds and pauses', () {
     late List<EngineCommandFailure> failures;
     late StreamSubscription<EngineCommandFailure> sub;
 
@@ -3684,7 +3631,7 @@ void main() {
     tearDown(() => sub.cancel());
 
     for (final all in [false, true]) {
-      test('R1-03: a ${all ? 'full' : 'current-source'} quality rebuild whose '
+      test('a ${all ? 'full' : 'current-source'} quality rebuild whose '
           'seek is dropped while loading is a typed failure', () async {
         await controller!.setSeed(
           [
@@ -3717,7 +3664,7 @@ void main() {
       });
     }
 
-    test('R2-01: after a failed pause the next seed resets the plugin first, '
+    test('after a failed pause the next seed resets the plugin first, '
         'with no stop observation', () async {
       final calls = <String>[];
       when(() => player.stop()).thenAnswer((_) async => calls.add('stop'));
@@ -3768,7 +3715,7 @@ void main() {
     });
 
     test(
-      'R2-01: the reset after a failed pause survives a later ready report',
+      'the reset after a failed pause survives a later ready report',
       () async {
         final states = StreamController<ja.PlayerState>.broadcast();
         addTearDown(states.close);
@@ -3804,7 +3751,7 @@ void main() {
 
   // The resolver decides, the engine applies the target's source kind and
   // never second-guesses it from the recorded download.
-  group('7P.2 the engine applies the target source kind', () {
+  group('the engine applies the target source kind', () {
     setUp(() => when(() => player.play()).thenAnswer((_) async {}));
 
     List<Uri> seededUris() {
@@ -3905,7 +3852,7 @@ void main() {
     });
 
     // A failed load is classified by the source the engine built, so the
-    // load event names it.
+    // load failure names it.
     for (final (kind, path) in [
       (PlaybackSourceKind.remote, null),
       (null, '/dl/u1'),
@@ -3919,8 +3866,8 @@ void main() {
             initialPosition: any(named: 'initialPosition'),
           ),
         ).thenThrow(ja.PlayerException(0, 'cannot load', 0));
-        final events = <EngineLoadEvent>[];
-        final sub = controller!.loadEvents.listen(events.add);
+        final loadFailures = <EngineLoadFailure>[];
+        final sub = controller!.loadFailures.listen(loadFailures.add);
         await controller!.setSeed(
           [
             _entry(
@@ -3936,13 +3883,11 @@ void main() {
           currentSourceKind: kind,
         );
         await pumpEventQueue();
-        final failed = events
-            .where((e) => e.outcome == EngineLoadOutcome.failed)
-            .single;
-        expect(failed.source?.itemId, 1);
-        expect(failed.source?.trackUuid, 'u1');
-        expect(failed.source?.sessionId, 3);
-        expect(failed.source?.localPath, path);
+        final failed = loadFailures.single;
+        expect(failed.source.itemId, 1);
+        expect(failed.source.trackUuid, 'u1');
+        expect(failed.source.sessionId, 3);
+        expect(failed.source.localPath, path);
         await sub.cancel();
       });
     }
@@ -3960,7 +3905,7 @@ void main() {
   // A rebuild re-decides nothing behind the resolver's back. A source
   // keeps the kind the engine applied unless the rule's own verdict for its
   // entry changed since it was built (a new download, a deletion, a suspect).
-  group('7P.2 engine rebuilds keep the applied kind', () {
+  group('engine rebuilds keep the applied kind', () {
     late List<String> calls;
     late List<(int, Uri)> inserted;
 

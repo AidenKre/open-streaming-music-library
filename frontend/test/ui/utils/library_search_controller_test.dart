@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
+
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
 
@@ -44,7 +46,7 @@ LibrarySearchResults _tracks(List<TrackUI> tracks, {bool more = false}) => (
 class _SearchCall {
   _SearchCall(this.query, this.types, this.limitPerType, this.downloadedOnly);
   final String query;
-  final Set<SearchType> types;
+  final Set<ItemKind> types;
   final int limitPerType;
   final bool downloadedOnly;
   final _done = Completer<LibrarySearchResults>();
@@ -73,10 +75,10 @@ class _ScriptedRepo extends BrowseRepository {
   @override
   Future<LibrarySearchResults> search(
     String query, {
-    Set<SearchType> types = const {
-      SearchType.artists,
-      SearchType.albums,
-      SearchType.tracks,
+    Set<ItemKind> types = const {
+      ItemKind.artist,
+      ItemKind.album,
+      ItemKind.track,
     },
     int limitPerType = 5,
     bool downloadedOnly = false,
@@ -107,7 +109,7 @@ void main() {
 
   LibrarySearchController make(
     BrowseRepository repo, {
-    Set<SearchType> types = const {SearchType.tracks},
+    Set<ItemKind> types = const {ItemKind.track},
     int limitPerType = 100,
   }) {
     final c = LibrarySearchController(
@@ -138,11 +140,6 @@ void main() {
     c.onQueryChanged(query);
     await tester.pump(_debounce);
   }
-
-  testWidgets('default debounce is 300ms', (tester) async {
-    final c = make(_ScriptedRepo(db));
-    expect(c.debounce, _debounce);
-  });
 
   testWidgets('starts inactive with empty results', (tester) async {
     final c = make(_ScriptedRepo(db));
@@ -293,7 +290,7 @@ void main() {
     });
   });
 
-  group('Retry and error retention (4A.3)', () {
+  group('Retry and error retention', () {
     testWidgets('a failure keeps the previous results with the error', (
       tester,
     ) async {
@@ -843,7 +840,7 @@ void main() {
       repo.searches.single.complete([_track('a'), _track('b')]);
       await tester.pump();
       expect(c.isCapped, isFalse);
-      expect(c.cappedFor(SearchType.tracks), isFalse);
+      expect(c.cappedFor(ItemKind.track), isFalse);
     });
 
     testWidgets('false below the cap', (tester) async {
@@ -857,9 +854,9 @@ void main() {
 
     testWidgets('ignores types that were not requested', (tester) async {
       final repo = _ScriptedRepo(db);
-      final c = make(repo, types: {SearchType.artists}, limitPerType: 1);
+      final c = make(repo, types: {ItemKind.artist}, limitPerType: 1);
       await commit(tester, c, 'Blue');
-      expect(repo.searches.single.types, {SearchType.artists});
+      expect(repo.searches.single.types, {ItemKind.artist});
       // More songs than shown, but only artists were asked for.
       repo.searches.single.complete([_track('a')], more: true);
       await tester.pump();
@@ -874,7 +871,7 @@ void main() {
       final repo = _ScriptedRepo(db);
       final c = make(
         repo,
-        types: {SearchType.artists, SearchType.tracks},
+        types: {ItemKind.artist, ItemKind.track},
         limitPerType: 2,
       );
       await commit(tester, c, 'Blue');
@@ -887,9 +884,9 @@ void main() {
         moreTracks: false,
       ));
       await tester.pump();
-      expect(c.cappedFor(SearchType.artists), isTrue);
-      expect(c.cappedFor(SearchType.tracks), isFalse, reason: 'no more');
-      expect(c.cappedFor(SearchType.albums), isFalse, reason: 'not requested');
+      expect(c.cappedFor(ItemKind.artist), isTrue);
+      expect(c.cappedFor(ItemKind.track), isFalse, reason: 'no more');
+      expect(c.cappedFor(ItemKind.album), isFalse, reason: 'not requested');
     });
 
     testWidgets('multi-type: any one requested type with more', (tester) async {
@@ -914,7 +911,7 @@ void main() {
         (const <ArtistUI>[], const [a1, a2], [_track('a')], false, true, false),
       ]) {
         final repo = _ScriptedRepo(db);
-        final c = make(repo, types: SearchType.values.toSet(), limitPerType: 2);
+        final c = make(repo, types: ItemKind.values.toSet(), limitPerType: 2);
         await commit(tester, c, 'Blue');
         repo.searches.single.completeWith((
           artists: artists,
@@ -926,9 +923,9 @@ void main() {
         ));
         await tester.pump();
         expect(c.isCapped, moreA || moreAl || moreT);
-        expect(c.cappedFor(SearchType.artists), moreA);
-        expect(c.cappedFor(SearchType.albums), moreAl);
-        expect(c.cappedFor(SearchType.tracks), moreT);
+        expect(c.cappedFor(ItemKind.artist), moreA);
+        expect(c.cappedFor(ItemKind.album), moreAl);
+        expect(c.cappedFor(ItemKind.track), moreT);
       }
     });
 
@@ -939,14 +936,14 @@ void main() {
       await commit(tester, c, 'Blue');
       repo.searches.single.complete([_track('a'), _track('b')], more: true);
       await tester.pump();
-      expect(c.cappedFor(SearchType.tracks), isTrue);
+      expect(c.cappedFor(ItemKind.track), isTrue);
 
       await commit(tester, c, 'Blues');
       repo.searches.last.fail(StateError('db closed'));
       await tester.pump();
       expect(c.failed, isTrue);
       expect(uuids(c), ['a', 'b']);
-      expect(c.cappedFor(SearchType.tracks), isTrue);
+      expect(c.cappedFor(ItemKind.track), isTrue);
     });
 
     testWidgets('a download patch keeps the flag with the rows', (
@@ -962,7 +959,7 @@ void main() {
       repo.patches.single.complete([_track('a'), _track('b', filePath: '/b')]);
       await tester.pump();
       expect(c.results.tracks[1].isDownloaded, isTrue);
-      expect(c.cappedFor(SearchType.tracks), isTrue);
+      expect(c.cappedFor(ItemKind.track), isTrue);
     });
   });
 

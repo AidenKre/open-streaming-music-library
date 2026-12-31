@@ -2,8 +2,6 @@
 // authorization URL is never logged, kept in state or put into an error.
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/lastfm_api.dart';
@@ -11,6 +9,7 @@ import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/lastfm/lastfm_errors.dart';
+import 'package:riverpod/riverpod.dart';
 
 sealed class LastfmAccount {
   const LastfmAccount();

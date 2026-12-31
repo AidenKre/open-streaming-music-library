@@ -48,6 +48,9 @@ class ImportOutcome(Enum):
     CHANGED = "changed"
     # An archive whose end-of-archive marker is missing (still being copied).
     INCOMPLETE = "incomplete"
+    # A loose song that fails its check so soon after its last change that its copy
+    # may only be pausing.
+    STILL_ARRIVING = "still_arriving"
     STOPPED = "stopped"
     # Neither: an archive refused by the shared checks, or one kept earlier
     # because it could not be set aside. It stays where it is (not set aside,
@@ -57,6 +60,11 @@ class ImportOutcome(Enum):
     @property
     def belongs_to_file(self) -> bool:
         return self in _FILES_OWN
+
+    @property
+    def is_final(self) -> bool:
+        """Whether the song needs no further attempt: it is in, or its own bytes refuse it."""
+        return self is ImportOutcome.IMPORTED or self.belongs_to_file
 
 
 _FILES_OWN = frozenset(
@@ -95,6 +103,27 @@ def file_signature(path: Path) -> FileSignature | None:
     except OSError:
         return None
     return FileSignature(st.st_size, st.st_mtime_ns)
+
+
+def is_replaced(path: Path, before: FileSignature | None) -> bool:
+    """Whether another file than ``before`` describes is at ``path``. A file that
+    cannot be read counts as not replaced."""
+    now = file_signature(path)
+    return now is not None and now != before
+
+
+# A song that fails its check is judged broken only once it has not changed for this long.
+_STILL_ARRIVING_S = 60
+
+
+def outcome_of_refused_song(path: Path, now: float) -> ImportOutcome:
+    """The outcome of a loose song whose content was refused at ``now`` (wall seconds): one
+    that changed just now may be a copy that pauses. Its date may also lie a little ahead,
+    when the computer that writes it has another clock."""
+    signature = file_signature(path)
+    if signature is not None and abs(now - signature.mtime_ns / 1e9) < _STILL_ARRIVING_S:
+        return ImportOutcome.STILL_ARRIVING
+    return ImportOutcome.FAILS_CHECK
 
 
 def file_identity(path: str | Path, *, dir_fd: int | None = None) -> FileIdentity | None:

@@ -2,8 +2,8 @@
 write_tags, acknowledged_duplicates}`, where `acknowledged_duplicates` is
 `{library_tracks: [uuid…], staged_items: [item_uuid…]}`, canonicalized as
 sorted sets in the receipt request hash. Edits are validated against the shared
-editable fields by a staged model sharing `EDIT_FIELD_SPECS`/`TrackPatchRequest`
-field rules (no `base_revision`/`write_mode`). A missing edit means unchanged;
+editable fields by a staged model sharing the field rules of `EditableFields`
+(no `base_revision`/`write_mode`). A missing edit means unchanged;
 an explicit null clears. The item DTO has `tag_write_supported: bool` (from the
 probed codec through the same `is_wav` rule). The hashed model carries the
 path's item uuid; the metadata validation is pure."""
