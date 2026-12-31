@@ -127,11 +127,7 @@ from app.services.track_source import (
 from app.services.transcoder import resolve_default_quality
 from app.services.transfer_count import TransferCount
 from app.services.upload_receipt import ReceiptRuntime
-from app.services.user_delete import (
-    RECORDED_ROOT_KEYS,
-    DeletePaths,
-    resume_user_deletes,
-)
+from app.services.user_delete import start_user_deletes
 from app.services.waiting_work import WaitingWork
 from app.services.warm_up_room import WarmUpRoom
 from app.services.work_budget import base_budget, hard_maximum
@@ -487,10 +483,7 @@ def _open_database() -> Database:
     app.state.music_disk_there = prepare_music_folder(database, settings)
     app.state.server_instance_id = database.get_server_instance_id()
     app.state.admin_user_id = bootstrap_master_admin(database, settings, env_file=Path(ENV_FILE))
-    for key in RECORDED_ROOT_KEYS:
-        database.set_setting(key, str(Path(getattr(settings, key)).resolve()))
-    if app.state.music_disk_there:
-        resume_user_deletes(database, DeletePaths.from_settings(settings))
+    start_user_deletes(database, settings)
     # Build the dummy hash now so the first unknown-user login is not slower.
     prepare_dummy_hash(settings)
     if settings.osml_insecure_fast_password_hashing:
@@ -537,7 +530,7 @@ def _build_shared_services(database: Database, uploads_root: Path, staging_dir: 
         uploads_root=uploads_root,
         boot_id=app.state.boot_id,
     )
-    # Old masters kept after a failed durable point; every runtime journal finisher
+    # Old masters the running server has still to delete; every runtime journal finisher
     # (edit, conversion, regular pass) shares this one registry.
     app.state.pending_old_masters = PendingOldMasters()
     app.state.track_editor = TrackEditor(
@@ -730,7 +723,6 @@ def _start_conversions(database: Database, staging_dir: Path) -> None:
 
 def _prepare_user_import_folders(database: Database) -> list[dict]:
     """Answers the users whose import folder could not be made for want of room."""
-    settings.user_import_dir.mkdir(parents=True, exist_ok=True)
     folders_waiting_for_room = ensure_user_import_folders(
         settings.user_import_dir, database.list_user_folders()
     )

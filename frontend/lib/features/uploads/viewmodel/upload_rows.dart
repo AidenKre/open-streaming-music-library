@@ -23,6 +23,7 @@ final uploadRowProvider = Provider.autoDispose
       return UploadRowReady(
         id: row.itemUuid,
         name: row.displayName,
+        state: upload.state,
         statusText: row.statusText,
         detailText: row.detailText,
         sizeText: row.sizeText,

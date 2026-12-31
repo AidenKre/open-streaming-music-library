@@ -65,6 +65,7 @@ void main() {
   _buildTests();
   _refreshTests();
   _headerEndTests();
+  _firstLineStaysTests();
   _reachTests();
   _paddingTests();
   _focusTests();
@@ -499,6 +500,113 @@ void _headerEndTests() {
     expect(end.hitTestable(at: const Alignment(0, 0.8)), findsOneWidget);
     expect(end.hitTestable(at: const Alignment(0, -0.2)), findsNothing);
     expect(isSeen('tabs'), isTrue);
+  });
+}
+
+/// A page whose first line stays, and which draws a cover and a name itself.
+PageSpec _track({String title = 'Night Drive'}) => PageSpec(
+  exit: .close,
+  showsBell: false,
+  firstLineStays: true,
+  headerButtons: [part('more', width: 48)],
+  headerEnd: Column(
+    crossAxisAlignment: .stretch,
+    children: [part('large cover', height: 200), part('name', height: 100)],
+  ),
+  slimHead: PageSlimHead(
+    title: title,
+    secondLine: 'Mira Velde',
+    buttons: [part('slim more', width: 48)],
+  ),
+  body: [pageRows(400)],
+);
+
+void _firstLineStaysTests() {
+  testWidgets('a first line that stays keeps its place while the page scrolls '
+      'away under it, and the slim head takes that place once the end of the '
+      'header has come up to its own lower edge', (tester) async {
+    final stage = PageStage(tester);
+    await stage.show(_track(), frame: _withBell);
+    final close = tester.getRect(exitButton(.close));
+    final more = targetOf(tester, 'more');
+    expect(isSeen('bell'), isFalse);
+    // The header ends right below the first line and the 300 pixels of its end.
+    final firstRow = tester.getTopLeft(rowAt(0)).dy;
+    expect(firstRow, closeTo(more.bottom + 2 + 300, 0.5));
+
+    await stage.scrollTo(180);
+    expect(tester.getRect(exitButton(.close)), close);
+    expect(targetOf(tester, 'more'), more);
+    final cover = find.byKey(const ValueKey('large cover'));
+    expect(tester.getTopLeft(cover).dy, lessThan(0));
+    expect(cover.hitTestable(at: const Alignment(0, 0.9)), findsOneWidget);
+    // Behind the first line a press does not meet it.
+    expect(cover.hitTestable(at: const Alignment(0, 0.6)), findsNothing);
+
+    await stage.scrollTo(2000);
+    final slimHeight = tester.getRect(find.byType(PageSlimHeadBar)).bottom;
+    for (final (offset, isSlim) in [
+      (firstRow - slimHeight - 1, false),
+      (firstRow - slimHeight + 1, true),
+      (firstRow + 5000, true),
+      (firstRow - slimHeight - 1, false),
+    ]) {
+      await stage.scrollTo(offset);
+      expect(isSeen('slim more'), isSlim, reason: 'at $offset');
+      expect(isSeen('more'), !isSlim, reason: 'at $offset');
+      expect(tester.getRect(exitButton(.close)), close, reason: 'at $offset');
+    }
+    await stage.scrollTo(2000);
+    expect(stage.firstRowSeen.top, closeTo(slimHeight, 0.5));
+
+    // On a wide page nothing stays.
+    final wide = PageStage(tester, size: wideWindow);
+    await tester.pumpWidget(const SizedBox());
+    await wide.show(_track());
+    await wide.scrollTo(2000);
+    expect(wide.firstRowSeen.top, 0);
+    expect(exitButton(.close), findsNothing);
+  });
+
+  testWidgets('the slim head in place of a first line has its title in the '
+      'middle between the buttons, cut where it is too long', (tester) async {
+    for (final title in ['Tides', 'The Philharmonic Orchestra of the North']) {
+      final stage = PageStage(tester);
+      await tester.pumpWidget(const SizedBox());
+      await stage.show(_track(title: title));
+      await stage.scrollTo(2000);
+      final left = tester.getRect(exitButton(.close)).right;
+      final right = targetOf(tester, 'slim more').left;
+      for (final line in [title, 'Mira Velde']) {
+        final place = tester.getRect(find.text(line).hitTestable());
+        expect(place.center.dx, closeTo((left + right) / 2, 1), reason: line);
+        expect(place.left, greaterThanOrEqualTo(left), reason: line);
+        expect(place.right, lessThanOrEqualTo(right), reason: line);
+      }
+    }
+  });
+
+  testWidgets('only one of a first line that stays and the slim head is read '
+      'and gets the focus, and the focus does not scroll the page', (
+    tester,
+  ) async {
+    final stage = PageStage(tester);
+    await stage.show(_track());
+    for (final (offset, isSlim) in [
+      (0.0, false),
+      (100.0, false),
+      (2000.0, true),
+    ]) {
+      await stage.scrollTo(offset);
+      expect(
+        spokenLabels(tester).where((label) => label == 'Close'),
+        hasLength(1),
+        reason: 'at $offset',
+      );
+      final [close] = await _tabBackThrough(tester, presses: 1);
+      expect(_isInSlimHead(close), isSlim, reason: 'at $offset');
+      expect(stage.offset, offset);
+    }
   });
 }
 

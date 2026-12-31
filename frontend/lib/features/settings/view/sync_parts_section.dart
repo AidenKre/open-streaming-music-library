@@ -16,7 +16,7 @@ import 'package:frontend/ui/design/small_title.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// How each part of the sync stands, those that are open with their details
-/// right below, and two sentences on what stays on this device for a while.
+/// right below, and a sentence on what stays on this device for a while.
 class SyncPartsSection extends StatelessWidget {
   const SyncPartsSection(
     this.parts,
@@ -47,19 +47,12 @@ class SyncPartsSection extends StatelessWidget {
           left: SyncStorageMeasures.beforeText,
           top: measures.aboveSentences,
         ),
-        child: const Column(
-          crossAxisAlignment: .start,
-          spacing: 20,
-          children: [
-            _Sentence(
-              'Downloaded files that could not be deleted yet are retried '
-              'automatically; a local reset removes them.',
-            ),
-            _Sentence(
-              'Uploads from an earlier sign-in are never sent; Disconnect '
-              'clears them.',
-            ),
-          ],
+        child: const Align(
+          alignment: Alignment.topLeft,
+          child: _Sentence(
+            'Downloaded files that could not be deleted yet are retried '
+            'automatically; a local reset removes them.',
+          ),
         ),
       ),
     ],
