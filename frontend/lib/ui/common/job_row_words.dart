@@ -19,7 +19,11 @@ extension JobRowWords on JobRow {
       (part: null) => status ?? JobStatus.running,
       _ => status,
     };
-    return [title, ?spokenStatus?.word, ...details].join(', ');
+    return [
+      title,
+      if (speaksStatus) ?spokenStatus?.word,
+      ...details,
+    ].join(', ');
   }
 }
 

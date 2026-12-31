@@ -49,6 +49,36 @@ void _openTests() => group('an open deletion', () {
     expect(h.state.row('old').details, isNull);
   });
 
+  test(
+    'a track that was kept because its other copy does not stay says so',
+    () async {
+      final h = await DeletionsHarness.create();
+      h.api.serverJobs['old'] =
+          deletionJobJson('old', status: 'failed', createdAt: 100, [
+            deletionItemJson(
+              'a',
+              status: 'failed',
+              error: 'other_copy_gone',
+              title: 'Amber',
+            ),
+          ]);
+      await h.showsPage();
+
+      h.commands.openReceipt('old');
+      final state = await h.shows(
+        (state) => state.row('old').details?.status == const ReadyStatus(),
+      );
+
+      expect(outcomesOf(state.row('old')), [
+        (
+          'Amber',
+          'Not deleted: the other copy is gone or is being deleted, so this '
+              'one was kept',
+        ),
+      ]);
+    },
+  );
+
   test('an opened deletion of the first part lists its tracks, and stays open '
       'as a receipt', () async {
     final h = await DeletionsHarness.create();

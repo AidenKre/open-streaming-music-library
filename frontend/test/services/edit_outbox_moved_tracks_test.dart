@@ -1,12 +1,9 @@
 // The edit of a whole album or artist whose tracks were moved or deleted
 // before the server saved it: every track it was made for gets its values.
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
-import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
@@ -106,6 +103,7 @@ void _ownMoveTests(_App app, _Server server) {
         'has not come back in a sync', () async {
       final h = app();
       await h.editTrack('a', {'album_artist': 'Solo'});
+      server().http.changesStatus = 403;
       await h.outbox.flush();
       await h.editTrack('a', {'title': 'New'}, baseRevision: 2);
       await h.outbox.flush();
@@ -115,6 +113,7 @@ void _ownMoveTests(_App app, _Server server) {
         {'genre': 'Jazz'},
         revisions: {'a': 3},
       );
+      server().http.changesStatus = 200;
       await h.outbox.flush();
       expect(await h.entries(), isEmpty);
       expect(server().valuesOf('genre')['a'], 'Jazz');
@@ -347,41 +346,10 @@ void _unreadChangesTests(_App app, _Server server) {
   });
 }
 
-/// Counts how often the queue was told to send its batches.
-class _CountedOutbox extends EditOutbox {
-  _CountedOutbox(Ref ref)
-    : super(
-        db: ref.read(databaseProvider),
-        api: ref.read(tracksApiProvider),
-        mutex: ref.read(editSyncMutexProvider),
-        ref: ref,
-      );
-
-  int sends = 0;
-
-  @override
-  Future<void> sendBatches() {
-    sends++;
-    return super.sendBatches();
-  }
-}
-
 void _failedPullTest(_App app, _Server server) {
   test('a read of the changes that fails while the batches are sent does not '
       'start the sending again', () async {
-    final db = app().db;
-    final h = EditOutboxHarness(
-      db,
-      container: testContainer(
-        db: db,
-        api: server().http.client,
-        offline: false,
-        overrides: [
-          autoVerifiedGateOverride(),
-          editOutboxProvider.overrideWith(_CountedOutbox.new),
-        ],
-      ),
-    );
+    final h = EditOutboxHarness.counted(app().db, server());
     await h.editTrack('a', {'album': 'Other'});
     await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
     await h.editTrack('c', {'album': 'Other'});
@@ -390,7 +358,7 @@ void _failedPullTest(_App app, _Server server) {
     await h.outbox.flush();
     expect(await h.entries(), hasLength(2));
     expect(server().http.requestsMatching('GET /changes'), hasLength(1));
-    expect((h.outbox as _CountedOutbox).sends, 0);
+    expect((h.outbox as CountedOutbox).sends, 0);
   });
 }
 
