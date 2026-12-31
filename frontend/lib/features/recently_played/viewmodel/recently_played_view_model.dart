@@ -43,7 +43,7 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
 
   /// The last known answer to whether anything can play, and the filter it is
   /// for. It holds until that of new snapshots is known, so that Play does not
-  /// go off for a moment with each of them.
+  /// change for a moment with each of them.
   ({bool isDownloadedOnly, bool? canPlay})? _known;
 
   /// The list that Play was refused for, as a snapshot of it had expired.

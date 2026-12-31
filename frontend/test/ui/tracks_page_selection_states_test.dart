@@ -15,12 +15,12 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
-import '../helpers/server_binding.dart' show seedCompleteSync, seedTestBinding;
+import '../helpers/server_binding.dart'
+    show endLibrarySync, seedCompleteSync, seedTestBinding;
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'fake_track_selection_controls.dart';
@@ -76,10 +76,7 @@ Future<void> _endFirstSync(WidgetTester tester) async {
   final container = ProviderScope.containerOf(
     tester.element(find.byType(TracksPage)),
   );
-  await container
-      .read(lastSyncsProvider.notifier)
-      .start(SyncJob.library)
-      .endedWell();
+  await endLibrarySync(container);
   container.read(trackSyncProvider.notifier).state = const AsyncData(
     TrackSyncState(),
   );

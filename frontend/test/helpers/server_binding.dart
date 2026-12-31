@@ -10,8 +10,10 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
+import 'package:riverpod/riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The signed-in user of test sessions: `testCredentials.userId`. Seeded
@@ -67,11 +69,20 @@ Future<String> seedTestBinding(
   return binding.localBindingId;
 }
 
+/// A complete sync of the library ends well, and [container] keeps its time.
+Future<void> endLibrarySync(ProviderContainer container) => container
+    .read(lastSyncsProvider.notifier)
+    .start(SyncJob.library)
+    .endedWell();
+
 /// A device signed in to the bound server on which a complete library sync
 /// has ended. It replaces the preferences.
 Future<void> seedCompleteSync(AppDatabase db) async {
   await seedTestBinding(db, reconciled: true);
-  SharedPreferences.setMockInitialValues({'lastSync.library': 1});
+  SharedPreferences.setMockInitialValues({});
+  final container = ProviderContainer();
+  await endLibrarySync(container);
+  container.dispose();
 }
 
 /// A click on the album [albumId] of a session that [seedTestBinding] has

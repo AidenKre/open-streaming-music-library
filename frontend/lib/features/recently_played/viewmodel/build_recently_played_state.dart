@@ -30,12 +30,30 @@ RecentlyPlayedState buildRecentlyPlayedState(
         moreStatus: _moreStatusOf(place, pages),
       ),
   ],
-  canPlay: canPlay ?? false,
+  canPlay: _isPlayOn(place, reading, canPlay: canPlay),
   playOffReason: _playOffReasonOf(reading, canPlay: canPlay),
   isBusy: isBusy,
   syncLine: reading.syncLine,
   canRefresh: !reading.isOffline,
 );
+
+/// Off too where there is no button, and while a list that cannot be read
+/// leaves nothing to start.
+bool _isPlayOn(
+  RecentlyPlayedPlace place,
+  RecentlyPlayedReading reading, {
+  required bool? canPlay,
+}) {
+  if (place is RecentlyPlayedSectionPlace) return false;
+  final cannotStart =
+      reading.playable == null &&
+      reading.pages.values.any((pages) => pages.failed);
+  return !cannotStart &&
+      isPlayOnOfList(
+        onlyDownloadsPlay: reading.onlyDownloadsPlay,
+        canPlay: canPlay,
+      );
+}
 
 String? _playOffReasonOf(
   RecentlyPlayedReading reading, {

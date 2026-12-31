@@ -14,7 +14,6 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/playable_list_repository.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_providers.dart';
-import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -205,10 +204,7 @@ abstract class LibraryHarness {
   /// A complete sync of the library has ended well on this device.
   Future<void> recordCompleteSync() async {
     await seedTestBinding(db, reconciled: true);
-    await container
-        .read(lastSyncsProvider.notifier)
-        .start(SyncJob.library)
-        .endedWell();
+    await endLibrarySync(container);
   }
 
   /// The first complete sync of the library ends.

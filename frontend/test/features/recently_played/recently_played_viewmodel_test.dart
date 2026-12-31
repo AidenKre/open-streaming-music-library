@@ -216,7 +216,9 @@ void _emptyTests() {
       final state = await h.open(place);
       const none = EmptyStatus(message: 'No recently played items');
       expect({state.status, for (final l in state.lists) l.status}, {none});
-      expect((state.canPlay, state.playOffReason), (false, null));
+      if (place is RecentlyPlayedPagePlace) await h.knowsWhatPlays(place);
+      final answered = h.state(place);
+      expect((answered.canPlay, answered.playOffReason), (false, null));
 
       place is RecentlyPlayedPagePlace
           ? h.commands(place).pressDownloaded()
@@ -263,6 +265,7 @@ void _failureTests() {
       expect(state.list(MediaKind.albums).status, _loadFailed);
       expect(state.names(MediaKind.singles), _sections[MediaKind.singles]);
       expect(state.status, const ReadyStatus());
+      expect((state.canPlay, state.playOffReason), (false, null));
 
       h.snapshots
         ..isFailing = ((_) => false)
@@ -274,6 +277,7 @@ void _failureTests() {
         _sections[MediaKind.albums]!,
       );
       expect(whole.allNames, _sections);
+      await h.shows(overview, (state) => state.canPlay);
       expect({
         for (final key in h.snapshots.asked) (key as RecentsFilterKey).kind,
       }, everyElement(MediaKind.albums));

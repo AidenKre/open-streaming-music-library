@@ -228,7 +228,7 @@ void _keptPlayTests() {
   );
 
   test(
-    'with another filter Play is off until it is known what plays',
+    'online, with another filter Play stays on until it is known what plays',
     () async {
       final h = await RecentlyPlayedHarness.create(onDevice: const {});
       await h.open(overview);
@@ -239,7 +239,7 @@ void _keptPlayTests() {
       await h.showsRead(overview);
       await h.knowsWhatPlays(overview);
       final filtered = states.where((state) => state.isDownloadedOnly);
-      expect([for (final s in filtered) s.canPlay], everyElement(isFalse));
+      expect((filtered.first.canPlay, filtered.last.canPlay), (true, false));
 
       states.clear();
       h.commands(overview).pressDownloaded();
