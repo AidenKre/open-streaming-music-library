@@ -186,7 +186,7 @@ void main() {
     test('precedence: a file that exists is newer than the secure value and '
         'wins', () async {
       await store.save(_alice); // secure
-      secure.writeError = StateError('keychain busy');
+      secure.writeError = MissingPluginException();
       secure.deleteError = StateError('keychain busy');
       await store.save(_bob); // the secure write fails: lands in the file
       secure
@@ -206,7 +206,7 @@ void main() {
       'a fallback save also clears the older secure value when it can',
       () async {
         await store.save(_alice);
-        secure.writeError = StateError('keychain busy');
+        secure.writeError = MissingPluginException();
         await store.save(_bob);
         expect(secure.values, isEmpty);
       },
@@ -587,7 +587,7 @@ void main() {
     /// A sign-in that landed in the fallback file (secure write failed),
     /// with the secure store working again at log-out.
     Future<void> signInToFile() async {
-      secure.writeError = StateError('keychain write failed');
+      secure.writeError = MissingPluginException();
       await CredentialStore(secure: secure, directory: dir).save(_alice);
       secure.writeError = null;
       expect(Credentials.tryParse(fallback().readAsStringSync()), _alice);

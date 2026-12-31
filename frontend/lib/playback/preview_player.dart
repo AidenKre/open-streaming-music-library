@@ -252,6 +252,7 @@ class PreviewPlayer extends Notifier<PreviewState>
     final engine = _engine = _newEngine();
     _engineSub = engine.transportStates.listen((report) {
       if (_disposed) return;
+      final stopped = _engineReportsPlaying && !report.playing;
       _engineReportsPlaying = report.playing;
       // A stale completed report (an earlier track's end) is ignored unless
       // this preview is playing.
@@ -259,6 +260,13 @@ class PreviewPlayer extends Notifier<PreviewState>
           state.status == PreviewStatus.playing) {
         _wantPlaying = false;
         _set(state.source, PreviewStatus.completed, state.duration);
+      } else if (stopped &&
+          report.processingState != EngineProcessingState.completed &&
+          state.status == PreviewStatus.playing) {
+        // A play the system refused: our own pause and stop leave the
+        // playing status before their report arrives.
+        _wantPlaying = false;
+        _set(state.source, PreviewStatus.paused, state.duration);
       }
     });
     return engine;
