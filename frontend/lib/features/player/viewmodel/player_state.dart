@@ -1,4 +1,5 @@
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/models/ui/queue_origin.dart';
@@ -152,10 +153,10 @@ enum NothingPlayingHint {
     short: 'Downloaded music plays offline',
   ),
 
-  /// The first complete sync is not done.
-  libraryLoading(
-    'Choose music once the library has loaded',
-    short: 'Choose music once it loads',
+  /// No complete sync is done, and this device has no tracks.
+  libraryNotSynced(
+    libraryNotSyncedMessage,
+    short: 'Your library has not synced yet',
   ),
 
   /// The library has no tracks, as far as a finished sync can tell.

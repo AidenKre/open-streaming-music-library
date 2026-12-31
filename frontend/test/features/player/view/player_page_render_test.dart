@@ -293,11 +293,14 @@ void _codecTests() {
       'between the words under the buttons and the queue', (tester) async {
     await _draw(
       tester,
-      _playing(unsupportedCodec: unsupportedCodecSentence('ALAC')),
+      _playing(unsupportedCodec: 'ALAC'),
       name: 'codec_sentence',
       expectDrawn: (window) {
         final sentence = tester.getRect(
-          find.textContaining('Unsupported codec'),
+          find.text(
+            'This device can’t play ALAC. Online it streams transcoded; '
+            'offline it is skipped.',
+          ),
         );
         final words = linesReading(tester, 'shuffle on').single;
         final queue = linesReading(tester, 'QUEUE').single;

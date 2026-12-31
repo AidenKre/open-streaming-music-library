@@ -45,7 +45,6 @@ void _stateTests() {
             title: 'Teardrop',
             artist: 'Massive Attack',
             album: 'Mezzanine',
-            hasAlbumArt: true,
             coverArtId: 7,
             length: const Duration(seconds: 330),
           ),
@@ -99,10 +98,9 @@ void _stateTests() {
         visualizer: false,
         reduceMotion: ReduceMotion.off,
       ),
-      // The number of a cover the track no longer has.
       playing: playingAt(
         Duration.zero,
-        track: playerTrack('first', coverArtId: 7, length: null),
+        track: playerTrack('first', length: null),
       ),
     );
 
@@ -167,7 +165,8 @@ void _loadingTests() {
 }
 
 void _codecTests() {
-  test('only a codec this device cannot decode is named', () async {
+  test('a track this device cannot decode has the name of its codec, also a '
+      'download while offline', () async {
     final harness = PlayerHarness(
       codecs: const CodecSupport({AudioCodecFamily.mp3}),
       playing: playingAt(
@@ -175,17 +174,23 @@ void _codecTests() {
         track: playerTrack('first', codec: 'flac'),
       ),
     );
-    expect(
-      harness.state.track!.unsupportedCodec,
-      'Unsupported codec: this device can’t play FLAC, '
-      'so a transcoded copy plays',
+    expect(harness.state.track!.unsupportedCodec, 'FLAC');
+
+    harness.conditions.offline = true;
+    await harness.report(
+      playingAt(
+        Duration.zero,
+        track: playerTrack('second', codec: 'flac', downloadedQuality: 'x'),
+        itemId: 2,
+      ),
     );
+    expect(harness.state.track!.unsupportedCodec, 'FLAC');
 
     await harness.report(
       playingAt(
         Duration.zero,
-        track: playerTrack('second', codec: 'mp3'),
-        itemId: 2,
+        track: playerTrack('third', codec: 'mp3'),
+        itemId: 3,
       ),
     );
     expect(harness.state.track!.unsupportedCodec, isNull);
@@ -288,13 +293,50 @@ void _nothingPlayingTests() {
     );
   });
 
+  test('before a sync, a device without songs is told that the library has '
+      'not synced yet', () async {
+    final harness = PlayerHarness();
+    final hint = playerStateProvider.select((s) => s.nothingPlayingHint);
+    harness.synced = false;
+    expect(harness.state.nothingPlayingHint, isNull, reason: 'songs not read');
+
+    await harness.until(hint, NothingPlayingHint.libraryNotSynced);
+    expect(
+      harness.state.nothingPlayingHint!.sentence,
+      'Your library has not synced to this device yet.',
+    );
+    expect(
+      harness.state.nothingPlayingHint!.short,
+      'Your library has not synced yet',
+    );
+
+    harness.conditions.offline = true;
+    expect(
+      harness.state.nothingPlayingHint,
+      isNull,
+      reason: 'offline, and whether anything is downloaded is not known',
+    );
+  });
+
+  test('the hint on a library that has not synced goes with its first songs, '
+      'while the sync still runs', () async {
+    final harness = PlayerHarness();
+    final hint = playerStateProvider.select((s) => s.nothingPlayingHint);
+    harness.librarySync.set(const TrackSyncState(library: SyncingLine()));
+    harness.synced = false;
+    await harness.until(hint, NothingPlayingHint.libraryNotSynced);
+
+    await seedLibrary(harness.db, _oneSong);
+    await harness.until(hint, null);
+  });
+
   test('the library loads, then is empty, then has music', () async {
     final harness = PlayerHarness();
     final hint = playerStateProvider.select((s) => s.nothingPlayingHint);
     harness.conditions.downloadedTracks = 0;
 
     harness.synced = false;
-    expect(harness.state.nothingPlayingHint, NothingPlayingHint.libraryLoading);
+    await harness.until(hint, NothingPlayingHint.libraryNotSynced);
 
     harness.synced = true;
     await harness.until(hint, NothingPlayingHint.libraryEmpty);
@@ -306,29 +348,37 @@ void _nothingPlayingTests() {
     );
 
     harness.conditions.offline = false;
-    await seedLibrary(harness.db, const [
-      SeedTrack(uuid: 't1', title: 'One', artistId: 1, artist: 'A'),
-    ]);
+    await seedLibrary(harness.db, _oneSong);
     await harness.until(hint, null);
   });
 
   test('offline, downloaded music comes before a library that loads', () async {
     final harness = PlayerHarness();
-    NothingPlayingHint? hint() => harness.state.nothingPlayingHint;
+    final hint = playerStateProvider.select((s) => s.nothingPlayingHint);
     harness.synced = false;
     harness.conditions.downloadedTracks = 1;
-    expect(hint(), NothingPlayingHint.libraryLoading, reason: 'online');
+    await harness.until(hint, NothingPlayingHint.libraryNotSynced);
 
     harness.conditions.offline = true;
-    expect(hint(), NothingPlayingHint.downloadsPlayOffline);
+    expect(
+      harness.state.nothingPlayingHint,
+      NothingPlayingHint.downloadsPlayOffline,
+    );
 
     harness.synced = true;
-    expect(hint(), NothingPlayingHint.downloadsPlayOffline);
+    expect(
+      harness.state.nothingPlayingHint,
+      NothingPlayingHint.downloadsPlayOffline,
+    );
 
     await harness.report(playingAt(Duration.zero));
-    expect(hint(), isNull, reason: 'a track plays');
+    expect(harness.state.nothingPlayingHint, isNull, reason: 'a track plays');
   });
 }
+
+const _oneSong = [
+  SeedTrack(uuid: 't1', title: 'One', artistId: 1, artist: 'A'),
+];
 
 void _unsettledSyncTests() {
   test('an empty library is no reason while a later sync runs or after it '

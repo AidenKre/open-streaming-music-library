@@ -30,7 +30,7 @@ final _fullest = playerWith(
   album: longTitle,
   shuffleOn: true,
   repeatMode: .one,
-  unsupportedCodec: unsupportedCodecSentence('ALAC'),
+  unsupportedCodec: 'ALAC',
 );
 
 typedef _Shown = ({PlayerState player, PlayerFacts facts, QueueState? queue});
@@ -68,7 +68,7 @@ void _smokeTests() {
           playerWith(
             title: longTitle,
             artist: longArtist,
-            unsupportedCodec: unsupportedCodecSentence('ALAC'),
+            unsupportedCodec: 'ALAC',
             visualizerRuns: true,
           ),
         ),

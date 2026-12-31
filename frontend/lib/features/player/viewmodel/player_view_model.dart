@@ -98,7 +98,7 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
   bool? _holds(NothingPlayingHint hint) => switch (hint) {
     NothingPlayingHint.downloadsPlayOffline =>
       ref.watch(offlineModeProvider) ? _hasDownloads : false,
-    NothingPlayingHint.libraryLoading => switch (ref
+    NothingPlayingHint.libraryNotSynced => switch (ref
         .watch(libraryCatalogSyncedProvider)
         .value) {
       null => null,

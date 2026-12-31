@@ -122,7 +122,6 @@ TrackUI playerTrack(
   String? title,
   String? artist,
   String? album,
-  bool hasAlbumArt = false,
   int? coverArtId,
   String? codec,
   Duration? length = const Duration(minutes: 3),
@@ -151,7 +150,7 @@ TrackUI playerTrack(
   discNumber: disc,
   downloadedQuality: downloadedQuality,
   channels: null,
-  hasAlbumArt: hasAlbumArt,
+  hasAlbumArt: coverArtId != null,
   coverArtId: coverArtId,
 );
 
