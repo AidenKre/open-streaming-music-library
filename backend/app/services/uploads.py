@@ -693,7 +693,7 @@ def retry(
         try:
             os.lstat(recorded)
         except FileNotFoundError:
-            return False
+            return not uploads_root.is_dir()  # with the folder away nothing is known of the file
         # Reason: Gone only when verifiably so; any other failure counts as present.
         except Exception:  # noqa: BLE001
             return True
