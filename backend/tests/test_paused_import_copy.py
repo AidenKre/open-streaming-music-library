@@ -9,17 +9,16 @@ from pathlib import Path
 import pytest
 from watchdog.events import FileCreatedEvent, FileModifiedEvent
 
-from app.services import file_watcher, ingestion
-from app.services.file_watcher import FileWatcher
+from app.services import ingestion
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
-from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
+from app.services.waiting_work import LOOK_INTERVAL_S
 from tests.archive_builders import write_tar
 from tests.import_startup_fixtures import _MARKER, _marker_title
 from tests.manual_clock import ManualClock
 from tests.name_clash_rig import Rig
 from tests.rows import stored_tracks
-from tests.test_file_watcher_events import _settle
+from tests.watched_folder import WatchedFolder
 
 CHANGED_AT = 1_700_000_000
 
@@ -49,55 +48,16 @@ def _song(tmp_path: Path, data: bytes) -> Path:
     return song
 
 
-class _Folder:
-    """An import folder watched with a waiting list, both on ``clock``."""
+@pytest.fixture
+def watch(tmp_path: Path, import_marker_media: None) -> Iterator[Callable[..., WatchedFolder]]:
+    folders: list[WatchedFolder] = []
 
-    def __init__(
-        self, tmp_path: Path, clock: ManualClock, organize: Callable[[Path], ImportOutcome]
-    ) -> None:
+    def make(clock: ManualClock, organize: Callable[[Path], ImportOutcome]) -> WatchedFolder:
         ingest = functools.partial(
             _ingestor(tmp_path, clock, organize).ingest,
             imported_dir=tmp_path / "import" / ".imported",
         )
-        self.attempts: list[tuple[str, ImportOutcome]] = []
-
-        def on_file(path: Path) -> ImportOutcome:
-            outcome = ingest(path)
-            self.attempts.append((path.name, outcome))
-            return outcome
-
-        self.clock = clock
-        self.waiting = WaitingWork(clock=clock)
-        self.watcher = FileWatcher(
-            tmp_path / "import",
-            on_file,
-            pool=None,
-            threads=1,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-            waiting_work=self.waiting,
-        )
-
-    def dispatch(self, event: FileCreatedEvent | FileModifiedEvent) -> None:
-        self.watcher.dispatch(event)
-        _settle(self.watcher)
-
-    def pass_time(self, seconds: float) -> None:
-        self.clock.advance(seconds)
-        self.waiting.pass_due(self.clock.now)
-        _settle(self.watcher)
-
-    def files(self) -> list[str]:
-        root = self.watcher.import_dir
-        return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
-
-
-@pytest.fixture
-def watch(tmp_path: Path, import_marker_media: None) -> Iterator[Callable[..., _Folder]]:
-    folders: list[_Folder] = []
-
-    def make(clock: ManualClock, organize: Callable[[Path], ImportOutcome]) -> _Folder:
-        folders.append(_Folder(tmp_path, clock, organize))
+        folders.append(WatchedFolder(tmp_path / "import", ingest, clock))
         return folders[-1]
 
     yield make
@@ -106,7 +66,7 @@ def watch(tmp_path: Path, import_marker_media: None) -> Iterator[Callable[..., _
 
 
 def test_a_song_whose_copy_pauses_is_imported_once_the_rest_has_come(
-    watch: Callable[..., _Folder], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    watch: Callable[..., WatchedFolder], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     library = Rig(tmp_path, monkeypatch)
     whole = _MARKER + b"Lucky"
@@ -131,7 +91,7 @@ def test_a_song_whose_copy_pauses_is_imported_once_the_rest_has_come(
 
 
 def test_the_list_tries_a_broken_song_again_but_not_an_archive_without_its_end(
-    watch: Callable[..., _Folder], tmp_path: Path, caplog: pytest.LogCaptureFixture
+    watch: Callable[..., WatchedFolder], tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     song = _song(tmp_path, b"broken")
     archive = write_tar(song.parent / "album.tar", [("a.mp3", _MARKER + b"Airbag")])

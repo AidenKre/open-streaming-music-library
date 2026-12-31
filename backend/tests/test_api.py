@@ -428,7 +428,7 @@ class TestPatchTrack:
         # The test track's file_path is a placeholder that doesn't exist on
         # disk, so db_and_master degrades to DB-only: the edit applies but the
         # response reports the master was not written.
-        client.app.state.admin_library.root.mkdir()
+        (client.app.state.settings.music_library_dir / "admin").mkdir(parents=True)
         track = self._add_one(client)
         r = client.patch(
             f"/tracks/{track.uuid_id}",
@@ -461,7 +461,7 @@ class TestPatchTrack:
             bound_to(write_metadata_tags)(copying_tags),
         )
         library = client.app.state.admin_library
-        audio = library.root / "Art" / "song.m4a"
+        audio = client.app.state.settings.music_library_dir / "admin" / "Art" / "song.m4a"
         audio.parent.mkdir(parents=True, exist_ok=True)
         audio.write_bytes(b"old master")
         track = Track(

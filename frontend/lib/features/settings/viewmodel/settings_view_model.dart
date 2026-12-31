@@ -96,6 +96,10 @@ class SettingsViewModel extends ViewModel<SettingsState>
           lockedReason: _lockedReasonOf(row, settings),
         ),
         LinkRow(:final label) => LinkControl(label: label),
+        ServerRow(:final address, :final isOnline) => ServerControl(
+          address: address,
+          isOnline: isOnline,
+        ),
         ActionRow() => ActionControl(
           label: row.label,
           value: row.value,
@@ -168,7 +172,11 @@ class SettingsViewModel extends ViewModel<SettingsState>
         ref.read(effectsCommandsProvider).open(destination);
       case ActionRow(isRunning: false, lockedReason: null, :final onPressed):
         onPressed();
-      case ActionRow() || DeviceSettingRow() || ValueRow() || null:
+      case ActionRow() ||
+          DeviceSettingRow() ||
+          ValueRow() ||
+          ServerRow() ||
+          null:
         break;
     }
   }

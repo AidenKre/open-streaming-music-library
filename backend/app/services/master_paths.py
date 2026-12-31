@@ -17,11 +17,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
+from app import library as owner_library
 from app.core.durable_fs import fsync_dir
 from app.core.internal_dirs import DELETING
 from app.core.journaled_file import JournaledFile
 from app.core.permission_refusal import ENTER_FOLDER, READ_DETAILS
-from app.library import library_root
 from app.services import file_ops
 from app.services.path_sanitize import PathEscapesRoot, assert_within
 
@@ -101,7 +101,7 @@ def check_master_path(
     if user is None:
         return _REJECTED
     try:
-        root = library_root(music_library_dir, user)
+        root = owner_library.library_root(music_library_dir, user)
     except (PathEscapesRoot, OSError):
         return _REJECTED
     return replace(check_master_in_root(root, file_path), root=root)
