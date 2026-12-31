@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/feature_providers.dart';
@@ -19,15 +18,6 @@ import '../../helpers/run_once_track_sync.dart';
 import '../../helpers/test_offline.dart';
 
 export '../../helpers/fake_preview_engine.dart' show RecordingPreviewControls;
-
-/// The preview model's observable state, set by the test.
-class DuplicatesPreviewModel extends PreviewPlayer {
-  @override
-  PreviewState build() => const PreviewState();
-
-  void show(PreviewSource? source, PreviewStatus status) =>
-      state = PreviewState(source: source, status: status);
-}
 
 /// A controller over a fake server: [pages] by status then cursor (null =
 /// first page), [summary], and the given offline / switch state.

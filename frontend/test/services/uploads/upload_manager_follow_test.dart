@@ -261,7 +261,7 @@ void main() {
 
   // A follow read still running when the manager quiesces arms no timer
   // afterwards.
-  test('rev #1 a quiesce during a follow read leaves no poll timer', () async {
+  test('a quiesce during a follow read leaves no poll timer', () async {
     final held = Completer<UploadItemPage>();
     final listed = Completer<void>();
     h.api.onListItems = (batch, after) {
@@ -285,7 +285,7 @@ void main() {
 
   // A 401 anywhere (here a transfer) parks the manager; the hidden follow stops
   // then too instead of waking every tick.
-  test('rev #2 a 401 on a transfer stops the follow', () async {
+  test('a 401 on a transfer stops the follow', () async {
     await h.manager.addFiles([await h.file('b.flac', 'abcd')]);
     await h.pump();
     h.api.openPuts.single.fail(apiError(401, 'unauthorized'));

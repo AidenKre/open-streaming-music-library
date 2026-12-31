@@ -105,12 +105,7 @@ class _ManageLibraryPageState extends ConsumerState<ManageLibraryPage> {
                 padding: const EdgeInsets.all(12),
                 child: Text(_bannerText(availability)),
               ),
-              Expanded(
-                child: TracksPage(
-                  browseAll: true,
-                  selection: controls.selection,
-                ),
-              ),
+              Expanded(child: TracksPage(selection: controls.selection)),
               if (controls.selection.count > 0) _SelectedPanel(controls),
               if (availability == ServerDeleteAvailability.enabled)
                 Padding(

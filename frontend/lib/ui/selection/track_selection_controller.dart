@@ -10,7 +10,6 @@ import 'package:frontend/models/ui/track_ui.dart';
 /// Page-scoped: the owning page creates it from
 /// [trackSelectionControllerFactoryProvider] and disposes it. The selection
 /// survives query and page changes because it lives here, not in the list.
-/// A row with an unknown revision is selected with a null revision.
 abstract interface class TrackSelectionControls implements Listenable {
   /// The current selection, in selection order.
   TrackSelection get selection;
@@ -22,9 +21,9 @@ abstract interface class TrackSelectionControls implements Listenable {
   /// The user tapped [track]: select it with its row revision, or deselect it.
   void toggle(TrackUI track);
 
-  /// Selects [uuid] at [baseRevision] (null = unknown) when it is not
-  /// selected yet; otherwise changes nothing.
-  void select(String uuid, {required int? baseRevision});
+  /// Selects [uuid] at [baseRevision] when it is not selected yet; otherwise
+  /// changes nothing.
+  void select(String uuid, {required int baseRevision});
 
   /// Drops the whole selection; notifies only if it was non-empty.
   void clear();
@@ -71,7 +70,7 @@ class TrackSelectionController extends ChangeNotifier
   }
 
   @override
-  void select(String uuid, {required int? baseRevision}) {
+  void select(String uuid, {required int baseRevision}) {
     if (_disposed || _selection.contains(uuid)) return;
     _selection = _selection.toggled(uuid: uuid, baseRevision: baseRevision);
     notifyListeners();
