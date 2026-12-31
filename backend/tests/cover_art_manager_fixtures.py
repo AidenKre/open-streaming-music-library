@@ -17,6 +17,16 @@ class OwnedManager(CoverArtManager):
     ctx: OwnedContext
 
 
+def files_under(folder: Path) -> list[Path]:
+    """Every file in the cover art folder, one still being written included."""
+    return sorted(path for path in folder.rglob("*") if not path.is_dir())
+
+
+def stored_paths(db: OwnedTestDatabase) -> set[str]:
+    with db._connection() as conn:
+        return {row[0] for row in conn.execute("SELECT file_path FROM cover_arts")}
+
+
 def create_database(tmp_path: Path) -> OwnedTestDatabase:
     database_path = tmp_path / "database.db"
     context = DatabaseContext(

@@ -3,12 +3,15 @@
 // model types: no I/O, nothing from ui/.
 import 'package:frontend/api/api_client.dart' show ApiException;
 
+/// The server no longer knows an upload batch.
+const batchForgottenCode = 'upload_batch_not_found';
+
 /// Whether [error] says the server forgot the upload batch: it kept the
 /// record for its retention time, then removed it.
 bool isBatchForgotten(Object error) =>
     error is ApiException &&
     error.statusCode == 404 &&
-    error.errorCode == 'upload_batch_not_found';
+    error.errorCode == batchForgottenCode;
 
 /// Uploads can't be added: the server doesn't advertise them, or the
 /// session's binding is gone.
@@ -46,7 +49,7 @@ class LeftOutFile {
   final LeftOutReason reason;
 }
 
-/// What `UploadManager.reselect` did.
+/// What `UploadManager.reselect` or `UploadManager.uploadAnyway` did.
 enum ReselectOutcome {
   accepted,
   differentFile,

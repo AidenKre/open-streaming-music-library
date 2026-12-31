@@ -17,13 +17,12 @@ import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart' show UploadRow;
+import 'package:frontend/services/uploads/uploads_overview_provider.dart'
+    show uploadsListPageSize;
 import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart'
-    show
-        UploadsController,
-        uploadsControllerFactoryProvider,
-        uploadsListPageSize;
+    show UploadsController, uploadsControllerFactoryProvider;
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
 import '../../helpers/fake_session_service.dart';

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/session_service.dart';
@@ -51,6 +52,9 @@ class FakeSessionService implements SessionService {
   int connects = 0;
 
   @override
+  Future<ServerAnswer?> askServer(String typed) async => null;
+
+  @override
   Future<ConnectOutcome> connect(String url) async {
     connects++;
     await connectGate?.future;
@@ -65,7 +69,7 @@ class FakeSessionService implements SessionService {
   // Sign-in.
   SignInOutcome outcome = const SignInSucceeded();
 
-  /// When set, [login] waits for it.
+  /// When set, [login] and [register] wait for it.
   Completer<void>? signInGate;
 
   /// When set, [login] and [register] throw it (a storage fault after the
@@ -85,6 +89,7 @@ class FakeSessionService implements SessionService {
   @override
   Future<SignInOutcome> register(String username, String password) async {
     calls.add('register $username');
+    await signInGate?.future;
     if (signInThrows != null) {
       Error.throwWithStackTrace(signInThrows!, StackTrace.current);
     }
@@ -175,17 +180,32 @@ class FakeSessionService implements SessionService {
     unconfirmedDeletions: 0,
   );
 
-  @override
-  Future<List<String>> pendingLossSummaries() async => losses;
+  /// When set, the two reads below wait for it.
+  Completer<void>? lossesGate;
+  int lossReads = 0;
 
   @override
-  Future<LogoutLosses> pendingLogoutLosses() async => logoutLosses;
+  Future<List<String>> pendingLossSummaries() async {
+    lossReads++;
+    await lossesGate?.future;
+    return losses;
+  }
+
+  @override
+  Future<LogoutLosses> pendingLogoutLosses() async {
+    lossReads++;
+    await lossesGate?.future;
+    return logoutLosses;
+  }
 
   // The live session.
 
   /// The test sets its value to block or unblock the session.
   final blocked = ValueNotifier(ServerBlockedReason.none);
   int syncs = 0;
+
+  /// When set, [syncLibrary] waits for it.
+  Completer<void>? syncGate;
   int activations = 0;
   int unauthorized = 0;
 
@@ -193,7 +213,10 @@ class FakeSessionService implements SessionService {
   ValueListenable<ServerBlockedReason> get serverBlocked => blocked;
 
   @override
-  Future<void> syncLibrary() async => syncs++;
+  Future<void> syncLibrary() async {
+    syncs++;
+    await syncGate?.future;
+  }
 
   @override
   Future<void> onSessionActivated() async => activations++;
