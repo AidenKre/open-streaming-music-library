@@ -22,6 +22,7 @@ import 'package:frontend/repositories/listening_stats_repository.dart';
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
+import '../helpers/test_zones.dart';
 import 'catalog_seed.dart';
 import 'history_snapshot_fixtures.dart';
 
@@ -29,6 +30,12 @@ import 'history_snapshot_fixtures.dart';
 const _now = 1767441600000;
 const _hour = 3600000;
 const _day = 24 * _hour;
+
+/// The week of 2026-01-03.
+final _thisWeek = LocalWeekRange(
+  DateTime.utc(2026, 1, 3),
+  firstWeekday: DateTime.monday,
+);
 
 /// Records the SELECTs reaching SQLite while [on].
 class _Recorder extends QueryInterceptor {
@@ -62,7 +69,11 @@ void main() {
     binding = await seedTestBinding(db);
     history = HistoryRepository(db);
     snapshots = HistorySnapshotService(db, clock: FakeClock(startUtcMs: _now));
-    stats = ListeningStatsRepository(db, BrowseRepository(db));
+    stats = ListeningStatsRepository(
+      db,
+      BrowseRepository(db),
+      offsetAt: fixedZone(Duration.zero),
+    );
     tracks = TopTracksPager(snapshots, stats);
     seed = CatalogSeed(db);
   });
@@ -142,7 +153,7 @@ void main() {
 
     test('more than 100 tied tracks traverse in pages of 50 with no gap and '
         'no repeat (the tie run spans three pages)', () async {
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final pages = await traverse(tracks, token, (TrackUI t) => t.uuidId);
       expect(pages.map((p) => p.length), [50, 50, 23]);
       expect(pages.expand((p) => p).toList(), expected);
@@ -152,7 +163,7 @@ void main() {
       'entries carry exact seconds and qualified plays; the cursor is the '
       'last entry\'s integer microseconds, qualified plays and uuid',
       () async {
-        final token = await capture(StatsRange.last7Days);
+        final token = await capture(_thisWeek);
         final p = pageOf(await tracks.page(token, null, rankingPageSize));
         final first = p.items.first;
         expect(first.entry.entity.uuidId, 'hi');
@@ -180,9 +191,9 @@ void main() {
     );
 
     test(
-      'page one starts with exactly load\'s top 10 for the same token',
+      'page one starts with exactly load\'s top three for the same token',
       () async {
-        final token = await capture(StatsRange.last7Days);
+        final token = await capture(_thisWeek);
         final loaded = await stats.load(
           token.filterKey as StatsRange,
           token.boundaryLocalId,
@@ -193,9 +204,9 @@ void main() {
           for (final e in l)
             (e.entity.uuidId, e.listeningSeconds, e.qualifiedPlays),
         ];
-        expect(loaded.topTracks, hasLength(10));
+        expect(loaded.topTracks, hasLength(3));
         expect(
-          rows(p.items.take(10).map((e) => e.entry)),
+          rows(p.items.take(3).map((e) => e.entry)),
           rows(loaded.topTracks),
         );
       },
@@ -203,7 +214,7 @@ void main() {
 
     test('a listen inserted after capture is outside the boundary: later '
         'pages ignore it and nothing expires', () async {
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final first = pageOf(await tracks.page(token, null, rankingPageSize));
       await listen('lo', 100000);
       final pages = [
@@ -219,7 +230,7 @@ void main() {
         binding,
         historyEvent('e-keep', ref: 'hi', at: _now - 2 * _hour),
       );
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final first = pageOf(await tracks.page(token, null, rankingPageSize));
       final localId = await localIdOf(db, 'e-keep');
       await keepServerVersion(history, binding, 'e-keep', at: _now - 3 * _hour);
@@ -243,7 +254,7 @@ void main() {
     });
 
     test('a catalog attribution change expires the next page', () async {
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final first = pageOf(await tracks.page(token, null, rankingPageSize));
       await (db.update(db.trackmetadata)
             ..where((t) => t.uuidId.equals('tie-100')))
@@ -259,7 +270,7 @@ void main() {
 
     test('an attribution change committed between the request and the read '
         'transaction expires the page', () async {
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final first = pageOf(await tracks.page(token, null, rankingPageSize));
       final release = Completer<void>();
       final renamed = Completer<void>();
@@ -288,7 +299,7 @@ void main() {
     test(
       'a change of a column outside attribution (genre) expires nothing',
       () async {
-        final token = await capture(StatsRange.last7Days);
+        final token = await capture(_thisWeek);
         final first = pageOf(await tracks.page(token, null, rankingPageSize));
         await (db.update(db.trackmetadata)
               ..where((t) => t.uuidId.equals('tie-100')))
@@ -308,8 +319,8 @@ void main() {
         // 'old' listened 20 days ago: in 30 days, not in 7 days.
         await seed.track('old', artistId: 1, albumId: 1);
         await listen('old', 2000, at: _now - 20 * _day);
-        final week = await capture(StatsRange.last7Days);
-        final month = await capture(StatsRange.last30Days);
+        final week = await capture(_thisWeek);
+        final month = await capture(const LocalAllTimeRange());
         expect(week, isNot(month));
         expect(
           (await traverse(
@@ -332,7 +343,7 @@ void main() {
 
     test('a token without the attribution counter, or captured for another '
         'surface, is refused', () async {
-      final bare = await snapshots.capture(StatsRange.last7Days);
+      final bare = await snapshots.capture(_thisWeek);
       expect(
         () => tracks.page(bare, null, rankingPageSize),
         throwsArgumentError,
@@ -346,7 +357,7 @@ void main() {
 
     test('a tombstoned track leaves the ranking of a fresh token (it joins '
         'the unavailable subtotal) and the old token expires', () async {
-      final old = await capture(StatsRange.last7Days);
+      final old = await capture(_thisWeek);
       await db.customUpdate(
         "DELETE FROM trackmetadata WHERE uuid_id = 'tie-000'",
         updates: {db.trackmetadata},
@@ -358,7 +369,7 @@ void main() {
           SnapshotExpired<RankedPageEntry<TrackUI, String>, RankCursor<String>>
         >(),
       );
-      final fresh = await capture(StatsRange.last7Days);
+      final fresh = await capture(_thisWeek);
       expect(
         (await traverse(
           tracks,
@@ -374,7 +385,7 @@ void main() {
 
     test('the number of statements per page does not grow with the page '
         'number', () async {
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final counts = <int>[];
       RankCursor<String>? after;
       do {
@@ -419,7 +430,7 @@ void main() {
 
     test('more than 100 tied artists traverse by id with no gap and no '
         'repeat', () async {
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final pages = await traverse(artists, token, (ArtistUI a) => a.id);
       expect(pages.map((p) => p.length), [50, 50, 21]);
       expect(pages.expand((p) => p).toList(), [2000, ...artistIds]);
@@ -427,7 +438,7 @@ void main() {
 
     test('more than 100 tied albums traverse by id with no gap and no '
         'repeat', () async {
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final pages = await traverse(albums, token, (AlbumUI a) => a.id);
       expect(pages.map((p) => p.length), [50, 50, 21]);
       expect(pages.expand((p) => p).toList(), [3000, ...albumIds]);
@@ -436,9 +447,9 @@ void main() {
     test(
       'page one starts with exactly load\'s top 10 artists and albums',
       () async {
-        final token = await capture(StatsRange.last7Days);
+        final token = await capture(_thisWeek);
         final loaded = await stats.load(
-          StatsRange.last7Days,
+          _thisWeek,
           token.boundaryLocalId,
           token.capturedNowUtcMs,
         );
@@ -471,7 +482,7 @@ void main() {
     );
 
     test('a track moved to another artist expires both pagers', () async {
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final ar = pageOf(await artists.page(token, null, rankingPageSize));
       final al = pageOf(await albums.page(token, null, rankingPageSize));
       await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('a-90')))
@@ -491,7 +502,7 @@ void main() {
         binding,
         historyEvent('e-keep', ref: 'lead', at: _now - 2 * _hour),
       );
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       await keepServerVersion(history, binding, 'e-keep', at: _now - 3 * _hour);
       expect(
         await artists.page(token, null, rankingPageSize),
@@ -504,7 +515,7 @@ void main() {
     });
 
     test('both refuse a token without the attribution counter', () async {
-      final bare = await snapshots.capture(StatsRange.last7Days);
+      final bare = await snapshots.capture(_thisWeek);
       expect(
         () => artists.page(bare, null, rankingPageSize),
         throwsArgumentError,
@@ -529,7 +540,7 @@ void main() {
         await seed.track(uuid, artistId: 1, albumId: 1);
         await listen(uuid, secs);
       }
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       ranking = pageOf(await tracks.page(token, null, rankingPageSize)).items;
       expect([for (final e in ranking) e.entry.entity.uuidId], ['x', 'y', 'z']);
     });
@@ -537,7 +548,7 @@ void main() {
     test('a fetch that ignores the cursor fails with RankingOrderError on '
         'the next page instead of repeating it', () async {
       final stuck = TopTracksPager(snapshots, _CannedStats(db, ranking));
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final p = pageOf(await stuck.page(token, null, 2));
       expect(p.nextCursor, ranking[1].cursor);
       await expectLater(
@@ -552,7 +563,7 @@ void main() {
         snapshots,
         _CannedStats(db, ranking.reversed.toList()),
       );
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       await expectLater(
         shuffled.page(token, null, 2),
         throwsA(isA<RankingOrderError>()),
@@ -567,7 +578,7 @@ void main() {
         await seed.track(uuid, artistId: 1, albumId: 1);
         await listen(uuid, 50);
       }
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final first = pageOf(await tracks.page(token, ranking[2].cursor, 1));
       expect([for (final e in first.items) e.entry.entity.uuidId], [bmp]);
       final second = pageOf(await tracks.page(token, first.nextCursor, 1));
@@ -575,7 +586,7 @@ void main() {
     });
 
     test('a well-ordered page after the cursor passes the guard', () async {
-      final token = await capture(StatsRange.last7Days);
+      final token = await capture(_thisWeek);
       final p = pageOf(await tracks.page(token, ranking[1].cursor, 2));
       expect([for (final e in p.items) e.entry.entity.uuidId], ['z']);
       expect(p.nextCursor, isNull);

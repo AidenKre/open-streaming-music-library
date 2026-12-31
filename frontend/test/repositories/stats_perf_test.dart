@@ -19,12 +19,15 @@ import '../helpers/fake_clock.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/query_probes.dart';
 import '../helpers/test_database.dart';
+import '../helpers/test_zones.dart';
 import 'stats_perf_fixture.dart';
 
 /// The shared fixture every case reads: a fifth of the full fixture's events
 /// over a fifth of its tracks.
 const _sharedEventCount = 20000;
 const _sharedTrackCount = 2000;
+
+final _october = LocalMonthRange(2026, 10);
 
 void main() {
   late PerfFixture fixture;
@@ -48,7 +51,11 @@ void main() {
       db,
       clock: FakeClock(startUtcMs: perfNowMs),
     );
-    stats = ListeningStatsRepository(db, BrowseRepository(db));
+    stats = ListeningStatsRepository(
+      db,
+      BrowseRepository(db),
+      offsetAt: fixedZone(Duration.zero),
+    );
     tracks = TopTracksPager(snapshots, stats);
     artists = TopArtistsPager(snapshots, stats);
     albums = TopAlbumsPager(snapshots, stats);
@@ -57,17 +64,17 @@ void main() {
   tearDownAll(() => db.close());
 
   final ranges = <String, StatsRange>{
-    '30 days': StatsRange.last30Days,
-    'this UTC year': StatsRange.thisUtcYear,
-    'all time': StatsRange.allTime,
+    'October 2026': _october,
+    'the year 2026': LocalYearRange(2026),
+    'all time': const LocalAllTimeRange(),
   };
 
   // The windows written out by hand, not read from StatsRange.resolve: now is
   // 2026-11-12T12:00Z.
   ({int? start, int end}) windowOf(StatsRange r) => switch (r) {
-    StatsRange.last30Days => (start: perfNowMs - 30 * 86400000, end: perfNowMs),
-    StatsRange.thisUtcYear => (start: 1767225600000, end: 1798761600000),
-    StatsRange.allTime => (start: null, end: perfNowMs),
+    LocalMonthRange() => (start: 1790812800000, end: 1793491200000),
+    LocalYearRange() => (start: 1767225600000, end: 1798761600000),
+    LocalAllTimeRange() => (start: null, end: perfNowMs),
     _ => throw ArgumentError(r),
   };
 
@@ -90,23 +97,18 @@ void main() {
       expect(s.totals.qualifiedPlays, want.qualifiedPlays);
       expect(s.totals.uniqueTracks, want.uniqueTracks);
       expect(s.totals.activeDays, want.activeDays);
-      expect(
-        s.unavailable.listeningSeconds,
-        closeTo(want.unavailableMicros / 1e6, 1e-3),
-      );
-      expect(s.unavailable.qualifiedPlays, want.unavailableQualified);
       expect(s.futureTimestampCount, want.futureCount);
       expect(
         [for (final e in s.topTracks) (e.entity.uuidId, e.qualifiedPlays)],
-        [for (final t in want.tracks.take(10)) (t.$1, t.$3)],
+        [for (final t in want.tracks.take(3)) (t.$1, t.$3)],
       );
       expect(
         [for (final e in s.topArtists) (e.entity.id, e.qualifiedPlays)],
-        [for (final t in want.artists.take(10)) (t.$1, t.$3)],
+        [for (final t in want.artists.take(3)) (t.$1, t.$3)],
       );
       expect(
         [for (final e in s.topAlbums) (e.entity.id, e.qualifiedPlays)],
-        [for (final t in want.albums.take(10)) (t.$1, t.$3)],
+        [for (final t in want.albums.take(3)) (t.$1, t.$3)],
       );
     });
   }
@@ -133,13 +135,10 @@ void main() {
     return all;
   }
 
-  test('30 days: the three pagers traverse whole rankings equal to the '
+  test('October 2026: the three pagers traverse whole rankings equal to the '
       'oracle, with no gap and no repeat', () async {
-    final want = oracleOf(StatsRange.last30Days);
-    final token = await snapshots.capture(
-      StatsRange.last30Days,
-      attribution: true,
-    );
+    final want = oracleOf(_october);
+    final token = await snapshots.capture(_october, attribution: true);
     final t = await traverse(tracks, token);
     expect([
       for (final e in t)
@@ -161,7 +160,7 @@ void main() {
   // qualified plays, so a tie that spans a page is pinned on its own database:
   // 51 tracks (each with its own artist and album) with one equal qualified
   // play each, ranked by key alone.
-  test('30 days: an equal tie across the first page boundary pages by key '
+  test('a week: an equal tie across the first page boundary pages by key '
       'with no gap and no repeat', () async {
     String tieTrack(int i) => 'tie-${i.toString().padLeft(2, '0')}';
     final tieDb = testDatabase();
@@ -197,9 +196,13 @@ void main() {
       tieDb,
       clock: FakeClock(startUtcMs: perfNowMs),
     );
-    final tieStats = ListeningStatsRepository(tieDb, BrowseRepository(tieDb));
+    final tieStats = ListeningStatsRepository(
+      tieDb,
+      BrowseRepository(tieDb),
+      offsetAt: fixedZone(Duration.zero),
+    );
     final token = await tieSnapshots.capture(
-      StatsRange.last30Days,
+      LocalWeekRange(DateTime.utc(2026, 11, 12), firstWeekday: DateTime.monday),
       attribution: true,
     );
 
@@ -236,9 +239,9 @@ void main() {
   test(
     'all time: pages deep into the track ranking match the oracle',
     () async {
-      final want = oracleOf(StatsRange.allTime);
+      final want = oracleOf(const LocalAllTimeRange());
       final token = await snapshots.capture(
-        StatsRange.allTime,
+        const LocalAllTimeRange(),
         attribution: true,
       );
       // Jump to the middle of the ranking with the oracle's own cursor, taken
@@ -274,7 +277,7 @@ void main() {
   test('every statistics and page statement searches history_events through '
       'its index; none scans it; statement counts are fixed', () async {
     final token = await snapshots.capture(
-      StatsRange.allTime,
+      const LocalAllTimeRange(),
       attribution: true,
     );
     final runs = <String, Future<void> Function()>{
@@ -325,29 +328,29 @@ void main() {
 
   // The candidate index is not in the schema; created here only
   // and dropped, it must not change what the ranking returns.
-  test('the candidate index changes no ordered 30-day track cursor', () async {
-    final token = await snapshots.capture(
-      StatsRange.last30Days,
-      attribution: true,
-    );
-    List<(String, int, int)> cursors(
-      List<RankedPageEntry<dynamic, String>> es,
-    ) => [
-      for (final e in es)
-        (e.cursor.key, e.cursor.listeningMicros, e.cursor.qualifiedPlays),
-    ];
-    final before = cursors(await traverse(tracks, token));
-    expect(before, isNotEmpty);
-    await db.customStatement(
-      'CREATE INDEX probe_spec_idx ON history_events '
-      '(kind, entity_type, occurred_at, entity_ref)',
-    );
-    final List<(String, int, int)> after;
-    try {
-      after = cursors(await traverse(tracks, token));
-    } finally {
-      await db.customStatement('DROP INDEX probe_spec_idx');
-    }
-    expect(after, before);
-  });
+  test(
+    'the candidate index changes no ordered track cursor of a month',
+    () async {
+      final token = await snapshots.capture(_october, attribution: true);
+      List<(String, int, int)> cursors(
+        List<RankedPageEntry<dynamic, String>> es,
+      ) => [
+        for (final e in es)
+          (e.cursor.key, e.cursor.listeningMicros, e.cursor.qualifiedPlays),
+      ];
+      final before = cursors(await traverse(tracks, token));
+      expect(before, isNotEmpty);
+      await db.customStatement(
+        'CREATE INDEX probe_spec_idx ON history_events '
+        '(kind, entity_type, occurred_at, entity_ref)',
+      );
+      final List<(String, int, int)> after;
+      try {
+        after = cursors(await traverse(tracks, token));
+      } finally {
+        await db.customStatement('DROP INDEX probe_spec_idx');
+      }
+      expect(after, before);
+    },
+  );
 }

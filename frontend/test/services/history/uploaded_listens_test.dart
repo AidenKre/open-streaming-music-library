@@ -5,6 +5,7 @@ import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/history/listening_sync_note.dart';
@@ -13,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
+import '../../helpers/test_zones.dart';
 
 final _now = DateTime.utc(2026, 12, 20, 12);
 
@@ -34,7 +36,10 @@ void main() {
     final token = await seedTestBinding(db);
     final container = testContainer(
       db: db,
-      overrides: [autoVerifiedGateOverride()],
+      overrides: [
+        autoVerifiedGateOverride(),
+        zoneOffsetProvider.overrideWithValue(fixedZone(Duration.zero)),
+      ],
     );
     final history = container.read(historyRepositoryProvider);
     final old = _event(
@@ -51,7 +56,7 @@ void main() {
       pendingListens: await container
           .read(listeningStatsRepositoryProvider)
           .pendingListens(
-            StatsRange.last7Days,
+            LocalWeekRange(_now, firstWeekday: DateTime.monday),
             1000,
             _now.millisecondsSinceEpoch,
           ),

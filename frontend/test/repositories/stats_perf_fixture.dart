@@ -266,8 +266,6 @@ class PerfFixture {
     var q = 0;
     final uniq = <String>{};
     final days = <int>{};
-    var uMicros = 0;
-    var uQ = 0;
     var future = 0;
     final trackRank = <String, List<int>>{};
     final artistRank = <int, List<int>>{};
@@ -295,8 +293,6 @@ class PerfFixture {
       days.add(e.at ~/ _dayMs);
       final track = _byUuid[e.ref];
       if (track == null) {
-        uMicros += m;
-        if (qualified) uQ++;
         continue;
       }
       _add(trackRank, track.uuid, m, qualified);
@@ -315,8 +311,6 @@ class PerfFixture {
       qualifiedPlays: q,
       uniqueTracks: uniq.length,
       activeDays: days.length,
-      unavailableMicros: uMicros,
-      unavailableQualified: uQ,
       futureCount: future,
       tracks: _rank(trackRank),
       artists: _rank(artistRank),
@@ -345,8 +339,6 @@ class PerfExpect {
     required this.qualifiedPlays,
     required this.uniqueTracks,
     required this.activeDays,
-    required this.unavailableMicros,
-    required this.unavailableQualified,
     required this.futureCount,
     required this.tracks,
     required this.artists,
@@ -356,8 +348,6 @@ class PerfExpect {
   final int qualifiedPlays;
   final int uniqueTracks;
   final int activeDays;
-  final int unavailableMicros;
-  final int unavailableQualified;
   final int futureCount;
 
   /// Full rankings: (key, micros, qualified), rank order.

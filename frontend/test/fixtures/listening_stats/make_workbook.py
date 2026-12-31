@@ -17,12 +17,14 @@ Definitions applied:
 - artist group: the track's current artist_id when that artist row exists;
   album group: the track's current album_id when the album row and its album
   artist row exist (the display projections' joins);
-- ranks: seconds DESC, qualified DESC, id ASC; top 10;
+- ranks: seconds DESC, qualified DESC, id ASC; top 3;
 - future: a would-be counted listen (kind, type, seconds, boundary) whose
   start is >= capturedNow, counted whatever the range;
-- buckets: UTC days for rolling ranges, UTC months for years and all time,
-  covering [range start, min(range end, now)); all time starts at the month
-  of the earliest counted listen and is capped to the latest 24 months.
+- ranges are calendar periods read in a zone at offset zero: a week, a month,
+  a year, or all time (everything before capturedNow);
+- buckets: days for a week or month, months for a year, covering the whole
+  period, ahead of now too; years for all time, from the year of the earliest
+  counted listen to the year of now.
 """
 
 import json
@@ -88,7 +90,7 @@ def ev(uuid, at, seconds, length=200.0, ref="t-a", kind="play",
               "note": note})
 
 
-# --- 2025-12-28 .. 2026-01-03: the rolling-window week -----------------------
+# --- 2025-12-28 .. 2026-01-03: the week that starts on Sunday ----------------
 # Thresholds with a 40 s track (threshold 20) and a 200 s track (30).
 ev("e-thr-below-40", "2025-12-28T10:00:00.000Z", 19.999, 40.0, "t-c",
    note="below min(30, 40/2) = 20")
@@ -149,10 +151,9 @@ ev("e-midnight", "2026-01-02T00:00:00.000Z", 45.0, 90.0, "t-b",
    note="exactly at midnight: 2026-01-02")
 ev("e-jan3", "2026-01-03T11:59:59.999Z", 70.0, 200.0, "t-c",
    note="1 ms before the main capturedNow")
-# Rolling-window edge for the main capturedNow (2026-01-03T12:00Z):
-# exactly now - 7 days is inside, 1 ms earlier is outside.
-ev("e-7d-edge-in", "2025-12-27T12:00:00.000Z", 33.0, 200.0, "t-none")
-ev("e-7d-edge-out", "2025-12-27T11:59:59.999Z", 34.0, 200.0, "t-none")
+# The edge of the week: its first instant is inside, 1 ms earlier is outside.
+ev("e-week-edge-in", "2025-12-28T00:00:00.000Z", 33.0, 200.0, "t-none")
+ev("e-week-edge-out", "2025-12-27T23:59:59.999Z", 34.0, 200.0, "t-none")
 # Future: exactly capturedNow and later are excluded and counted.
 ev("e-at-now", "2026-01-03T12:00:00.000Z", 80.0, 200.0, "t-a")
 ev("e-future", "2026-02-01T00:00:00.000Z", 90.0, 200.0, "t-a")
@@ -160,17 +161,16 @@ ev("e-future-click", "2026-02-01T00:00:00.000Z", 90.0, 200.0, "t-a",
    kind="clicked", note="not a play: not in the future diagnostic")
 
 # --- Earlier history ---------------------------------------------------------
-ev("e-30d-edge-in", "2025-12-04T12:00:00.000Z", 41.0, 200.0, "t-oalb")
-ev("e-30d-edge-out", "2025-12-04T11:59:59.999Z", 42.0, 200.0, "t-oalb")
+ev("e-month-edge-in", "2025-12-01T00:00:00.000Z", 41.0, 200.0, "t-oalb")
+ev("e-month-edge-out", "2025-11-30T23:59:59.999Z", 42.0, 200.0, "t-oalb")
 ev("e-jan2025", "2025-01-01T00:00:00.000Z", 300.0, 200.0, "t-c")
 # 2024: t-e (artist 3, album 30) ties t-c (artist 2, album 20) exactly on
 # every level; inserted first so only id order can put t-c, 2 and 20 first.
 ev("e-2024-tie", "2024-07-01T00:00:00.000Z", 30.0, 200.0, "t-e")
 ev("e-dec2024", "2024-12-31T23:59:59.999Z", 30.0, 200.0, "t-c")
 ev("e-old", "2023-06-15T08:00:00.000Z", 1000.0, 200.0, "t-c",
-   note="older than the 24-month chart window: totals only")
-# Eleven filler tracks in June 2025: ties on seconds broken by uuid, and more
-# than ten candidates.
+   note="the oldest listen: all time's chart starts at its year")
+# Eleven filler tracks in June 2025: ties on seconds broken by uuid.
 for i in range(1, 12):
     ev(f"e-fill-{i:02d}", f"2025-06-{i:02d}T12:00:00.000Z", 120.0, 300.0,
        f"t-f{i:02d}")
@@ -226,6 +226,10 @@ def month(m):
     return datetime.fromtimestamp(m / 1000, UTC).strftime("%Y-%m")
 
 
+def year(m):
+    return datetime.fromtimestamp(m / 1000, UTC).strftime("%Y")
+
+
 def month_start(y, mo):
     return int(datetime(y, mo, 1, tzinfo=UTC).timestamp() * 1000)
 
@@ -237,15 +241,18 @@ def add_months(y, mo, n):
 
 def window(rng, now):
     t = rng["type"]
-    if t == "rolling":
-        return now - rng["days"] * 86400000, now, "day"
-    if t == "thisYear":
-        y = datetime.fromtimestamp(now / 1000, UTC).year
-        return month_start(y, 1), month_start(y + 1, 1), "month"
+    if t == "week":
+        date = datetime.strptime(rng["date"], "%Y-%m-%d").replace(tzinfo=UTC)
+        back = (date.isoweekday() - rng["firstWeekday"]) % 7
+        start = int((date - timedelta(days=back)).timestamp() * 1000)
+        return start, start + 7 * 86400000, "day"
+    if t == "month":
+        y, mo = rng["year"], rng["month"]
+        return month_start(y, mo), month_start(*add_months(y, mo, 1)), "day"
     if t == "year":
         return month_start(rng["year"], 1), month_start(rng["year"] + 1, 1), \
             "month"
-    return None, now, "month"
+    return None, now, "year"
 
 
 def ranked(groups):
@@ -255,7 +262,7 @@ def ranked(groups):
     rows.sort(key=lambda r: r["id"])
     rows.sort(key=lambda r: r["qualifiedPlays"], reverse=True)
     rows.sort(key=lambda r: r["seconds"], reverse=True)
-    return rows[:10]
+    return rows[:3]
 
 
 def expect(case):
@@ -269,7 +276,6 @@ def expect(case):
            if (start is None or e["atMs"] >= start) and e["atMs"] < eff_end]
     secs = sum(e["seconds"] for e in inr)
     qual = [e for e in inr if qualifies(e)]
-    unavail = [e for e in inr if e["ref"] not in TRACKS]
     tracks, artists, albums = {}, {}, {}
     for e in inr:
         q = 1 if qualifies(e) else 0
@@ -286,39 +292,20 @@ def expect(case):
                 g[0] += e["seconds"]; g[1] += q
     # Buckets.
     buckets = []
-    capped = False
     if unit == "day":
-        d = datetime.fromtimestamp(start / 1000, UTC).replace(
-            hour=0, minute=0, second=0, microsecond=0)
-        last = datetime.fromtimestamp((eff_end - 1) / 1000, UTC)
-        while d.date() <= last.date():
-            buckets.append(d.strftime("%Y-%m-%d"))
-            d += timedelta(days=1)
-        key = day
-    else:
-        key = month
-        if start is None:
-            if inr:
-                first = min(e["atMs"] for e in inr)
-                fy, fm = map(int, month(first).split("-"))
-            else:
-                fy = None
-            ly, lm = map(int, month(eff_end - 1).split("-"))
-            cy, cm = add_months(ly, lm, -23)
-            if fy is not None:
-                if (fy, fm) < (cy, cm):
-                    capped = True
-                    fy, fm = cy, cm
-                y, mo = fy, fm
-                while (y, mo) <= (ly, lm):
-                    buckets.append(f"{y:04d}-{mo:02d}")
-                    y, mo = add_months(y, mo, 1)
-        elif start < eff_end:
-            y, mo = map(int, month(start).split("-"))
-            ly, lm = map(int, month(eff_end - 1).split("-"))
-            while (y, mo) <= (ly, lm):
-                buckets.append(f"{y:04d}-{mo:02d}")
-                y, mo = add_months(y, mo, 1)
+        d = start
+        while d < end:
+            buckets.append(day(d))
+            d += 86400000
+    elif unit == "month":
+        y, mo = map(int, month(start).split("-"))
+        while month_start(y, mo) < end:
+            buckets.append(f"{y:04d}-{mo:02d}")
+            y, mo = add_months(y, mo, 1)
+    elif inr:
+        first = int(year(min(e["atMs"] for e in inr)))
+        buckets = [str(y) for y in range(first, int(year(now - 1)) + 1)]
+    key = {"day": day, "month": month, "year": year}[unit]
     bsum = {b: 0.0 for b in buckets}
     for e in inr:
         k = key(e["atMs"])
@@ -329,14 +316,9 @@ def expect(case):
         "qualifiedPlays": len(qual),
         "uniqueTracks": len({e["ref"] for e in qual}),
         "activeDays": len({day(e["atMs"]) for e in inr}),
-        "unavailable": {
-            "listeningSeconds": sum(e["seconds"] for e in unavail),
-            "qualifiedPlays": len([e for e in unavail if qualifies(e)]),
-        },
         "futureTimestampCount": len(future),
         "bucketUnit": unit,
         "buckets": [{"label": b, "seconds": bsum[b]} for b in buckets],
-        "chartCapped": capped,
         "topTracks": ranked(tracks),
         "topArtists": ranked(artists),
         "topAlbums": ranked(albums),
@@ -346,19 +328,21 @@ def expect(case):
 NOW = "2026-01-03T12:00:00.000Z"
 MIDNIGHT = "2026-01-02T00:00:00.000Z"
 LATE_BOUNDARY = next(e["localId"] for e in E if e["uuid"] == "e-late-1") - 1
+WEEK = {"type": "week", "date": "2026-01-03", "firstWeekday": 7}
 CASES = [
-    {"name": "7 days", "capturedNow": NOW, "range": {"type": "rolling", "days": 7}},
-    {"name": "30 days", "capturedNow": NOW, "range": {"type": "rolling", "days": 30}},
-    {"name": "this UTC year (2026)", "capturedNow": NOW, "range": {"type": "thisYear"}},
-    {"name": "chosen year 2025", "capturedNow": NOW, "range": {"type": "year", "year": 2025}},
-    {"name": "chosen year 2024", "capturedNow": NOW, "range": {"type": "year", "year": 2024}},
-    {"name": "chosen future year 2027", "capturedNow": NOW, "range": {"type": "year", "year": 2027}},
+    {"name": "week", "capturedNow": NOW, "range": WEEK},
+    {"name": "month December 2025", "capturedNow": NOW,
+     "range": {"type": "month", "year": 2025, "month": 12}},
+    {"name": "year 2026", "capturedNow": NOW, "range": {"type": "year", "year": 2026}},
+    {"name": "year 2025", "capturedNow": NOW, "range": {"type": "year", "year": 2025}},
+    {"name": "year 2024", "capturedNow": NOW, "range": {"type": "year", "year": 2024}},
+    {"name": "future year 2027", "capturedNow": NOW, "range": {"type": "year", "year": 2027}},
     {"name": "all time", "capturedNow": NOW, "range": {"type": "allTime"}},
-    {"name": "7 days at UTC midnight", "capturedNow": MIDNIGHT, "range": {"type": "rolling", "days": 7}},
+    {"name": "week at UTC midnight", "capturedNow": MIDNIGHT, "range": WEEK},
     {"name": "boundary excludes late arrivals (all time)", "capturedNow": NOW,
      "range": {"type": "allTime"}, "boundary": LATE_BOUNDARY},
-    {"name": "boundary excludes late arrivals (7 days)", "capturedNow": NOW,
-     "range": {"type": "rolling", "days": 7}, "boundary": LATE_BOUNDARY},
+    {"name": "boundary excludes late arrivals (week)", "capturedNow": NOW,
+     "range": WEEK, "boundary": LATE_BOUNDARY},
 ]
 for c in CASES:
     c.setdefault("boundary", None)
@@ -383,7 +367,6 @@ out = {
          "expect": {
              "metric": is_metric(e),
              "qualified": is_metric(e) and qualifies(e),
-             "unavailable": is_metric(e) and e["ref"] not in TRACKS,
              "utcDay": day(e["atMs"]), "utcMonth": month(e["atMs"]),
          }}
         for e in E

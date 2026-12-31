@@ -8,6 +8,9 @@ import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 
+/// How many entries each top list of the statistics holds.
+const topListLength = 3;
+
 /// Bucket granularity of a statistics chart.
 enum StatsBucketUnit { hour, day, month, year }
 
@@ -338,6 +341,9 @@ final class StatsWindow {
     }
     return StatsBucketPlan(List.unmodifiable(spans), capped: false);
   }
+
+  List<StatsBucketSpan> bucketSpans({int? earliestListenUtcMs}) =>
+      throw UnimplementedError();
 
   /// The chart's buckets. [earliestListenUtcMs] (the earliest counted listen,
   /// null when none) is used only by all time.

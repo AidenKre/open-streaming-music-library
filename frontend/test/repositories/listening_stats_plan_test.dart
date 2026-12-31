@@ -9,6 +9,7 @@ import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/query_probes.dart';
 import '../helpers/test_database.dart';
+import '../helpers/test_zones.dart';
 import 'listening_stats_workbook.dart';
 
 /// Records every SELECT reaching SQLite with its arguments and row count.
@@ -28,6 +29,8 @@ class _Recorder extends QueryInterceptor {
   }
 }
 
+final _december = LocalMonthRange(2025, 12);
+
 void main() {
   final workbook = Workbook.load();
   late AppDatabase db;
@@ -39,12 +42,17 @@ void main() {
     recorder = _Recorder();
     db = AppDatabase(memoryExecutor().interceptWith(recorder));
     await workbook.seed(db);
-    repo = ListeningStatsRepository(db, BrowseRepository(db));
+    repo = ListeningStatsRepository(
+      db,
+      BrowseRepository(db),
+      offsetAt: fixedZone(Duration.zero),
+    );
   });
 
   tearDown(() => db.close());
 
-  /// 2000 more listens of the workbook tracks in the last 30 days.
+  /// 2000 more listens of the workbook tracks, at twenty instants of
+  /// December 2025.
   Future<void> seedMany() => db.batch((b) {
     final tracks = ['t-a', 't-b', 't-c', 't-d', 't-e', 't-gone'];
     for (var i = 0; i < 2000; i++) {
@@ -55,7 +63,7 @@ void main() {
           kind: 'play',
           entityType: 'track',
           entityRef: tracks[i % tracks.length],
-          occurredAt: now - 1000 - i * 1200000,
+          occurredAt: now - 3 * 86400000 - (i % 20) * 1200000,
           secondsPlayed: const Value(31.0),
           trackLength: const Value(200.0),
           pendingUpload: false,
@@ -76,9 +84,9 @@ void main() {
   }
 
   for (final (name, range) in [
-    ('30 days', StatsRange.last30Days),
-    ('year 2025', StatsRange.year(2025)),
-    ('all time', StatsRange.allTime),
+    ('a month', _december),
+    ('year 2025', LocalYearRange(2025)),
+    ('all time', const LocalAllTimeRange()),
   ]) {
     test('$name: a fixed number of grouped queries, none returning events '
         '(no Dart-side scan, no per-card lookup)', () async {
@@ -90,11 +98,13 @@ void main() {
         small.length,
         reason: 'statement count does not grow with history',
       );
-      for (final s in large) {
+      for (var i = 0; i < large.length; i++) {
         expect(
-          s.rows,
-          lessThanOrEqualTo(31),
-          reason: 'at most one row per bucket or ranked entity:\n${s.sql}',
+          large[i].rows,
+          lessThanOrEqualTo(small[i].rows + 20),
+          reason:
+              'at most one row more per instant held or ranked entity:\n'
+              '${large[i].sql}',
         );
       }
     });
@@ -102,7 +112,7 @@ void main() {
 
   test('a statistics load sends no statement that counts listens longer than '
       'the per-listen bound', () async {
-    for (final range in [StatsRange.last30Days, StatsRange.allTime]) {
+    for (final range in [_december, const LocalAllTimeRange()]) {
       final statements = await record(range);
       expect(
         statements.where(
@@ -117,7 +127,7 @@ void main() {
     'every history query uses the existing kind/occurred_at index',
     () async {
       await seedMany();
-      final statements = await record(StatsRange.last30Days);
+      final statements = await record(_december);
       final history = statements.where((s) => s.sql.contains('history_events'));
       expect(history, isNotEmpty);
       for (final s in history) {
