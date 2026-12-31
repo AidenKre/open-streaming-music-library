@@ -445,7 +445,7 @@ class TrackDownloader {
                 .write(clearedDownloadColumns);
           }
           return _ownedCleanup.enqueueInTransaction([
-            destination.path,
+            p.basename(destination.path),
           ], localBindingId: token);
         });
         return (ids: ids, token: token);
@@ -486,7 +486,7 @@ class TrackDownloader {
               )..where((t) => t.uuidId.equals(uuidId))).write(
                 TracksCompanion(
                   damagedFilePath: const Value(null),
-                  filePath: Value(storedDownload(destination.path)),
+                  filePath: Value(p.basename(destination.path)),
                   downloadedBitrateKbps: Value(downloadedBitrate),
                   fileSizeBytes: Value(received),
                   downloadedQuality: Value(downloadedQuality),
@@ -497,7 +497,7 @@ class TrackDownloader {
               );
           if (rows == 0) return (rows: 0, ids: const <int>[]);
           final superseded = {?replacesFilePath, ?damaged}
-            ..removeWhere((s) => sameDownload(s, destination.path));
+            ..remove(p.basename(destination.path));
           return (
             rows: rows,
             ids: await _ownedCleanup.enqueueInTransaction(
@@ -687,9 +687,8 @@ class TrackDownloader {
   /// it, size and modification time unchanged). A file is a candidate only
   /// when ALL hold: [dir] is a real directory (not a link); the entry is a
   /// regular file (not a link) listed non-recursively; its basename matches
-  /// the patterns above; and no track row names it by its basename. Rows are
-  /// read once, first; if that fails nothing is done. Never fails the
-  /// download.
+  /// the patterns above; and no track row names it. Rows are read once, first;
+  /// if that fails nothing is done. Never fails the download.
   Future<void> _sweepLeftovers(Directory dir) async {
     try {
       // Fenced on the binding the sweep started under: a session that ends
@@ -701,9 +700,7 @@ class TrackDownloader {
           FileSystemEntityType.directory) {
         return;
       }
-      final named = {
-        for (final s in await _db.ownedTrackFilePaths()) p.basename(s),
-      };
+      final named = (await _db.ownedTrackFilePaths()).toSet();
       final entries = await dir.list(followLinks: false).toList();
       final candidates = <String>[];
       for (final entity in entries) {
@@ -719,7 +716,7 @@ class TrackDownloader {
             continue;
           }
           if (named.contains(name)) continue;
-          candidates.add(entity.path);
+          candidates.add(name);
         } catch (_) {}
       }
       if (candidates.isEmpty) return;
