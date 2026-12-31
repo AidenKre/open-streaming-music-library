@@ -216,6 +216,7 @@ def accept_job(
     owner: int | None = None,
     op: str | None = None,
     now: int = NOW,
+    must_remain: str | None = None,
 ) -> str:
     """Accept a job of (uuid, base_revision) targets, in this order."""
     owner = world.owner if owner is None else owner
@@ -225,6 +226,7 @@ def accept_job(
             "operation_uuid": op,
             "targets": [{"uuid_id": u, "base_revision": r} for u, r in targets],
             "confirmed_count": len(targets),
+            "must_remain": must_remain,
         }
     )
     assert Library(world.db, owner).create_deletion_job(request, now=now)

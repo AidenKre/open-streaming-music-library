@@ -51,7 +51,7 @@ def _job_rows(db: OwnedTestDatabase) -> tuple[list[tuple], list[tuple], list[tup
         ),
         sql_rows(
             db,
-            "SELECT owner_id, operation_uuid, kind, created_at, result_ref"
+            "SELECT owner_id, operation_uuid, kind, created_at, result"
             " FROM operation_receipts ORDER BY owner_id",
         ),
     )

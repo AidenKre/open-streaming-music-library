@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/repositories/home_suggestions_service.dart';
 import 'package:frontend/ui/home/home_sections.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 
