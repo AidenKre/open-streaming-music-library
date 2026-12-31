@@ -17,6 +17,7 @@ import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
+import 'package:frontend/services/uploads/upload_allocation.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
@@ -676,6 +677,36 @@ void main() {
     expect((await runs.find(token, run.runId))!.filesPrepared, 3);
   });
 
+  List<UploadIntentRecord> recordsOf(String batchUuid) => [
+    for (var i = 0; i < 2; i++)
+      UploadIntentRecord(
+        itemUuid: 'item-$i',
+        batchUuid: batchUuid,
+        parentItemUuid: null,
+        selectionIndex: i,
+        displayName: 'f$i.flac',
+        lastState: 'allocating',
+        lastErrorCode: null,
+        operationUuid: null,
+        transferOperationUuid: null,
+        reviewGeneration: null,
+        draftJson: null,
+        localBindingId: token,
+        createdAtMs: 1,
+        updatedAtMs: 1,
+        expectedLength: 3,
+        expectedSha256: _shaAbc,
+        descriptor: UploadSourceDescriptor(
+          path: '/x/f$i.flac',
+          length: 3,
+          sha256: _shaAbc,
+          mtimeMs: null,
+        ),
+        runId: null,
+        sourcePath: '/x/f$i.flac',
+      ),
+  ];
+
   test(
     'an automatic run puts auto_import true in the frozen allocation',
     () async {
@@ -719,6 +750,29 @@ void main() {
       expect(body.containsKey('auto_import'), isFalse);
     },
   );
+
+  test('the body built again from the same run and intents is equal', () async {
+    final auto = await newAutoRun(2);
+    final plain = await newRun(2);
+    final intents = recordsOf('batch-1');
+
+    final first = allocationRequestOf(auto, intents).toFrozenJson();
+    final again = allocationRequestOf(auto, intents).toFrozenJson();
+    expect(again, first);
+    expect((jsonDecode(first) as Map<String, Object?>)['auto_import'], isTrue);
+    expect(
+      (jsonDecode(allocationRequestOf(plain, intents).toFrozenJson())
+              as Map<String, Object?>)
+          .containsKey('auto_import'),
+      isFalse,
+    );
+    expect(
+      (jsonDecode(allocationRequestOf(null, intents).toFrozenJson())
+              as Map<String, Object?>)
+          .containsKey('auto_import'),
+      isFalse,
+    );
+  });
 
   _questionsAfterNewFiles(
     () => (
