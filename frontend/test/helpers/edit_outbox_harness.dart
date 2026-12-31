@@ -132,6 +132,21 @@ class EditOutboxHarness {
     );
   }
 
+  /// [EditOutboxHarness.online] whose outbox is a [CountedOutbox].
+  factory EditOutboxHarness.counted(AppDatabase db, EditServer server) =>
+      EditOutboxHarness(
+        db,
+        container: testContainer(
+          db: db,
+          api: server.http.client,
+          offline: false,
+          overrides: [
+            autoVerifiedGateOverride(),
+            editOutboxProvider.overrideWith(CountedOutbox.new),
+          ],
+        ),
+      );
+
   final AppDatabase db;
   final ProviderContainer container;
 
@@ -300,4 +315,23 @@ class EditOutboxHarness {
     for (final row in (await db.getSearchResults(query)).tracks)
       row.read<String>('uuid_id'),
   };
+}
+
+/// Counts how often the queue was told to send its batches.
+class CountedOutbox extends EditOutbox {
+  CountedOutbox(Ref ref)
+    : super(
+        db: ref.read(databaseProvider),
+        api: ref.read(tracksApiProvider),
+        mutex: ref.read(editSyncMutexProvider),
+        ref: ref,
+      );
+
+  int sends = 0;
+
+  @override
+  Future<void> sendBatches() {
+    sends++;
+    return super.sendBatches();
+  }
 }

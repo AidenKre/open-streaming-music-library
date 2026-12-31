@@ -613,6 +613,8 @@ CREATE TABLE IF NOT EXISTS deletion_jobs (
   operation_uuid TEXT NOT NULL,
   created_at     INTEGER NOT NULL,
   status         TEXT NOT NULL CHECK (status IN ('accepted','completed')),
+  -- The track without which nothing of the job is deleted; NULL: none.
+  must_remain    TEXT,
   PRIMARY KEY (owner_id, operation_uuid),
   FOREIGN KEY (owner_id, operation_uuid) REFERENCES operation_receipts(owner_id, operation_uuid)
 );

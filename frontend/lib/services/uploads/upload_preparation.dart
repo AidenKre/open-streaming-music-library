@@ -94,9 +94,9 @@ abstract interface class PreparationShortcut {
   );
 }
 
-/// Step 4: the item UUID of a local intent still waiting for bytes with this
-/// digest and length; it takes this file as its source and no new item is
-/// made.
+/// Step 4: the item UUID of a local intent with this digest and length that
+/// still needs its bytes from this device; it takes this file as its source
+/// and no new item is made.
 abstract interface class ReattachLookup {
   Future<String?> waitingIntentFor(String sha256, int length);
 }
@@ -507,7 +507,7 @@ class UploadPreparation {
       _token,
       [itemUuid],
       source: Value(_descriptorOf(source, key)),
-      onlyIfStateIn: UploadStateGroup.waitingForBytes.states,
+      onlyIfStateIn: UploadStateGroup.needsBytesHere.states,
     );
     await _intents.update(
       _token,
