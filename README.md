@@ -30,6 +30,8 @@ instead of renting it from a big streaming service.
 
 Invited to someone else's server? Read [Connecting](CONNECTING.md).
 
+What the app and its server keep about you: [Privacy policy](frontend/assets/PRIVACY.md).
+
 ## Checks
 
 Run `make hooks` once per clone: the pre-commit hook then formats and checks the
