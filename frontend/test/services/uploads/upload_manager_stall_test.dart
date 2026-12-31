@@ -77,7 +77,7 @@ void main() {
         progress: h.manager.progress.value,
         availability: UploadsAvailability.available,
       ).rows.single;
-      expect(row.statusText, 'Queued');
+      expect(row.statusText, 'Waiting');
       expect(
         row.detailText,
         'The upload was interrupted. It will start again.',

@@ -6,8 +6,9 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart'
+    show redownloadResultMessage;
 import 'package:frontend/ui/downloads_controller.dart';
-import 'package:frontend/ui/library_actions.dart' show redownloadResultMessage;
 
 /// The Downloaded page's damaged downloads: files that
 /// exist but failed to play. Until the user acts, those tracks stream online

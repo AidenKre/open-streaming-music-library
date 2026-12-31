@@ -118,7 +118,3 @@ def add_journal(
         return jid
     finally:
         conn.close()
-
-
-def delete_journal(db: Database, journal_id: int) -> None:
-    sql(db, "DELETE FROM edit_journal WHERE id = ?", (journal_id,))
