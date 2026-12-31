@@ -14,6 +14,7 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duplicate_pair_status.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
@@ -260,6 +261,10 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
 
   bool _hasPairToShow(DuplicatesListing listing) =>
       placeFrom(_shownOf(listing), _at, isPast: _goesOn) != null;
+
+  /// Reads the list again once the library on this device has a copy of the
+  /// pair on screen at a newer revision than the list.
+  void hearOfCopies(Map<String, TrackUI?> copies) => throw UnimplementedError();
 
   /// The pair on screen as the server listed it last.
   DuplicatePairDto? get shownPair {

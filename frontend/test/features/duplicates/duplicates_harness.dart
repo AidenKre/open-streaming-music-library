@@ -123,13 +123,19 @@ class DuplicatesHarness {
       (_, state) => states.add(state),
       fireImmediately: true,
     );
-    _copies = container.listen(copyActionsStateProvider, (_, _) {});
+    drawCopies();
   }
 
   void _hide() {
     _page!.close();
-    _copies!.close();
+    hideCopies();
   }
+
+  /// Draws the page without the copies of its pair, until [drawCopies].
+  void hideCopies() => _copies!.close();
+
+  void drawCopies() =>
+      _copies = container.listen(copyActionsStateProvider, (_, _) {});
 
   void coverWith(Destination page) {
     container.read(navigationCommandsProvider).open(page);
@@ -265,6 +271,20 @@ class DuplicatesHarness {
 
   int get summaries => server.callsOf('duplicateSummary').length;
 }
+
+/// The track [uuid] as the library on this device has it.
+TrackUI libraryTrack(String uuid, {int revision = 1, int? size}) => TrackUI(
+  uuidId: uuid,
+  createdAt: 0,
+  lastUpdated: 0,
+  revision: revision,
+  duration: null,
+  bitrateKbps: null,
+  sampleRateHz: null,
+  channels: null,
+  hasAlbumArt: false,
+  masterSizeBytes: size,
+);
 
 extension ShownPair on DuplicatesState {
   /// The first letter of the pair's ids; null without a pair.
