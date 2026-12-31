@@ -3,6 +3,7 @@
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/models/duplicates_header.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/track_names.dart';
@@ -278,8 +279,8 @@ DuplicateRow _stagedRow(
 }
 
 String _stagedHeadline(String opening, List<DuplicateRow> rows) {
-  final first = rows.first;
-  if (!first.available) {
+  final first = rows.where((row) => row.available).firstOrNull;
+  if (first == null) {
     return '${opening}a file that is no longer in your uploads';
   }
   return '$opening${first.title} ${first.details}';
@@ -305,7 +306,7 @@ List<String> _notes(DuplicateCheck check) {
     if (fp == 'too_short' || fp == 'low_information')
       'Too short or quiet to compare by sound'
     else if (fp == 'unavailable')
-      'Only exact copies are detected on this server'
+      exactCopiesOnlyText
     // A skipped sound comparison (`not_run`) gets no note.
     else if (fp != 'current' && fp != 'not_run')
       "This file couldn't be compared by sound",

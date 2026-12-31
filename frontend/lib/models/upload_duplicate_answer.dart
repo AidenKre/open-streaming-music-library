@@ -17,9 +17,10 @@ enum DuplicateAnswer {
   final String label;
 }
 
-/// What the import of a file does with the same audio in [group], once the user
-/// has chosen to import it.
+/// What is left to do once the user has chosen to import a file although
+/// [group] has the same audio.
 String duplicateChosenText(DuplicateGroup group) => switch (group) {
-  DuplicateGroup.library => 'It will be imported as a separate track.',
-  DuplicateGroup.staged => 'Both files will be imported.',
+  DuplicateGroup.library =>
+    'Confirm this file to import it as a separate track.',
+  DuplicateGroup.staged => 'Confirm this file to import it too.',
 };

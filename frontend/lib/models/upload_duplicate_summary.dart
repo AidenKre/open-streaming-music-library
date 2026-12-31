@@ -2,6 +2,7 @@
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/models/duplicates_header.dart';
 
 class DuplicateSummary extends ValueEqual {
   const DuplicateSummary._({required this.line, required this.footnotes});
@@ -58,19 +59,21 @@ class DuplicateSummary extends ValueEqual {
     required int files,
   }) => [
     if (library > 0)
-      '${formatCount(library)} of ${formatCount(files)} files may '
-          'already be in your library',
+      files == 1
+          ? 'This file may already be in your library'
+          : '${formatCount(library)} of ${formatCount(files)} files may '
+                'already be in your library',
     if (within > 0)
       countText(
         within,
-        '1 is a duplicate within this upload',
-        'are duplicates within this upload',
+        '1 file may be a duplicate within this upload',
+        'files may be duplicates within this upload',
       ),
     if (other > 0)
       countText(
         other,
-        '1 matches a file in another upload',
-        'match files in other uploads',
+        '1 file may match a file in another upload',
+        'files may match files in other uploads',
       ),
   ];
 
@@ -120,6 +123,8 @@ class DuplicateSummary extends ValueEqual {
     for (final item in items) {
       final check = item.duplicateCheck;
       if (check == null || !check.ranToCompletion) continue;
+      // A comparison that was left out has no counts to miss.
+      if (check.fingerprint.subjectState == 'not_run') continue;
       count(check.exact.libraryPending, (n) => pending = _max(pending, n));
       count(check.exact.libraryFailed, (n) => failed = _max(failed, n));
       final fp = check.fingerprint;
@@ -135,7 +140,7 @@ class DuplicateSummary extends ValueEqual {
       );
     }
     return [
-      if (noTool) 'Only exact copies are detected on this server',
+      if (noTool) exactCopiesOnlyText,
       if (pending > 0)
         countText(
           pending,

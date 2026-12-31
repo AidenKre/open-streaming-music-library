@@ -48,9 +48,7 @@ String notImportedText(String offText) =>
 /// What came of a file: [isDuplicate] when it was closed as a duplicate of a
 /// track, and nothing was imported.
 String reviewOutcomeText(String filename, {required bool isDuplicate}) =>
-    isDuplicate
-    ? '“$filename” is already in your library'
-    : '“$filename” was imported';
+    isDuplicate ? '“$filename” was not imported' : '“$filename” was imported';
 
 /// The line below the switch that writes the tags into the imported file.
 /// [isSupported] is null while it is not known whether the file takes them.

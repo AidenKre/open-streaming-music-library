@@ -5,11 +5,6 @@ import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duplicates_header.dart';
 
-/// The sentence when the server has no fingerprint tool.
-const fingerprintToolMissingText =
-    'Fingerprint tool not installed on the server — only exact copies are '
-    'found';
-
 DuplicatesHeader duplicatesHeader(DuplicateSummaryDto summary) {
   final inUse = summary.fingerprinter != null;
   final exact = summary.exactCoverage;
@@ -58,7 +53,7 @@ DuplicatesHeader duplicatesHeader(DuplicateSummaryDto summary) {
   if (inUse) complete = complete && fp.pending == 0 && fp.failed == 0;
 
   return DuplicatesHeader(
-    exactCopiesOnly: inUse ? null : fingerprintToolMissingText,
+    exactCopiesOnly: inUse ? null : exactCopiesOnlyText,
     scanLine: scanLine,
     notes: notes,
     outcome: !complete
