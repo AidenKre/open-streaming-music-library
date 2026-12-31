@@ -159,10 +159,8 @@ class RankingRowView extends StatelessWidget {
         children: [
           SizedBox(
             width: places.rankWidth * scale,
-            child: RowPart(
-              canPlay: row.canPlay,
-              tickBox: null,
-              child: Padding(
+            child: _part(
+              Padding(
                 padding: EdgeInsets.only(top: places.rankTop),
                 child: Text(
                   '${row.rank}',
@@ -178,10 +176,8 @@ class RankingRowView extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.only(top: _coverTop),
-            child: RowPart(
-              canPlay: row.canPlay,
-              tickBox: null,
-              child: SizedBox.square(dimension: _coverSize, child: _cover()),
+            child: _part(
+              SizedBox.square(dimension: _coverSize, child: _cover()),
             ),
           ),
           const SizedBox(width: _coverGap),
@@ -191,10 +187,8 @@ class RankingRowView extends StatelessWidget {
               width: width * scale,
               padding: const EdgeInsets.only(top: _playsTop),
               alignment: Alignment.topRight,
-              child: RowPart(
-                canPlay: row.canPlay,
-                tickBox: null,
-                child: FittedBox(
+              child: _part(
+                FittedBox(
                   fit: .scaleDown,
                   child: Text(
                     row.plays ?? '',
@@ -225,10 +219,8 @@ class RankingRowView extends StatelessWidget {
         crossAxisAlignment: .stretch,
         mainAxisSize: .min,
         children: [
-          RowPart(
-            canPlay: row.canPlay,
-            tickBox: null,
-            child: Column(
+          _part(
+            Column(
               crossAxisAlignment: .stretch,
               children: [
                 SizedBox(
@@ -258,6 +250,9 @@ class RankingRowView extends StatelessWidget {
       ),
     );
   }
+
+  Widget _part(Widget child) =>
+      RowPart(canPlay: row.canPlay, tickBox: null, child: child);
 
   static Widget _text(String text, TextStyle style) =>
       Text(text, maxLines: 1, overflow: .ellipsis, style: style);
