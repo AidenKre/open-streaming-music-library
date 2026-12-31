@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 from sqlite3 import Connection
 from typing import Any, NamedTuple
 
-from app.core.deletion_states import DELETION_ITEM_OPEN_STATES
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
@@ -38,6 +37,7 @@ from app.database.core import (
     _fold_path,
     _row_to_track,
 )
+from app.database.library_tracks import LibraryTracks
 from app.database.operation_receipts import Replay
 from app.database.track_writes import (
     SIZE_UNCHANGED,
@@ -659,18 +659,14 @@ class TracksPart(DatabaseCore):
         suffix, params = _and_owner("t.owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(
-                # Reason: only the fixed owner suffix is spliced; values are bound.
+                # Reason: only constant SQL is spliced; values are bound.
                 "SELECT t.uuid_id, t.file_path, i.exact_state, i.exact_kind, i.exact_digest, "  # noqa: S608
-                "i.sample_rate_hz, i.channels, i.bits_per_sample, d.uuid_id IS NULL AND NOT EXISTS "
-                "(SELECT 1 FROM deletion_jobs j INDEXED BY idx_deletion_jobs_unfinished "
-                "JOIN deletion_job_items p USING (owner_id, operation_uuid) "
-                "WHERE j.owner_id = t.owner_id AND j.status = 'accepted' "
-                "AND p.uuid_id = t.uuid_id AND p.status IN (?, ?)) AS live "
+                "i.sample_rate_hz, i.channels, i.bits_per_sample, "
+                f"EXISTS (SELECT 1 FROM {LibraryTracks.STAYING} s WHERE s.id = t.id) AS live "
                 "FROM tracks t INDEXED BY idx_tracks_file_folder_fold "
                 "LEFT JOIN track_audio_identity i ON i.uuid_id = t.uuid_id "
-                "LEFT JOIN deletion_journal d ON d.uuid_id = t.uuid_id "
                 "WHERE t.file_folder_fold = ?" + suffix,
-                (*DELETION_ITEM_OPEN_STATES, _fold_path(folder), *params),
+                (_fold_path(folder), *params),
             ).fetchall()
             return [dict(row) for row in rows]
 

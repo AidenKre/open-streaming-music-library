@@ -245,10 +245,10 @@ def accept_deletion(
     return op
 
 
-def accept_deletion_of(db: OwnedTestDatabase, uuid_id: str) -> str:
-    """Accept a job for one track of the owner, as it is now."""
+def accept_deletion_of(db: OwnedTestDatabase, uuid_id: str, *, now: int = NOW) -> str:
+    """Accept a job for one track of the owner, as the track is now."""
     [(revision_now,)] = sql_rows(db, "SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,))
-    return accept_deletion(db, db.owner_id, (uuid_id, revision_now))
+    return accept_deletion(db, db.owner_id, (uuid_id, revision_now), now=now)
 
 
 def end_next_item(db: OwnedTestDatabase, status: str) -> None:

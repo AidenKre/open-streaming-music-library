@@ -9,6 +9,7 @@ from collections.abc import Iterable, Sequence
 
 from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
+from app.database.library_tracks import LibraryTracks
 
 # Bound values per statement: well under SQLite's limit of 32,766 (3.32 and later).
 _MAX_BOUND = 30000
@@ -22,8 +23,8 @@ def _in_chunks(keys: Iterable[str]) -> list[list[str]]:
 class UploadPagePart(DatabaseCore):
     def upload_page_tracks(self, track_uuids: Sequence[str], *, owner_id: int) -> dict[str, dict]:
         """The owner's tracks among ``track_uuids``, in one query: per track its summary, file
-        path and whether its deletion is pending. A track that is gone or another user's has no
-        key."""
+        path and whether an accepted deletion names it. A track that is gone or another user's
+        has no key."""
         owner = _require_owner(owner_id)
         found: dict[str, dict] = {}
         with self._connection() as conn:
@@ -33,8 +34,7 @@ class UploadPagePart(DatabaseCore):
                     # Reason: only a list of placeholders is spliced; values are bound.
                     "SELECT t.uuid_id, tm.title, tm.artist, tm.album, tm.codec, tm.bitrate_kbps,"  # noqa: S608
                     " tm.sample_rate_hz, tm.duration, t.file_path,"
-                    " NOT EXISTS (SELECT 1 FROM live_tracks lt"
-                    "  WHERE lt.uuid_id = t.uuid_id AND lt.owner_id = t.owner_id)"
+                    f" NOT EXISTS (SELECT 1 FROM {LibraryTracks.STAYING} s WHERE s.id = t.id)"
                     " AS pending_deletion"
                     " FROM tracks t JOIN trackmetadata tm ON tm.uuid_id = t.uuid_id"
                     f" WHERE t.owner_id = ? AND t.uuid_id IN ({marks})",

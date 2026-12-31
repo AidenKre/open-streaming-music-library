@@ -374,10 +374,10 @@ class IdentityPart(DatabaseCore):
     def find_duplicates_for_track(
         self, uuid_id: str, identity: "AudioIdentity", *, owner_id: int
     ) -> tuple["DuplicateMatch", ...]:
-        """The worker's read: the matches of one library track against its owner's
-        live library, uncapped, excluding the track itself; the matches only,
-        without the coverage counts. ``owner_id`` is the track's real owner, never
-        ANY_OWNER."""
+        """The worker's read: the matches of one library track among its owner's ``LIVE``
+        tracks, uncapped, excluding the track itself. A pair is looked for once and an
+        accepted deletion may end without deleting, so the tracks it names count too.
+        ``owner_id`` is the track's real owner, never ANY_OWNER."""
         # app.services imports this module
         from app.services import duplicate_detection
 

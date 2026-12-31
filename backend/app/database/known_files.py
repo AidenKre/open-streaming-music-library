@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from app.core.owner import _require_owner
 from app.core.upload_states import CONTENT_FAILURE_CODES
 from app.database.core import DatabaseCore
+from app.database.library_tracks import LibraryTracks
 
 # The states in which the server holds the bytes and the item has not ended.
 _WAITING_STATES = ("validating", "review_ready", "committing", "duplicate_conflict")
@@ -22,8 +23,9 @@ def _rows_of(
 ) -> tuple[sqlite3.Row | None, list[sqlite3.Row]]:
     """The remembered track of one pair, and the upload items with it, newest first."""
     row = conn.execute(
-        "SELECT f.track_uuid, t.file_path FROM uploaded_files f"
-        " JOIN live_tracks t ON t.uuid_id = f.track_uuid AND t.owner_id = f.owner_id"
+        # Reason: Constant SQL; the values are bound.
+        "SELECT f.track_uuid, t.file_path FROM uploaded_files f"  # noqa: S608
+        f" JOIN {LibraryTracks.STAYING} t ON t.uuid_id = f.track_uuid AND t.owner_id = f.owner_id"
         " WHERE f.owner_id = ? AND f.sha256 = ? AND f.byte_length = ?",
         (owner, sha, length),
     ).fetchone()
@@ -31,14 +33,15 @@ def _rows_of(
     # any conversion of its track counts; for a skipped one, one finished at or after
     # the item was made.
     items = conn.execute(
-        "SELECT i.item_uuid, i.state, i.error_code, i.detected_metadata,"
+        # Reason: Constant SQL; the values are bound.
+        "SELECT i.item_uuid, i.state, i.error_code, i.detected_metadata,"  # noqa: S608
         " t.uuid_id AS live_track_uuid, t.file_path,"
         " EXISTS (SELECT 1 FROM conversion_jobs j INDEXED BY idx_conversion_jobs_uuid"
         " WHERE j.uuid_id = i.result_track_uuid AND j.owner_id = i.owner_id"
         " AND j.status = 'done'"
         " AND (i.state = 'imported' OR j.updated_at >= i.created_at)) AS converted_since"
         " FROM upload_items i"
-        " LEFT JOIN live_tracks t ON t.uuid_id = i.result_track_uuid"
+        f" LEFT JOIN {LibraryTracks.STAYING} t ON t.uuid_id = i.result_track_uuid"
         " AND t.owner_id = i.owner_id"
         " WHERE i.owner_id = ? AND i.expected_sha256 = ? AND i.expected_bytes = ?"
         " ORDER BY i.created_at DESC, i.item_uuid DESC",
@@ -100,8 +103,9 @@ class KnownFilesPart(DatabaseCore):
         ``track_uuid``), ``waiting`` (with ``item_uuid`` and ``state``), ``failed_before``
         (with ``error_code``, a ``CONTENT_FAILURE_CODES`` code on the newest item, which is
         ``failed`` or ``expired`` without ``detected_metadata``). An item still allocated or
-        receiving is unknown. A track for which ``is_gone(track_uuid, file_path)`` answers True (its
-        file is lost) is not in the library."""
+        receiving is unknown. A track that an accepted deletion names, or for which
+        ``is_gone(track_uuid, file_path)`` answers True (its file is lost), is not in the
+        library."""
         owner = _require_owner(owner_id)
         pairs = list(dict.fromkeys((str(sha), int(length)) for sha, length in files))
         with self._connection() as conn:

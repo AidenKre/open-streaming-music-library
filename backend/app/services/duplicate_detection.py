@@ -20,6 +20,7 @@ from app.config import Settings
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.upload_states import STAGED_MATCH_STATES
+from app.database.library_tracks import LibraryTracks
 from app.services.audio_identity import (
     AudioIdentity,
     ExactAudioHash,
@@ -328,9 +329,9 @@ class DuplicateMatch:
 
 @dataclass(frozen=True)
 class LayerCoverage:
-    """How much of one owner's live library a layer could actually compare.
+    """How much of one owner's library a layer could actually compare.
 
-    Counts cover only the subject owner's live tracks, minus ``exclude``.
+    Counts cover only the subject owner's ``STAYING`` tracks, minus ``exclude``.
     A track with no identity row counts as pending (unknown), never checked.
     """
 
@@ -383,9 +384,9 @@ class DuplicateReport:
 def coverage(
     conn: sqlite3.Connection, identity: AudioIdentity, owner_id: int, exclude: frozenset[str]
 ) -> tuple[LayerCoverage, LayerCoverage]:
-    """Per-layer coverage of the owner's live tracks (minus ``exclude``), one query.
+    """Per-layer coverage of the owner's ``STAYING`` tracks (minus ``exclude``), one query.
 
-    The counts are real counts, so 0 is a true zero. A live track with no
+    The counts are real counts, so 0 is a true zero. Such a track with no
     identity row is unknown, hence pending on both layers. On the fingerprint
     layer a 'current' row whose print is of another algorithm than the subject's
     (its identity row's ``fp_algorithm``) cannot be compared, so it is pending too.
@@ -400,7 +401,8 @@ def coverage(
     fp = identity.fingerprint
     algorithm = fp.algorithm if isinstance(fp, FingerprintIdentity) else None
     row = conn.execute(
-        "SELECT "
+        # Reason: Constant SQL and one ? per excluded uuid; the values are bound.
+        "SELECT "  # noqa: S608
         "COALESCE(SUM(i.uuid_id IS NULL OR i.exact_state = 'pending'), 0), "
         "COALESCE(SUM(i.exact_state = 'failed'), 0), "
         "COALESCE(SUM(i.exact_state = 'unsupported'), 0), "
@@ -408,7 +410,8 @@ def coverage(
         "OR (?1 IS NOT NULL AND i.fp_state = 'current' AND i.fp_algorithm IS NOT ?1)), 0), "
         "COALESCE(SUM(i.fp_state = 'failed'), 0), "
         "COALESCE(SUM(i.fp_state IN ('too_short','low_information')), 0) "
-        "FROM live_tracks lt LEFT JOIN track_audio_identity i ON i.uuid_id = lt.uuid_id "
+        f"FROM {LibraryTracks.STAYING} lt "
+        "LEFT JOIN track_audio_identity i ON i.uuid_id = lt.uuid_id "
         "WHERE lt.owner_id = ?2" + not_in,
         (algorithm, owner_id, *excluded),
     ).fetchone()
@@ -474,6 +477,7 @@ def _fingerprint_matches(
     exclude: frozenset[str],
     extra_subjects: Sequence[StagedIdentity],
     params: MatcherParams,
+    tracks: LibraryTracks = LibraryTracks.STAYING,
 ) -> list[DuplicateMatch]:
     from app.services.fingerprinter import MAX_FINGERPRINT_ITEMS  # import cycle
 
@@ -481,9 +485,10 @@ def _fingerprint_matches(
         return []
     lo, hi = duration_window(not_none(subject.duration_s, "a current print's duration"), params)
     rows = conn.execute(
-        "SELECT f.uuid_id, f.algorithm, f.duration_s, f.data FROM track_audio_fingerprint f "
+        # Reason: Constant SQL from an enum; the values are bound.
+        "SELECT f.uuid_id, f.algorithm, f.duration_s, f.data FROM track_audio_fingerprint f "  # noqa: S608
         "JOIN track_audio_identity i ON i.uuid_id = f.uuid_id "
-        "JOIN live_tracks lt ON lt.uuid_id = f.uuid_id "
+        f"JOIN {tracks} lt ON lt.uuid_id = f.uuid_id "
         "WHERE i.fp_state = 'current' AND +lt.owner_id = ? AND f.algorithm = ? "
         "AND f.duration_s BETWEEN ? AND ?",
         (owner, subject.algorithm, lo, hi),
@@ -562,14 +567,16 @@ def fingerprint_matches(
     the owner's waiting upload items (``STAGED_MATCH_STATES``) except ``staged``,
     the item that is being checked. It reads those itself, so only the subject's
     print is sent to it. Every query filters on the owner. With
-    ``include_waiting`` false (the identity worker, which stores no match with
-    an upload item) no waiting print is read or compared."""
+    ``include_waiting`` false (the identity worker, which stores no match with an
+    upload item) no waiting print is read, and all ``LIVE`` tracks are compared."""
     owner = _require_owner(owner_id)
     if not isinstance(subject_print, FingerprintIdentity) or subject_print.state != "current":
         return []
     conn = _helper_connection_to(database_path)
     if not include_waiting:
-        return _fingerprint_matches(conn, subject_print, owner, exclude, (), params)
+        return _fingerprint_matches(
+            conn, subject_print, owner, exclude, (), params, LibraryTracks.LIVE
+        )
     lo, hi = duration_window(
         not_none(subject_print.duration_s, "a current print's duration"), params
     )
@@ -608,19 +615,23 @@ def _fingerprint_state(fp: FingerprintIdentity | FingerprintUnavailable | None) 
 
 
 def exact_library_matches(
-    conn: sqlite3.Connection, exact: ExactAudioHash, owner_id: int, exclude: frozenset[str]
+    conn: sqlite3.Connection,
+    exact: ExactAudioHash,
+    owner_id: int,
+    exclude: frozenset[str],
+    tracks: LibraryTracks = LibraryTracks.STAYING,
 ) -> tuple[str, ...]:
-    """The owner's live track uuids whose exact hash matches ``exact``.
+    """The uuids of the owner's ``tracks`` whose exact hash matches ``exact``.
 
-    One indexed equality lookup on (kind, digest); ``current`` rows and
-    ``pending`` rows that still carry a digest. The rows carry sample rate,
-    channels and bit depth; ``exact_match`` decides. ``exclude``
-    is skipped. Ordered by uuid, as the finder ranks them.
+    One indexed equality lookup on (kind, digest); ``current`` rows and ``pending``
+    rows that still carry a digest. The rest of the hash is for ``exact_match`` to
+    decide. ``exclude`` is skipped. Ordered by uuid, as the finder ranks them.
     """
     owner = _require_owner(owner_id)
     rows = conn.execute(
-        "SELECT i.uuid_id, i.sample_rate_hz, i.channels, i.bits_per_sample "
-        "FROM track_audio_identity i JOIN live_tracks lt ON lt.uuid_id = i.uuid_id "
+        # Reason: Constant SQL from an enum; the values are bound.
+        "SELECT i.uuid_id, i.sample_rate_hz, i.channels, i.bits_per_sample "  # noqa: S608
+        f"FROM track_audio_identity i JOIN {tracks} lt ON lt.uuid_id = i.uuid_id "
         "WHERE i.exact_kind = ? AND i.exact_digest = ? AND i.exact_digest IS NOT NULL "
         "AND i.exact_state IN ('current','pending') AND lt.owner_id = ?",
         (exact.kind, exact.digest, owner),
@@ -653,10 +664,7 @@ def exact_staged_matches(
 ) -> tuple[str, ...]:
     """The owner's item uuids in the waiting states whose exact hash matches.
 
-    Reads through ``idx_upload_identity_exact``; ``exclude_item`` (the subject's
-    own item) is never listed. Ordered by item uuid (sorted here, so the
-    index decides the plan, not the order).
-    """
+    ``exclude_item`` (the subject's own item) is never listed. Ordered by item uuid."""
     owner = _require_owner(owner_id)
     rows = conn.execute(
         _STAGED_EXACT_SQL, (owner, exact.kind, exact.digest, exclude_item, *STAGED_MATCH_STATES)
@@ -710,18 +718,18 @@ def find_matches(
     exclude: frozenset[str] = frozenset(),
     extra_subjects: Sequence[StagedIdentity] = (),
     params: MatcherParams | None = None,
+    tracks: LibraryTracks = LibraryTracks.LIVE,
 ) -> tuple[DuplicateMatch, ...]:
-    """The matches of ``find_duplicates``, without the coverage counts.
-
-    Same arguments and the same results as ``find_duplicates(...).matches``;
-    it skips the coverage query, which reads every live track of the owner.
+    """The matches of ``find_duplicates`` among ``tracks``, without the coverage
+    counts, which read every track of the owner. The identity worker's lookup, so
+    by default among all ``LIVE`` tracks.
     """
     owner = _require_owner(owner_id)
     subject = identity.exact
     library: tuple[str, ...] = ()
     staged: list[StagedRef] = []
     if isinstance(subject, ExactAudioHash):
-        library = exact_library_matches(conn, subject, owner, exclude)
+        library = exact_library_matches(conn, subject, owner, exclude, tracks)
         staged = [s.ref for s in extra_subjects if exact_match(subject, s.identity.exact)]
     if params is None:
         from app.config import settings
@@ -734,7 +742,7 @@ def find_matches(
     fp_matches = [
         m
         for m in _fingerprint_matches(
-            conn, identity.fingerprint, owner, exclude, extra_subjects, params
+            conn, identity.fingerprint, owner, exclude, extra_subjects, params, tracks
         )
         if m.subject not in seen
     ]
@@ -766,26 +774,18 @@ def find_duplicates(
     strong, possible), then score descending, then library tracks before
     staged items, then uuid / item uuid.
 
-    Scoping: only ``owner_id``'s live tracks are considered. Two users'
+    Scoping: only ``owner_id``'s ``STAYING`` tracks are considered. Two users'
     identical audio is never paired. ``owner_id`` must be a real int.
 
     ``exclude`` is a set of track uuids that must not match or be counted,
     typically the subject track itself when re-checking an existing track.
 
     ``extra_subjects`` are other candidates that are not library tracks yet
-    (an upload's active staged items). They go through both layers and are
-    reported as ``StagedRef`` matches. They must be the same owner's staged
-    items: the finder cannot check their owner, so passing another user's
-    staged items would pair across users.
+    (an upload's active staged items), reported as ``StagedRef`` matches. They must
+    be the same owner's: the finder cannot check it.
 
-    Results are never capped; display limits belong to the caller. A subject
-    without a usable hash or print matches nothing on that layer.
-
-    The coverage counts read every live track of the owner; a caller that
-    needs only the matches uses ``find_matches``.
-
-    The queries run on the caller's connection and inside the caller's
-    transaction; this function never opens, commits or closes anything.
+    Results are never capped. A subject without a usable hash or print matches
+    nothing on that layer. The queries run inside the caller's transaction.
     """
     matches = find_matches(
         conn,
@@ -794,6 +794,7 @@ def find_duplicates(
         exclude=exclude,
         extra_subjects=extra_subjects,
         params=params,
+        tracks=LibraryTracks.STAYING,
     )
     exact_cov, fp_cov = coverage(conn, identity, owner_id, exclude)
     return DuplicateReport(exact_cov, fp_cov, matches)

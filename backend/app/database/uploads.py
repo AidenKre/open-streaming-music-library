@@ -34,6 +34,7 @@ from app.database.core import (
     DatabaseCore,
     tag_match_key,
 )
+from app.database.library_tracks import stays_in
 from app.database.operation_receipts import Replay as OpReplay
 from app.database.upload_acknowledgements import record_acknowledgements_in
 from app.database.upload_typed_tags import keep_typed_tags_in
@@ -1542,10 +1543,10 @@ class UploadsPart(DatabaseCore):
         """Close an item as a terminal ``duplicate`` in one write transaction.
 
         Outcomes: ``not_found``; ``replay`` (the current item); ``resolved``
-        (the item, now ``duplicate``). ``decide(row, is_live, imported_track_of)``
+        (the item, now ``duplicate``). ``decide(row, stays, imported_track_of)``
         either raises to refuse (rolling everything back, so no receipt is written)
-        or returns ``(existing_track_uuid, duplicate_kind)``; ``is_live(uuid)`` is
-        true for one of the owner's live tracks; ``imported_track_of(item_uuid)``
+        or returns ``(existing_track_uuid, duplicate_kind)``; ``stays(uuid)`` is ``stays_in``
+        for the owner; ``imported_track_of(item_uuid)``
         is the track an owner's imported item became, else None. Tracks, metadata, identity and the
         commit journal are never touched. ``OperationConflict`` propagates."""
         owner = _require_owner(owner_id)
@@ -1566,14 +1567,8 @@ class UploadsPart(DatabaseCore):
             if isinstance(outcome, OpReplay):
                 return "replay", item
 
-            def is_live(track_uuid: str) -> bool:
-                return (
-                    conn.execute(
-                        "SELECT 1 FROM live_tracks WHERE owner_id = ? AND uuid_id = ?",
-                        (owner, track_uuid),
-                    ).fetchone()
-                    is not None
-                )
+            def stays(track_uuid: str) -> bool:
+                return stays_in(conn, track_uuid, owner)
 
             def imported_track_of(staged_uuid: str) -> str | None:
                 found = conn.execute(
@@ -1583,7 +1578,7 @@ class UploadsPart(DatabaseCore):
                 ).fetchone()
                 return None if found is None else found[0]
 
-            track_uuid, kind = decide(item, is_live, imported_track_of)
+            track_uuid, kind = decide(item, stays, imported_track_of)
             if not self._end_item_as_duplicate_in(
                 conn,
                 owner_id=owner,

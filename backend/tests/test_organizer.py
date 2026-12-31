@@ -623,7 +623,7 @@ class TestOrganizer:
     def test_organize__archive_member_on_another_device_than_the_library__names_the_unpack_folder(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        from app.services.import_outcome import importing_archive_members
+        from app.services.import_outcome import archive_tracks
 
         music_dir = tmp_path / "music"
         music_dir.mkdir()
@@ -653,7 +653,7 @@ class TestOrganizer:
                     return os.stat_result(fields)
                 return result
 
-        token = importing_archive_members.set(True)
+        token = archive_tracks.set(set())
         try:
             with (
                 patch.object(organizer, "os", OtherDevice()),
@@ -662,7 +662,7 @@ class TestOrganizer:
             ):
                 outcome = organize.organize(file_path=file_path)
         finally:
-            importing_archive_members.reset(token)
+            archive_tracks.reset(token)
 
         assert outcome is ImportOutcome.MOVE_FAILED
         get_track_metadata.assert_not_called()

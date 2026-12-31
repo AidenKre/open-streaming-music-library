@@ -113,7 +113,7 @@ def _resolve(db: OwnedTestDatabase, music: Path, mine: dict) -> bool:
         ITEM,
         owner_id=mine["owner_id"],
         request_model=ResolveDuplicateOperation(item_uuid=ITEM, request=request),
-        decide=lambda row, is_live, imported_track_of: (track, "exact"),
+        decide=lambda row, stays, imported_track_of: (track, "exact"),
         now=NOW,
     )
     return outcome == "resolved"

@@ -300,7 +300,7 @@ def _resolve(from_state: str) -> _Case:
             s["item_uuid"],
             owner_id=s["owner_id"],
             request_model=ResolveDuplicateOperation(item_uuid=s["item_uuid"], request=request),
-            decide=lambda row, is_live, imported_track_of: (track, "exact"),
+            decide=lambda row, stays, imported_track_of: (track, "exact"),
             now=NOW,
         )
         assert outcome == "resolved"

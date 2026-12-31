@@ -6,12 +6,12 @@ track that a deletion still names does not count as in the library.
 
 import logging
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Collection
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from app.database.database import Database
 from app.services.import_outcome import ImportOutcome
 from tests.deletion_world import (
     BOOT,
@@ -145,17 +145,18 @@ def test_a_song_deleted_while_its_archive_waits_for_another_keeps_the_archive(
 
 
 def test_an_archive_stays_while_the_library_cannot_be_asked_about_its_songs(
-    rig: LostRig, monkeypatch: pytest.MonkeyPatch
+    rig: LostRig,
 ) -> None:
     archive = _album_archive(rig)
+    context = rig.ingestor.ctx
 
-    def locked(*args: object, **kwargs: object) -> bool:
+    def locked(tracks: Collection[str]) -> bool:
         raise sqlite_error("database is locked")
 
-    with monkeypatch.context() as busy:
-        busy.setattr(Database, "tracks_stay", locked)
-        assert rig.look_at(archive) is ImportOutcome.DATABASE_ERROR
+    rig.ingestor.ctx = replace(context, tracks_stay=locked)
+    assert rig.look_at(archive) is ImportOutcome.DATABASE_ERROR
     assert archive.exists()
+    rig.ingestor.ctx = context
 
     # The next look asks again and offers no song a second time.
     offered: list[Path] = []

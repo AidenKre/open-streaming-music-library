@@ -67,8 +67,7 @@ def make_pipeline(
     """Build the owner's Organizer and Ingestor: files land under the owner's root, tracks are
     added as the owner, and archives unpack under workspace/u<user_id>/ (numeric, so it cannot
     clash with stem directories), reserved on ``archive_ledger`` and checked against
-    ``archive_limits`` (default: ``default_limits``). ``track_locks`` are the server's, which
-    its edits, conversions and deletions hold too (default: the pipeline's own)."""
+    ``archive_limits``. The server's edits, conversions and deletions hold ``track_locks`` too."""
     user = not_none(user, "the user")
     root = library_root(music_library_dir, user)
     library = Library(database, user["id"], root=root)
@@ -133,6 +132,7 @@ def make_pipeline(
             ),
             probe_registry=identity_registry,
             pool=pool,
+            tracks_stay=library.tracks_stay,
             **({"should_stop": stop_event.is_set} if stop_event is not None else {}),
         )
     )

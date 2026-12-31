@@ -547,9 +547,10 @@ def test_looking_for_a_waiting_deletion_reads_only_unfinished_jobs(db: OwnedTest
         plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + look)]
     finally:
         conn.close()
-    assert [line.split(" USING ")[0] for line in plan] == ["SEARCH j", "SEARCH i"], plan
-    assert "idx_deletion_jobs_unfinished (owner_id=?)" in plan[0], plan
-    assert "(owner_id=? AND operation_uuid=? AND uuid_id=?)" in plan[1], plan
+    assert not [line for line in plan if line.startswith("SCAN")], plan
+    assert [line.split(" USING ")[0] for line in plan[-2:]] == ["SEARCH j", "SEARCH p"], plan
+    assert "idx_deletion_jobs_unfinished (owner_id=?)" in plan[-2], plan
+    assert "(owner_id=? AND operation_uuid=? AND uuid_id=?)" in plan[-1], plan
 
 
 # ── "is this path taken" is one probe of the unique index ──
@@ -701,10 +702,12 @@ def test_reading_a_folders_tracks_probes_the_folder_index(db: OwnedTestDatabase)
             assert plan[0] == (
                 "SEARCH t USING INDEX idx_tracks_file_folder_fold (file_folder_fold=?)"
             ), (statement, plan)
-            assert len(plan) == 6 and plan[1].startswith("SEARCH i USING INDEX"), (statement, plan)
-            assert plan[2].startswith(
-                "SEARCH d USING COVERING INDEX sqlite_autoindex_deletion_journal_1"
+            assert plan[1].startswith("SEARCH i USING INDEX"), (statement, plan)
+            assert any(
+                line.startswith("SEARCH d USING COVERING INDEX sqlite_autoindex_deletion_journal_1")
+                for line in plan
             ), (statement, plan)
+            assert not [line for line in plan if not line.startswith(("SEARCH", "CORRELATED"))]
     finally:
         conn.close()
 

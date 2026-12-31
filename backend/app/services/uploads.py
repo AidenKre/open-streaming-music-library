@@ -589,12 +589,12 @@ def resolve_duplicate(
     uploads_root: Path,
 ) -> UploadItemOut:
     """Close a review_ready or duplicate_conflict item as a duplicate of one of
-    its live library matches (reported, or retained by the conflict)."""
+    its library matches that stay (reported, or retained by the conflict)."""
     chosen = str(request.existing_track_uuid)
     gone = gone_tracks(library, [chosen])
 
     def decide(
-        row: dict, is_live: Callable[[str], bool], imported_track_of: Callable[[str], str | None]
+        row: dict, stays: Callable[[str], bool], imported_track_of: Callable[[str], str | None]
     ) -> tuple[str, str]:
         if row["review_version"] != request.expected_review_version:
             raise upload_review_version_conflict(row["review_version"])
@@ -624,7 +624,7 @@ def resolve_duplicate(
         retained = _stored_conflicts(row)
         if retained is not None:
             kinds.update(dict.fromkeys(retained, "exact"))  # exact wins
-        if chosen not in kinds or chosen in gone or not is_live(chosen):
+        if chosen not in kinds or chosen in gone or not stays(chosen):
             raise upload_duplicate_match_unavailable()
         return chosen, kinds[chosen]
 

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from app.database.library_tracks import LibraryTracks
 from app.library import Library, library_root
 from app.models.uploads import ResolveDuplicateRequest
 from app.services import uploads
@@ -24,7 +25,7 @@ from app.services.duplicate_detection import (
 )
 from app.services.upload_errors import UploadError
 from tests.database_fixtures import OwnedTestDatabase
-from tests.deletion_world import accept_deletion_of, end_next_item
+from tests.deletion_world import NOW, accept_deletion_of, end_next_item
 from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track
 from tests.identity_worker_fixtures import set_identity
 from tests.rows import must
@@ -100,7 +101,7 @@ def test_a_match_by_hash_or_by_sound_leaves_out_a_song_that_waits_for_deletion(
     accept_deletion_of(db, same_file)
     assert by_an_upload() == ({alike}, {alike})
 
-    accept_deletion_of(db, sounds_alike)
+    accept_deletion_of(db, sounds_alike, now=NOW + 1)  # the worker takes the older one first
     assert by_an_upload() == (set(), set())
     # A pair is looked for once, and both deletions may still end without deleting.
     assert by_the_library() == ({exact, alike}, {alike})
@@ -205,7 +206,13 @@ def test_what_an_upload_reads_does_not_grow_with_the_deletions_that_ended(
 
     def reads() -> tuple[object, ...]:
         with db._connection() as conn:
-            matches = find_matches(conn, UPLOADED, owner_id=db.owner_id, params=EXPLICIT)
+            matches = find_matches(
+                conn,
+                UPLOADED,
+                owner_id=db.owner_id,
+                params=EXPLICIT,
+                tracks=LibraryTracks.STAYING,
+            )
         known = db.known_uploaded_files([file], owner_id=db.owner_id)
         page = db.upload_page_tracks([track], owner_id=db.owner_id)
         stays = db.tracks_stay([track], owner_id=db.owner_id)

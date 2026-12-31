@@ -2,8 +2,9 @@
 
 The one place that says which failures belong to the file itself and which
 come from the environment. An archive leaves its import folder only when every
-audio file was imported (it is deleted) or refused for a reason of its own (it
-is set aside in ``.imported/``); an environmental
+audio file was imported (it is deleted; set aside in ``.imported/`` when one of
+those tracks is to be deleted) or refused for a reason of its own (it is set
+aside too); an environmental
 failure (or a file that changed, or a shutdown) leaves it for the next scan.
 An archive the shared archive checks refuse is neither: it stays in place and
 is not tried again while it and the limits are unchanged.
@@ -227,11 +228,18 @@ class AttemptNote:
 # Set by the watcher around one attempt; None for every other caller.
 attempt_note: contextvars.ContextVar = contextvars.ContextVar("attempt_note", default=None)
 
-# True while an archive's members are imported. Their bytes were forced to disk as
+# The uuids of the tracks that the songs of an archive are in the library as, while its
+# members are imported; None outside an archive. The members' bytes were forced to disk as
 # they were unpacked: the archive, their only other copy, may be deleted afterwards.
-importing_archive_members: contextvars.ContextVar = contextvars.ContextVar(
-    "importing_archive_members", default=False
+archive_tracks: contextvars.ContextVar[set[str] | None] = contextvars.ContextVar(
+    "archive_tracks", default=None
 )
+
+
+def note_archive_track(uuid_id: str) -> None:
+    tracks = archive_tracks.get()
+    if tracks is not None:
+        tracks.add(uuid_id)
 
 
 def tell_operator(

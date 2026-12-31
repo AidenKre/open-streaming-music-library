@@ -46,9 +46,10 @@ from app.services.identity_reasons import is_content_failure
 from app.services.import_outcome import (
     FileSignature,
     ImportOutcome,
+    archive_tracks,
     file_identity,
     file_signature,
-    importing_archive_members,
+    note_archive_track,
     tell_operator,
 )
 from app.services.lost_tracks import LossUnknown, LostTrack, LostTracks
@@ -258,7 +259,7 @@ class Organizer:
         except OSError:
             other_device = False
         if other_device:
-            if importing_archive_members.get():
+            if archive_tracks.get() is not None:
                 logger.warning(
                     "could not move a file: MUSIC_LIBRARY_DIR/.import-unpack, "
                     "where archives are unpacked,"
@@ -403,6 +404,7 @@ class Organizer:
         return ImportOutcome.IMPORTED
 
     def _tell_imported(self, track: Track, signature: FileSignature | None) -> None:
+        note_archive_track(track.uuid_id)
         if self.ctx.on_imported is not None:
             self.ctx.on_imported(track, signature)
 
@@ -486,7 +488,7 @@ class Organizer:
     def _write_through(self, file_path: Path, source: _Source) -> ImportOutcome | None:
         """Force a loose file's bytes to the disk; the outcome when that failed. An
         archive member was flushed as it was unpacked."""
-        if importing_archive_members.get():
+        if archive_tracks.get() is not None:
             return None
         try:
             fsync_file(file_path)
@@ -593,13 +595,10 @@ class Organizer:
     def _choose_destination(
         self, base: Path, source: Path, incoming: _Exact
     ) -> Path | Literal[ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN] | LostTrack:
-        """The track of that name or a numbered one that has lost its file with the
-        same audio; else ``base`` when the name is free; DUPLICATE when it or any of its
-        numbered names holds the same audio as ``source`` (ALREADY_IN when that
-        file holds the very same bytes and a live track names it; a read error
-        answers DUPLICATE); otherwise the next
-        numbered name, one above the highest in use (the base counts as 1; gaps
-        are not reused). The folder is listed and its tracks read once."""
+        """The track of that name or a numbered one that has lost its file with the same audio;
+        else ``base`` when the name is free; ``_outcome_of_copy`` when it or any of its numbered
+        names holds the same audio as ``source``; otherwise the next numbered name, one above the
+        highest in use (the base counts as 1; gaps are not reused)."""
         folder = base.parent
         try:
             names = os.listdir(folder)
@@ -641,21 +640,26 @@ class Organizer:
         for existing, row in family:
             try:
                 if self._same_audio(source, incoming, existing, row):
-                    try:
-                        identical = same_bytes(source, existing)
-                    except OSError:
-                        identical = False
-                    # Already in only behind a live track: a file with no row
-                    # or a track an accepted deletion names is no track of the library.
-                    live = row is not None and bool(row.get("live"))
-                    return (
-                        ImportOutcome.ALREADY_IN if identical and live else ImportOutcome.DUPLICATE
-                    )
+                    return self._outcome_of_copy(source, existing, row)
             except _AudioNotReadableNow as e:
                 not_now = not_now or e
         if not_now is not None:
             raise not_now
         return folder / numbered_name(stem, highest + 1, ext)
+
+    @staticmethod
+    def _outcome_of_copy(
+        source: Path, existing: Path, row: dict | None
+    ) -> Literal[ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN]:
+        """ALREADY_IN when ``existing`` holds the very same bytes behind a track that stays;
+        DUPLICATE for any other copy, or one that cannot be read."""
+        try:
+            if row is None or not row.get("live") or not same_bytes(source, existing):
+                return ImportOutcome.DUPLICATE
+        except OSError:
+            return ImportOutcome.DUPLICATE
+        note_archive_track(row["uuid_id"])
+        return ImportOutcome.ALREADY_IN
 
     def _lost_track(self, base: Path, incoming: _Exact, rows: list[dict]) -> LostTrack | None:
         if self.ctx.lost_tracks is None:

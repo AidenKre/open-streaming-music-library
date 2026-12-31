@@ -19,6 +19,7 @@ from app.core.deletion_states import (
 from app.core.journaled_file import JournaledFile
 from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
+from app.database.library_tracks import stays_in
 from app.database.operation_receipts import Replay as OpReplay
 from app.models.deletions import DeletionJobRequest
 
@@ -76,32 +77,12 @@ class DeletionPart(DatabaseCore):
             return True
         return DeletionPart._is_pending_deletion_in(conn, uuid_id, owner)
 
-    @staticmethod
-    def _awaits_deletion_in(conn: sqlite3.Connection, uuid_id: str, owner: int) -> bool:
-        """True while an accepted deletion of the owner's track has not ended."""
-        # CROSS JOIN starts at the unfinished jobs; the planner would else read
-        # every item the owner ever had deleted.
-        row = conn.execute(
-            "SELECT 1 FROM deletion_jobs j CROSS JOIN deletion_job_items i"
-            " ON i.owner_id = j.owner_id AND i.operation_uuid = j.operation_uuid"
-            " WHERE j.owner_id = ? AND j.status = 'accepted' AND i.uuid_id = ?"
-            " AND i.status IN ('pending','running') LIMIT 1",
-            (owner, uuid_id),
-        ).fetchone()
-        return row is not None
-
-    @staticmethod
-    def _stays_in(conn: sqlite3.Connection, uuid_id: str, owner: int) -> bool:
-        """True when the owner's track is in the library and no accepted deletion
-        of it waits or runs."""
-        live = conn.execute(
-            "SELECT 1 FROM live_tracks WHERE uuid_id = ? AND owner_id = ?", (uuid_id, owner)
-        ).fetchone()
-        return live is not None and not DeletionPart._awaits_deletion_in(conn, uuid_id, owner)
-
     def tracks_stay(self, uuid_ids: Collection[str], *, owner_id: int) -> bool:
         """True when each of these is a track of the owner that no accepted deletion names."""
-        raise NotImplementedError
+        owner = _require_owner(owner_id)
+        with self._connection() as conn:
+            conn.execute("BEGIN")  # one snapshot for all of them
+            return all(stays_in(conn, uuid_id, owner) for uuid_id in uuid_ids)
 
     def get_deletion_preview_facts(self, uuid_ids: list[str], *, owner_id: int) -> dict[str, dict]:
         """What the deletion preview needs per requested UUID, for the owner only:
@@ -129,7 +110,7 @@ class DeletionPart(DatabaseCore):
                         "album": r["album"],
                         "file_path": str(r["file_path"]),
                         "busy": self._deletion_busy_in(conn, r["uuid_id"], owner)
-                        or self._awaits_deletion_in(conn, r["uuid_id"], owner),
+                        or not stays_in(conn, r["uuid_id"], owner),
                     }
                 for r in conn.execute(
                     # Reason: only a list of placeholders is spliced; values are bound.
@@ -358,7 +339,7 @@ class DeletionPart(DatabaseCore):
             if self._deletion_busy_in(conn, uuid_id, owner):
                 return "busy"
             kept = leased["must_remain"]
-            if kept is not None and not self._stays_in(conn, kept, owner):
+            if kept is not None and not stays_in(conn, kept, owner):
                 return "other_copy_gone"
             conn.execute(
                 "INSERT INTO deletion_journal (owner_id, operation_uuid, uuid_id,"

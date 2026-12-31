@@ -189,7 +189,7 @@ def test_one_match_step_reads_two_queries_and_nothing_that_grows_with_unrelated_
     assert large[find_duplicates].steps > small[find_duplicates].steps
     # find_matches: the exact and the print lookup only, through their indexes.
     assert len(small[find_matches].statements) == 2
-    assert not any("live_tracks lt LEFT JOIN" in s for s in small[find_matches].statements)
+    assert not any(" lt LEFT JOIN" in s for s in small[find_matches].statements)
     assert large[find_matches].steps == small[find_matches].steps
 
 
