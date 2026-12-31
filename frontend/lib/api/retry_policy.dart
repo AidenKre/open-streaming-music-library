@@ -39,10 +39,9 @@ class RetryPolicy {
   /// explicitly opted out (see `healthCheck`).
   static const RetryPolicy noRetry = RetryPolicy(maxAttempts: 1);
 
-  /// These rules for a request whose failure must not take the app offline.
-  RetryPolicy get withoutOfflineHook => RetryPolicy(
-    maxAttempts: maxAttempts,
-    perAttemptTimeout: perAttemptTimeout,
-    triggerOfflineHook: false,
-  );
+  /// [rules] for a request whose failure must not take the app offline.
+  RetryPolicy.withoutOfflineHook(RetryPolicy rules)
+    : maxAttempts = rules.maxAttempts,
+      perAttemptTimeout = rules.perAttemptTimeout,
+      triggerOfflineHook = false;
 }

@@ -300,7 +300,7 @@ class ApiClient {
 
   /// PATCH with JSON body (partial update). Defaults to a **single attempt**;
   /// the outbox flush opts into `retry: true` because the payload carries the
-  /// full desired state — but that only retries transport errors / 5xx in
+  /// full desired state — but that only retries transport errors and
   /// [RetryPolicy.retryableStatusCodes], so 409/404/410 still bubble as
   /// [ApiException] for the conflict / track-gone paths.
   Future<Map<String, dynamic>> patchJson(
@@ -433,7 +433,7 @@ class ApiClient {
   }) {
     final policy =
         explicit ?? (retry ? RetryPolicy.standard : RetryPolicy.noRetry);
-    return triggerOfflineHook ? policy : policy.withoutOfflineHook;
+    return triggerOfflineHook ? policy : RetryPolicy.withoutOfflineHook(policy);
   }
 
   /// Streaming send for callers that need a chunked response stream
@@ -940,8 +940,6 @@ class ApiClient {
   /// The wait before the next attempt when the server asked for none:
   /// full-jitter exponential backoff anchored on [RetryPolicy.baseDelay].
   Duration _backoff(int attemptNumber) {
-    // attemptNumber is 1-based; for n=1, window is baseDelay = 250ms.
-    // Using 2^(n-1) gives 250/500/1000 windows starting at n=1.
     final windowMs =
         RetryPolicy.baseDelay.inMilliseconds * (1 << (attemptNumber - 1));
     final jittered = _random.nextInt(windowMs + 1);

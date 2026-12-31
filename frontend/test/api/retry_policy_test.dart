@@ -37,7 +37,7 @@ void _withoutTheOfflineSignal() {
         perAttemptTimeout: Duration(seconds: 25),
       );
 
-      final silent = policy.withoutOfflineHook;
+      final silent = RetryPolicy.withoutOfflineHook(policy);
 
       expect(silent.triggerOfflineHook, isFalse);
       expect(silent.maxAttempts, 2);
