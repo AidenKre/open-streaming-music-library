@@ -63,12 +63,12 @@ bool _offersDismiss(UploadBatch? batch, {String? unlisted}) => offersDismissRun(
     availability: UploadsAvailability.available,
     runs: [_run],
     runCounts: _counts,
-    batches: {if (batch != null) 'b': batch},
+    batches: {'b': ?batch},
     tallyReads: UploadTallyReads(
       batchRuns: {if (batch != null) 'b': 'r'},
       selfCancelled: const {},
       batchesRead: {if (batch != null) 'b'},
-      unsentBatchRuns: {if (unlisted != null) unlisted: 'r'},
+      unsentBatchRuns: {?unlisted: 'r'},
     ),
   ).runs.single,
 );
