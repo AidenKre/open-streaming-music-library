@@ -4,7 +4,7 @@ import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// Whether rain falls behind them.
+/// Whether rain falls behind the pages before the app is open.
 final authRainProvider = Provider<bool>(
   (ref) => ref.watch(allowedMotionProvider.select((allowed) => allowed.rain)),
 );
