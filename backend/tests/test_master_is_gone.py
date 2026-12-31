@@ -49,6 +49,7 @@ def test_a_file_is_gone_only_when_nothing_is_at_its_path(library: Path) -> None:
     assert not master_is_gone(library / "link.flac", library)
     assert master_is_gone(library / "other.flac", library)
     assert master_is_gone(library / "song.flac" / "below a file.flac", library)
+    assert master_is_gone(library / f"{'a' * 300}.flac", library)
 
 
 def test_no_file_is_gone_while_the_library_folder_is_not_a_folder(library: Path) -> None:

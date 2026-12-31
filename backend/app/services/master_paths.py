@@ -8,6 +8,7 @@ quarantined file to its original path without replacing anything.
 """
 
 import contextlib
+import errno
 import os
 import stat
 from collections.abc import Callable
@@ -77,11 +78,15 @@ class LibraryFolderAway(OSError):
 
 def master_is_gone(path: str | Path, root: str | Path) -> bool:
     """Whether the file at ``path`` is certainly gone: nothing is there, not even a
-    link, while the library folder ``root`` is. An OSError (``LibraryFolderAway``
-    when the folder is not there) means that it cannot be told now."""
+    link, or its name is too long to hold one, while the library folder ``root`` is. An
+    OSError (``LibraryFolderAway`` when the folder is not there) means that it cannot be
+    told now."""
     try:
         os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError) as e:
+    except OSError as e:
+        nothing_there = isinstance(e, (FileNotFoundError, NotADirectoryError))
+        if not (nothing_there or e.errno == errno.ENAMETOOLONG):
+            raise
         if not os.path.isdir(root):
             raise LibraryFolderAway("the library folder is not there") from e
         return True
