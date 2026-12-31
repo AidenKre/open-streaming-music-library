@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from sqlite3 import Connection
 from typing import Any, NamedTuple
 
+from app.core.deletion_states import DELETION_ITEM_OPEN_STATES
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
@@ -672,10 +673,9 @@ class TracksPart(DatabaseCore):
         return any(_fold_path(row[0]) == wanted for row in rows)
 
     def track_identities_in_folder(self, folder: str, *, owner_id: Owner) -> list[dict]:
-        """Every track (of ``owner_id``, or of any owner with ``ANY_OWNER``) whose
-        master file sits directly in ``folder`` (compared as in ``track_path_in_use``),
-        with its stored exact audio hash (None columns without an identity row), and
-        ``live``: 0 while an accepted deletion still names it or its journal row stands."""
+        """Every track of ``owner_id`` (or ``ANY_OWNER``) whose master file is directly in
+        ``folder`` (compared as in ``track_path_in_use``), with its exact audio hash (None columns
+        without an identity row) and ``live``: 0 while a deletion still names or journals it."""
         suffix, params = _and_owner("t.owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(
@@ -685,12 +685,12 @@ class TracksPart(DatabaseCore):
                 "(SELECT 1 FROM deletion_jobs j INDEXED BY idx_deletion_jobs_unfinished "
                 "JOIN deletion_job_items p USING (owner_id, operation_uuid) "
                 "WHERE j.owner_id = t.owner_id AND j.status = 'accepted' "
-                "AND p.uuid_id = t.uuid_id AND p.status IN ('pending','running')) AS live "
+                "AND p.uuid_id = t.uuid_id AND p.status IN (?, ?)) AS live "
                 "FROM tracks t INDEXED BY idx_tracks_file_folder_fold "
                 "LEFT JOIN track_audio_identity i ON i.uuid_id = t.uuid_id "
                 "LEFT JOIN deletion_journal d ON d.uuid_id = t.uuid_id "
                 "WHERE t.file_folder_fold = ?" + suffix,
-                (_fold_path(folder), *params),
+                (*DELETION_ITEM_OPEN_STATES, _fold_path(folder), *params),
             ).fetchall()
             return [dict(row) for row in rows]
 

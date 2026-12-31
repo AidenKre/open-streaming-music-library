@@ -5,13 +5,11 @@ track that a deletion still names does not count as in the library.
 """
 
 import zipfile
-from pathlib import Path
-
-import pytest
 
 from app.services.import_outcome import ImportOutcome
 from tests.deletion_world import (
     BOOT,
+    NOW,
     World,
     accept_deletion,
     accept_job,
@@ -22,13 +20,9 @@ from tests.deletion_world import (
 from tests.deletion_world import world as world
 from tests.rows import must
 from tests.test_lost_tracks import LostRig
+from tests.test_lost_tracks import rig as rig
 
 SONGS = {"a.flac": b"one|tags", "b.flac": b"two|tags"}
-
-
-@pytest.fixture
-def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LostRig:
-    return LostRig(tmp_path, monkeypatch)
 
 
 def _drop_the_album(rig: LostRig) -> ImportOutcome:
@@ -90,6 +84,22 @@ def test_a_track_is_live_again_once_its_own_item_ended_without_deleting_it(world
 
     accept_job(world, (a, revision(world, a)))
     assert _live(world, a) == {a: 0, b: 1}
+
+    item = must(world.db.claim_next_deletion_item(boot_id=BOOT))
+    journaled = world.db.begin_track_deletion(
+        **item,
+        boot_id=BOOT,
+        original_path=str(path_of(world, a)),
+        quarantine_path=None,
+        identity=None,
+        cover_art_id=None,
+        master_missing=True,
+        now=NOW,
+    )
+    assert journaled == "ok"
+    del item["base_revision"]
+    assert world.db.mark_deletion_recovery_required(**item, boot_id="next boot")
+    assert _live(world, a) == {a: 0, b: 1}  # ended, but its journal row stays
 
 
 def test_a_track_is_not_live_between_the_claim_of_its_item_and_the_journal(world: World) -> None:
