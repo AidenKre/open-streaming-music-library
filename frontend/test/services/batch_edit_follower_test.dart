@@ -6,10 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/services/batch_edit_follower.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/edit_server.dart';
+import '../helpers/fake_clock.dart';
 import '../helpers/library_seed.dart';
 import '../helpers/test_database.dart';
 import '../helpers/upload_manager_harness.dart' show ManualTimers;
@@ -30,6 +32,8 @@ void main() {
   _proxyTests(() => rig);
   _filesTests(() => rig);
   _filesIntervalTests(() => rig);
+  _filesDueTests(() => rig);
+  _filesNameTests(() => rig);
   _propertyTests(() => rig);
 }
 
@@ -44,13 +48,15 @@ class _Rig {
       rig.db,
       rig.server,
       timers: rig.timers,
+      overrides: [clockProvider.overrideWithValue(rig.clock)],
     );
     return rig;
   }
 
   final AppDatabase db;
   final EditServer server;
-  ManualTimers timers = ManualTimers();
+  final clock = FakeClock();
+  late ManualTimers timers = _ClockTimers(clock);
   late EditOutboxHarness app;
 
   FollowedBatchEdits get told => app.container.read(followedBatchEditsProvider);
@@ -101,12 +107,41 @@ class _Rig {
   /// The app is stopped and started again.
   Future<void> restart() async {
     await app.outbox.dispose();
-    timers = ManualTimers();
-    app = EditOutboxHarness.online(db, server, timers: timers);
+    timers = _ClockTimers(clock);
+    app = EditOutboxHarness.online(
+      db,
+      server,
+      timers: timers,
+      overrides: [clockProvider.overrideWithValue(clock)],
+    );
+  }
+}
+
+/// Timers that move [clock] on by their wait as they fire.
+class _ClockTimers extends ManualTimers {
+  _ClockTimers(this.clock);
+
+  final FakeClock clock;
+
+  @override
+  void fire([Duration? d]) {
+    for (final timer in active) {
+      if (d != null && timer.duration != d) continue;
+      clock.advance(timer.duration);
+      timer.fire();
+    }
   }
 }
 
 typedef _GetRig = _Rig Function();
+
+/// A batch that is saved, with [filesLeft] files still to write.
+Future<String> _saveWithFiles(_Rig rig, int filesLeft) async {
+  final (id, background) = await rig.sendAccepted();
+  background.save(filesLeft: filesLeft);
+  await rig.askAgain();
+  return id;
+}
 
 void _askTests(_GetRig get) {
   group('a batch the server saves in the background', () {
@@ -423,18 +458,10 @@ void _unreadTests(_GetRig get) {
 }
 
 void _filesIntervalTests(_GetRig get) {
-  /// A batch that is saved, with [filesLeft] files still to write.
-  Future<String> saveWithFiles(_Rig rig, int filesLeft) async {
-    final (id, background) = await rig.sendAccepted();
-    background.save(filesLeft: filesLeft);
-    await rig.askAgain();
-    return id;
-  }
-
   test('files that stay unwritten are asked about later and later, up to half '
       'an hour, and soon again once one was written', () async {
     final rig = get();
-    final id = await saveWithFiles(rig, 3);
+    final id = await _saveWithFiles(rig, 3);
     Duration wait() => rig.timers.active.single.duration;
     final first = wait();
     for (var i = 0; i < 5; i++) {
@@ -450,13 +477,13 @@ void _filesIntervalTests(_GetRig get) {
     rig.server.filesLeft[id] = 2;
     await rig.askAgain();
     expect(wait(), first);
-    expect(rig.told.filesLeft, {id: 2});
+    expect(_filesOf(rig), {id: 2});
   });
 
   test('the questions about a running batch leave out a saved one with files '
       'left until its own time has come', () async {
     final rig = get();
-    final saved = await saveWithFiles(rig, 1);
+    final saved = await _saveWithFiles(rig, 1);
     final running = await rig.app.editAll(otherAlbum, ['c'], {'genre': 'Rock'});
     rig.server.acceptOnce();
     final before = rig.server.asked.length;
@@ -470,6 +497,92 @@ void _filesIntervalTests(_GetRig get) {
 
     await rig.askAgain();
     expect(rig.server.asked.skip(before + 6), [running, saved]);
+  });
+}
+
+/// The number of files left of each batch, without the names.
+Map<String, int> _filesOf(_Rig rig) => {
+  for (final MapEntry(key: id, value: left) in rig.told.filesLeft.entries)
+    id: left.files,
+};
+
+/// [otherAlbum]'s edit, which the server saves at once with one file left.
+Future<String> _saveOtherWithAFile(_Rig rig) async {
+  final id = await rig.app.editAll(
+    otherAlbum,
+    ['c'],
+    {'genre': 'Rock'},
+    mode: EditWriteMode.dbAndMaster,
+  );
+  rig.server.filesLeft[id] = 1;
+  return id;
+}
+
+/// Sends what waits, and gets to the time of the next question.
+Future<void> _send(_Rig rig) async {
+  final started = rig.timers.nextStart;
+  await rig.app.outbox.flush();
+  await started;
+}
+
+void _filesDueTests(_GetRig get) {
+  Duration wait(_Rig rig) => rig.timers.active.single.duration;
+
+  test('another edit sent while files are waited for does not put the '
+      'question about them off, and each edit has its own time', () async {
+    final rig = get();
+    final first = await _saveWithFiles(rig, 1);
+    expect(wait(rig), const Duration(seconds: 30));
+
+    rig.clock.advance(const Duration(seconds: 25));
+    final second = await _saveOtherWithAFile(rig);
+    final before = rig.server.asked.length;
+    await _send(rig);
+    expect(wait(rig), const Duration(seconds: 5));
+
+    await rig.askAgain();
+    expect(rig.server.asked.skip(before), [first]);
+    expect(wait(rig), const Duration(seconds: 25));
+
+    await rig.askAgain();
+    expect(rig.server.asked.skip(before), [first, second]);
+  });
+
+  test('files whose time comes before the next question about a running batch '
+      'are asked about at their time', () async {
+    final rig = get();
+    final saved = await _saveWithFiles(rig, 1);
+    rig.clock.advance(const Duration(seconds: 27));
+    final running = await rig.app.editAll(otherAlbum, ['c'], {'genre': 'Rock'});
+    rig.server.acceptOnce();
+    await _send(rig);
+    expect(wait(rig), const Duration(seconds: 3));
+
+    final before = rig.server.asked.length;
+    await rig.askAgain();
+    expect(rig.server.asked.skip(before), [running, saved]);
+  });
+}
+
+void _filesNameTests(_GetRig get) {
+  test('the files left are held under the name from before the edit, after a '
+      'save in the background and after one at once, also once their number '
+      'has changed', () async {
+    final rig = get();
+    final first = await _saveWithFiles(rig, 2);
+    final second = await _saveOtherWithAFile(rig);
+    await _send(rig);
+    expect(rig.told.filesLeft, {
+      first: (name: 'Morning — The Band', files: 2),
+      second: (name: 'Evening — The Band', files: 1),
+    });
+
+    rig.server.filesLeft[first] = 1;
+    await rig.app.outbox.sendBatches();
+    expect(rig.told.filesLeft, {
+      first: (name: 'Morning — The Band', files: 1),
+      second: (name: 'Evening — The Band', files: 1),
+    });
   });
 }
 
@@ -511,13 +624,14 @@ void _filesTests(_GetRig get) {
       final waitWhileRunning = rig.timers.active.single.duration;
       background.save(filesLeft: 2);
       await rig.askAgain();
-      expect(rig.told, FollowedBatchEdits(filesLeft: {id: 2}));
+      expect(_filesOf(rig), {id: 2});
+      expect(rig.told.progress, isEmpty);
       expect(waitWhileRunning, lessThan(rig.timers.active.single.duration));
       expect(await rig.app.entries(), isEmpty);
 
       rig.server.statusAnswers.add(batchNotFound);
       await rig.askAgain();
-      expect(rig.told.filesLeft, {id: 2});
+      expect(_filesOf(rig), {id: 2});
 
       rig.server.filesLeft[id] = 0;
       await rig.app.outbox.sendBatches();
@@ -555,7 +669,7 @@ void _filesTests(_GetRig get) {
       final asked = rig.timers.nextStart;
       await rig.app.outbox.flush();
       await asked;
-      expect(rig.told.filesLeft, {id: 1});
+      expect(_filesOf(rig), {id: 1});
       expect(rig.server.asked, isEmpty);
 
       await rig.askAgain();

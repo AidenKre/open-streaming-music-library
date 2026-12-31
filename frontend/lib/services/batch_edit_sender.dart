@@ -6,6 +6,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/batch_edit_dtos.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -19,8 +20,17 @@ import 'package:riverpod/riverpod.dart';
 /// The deletion of a listed track has begun on the server.
 const _trackPendingDeletion = 'track_pending_deletion';
 
-/// What became of a batch the server refused.
-enum RefusedBatch {
+/// The name a person reads for the queued batch [batch].
+String batchName(PendingEdit batch) => editCollectionName(
+  isAlbum: batch.albumId != null,
+  originalValuesJson: batch.originalValuesJson,
+);
+
+/// Where a batch stands after the server answered for it.
+enum BatchSendResult {
+  /// The server has it, and it has left the queue.
+  saved,
+
   /// It stays in the queue, and in the way of the edits behind it.
   waits,
 
@@ -65,7 +75,8 @@ class BatchEditSender {
   final void Function() onSaving;
 
   /// A batch that was to change files is saved, as [saved] tells.
-  final void Function(String batchId, BatchEditSaved saved) onFilesSaved;
+  final void Function(String batchId, String name, BatchEditSaved saved)
+  onFilesSaved;
 
   /// The entries the server refused for a state of its own, such as a full
   /// disk. They are not sent until something released them.
@@ -127,11 +138,11 @@ class BatchEditSender {
           case ReadyBatch(:final entryId):
             tried.add(entryId);
             switch (await _send(next, token)) {
-              case RefusedBatch.waits:
+              case BatchSendResult.waits:
                 continue;
-              case RefusedBatch.goesAgain:
+              case BatchSendResult.goesAgain:
                 tried.remove(entryId);
-              case RefusedBatch.rejected || null:
+              case BatchSendResult.saved || BatchSendResult.rejected:
                 break;
             }
         }
@@ -171,8 +182,7 @@ class BatchEditSender {
     return gate is BindingVerified && gate.token == token;
   }
 
-  /// Null when the batch is saved.
-  Future<RefusedBatch?> _send(ReadyBatch next, String token) async {
+  Future<BatchSendResult> _send(ReadyBatch next, String token) async {
     try {
       return await _sendAndRecord(next, token);
     } on ServerInstanceChangedException {
@@ -188,24 +198,26 @@ class BatchEditSender {
         'batch ${next.batch.batchId} skipped: $e',
         name: 'BatchEditSender',
       );
-      return RefusedBatch.waits;
+      return BatchSendResult.waits;
     }
   }
 
-  Future<RefusedBatch?> _sendAndRecord(ReadyBatch next, String token) async {
+  Future<BatchSendResult> _sendAndRecord(ReadyBatch next, String token) async {
     final batch = next.batch;
+    // Its row goes with the save.
+    final name = await nameOf(next.entryId);
     try {
       switch (await api.batchEdit(batch)) {
         case BatchEditRunning():
           await _record(token, () => db.keepBatchSent(next.entryId));
           onSaving();
-          return RefusedBatch.waits;
+          return BatchSendResult.waits;
         case final BatchEditSaved saved:
           await recordSaved(next.entryId, saved, token);
           if (batch.writeMode == EditWriteMode.dbAndMaster) {
-            onFilesSaved(batch.batchId, saved);
+            onFilesSaved(batch.batchId, name, saved);
           }
-          return null;
+          return BatchSendResult.saved;
       }
     } on ServerInstanceChangedException {
       // Not delivered to the bound server.
@@ -235,6 +247,9 @@ class BatchEditSender {
   Future<void> _record(String token, Future<void> Function() write) =>
       mutex.run(() => binding.runFenced(token, write));
 
+  /// [batchName] of the entry [entryId], which is in the queue.
+  Future<String> nameOf(int entryId) => throw UnimplementedError();
+
   /// The server saved the batch [entryId].
   Future<void> recordSaved(int entryId, BatchEditSaved saved, String token) =>
       _record(token, () => db.settleSavedBatch(entryId, saved.revisions));
@@ -242,7 +257,7 @@ class BatchEditSender {
   /// The server refused [batch] with [e]. [maybeSaved]: a request for it was
   /// sent whose outcome is not known. Throws a [FormatException], with nothing
   /// recorded, when this app cannot read [e].
-  Future<RefusedBatch> recordRefusal(
+  Future<BatchSendResult> recordRefusal(
     SentBatch batch,
     ApiException e,
     String token, {
@@ -268,14 +283,14 @@ class BatchEditSender {
           () => db.leaveOutDeletedTracks(batch.entryId),
         ),
       );
-      if (goesAgain) return RefusedBatch.goesAgain;
+      if (goesAgain) return BatchSendResult.goesAgain;
     }
     switch (isUpToDate ? refusal : const EditWaits(null)) {
       case EditRejected(:final reason):
         await _record(token, () => db.rejectEdit(batch.entryId, reason));
         // What may be edited can have changed on the server.
         if (e.statusCode == 422 && ref.mounted) ref.invalidate(appInfoProvider);
-        return RefusedBatch.rejected;
+        return BatchSendResult.rejected;
       case EditInConflict():
         final conflicts = batchEditConflictsFromJson(e.details!);
         await _record(
@@ -296,6 +311,6 @@ class BatchEditSender {
           ),
         );
     }
-    return RefusedBatch.waits;
+    return BatchSendResult.waits;
   }
 }

@@ -47,8 +47,8 @@ void _itemTests() {
 }
 
 void _endTests() {
-  test('an edit and its files stay in the feed as over, each under its own '
-      'title', () async {
+  test('an edit and the files of each stay in the feed as over, each line '
+      'under the name of its album or artist', () async {
     final fakes = ActivityFakes();
     final container = fakes.container();
     container.listen(activityFeedProvider, (_, _) {});
@@ -57,15 +57,32 @@ void _endTests() {
     await container.pump();
     fakes.sentBatches = [];
     for (final (left, title) in [
-      (1200, '1,200 files still updating'),
-      (1, '1 file still updating'),
+      (1200, '1,200 files of Morning — The Band still updating'),
+      (1, '1 file of Morning — The Band still updating'),
     ]) {
-      told.set(FollowedBatchEdits(filesLeft: {'id': left}));
+      told.set(
+        FollowedBatchEdits(
+          filesLeft: {
+            'id': (name: 'Morning — The Band', files: left),
+            'a': (name: 'The Band', files: 9),
+          },
+        ),
+      );
       await container.pump();
-      final item = container.read(batchEditActivityProvider).single;
       expect(
-        (item.id, item.title, item.isWork, item.progress),
-        ('batch-edit-files:id', title, true, null),
+        [
+          for (final item in container.read(batchEditActivityProvider))
+            (item.id, item.title, item.isWork, item.progress),
+        ],
+        [
+          ('batch-edit-files:id', title, true, null),
+          (
+            'batch-edit-files:a',
+            '9 files of The Band still updating',
+            true,
+            null,
+          ),
+        ],
       );
     }
     told.set(FollowedBatchEdits());
@@ -76,7 +93,11 @@ void _endTests() {
         for (final item in container.read(activityFeedProvider))
           (item.title, item.cleared),
       ],
-      [('Edit of Morning — The Band ended', true), ('Files updated', true)],
+      unorderedEquals([
+        ('Edit of Morning — The Band ended', true),
+        ('Files of Morning — The Band updated', true),
+        ('Files of The Band updated', true),
+      ]),
     );
   });
 }

@@ -1,8 +1,8 @@
 import 'package:frontend/database/database.dart' show PendingEdit;
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/count_text.dart';
-import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/services/batch_edit_follower.dart';
+import 'package:frontend/services/batch_edit_sender.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -19,10 +19,7 @@ final batchEditActivityProvider = Provider<List<ActivityItem>>((ref) {
 });
 
 ActivityItem _editItem(PendingEdit batch, double? progress) {
-  final name = editCollectionName(
-    isAlbum: batch.albumId != null,
-    originalValuesJson: batch.originalValuesJson,
-  );
+  final name = batchName(batch);
   return ActivityItem(
     id: 'batch-edit:${batch.batchId}',
     kind: ActivityKind.batchEdit,
@@ -34,8 +31,8 @@ ActivityItem _editItem(PendingEdit batch, double? progress) {
   );
 }
 
-ActivityItem _filesItem(String batchId, int left) {
-  final files = countText(left, '1 file', 'files');
+ActivityItem _filesItem(String batchId, FilesLeft left) {
+  final files = countText(left.files, '1 file', 'files');
   return ActivityItem(
     id: 'batch-edit-files:$batchId',
     kind: ActivityKind.batchEdit,

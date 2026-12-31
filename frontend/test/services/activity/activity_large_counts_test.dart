@@ -41,7 +41,11 @@ void _largeCountTests() {
     ]);
     container
         .read(followedBatchEditsProvider.notifier)
-        .set(FollowedBatchEdits(filesLeft: {'batch': _count}));
+        .set(
+          FollowedBatchEdits(
+            filesLeft: {'batch': (name: 'The Band', files: _count)},
+          ),
+        );
     fakes.conditions
       ..downloadedTracks = _count
       ..offline = true
@@ -63,7 +67,7 @@ void _largeCountTests() {
         'conversion:failed': '5,012 conversions failed',
         'download:active': 'Download paused: 5,012 tracks',
         'download:failed': '5,012 downloads failed',
-        'batch-edit-files:batch': '5,012 files still updating',
+        'batch-edit-files:batch': '5,012 files of The Band still updating',
         'offline': 'Only the 5,012 downloaded tracks can play',
         'download:stale':
             '5,012 downloaded tracks changed on the server since you '

@@ -240,7 +240,8 @@ List<Object?> _numbersHeld(EditOutboxHarness h) {
   final numbers = <Object?>[];
   h.container.listen(
     followedBatchEditsProvider,
-    (_, told) => numbers.addAll(told.filesLeft.values),
+    (_, told) =>
+        numbers.addAll([for (final left in told.filesLeft.values) left.files]),
   );
   return numbers;
 }
