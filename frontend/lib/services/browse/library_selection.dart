@@ -170,7 +170,7 @@ class LibrarySelection {
     final picked = _picks[kind]!;
     return {
       for (final row in _rows[kind] ?? const <LibraryItem>[])
-        if (picked[row.id] case final item?) row.id: item,
+        row.id: ?picked[row.id],
       ...picked,
     }.values;
   }
