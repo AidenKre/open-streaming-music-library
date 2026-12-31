@@ -48,7 +48,8 @@ class LeftOutFile {
   final String displayName;
   final LeftOutReason reason;
 
-  /// The server's code for why it refused the file before; null when unknown.
+  /// The server's code for why it refused the file before; null for a file it
+  /// did not refuse, and when it gave none.
   final String? errorCode;
 }
 

@@ -597,7 +597,11 @@ class UploadPreparation {
           if (!await _queue(p)) return false;
         case KnownFile(status: KnownFileStatus.inLibrary):
           break; // counted by _skip
-        case KnownFile(:final status, :final errorCode):
+        case KnownFile(
+          status: (KnownFileStatus.waiting || KnownFileStatus.failedBefore) &&
+              final status,
+          :final errorCode,
+        ):
           _onLeftOut?.call(
             LeftOutFile(
               p.source.displayName,
