@@ -340,5 +340,9 @@ ScenarioScreen _rankingMoreFailed() {
 ScenarioScreen _rankingNone() =>
     _rankingScreen(ScenarioStats(hasListens: false), label: 'No listens');
 
-ScenarioScreen _rankingOffline() =>
-    _rankingScreen(ScenarioStats(isOffline: true), label: 'Offline');
+// No album of the samples is downloaded, but some tracks are.
+ScenarioScreen _rankingOffline() => _rankingScreen(
+  ScenarioStats(isOffline: true),
+  kind: .album,
+  label: 'Offline',
+);
