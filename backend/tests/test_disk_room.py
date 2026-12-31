@@ -4,7 +4,6 @@ to the byte, with the free bytes only when they were read."""
 import errno
 import os
 from collections import namedtuple
-from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
@@ -16,15 +15,14 @@ from tests.rows import must
 _Usage = namedtuple("_Usage", "total used free")
 
 
-def _reader(free: int) -> Callable[[Path], _Usage]:
-    asked: list[Path] = []
+class _Reader:
+    def __init__(self, free: int) -> None:
+        self.free = free
+        self.asked: list[Path] = []
 
-    def read(path: Path) -> _Usage:
-        asked.append(path)
-        return _Usage(10**12, 0, free)
-
-    read.asked = asked
-    return read
+    def __call__(self, path: Path) -> _Usage:
+        self.asked.append(path)
+        return _Usage(10**12, 0, self.free)
 
 
 @pytest.mark.parametrize(
@@ -36,14 +34,14 @@ def _reader(free: int) -> Callable[[Path], _Usage]:
     ],
 )
 def test_the_boundary_to_the_byte(tmp_path: Path, free: int, answer: Room) -> None:
-    result = room_for(tmp_path, 500, 1000, reader=_reader(free))
+    result = room_for(tmp_path, 500, 1000, reader=_Reader(free))
 
     assert result.answer is answer
     assert result.free == free
 
 
 def test_a_disk_already_below_the_floor_has_no_room_even_for_nothing(tmp_path: Path) -> None:
-    result = room_for(tmp_path, 0, 1000, reader=_reader(999))
+    result = room_for(tmp_path, 0, 1000, reader=_Reader(999))
 
     assert result.answer is Room.NOT_ENOUGH
     assert result.free == 999
@@ -64,7 +62,7 @@ def test_a_reader_that_raises_is_unknown_with_no_bytes(tmp_path: Path) -> None:
 
 
 def test_a_missing_directory_is_unknown_and_the_reader_is_not_asked(tmp_path: Path) -> None:
-    read = _reader(10**12)
+    read = _Reader(10**12)
 
     result = room_for(tmp_path / "gone", 1, 0, reader=read)
 
@@ -76,7 +74,7 @@ def test_a_missing_directory_is_unknown_and_the_reader_is_not_asked(tmp_path: Pa
 
 
 def test_the_directory_is_what_is_asked(tmp_path: Path) -> None:
-    read = _reader(10**12)
+    read = _Reader(10**12)
 
     room_for(tmp_path, 1, 0, reader=read)
 
@@ -88,7 +86,7 @@ def test_the_answers_have_their_names() -> None:
 
 
 def test_a_path_that_is_a_file_is_unknown_with_no_error_made_up(tmp_path: Path) -> None:
-    read = _reader(10**12)
+    read = _Reader(10**12)
     a_file = tmp_path / "a-file"
     a_file.write_bytes(b"x")
 
@@ -105,7 +103,7 @@ def test_a_missing_directory_carries_its_own_error(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError) as real:
         os.stat(gone)
 
-    result = room_for(gone, 1, 0, reader=_reader(10**12))
+    result = room_for(gone, 1, 0, reader=_Reader(10**12))
 
     assert (type(result.error), must(result.error).errno, must(result.error).filename) == (
         type(real.value),
@@ -121,7 +119,7 @@ def test_a_directory_that_cannot_be_reached_carries_the_real_error(tmp_path: Pat
     inner.mkdir(parents=True)
     locked.chmod(0)
     try:
-        result = room_for(inner, 1, 0, reader=_reader(10**12))
+        result = room_for(inner, 1, 0, reader=_Reader(10**12))
     finally:
         locked.chmod(0o755)
 

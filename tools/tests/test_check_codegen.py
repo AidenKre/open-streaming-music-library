@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import check, check_codegen, check_coverage
+from tools import check, check_codegen
 from tools.tests.conftest import Checkout, Rule
 from tools.tests.test_check_core import run
 
@@ -310,16 +310,102 @@ def test_coverage_assert_names_the_changed_files_without_a_record(
     )
 
 
+# Files of which a coverage run records nothing.
+DECLARING = {
+    "exports": """
+// The page.
+export 'view/page.dart' show Page;
+import 'a.dart' if (x) 'b.dart';
+""",
+    "commands": """
+/// Calls `press() { … }`.
+@immutable
+abstract interface class AlbumCommands implements Base<int> {
+  void press(String id, {bool twice = false});
+  Future<void> /* later() => 1 */ refresh();
+  @Deprecated('open() => shut()')
+  int? get count;
+  set count(int? value);
+}
+""",
+    "values": """
+library;
+const limit = 500, codes = {'a': [1, 2], 'b': <int>[]};
+const text = 'a => b; { $limit }';
+typedef ServerFile = ({int? version, String? codec});
+typedef Read<T> = T Function(int);
+class Priority { static const int first = 100; static const all = {first}; }
+mixin Marked {}
+abstract class ViewModel<S> extends Notifier<S> {}
+sealed class Kind = Base with Marked;
+""",
+    "enums": """
+enum Sort { title, artist }
+enum Box implements Look {
+  @deprecated
+  ticked(Sign.ticked, sizes: {1: 'a'}),
+  empty(Sign.empty);
+
+  const Box(this.sign, {this.sizes = const {}}) : wide = sign == Sign.ticked;
+  const Box.small(Sign sign) : this(sign);
+  final Sign sign;
+  final Map<int, String> sizes;
+  static const first = Box.ticked;
+}
+""",
+}
+# One line of code that can run, whatever is around it.
+RUNNING = (
+    "int one() => 1;",
+    "void run() { stop(); }",
+    "int get one { return 1; }",
+    "final one = make();",
+    "var ones = {1: 2};",
+    "late final one = make();",
+    "class A { const A(); }",
+    "class A { A.named(this.a); final int a; }",
+    "class A { factory A() = B; }",
+    "class A { static final a = make(); }",
+    "class A { final a = {1}; }",
+    "class A { String get a => 'a'; }",
+    "abstract class A { void a(); void b() {} }",
+    "mixin A { int a() => 1; }",
+    "enum A { a, b; String get text => 'a'; }",
+    "enum A { a; static A? find() { return null; } }",
+    "extension A on int { int get twice => this * 2; }",
+    "extension type A(int a) {}",
+    "class A { bool operator ==(Object other) => true; }",
+    "const a = 1; int b() => a;",
+    "typedef A = int; class B { void c() async {} }",
+    "something the check does not know;",
+)
+
+
 def test_coverage_assert_passes_the_files_that_hold_only_declarations(
     checkout: Checkout, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for name in (*check_coverage.DECLARATION_ONLY, "frontend/lib/new.dart"):
-        checkout.write(name)
+    for name, text in DECLARING.items():
+        checkout.write(f"frontend/lib/{name}.dart", text)
+    checkout.write("frontend/lib/new.dart")
     lcov(checkout)
     assert run("coverage-assert", "--base", "main") == check.PROBLEMS
     assert capsys.readouterr().out == (
         "check: these changed files have no record in coverage/lcov.info:\nfrontend/lib/new.dart\n"
     )
+
+
+@pytest.mark.parametrize("line", RUNNING)
+def test_coverage_assert_names_a_new_file_with_one_line_that_can_run(
+    checkout: Checkout, capsys: pytest.CaptureFixture[str], line: str
+) -> None:
+    for name, text in DECLARING.items():
+        checkout.write(f"frontend/lib/{name}.dart", f"{text}{line}\n")
+    checkout.write("frontend/lib/quiet.dart", DECLARING["values"])
+    lcov(checkout)
+    assert run("coverage-assert", "--base", "main") == check.PROBLEMS
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        f"frontend/lib/{name}.dart" for name in DECLARING
+    ]
 
 
 def test_coverage_assert_writes_the_paths_as_git_names_them(checkout: Checkout) -> None:

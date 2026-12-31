@@ -74,7 +74,7 @@ def _keep_rows(world: World, uuid_id: str) -> None:
     sql(
         world,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
-        " created_at, result_ref) VALUES (?, 'up-op', 'upload_commit', ?, 0, 'item-1')",
+        " created_at, result) VALUES (?, 'up-op', 'upload_commit', ?, 0, 'item-1')",
         (world.owner, "f" * 64),
     )
 
@@ -187,9 +187,8 @@ def test_each_boundary_leaves_the_state_recovery_expects(world: World) -> None:
             "original_path",
             "quarantine_path",
             "base_revision",
-            "src_dev",
-            "src_ino",
             "src_size",
+            "src_mtime_ns",
             "cover_art_id",
             "master_missing",
             "stage",
@@ -200,9 +199,8 @@ def test_each_boundary_leaves_the_state_recovery_expects(world: World) -> None:
         "original_path": str(master),
         "quarantine_path": str(quarantine),
         "base_revision": rev,
-        "src_dev": st.st_dev,
-        "src_ino": st.st_ino,
         "src_size": st.st_size,
+        "src_mtime_ns": st.st_mtime_ns,
         "cover_art_id": None,
         "master_missing": 0,
         "stage": "intent",

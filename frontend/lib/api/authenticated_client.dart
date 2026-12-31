@@ -40,7 +40,7 @@ class AuthenticatedClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final own = bearerAuthHeader(_credentials.token);
+    final own = bearerAuthHeader(_credentials.sessionToken);
     final existing = request.headers['Authorization'];
     if (existing != null && existing != own['Authorization']) {
       // The scope's token always wins: a caller that sets
@@ -125,7 +125,7 @@ class _RevokeExemptionClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final own = bearerAuthHeader(_credentials.token);
+    final own = bearerAuthHeader(_credentials.sessionToken);
     final existing = request.headers['Authorization'];
     if (existing != null && existing != own['Authorization']) {
       throw StateError(
