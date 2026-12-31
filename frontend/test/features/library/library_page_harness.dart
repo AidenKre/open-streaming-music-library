@@ -2,11 +2,13 @@ import 'package:drift/drift.dart' show Value;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -16,7 +18,6 @@ import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
-import '../../helpers/server_binding.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 import '../settings/settings_harness.dart' show HeldSettings;
@@ -112,7 +113,7 @@ class LibraryPageHarness extends SteeredLibraryHarness {
 
   @override
   Future<void> seed(CatalogSeed seed) async {
-    if (_hasSynced) await seedTestBinding(db, reconciled: true);
+    if (_hasSynced) await recordCompleteSync();
     if (_isEmpty) return;
     for (final (id, name) in [(4, 'Ann'), (3, 'Bo'), (2, 'Cy'), (1, 'Di')]) {
       await seed.artist(id, name);
@@ -174,6 +175,15 @@ class LibraryPageHarness extends SteeredLibraryHarness {
         downloaded: true,
       ),
   ]);
+
+  /// A sync finds the server restored from a backup and refuses it.
+  Future<void> findServerRestored() async {
+    final binding = container.read(serverBindingRepositoryProvider);
+    await binding.clearCatalogReconciled(
+      (await binding.current())!.localBindingId,
+    );
+    sync.set(const TrackSyncState(library: ServerRestoredLine()));
+  }
 
   /// A sync that still runs brings the track 'm3' of Moth, the oldest of all.
   Future<void> addToMoth() => db.transaction(() async {

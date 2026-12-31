@@ -6,6 +6,7 @@ import 'package:frontend/services/history/history_sync_service.dart';
 import 'package:frontend/services/library_sync_status.dart';
 
 import '../helpers/library_sync_container.dart';
+import '../helpers/test_container.dart';
 
 const _noFolder = "This account's music folder on the server is not usable.";
 const _noPermission = "The server doesn't have permission to read this music.";
@@ -55,6 +56,8 @@ void _statusTests() {
     }
 
     test('follows each new outcome and keeps no older sentence', () async {
+      final unanswered = testContainer(offline: false);
+      expect(unanswered.read(syncLineProvider), _saysNothing);
       final (c, sync, _) = await librarySyncContainer(_refused(_noFolder));
       expect(c.read(syncLineProvider), _saysRefused(_noFolder));
       sync.set(_refused(_noPermission));
@@ -66,6 +69,11 @@ void _statusTests() {
       sync.set(_restored);
       expect(c.read(syncLineProvider), _saysRestored);
       sync.set(const TrackSyncState());
+      expect(c.read(syncLineProvider), _saysNothing);
+      // A refresh of one track is no sync of the library.
+      sync.set(const TrackSyncState(isSyncing: true));
+      expect(c.read(syncLineProvider), _saysNothing);
+      sync.set(const TrackSyncState(error: 'refresh failed'));
       expect(c.read(syncLineProvider), _saysNothing);
     });
   });

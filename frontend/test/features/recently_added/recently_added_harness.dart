@@ -12,7 +12,6 @@ import '../../helpers/fake_clock.dart';
 import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/run_async_until.dart';
-import '../../helpers/server_binding.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -126,7 +125,7 @@ class RecentlyAddedHarness extends SteeredLibraryHarness {
 
   @override
   Future<void> seed(CatalogSeed seed) async {
-    if (_hasSynced) await seedTestBinding(db, reconciled: true);
+    if (_hasSynced) await recordCompleteSync();
     if (_isEmpty) return;
     for (final MapEntry(key: id, value: name) in _artists.entries) {
       await seed.artist(id, name);

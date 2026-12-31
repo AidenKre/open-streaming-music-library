@@ -17,6 +17,8 @@ void main() {
   _filterTests();
   _firstSyncTests();
   _partlySyncedTest();
+  _partlySyncedFilterTests();
+  _restoredServerTest();
 }
 
 Iterable<LoadStatus> _statusesOf(LibraryPageHarness h) =>
@@ -111,5 +113,43 @@ void _partlySyncedTest() {
       (state) =>
           state.status == const EmptyStatus(message: 'No results for “later”.'),
     );
+  });
+}
+
+void _partlySyncedFilterTests() {
+  for (final offline in [false, true]) {
+    test('${offline ? 'offline' : 'online while a sync runs'}, a partly synced '
+        'library with nothing downloaded names the Downloaded filter and '
+        'offers the server', () async {
+      final h = await LibraryPageHarness.create(
+        offline: offline,
+        onDevice: {},
+        hasSynced: false,
+      );
+      if (!offline) {
+        h.sync.set(const TrackSyncState(library: SyncingLine()));
+      }
+      h.listen();
+      if (!offline) h.commands.pressDownloaded();
+
+      const hidden = EmptyStatus(
+        message: 'No downloaded artists',
+        actions: [PageAction.browseServer],
+      );
+      await h.shows((state) => state.status == hidden);
+    });
+  }
+}
+
+void _restoredServerTest() {
+  test('after a server restored from a backup a library that was synced once '
+      'still says that a search has no results', () async {
+    final h = await LibraryPageHarness.create();
+    await h.findServerRestored();
+    h.listen();
+    h.commands.submitSearchText('later');
+
+    const noResults = EmptyStatus(message: 'No results for “later”.');
+    await h.shows((state) => state.status == noResults);
   });
 }

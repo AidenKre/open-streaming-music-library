@@ -20,6 +20,7 @@ const _ann = ArtistScope(artistId: 4);
 const _moth = AlbumScope(artistId: 4, albumId: 23);
 
 void main() {
+  _awaitedPlayTest();
   _listTests();
   _unreadRowTests();
   _busyTests();
@@ -528,5 +529,22 @@ void _rowDownloadTests() {
     await h.run((commands) => commands.pressRowDownload(h.id('Beam')));
     expect(h.actions.calls, ['download track(m1)', 'download track(s2)']);
     expect(h.toasts, ['Download queued.', 'Download queued.']);
+  });
+}
+
+void _awaitedPlayTest() {
+  test('online, Play stays on through a new tab, search text and filter while '
+      'the database has yet to answer', () async {
+    final h = await LibraryPageHarness.create();
+    await h.open();
+    h.states.clear();
+
+    await h.show(MediaKind.albums);
+    h.commands.submitSearchText('moth');
+    await h.showsRows(['Moth']);
+    h.commands.pressDownloaded();
+    await h.shows((state) => state.isDownloadedOnly && state.isRead);
+
+    expect(h.states.map((state) => state.canPlay), everyElement(isTrue));
   });
 }

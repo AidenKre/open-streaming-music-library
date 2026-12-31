@@ -11,6 +11,7 @@ import '../../helpers/test_container.dart';
 
 void main() {
   _playTests();
+  _awaitedPlayTest();
 }
 
 void _playTests() {
@@ -67,4 +68,29 @@ void _playTests() {
       expect(container.read(play), expected);
     });
   }
+}
+
+void _awaitedPlayTest() {
+  test('while it is not known what a list has, Play is on only where every '
+      'track can play', () {
+    for (final (name, offline, onlyDownloads, isOn) in const [
+      ('online', false, false, true),
+      ('while the server gives nothing', false, true, false),
+      ('offline', true, true, false),
+    ]) {
+      final container = testContainer(
+        offline: offline,
+        overrides: [
+          streamsUnavailableNowProvider.overrideWithValue(onlyDownloads),
+          canPlayListProvider.overrideWith((ref, list) => null),
+        ],
+      );
+      final play = Provider((ref) => watchPlayOfList(ref, downloadedLibrary));
+
+      expect(container.read(play), (
+        canPlay: isOn,
+        offReason: null,
+      ), reason: name);
+    }
+  });
 }

@@ -11,7 +11,6 @@ import 'package:frontend/services/library_tools.dart';
 import 'package:riverpod/misc.dart' show Override;
 
 import '../../helpers/run_async_until.dart';
-import '../../helpers/server_binding.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 import '../recently_played/fake_recently_played_commands.dart';
@@ -86,7 +85,7 @@ class HomeHarness extends SteeredLibraryHarness {
 
   @override
   Future<void> seed(CatalogSeed seed) async {
-    if (_hasSynced) await seedTestBinding(db, reconciled: true);
+    if (_hasSynced) await recordCompleteSync();
     if (!_isEmpty) await seedAll();
   }
 

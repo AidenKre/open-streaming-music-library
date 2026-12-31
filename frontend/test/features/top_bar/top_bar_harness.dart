@@ -8,7 +8,6 @@ import 'package:frontend/services/track_sync.dart';
 import 'package:riverpod/misc.dart' show Override;
 
 import '../../helpers/library_harness.dart';
-import '../../helpers/server_binding.dart';
 import '../../repositories/catalog_seed.dart';
 
 /// The top bar over a library of the tracks it is made with.
@@ -69,7 +68,7 @@ class TopBarHarness extends LibraryHarness {
     for (final uuid in _tracks) {
       await _add(seed, uuid);
     }
-    if (_isSynced) await seedTestBinding(db, reconciled: true);
+    if (_isSynced) await recordCompleteSync();
   }
 
   Future<void> _add(CatalogSeed seed, String uuid) =>
