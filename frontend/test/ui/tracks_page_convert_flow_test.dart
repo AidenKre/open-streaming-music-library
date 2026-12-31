@@ -19,6 +19,7 @@ import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_manager.dart';
@@ -83,6 +84,12 @@ class _StubTrackSync extends TrackSyncNotifier {
     return result ? const NoSyncLine() : const SyncFailedLine();
   }
 }
+
+/// Conversion jobs that are only noted, and an activity feed without sources.
+final _onlyRecordedJobs = [
+  conversionJobsProvider.overrideWith(_RecordingConversionJobs.new),
+  activitySourcesProvider.overrideWithValue(const []),
+];
 
 class _RecordingConversionJobs extends ConversionJobsNotifier {
   _RecordingConversionJobs({this.error});
@@ -214,6 +221,7 @@ TrackUI _loadedTrack(String uuid) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   codec: 'flac',
   duration: 60,
   bitrateKbps: 900,
@@ -790,13 +798,13 @@ void main() {
             headers: {'content-type': 'application/json'},
           );
         });
-        // 'aaa' sorts first (equal artist/album/disc/track; uuid tiebreak).
+        // 'Target' is first: all else is equal, and the title decides.
         final rows = [
           _trackRows(uuid: 'aaa', title: 'Target', revision: 4),
           for (var i = 0; i < 20; i++)
             _trackRows(
               uuid: 'u${i.toString().padLeft(2, '0')}',
-              title: 'Other $i',
+              title: 'Track $i',
             ),
         ];
         await db.batch((batch) {
@@ -999,7 +1007,7 @@ void main() {
 
         // The poll scheduled by refreshAll fires once, finds nothing active,
         // and stops.
-        await tester.pump(ConversionJobsNotifier.pollInterval);
+        await tester.pump(const Duration(seconds: 3));
         await teardownTree(tester);
       },
     );
@@ -1057,7 +1065,7 @@ void main() {
               CoverArtCacheManager.noop(),
             ),
             currentTrackProvider.overrideWithValue(null),
-            conversionJobsProvider.overrideWith(_RecordingConversionJobs.new),
+            ..._onlyRecordedJobs,
           ],
           child: MaterialApp(
             home: signedInApp(

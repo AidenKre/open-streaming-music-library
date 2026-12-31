@@ -46,6 +46,7 @@ PlayerState playerWith({
   NextTrack? next = sampleNext,
   bool canGoToAlbum = true,
   bool canGoToArtist = true,
+  double volume = 1,
 }) => _player(
   track: PlayerTrack(
     title: title,
@@ -64,6 +65,7 @@ PlayerState playerWith({
   loading: loading,
   shuffleOn: shuffleOn,
   repeatMode: repeatMode,
+  volume: volume,
 );
 
 /// The player without a track, saying [hint].
@@ -79,6 +81,7 @@ PlayerState _player({
   bool loading = false,
   bool shuffleOn = false,
   QueueRepeatMode repeatMode = .off,
+  double volume = 1,
 }) => PlayerState(
   track: track,
   source: source,
@@ -89,7 +92,7 @@ PlayerState _player({
   loading: loading,
   shuffleOn: shuffleOn,
   repeatMode: repeatMode,
-  volume: 1,
+  volume: volume,
   visualizerRuns: false,
 );
 
@@ -111,12 +114,14 @@ class PlayerPlace extends StatelessWidget {
   const PlayerPlace({
     super.key,
     this.isPlaying = true,
+    this.queueCount = 7,
     this.onOpenPlayer = _ignore,
   });
 
   /// Whether the bar has the button 'Now playing' beside the controls.
   final bool isPlaying;
 
+  final int queueCount;
   final VoidCallback onOpenPlayer;
 
   static void _ignore() {}
@@ -143,7 +148,7 @@ class PlayerPlace extends StatelessWidget {
           maxWidth: width,
           child: WideBottomBar(
             controls: PlayerBarSection(onOpenPlayer: onOpenPlayer),
-            queueCount: 7,
+            queueCount: queueCount,
             isQueueDocked: false,
             onPressNowPlaying: isPlaying ? _ignore : null,
             onPressQueue: _ignore,
@@ -169,6 +174,7 @@ Future<FakePlayerCommands> showPlayer(
   PlayerState state, {
   required double width,
   Duration position = samplePosition,
+  int queueCount = 7,
   VoidCallback? onOpenPlayer,
 }) async {
   final commands = FakePlayerCommands();
@@ -176,6 +182,7 @@ Future<FakePlayerCommands> showPlayer(
     tester,
     PlayerPlace(
       isPlaying: state.track != null,
+      queueCount: queueCount,
       onOpenPlayer: onOpenPlayer ?? PlayerPlace._ignore,
     ),
     surface: Size(width, width < 1000 ? 844 : 800),

@@ -5,12 +5,14 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/auth_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
@@ -24,6 +26,7 @@ import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/queue_warm_service.dart';
 import 'package:frontend/services/recap_export_files.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/session/known_servers.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -99,7 +102,8 @@ class LocalResetService {
       try {
         final summary = await reporter.pendingLossSummary();
         if (summary != null) summaries.add(summary);
-      } catch (_) {
+      } catch (error) {
+        if (error is PartlyCounted) summaries.add(error.known);
         if (!uncounted) summaries.add(uncountedLossSummary);
         uncounted = true;
       }
@@ -569,13 +573,13 @@ class _PrefsClearResettable implements LocalResettable {
   @override
   Future<void> resetLocalState() async {
     final prefs = await _ref.read(sharedPreferencesProvider.future);
-    // Everything but the pending-reset marker, which only a completed wipe
-    // removes (LocalResetService._wipe). A key that cannot be removed does
-    // not keep the rest: they go, and the step still fails (the marker
-    // stays, so the next launch tries again).
+    // Everything but the servers signed in to before and the pending-reset
+    // marker, which only a completed wipe removes (LocalResetService._wipe).
+    // A key that cannot be removed does not keep the rest: they go, and the
+    // step still fails (the marker stays, so the next launch tries again).
     final failed = <String>[];
-    for (final key in prefs.getKeys().toList()) {
-      if (key == LocalResetService.resetPendingKey) continue;
+    const kept = {LocalResetService.resetPendingKey, KnownServers.prefsKey};
+    for (final key in prefs.getKeys().difference(kept)) {
       try {
         if (!await prefs.remove(key)) failed.add(key);
       } catch (_) {
@@ -596,15 +600,47 @@ class _HistoryLossReporter implements LossReporter {
   _HistoryLossReporter(this._ref);
   final Ref _ref;
 
+  static const _answerTimeout = Duration(seconds: 5);
+
+  /// The library sync can find the server restored before the history sync has
+  /// asked: until then the listens that the server lost do not count as unsent.
+  /// Asks then, and returns false when the server did not answer.
+  Future<bool> _askAfterLibraryRestore(HistoryRepository repository) async {
+    if (!_ref.exists(trackSyncProvider) ||
+        _ref.read(trackSyncProvider).value?.library is! ServerRestoredLine ||
+        await repository.serverWasRestored()) {
+      return true;
+    }
+    return _ref
+        .read(historySyncServiceProvider)
+        .pullNow()
+        .timeout(_answerTimeout, onTimeout: () => false);
+  }
+
   @override
   Future<String?> pendingLossSummary() async {
     final repository = _ref.read(historyRepositoryProvider);
+    final answered = await _askAfterLibraryRestore(repository);
     final counts = await repository.counts();
     // Listens not yet saved as events (in progress, or a frozen failed
     // finalization) are unsent history too: the wipe deletes them.
     final drafts = (await repository.drafts()).length;
     final n = counts.pending + counts.quarantined + drafts;
-    if (n == 0) return null;
+    final line = n == 0 ? null : await _line(repository, n);
+    if (answered) return line;
+    if (line != null) throw PartlyCounted(line);
+    throw StateError('the server did not say which listens it has');
+  }
+
+  Future<String> _line(HistoryRepository repository, int n) async {
+    // Sent again, so the server may hold some of them.
+    if (await repository.serverWasRestored()) {
+      return countText(
+        n,
+        '1 history event that the restored server may not have',
+        'history events that the restored server may not have',
+      );
+    }
     return countText(n, '1 unsent history event', 'unsent history events');
   }
 }

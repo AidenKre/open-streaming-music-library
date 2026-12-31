@@ -85,6 +85,9 @@ class SteeredReads extends BrowseRepository {
   /// What every read of the number of rows of a library list waits for.
   Future<void>? countsGate;
 
+  /// Whether the number of rows of a list cannot be read.
+  bool Function(ListQuery query) isCountFailing = (_) => false;
+
   /// What every read of the facts of artists waits for.
   Future<void>? factsGate;
 
@@ -129,16 +132,24 @@ class SteeredReads extends BrowseRepository {
       });
 
   @override
-  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) {
+  Stream<AlbumSummary?> watchAlbumSummary(
+    AlbumScope album, {
+    required bool downloadedArtFirst,
+  }) {
     summaryReads++;
     return isSummaryFailing
         ? Stream.error(_diskError())
-        : super.watchAlbumSummary(album);
+        : super.watchAlbumSummary(
+            album,
+            downloadedArtFirst: downloadedArtFirst,
+          );
   }
 
   @override
-  Stream<ArtistUI?> watchArtist(int id) =>
-      isArtistFailing ? Stream.error(_diskError()) : super.watchArtist(id);
+  Stream<ArtistUI?> watchArtist(int id, {required bool downloadedArtFirst}) =>
+      isArtistFailing
+      ? Stream.error(_diskError())
+      : super.watchArtist(id, downloadedArtFirst: downloadedArtFirst);
 
   @override
   Stream<List<ArtistUI>> watchArtistRows(
@@ -229,6 +240,7 @@ class SteeredReads extends BrowseRepository {
   @override
   Stream<int> watchCount(ListQuery query) async* {
     await countsGate;
+    if (isCountFailing(query)) throw _diskError();
     yield* super.watchCount(query);
   }
 

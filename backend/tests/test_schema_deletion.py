@@ -26,9 +26,9 @@ def _seed_identity_rows(conn: sqlite3.Connection) -> None:
         conn.execute(
             "INSERT INTO track_audio_identity (uuid_id, generation, exact_state, exact_kind, "
             "exact_digest, sample_rate_hz, channels, bits_per_sample, fp_state, match_state, "
-            "priority, stat_size, stat_mtime_ns, stat_inode, computed_at, tool_versions) "
+            "priority, computed_at, tool_versions) "
             "VALUES (?, 3, 'current', 'pcm_sha256', ?, 48000, 2, 24, 'current', 'current', "
-            "1, 2000, 6000, 88, 650, 'ffmpeg 8.1; fpcalc 1.6.2')",
+            "1, 650, 'ffmpeg 8.1; fpcalc 1.6.2')",
             (uuid, "12" * 32),
         )
     conn.execute(
@@ -359,16 +359,15 @@ def _journal(
     stage: str = "intent",
     master_missing: int = 0,
     quarantine: str | None = "/m/.deleting/1/op/u-sam-1.flac",
-    dev: int | None = 1,
-    ino: int | None = 2,
-    size: int | None = 3,
+    size: int | None = 2,
+    mtime_ns: int | None = 3,
 ) -> None:
     conn.execute(
         "INSERT INTO deletion_journal (owner_id, operation_uuid, uuid_id, original_path, "
-        "quarantine_path, base_revision, src_dev, src_ino, src_size, "
+        "quarantine_path, base_revision, src_size, src_mtime_ns, "
         "master_missing, stage, created_at, updated_at) "
-        "VALUES (?, ?, ?, '/m/sam/a.flac', ?, 5, ?, ?, ?, ?, ?, 900, 900)",
-        (owner, operation, uuid_id, quarantine, dev, ino, size, master_missing, stage),
+        "VALUES (?, ?, ?, '/m/sam/a.flac', ?, 5, ?, ?, ?, ?, 900, 900)",
+        (owner, operation, uuid_id, quarantine, size, mtime_ns, master_missing, stage),
     )
 
 
@@ -378,26 +377,18 @@ def test_a_journal_row_round_trips_with_unknown_identity_fields_null(
     _item(job, 1, status="running")
     _journal(job, 1)
     row = job.execute(
-        "SELECT original_path, quarantine_path, base_revision, src_dev, src_ino, src_size, "
+        "SELECT original_path, quarantine_path, base_revision, src_size, src_mtime_ns, "
         "cover_art_id, master_missing, stage "
         "FROM deletion_journal"
     ).fetchone()
-    assert row == ("/m/sam/a.flac", "/m/.deleting/1/op/u-sam-1.flac", 5, 1, 2, 3, None, 0, "intent")
+    assert row == ("/m/sam/a.flac", "/m/.deleting/1/op/u-sam-1.flac", 5, 2, 3, None, 0, "intent")
 
 
 def test_the_journal_keeps_no_content_hash(job: sqlite3.Connection) -> None:
-    # The deletion proves the file by device, inode and size; nothing ever
+    # The deletion proves the file by its size and time of change; nothing ever
     # wrote or read a digest.
     columns = {row[1] for row in job.execute("PRAGMA table_info(deletion_journal)")}
     assert "exact_digest" not in columns
-
-
-def test_the_journal_keeps_no_modification_time(job: sqlite3.Connection) -> None:
-    # The proof is device, inode and size; the modification time is never
-    # written or read.
-    columns = {row[1] for row in job.execute("PRAGMA table_info(deletion_journal)")}
-    assert "src_mtime_ns" not in columns
-    assert {"src_dev", "src_ino", "src_size"} <= columns
 
 
 def test_a_journal_row_needs_its_owners_job_item(job: sqlite3.Connection) -> None:
@@ -432,7 +423,7 @@ def test_an_unknown_journal_stage_is_refused(job: sqlite3.Connection, stage: str
         _journal(job, 1, stage=stage)
 
 
-@pytest.mark.parametrize("field", ["quarantine", "dev", "ino", "size"])
+@pytest.mark.parametrize("field", ["quarantine", "size", "mtime_ns"])
 def test_a_present_master_records_its_quarantine_path_and_identity(
     job: sqlite3.Connection, field: str
 ) -> None:
@@ -445,7 +436,7 @@ def test_a_missing_master_has_no_quarantine_path(job: sqlite3.Connection) -> Non
     _item(job, 1, status="running")
     with pytest.raises(sqlite3.IntegrityError):
         _journal(job, 1, master_missing=1)
-    _journal(job, 1, master_missing=1, quarantine=None, dev=None, ino=None, size=None)
+    _journal(job, 1, master_missing=1, quarantine=None, size=None, mtime_ns=None)
 
 
 @pytest.mark.parametrize("value", [2, -1])

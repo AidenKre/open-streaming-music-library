@@ -34,6 +34,7 @@ from app.services.ffmpeg_runner import (
     CaptureResult,
     CaptureTimeout,
     FfmpegError,
+    FfmpegProcessRegistry,
     ToolOptions,
     run_capture,
 )
@@ -171,7 +172,9 @@ def test_a_fingerprinter_that_raises_is_an_internal_error() -> None:
 
 
 def test_the_tools_duration_wins_over_the_known_one() -> None:
-    assert _compute(RawFingerprint(VARIED, 30.0), known_duration_s=99.0).duration_s == 30.0
+    identity = _compute(RawFingerprint(VARIED, 30.0), known_duration_s=99.0)
+    assert isinstance(identity, FingerprintIdentity)
+    assert identity.duration_s == 30.0
 
 
 @pytest.mark.parametrize("state_items", [VARIED, FLAT], ids=["current", "low_information"])
@@ -252,7 +255,7 @@ def test_the_file_is_not_decoded_again_when_a_duration_is_known_or_not_needed(
 
 
 def test_the_decode_gets_the_file_and_the_callers_process_options(measured: FakeMeasure) -> None:
-    registry, job_id = object(), object()
+    registry, job_id = FfmpegProcessRegistry(), object()
     fp = FakeFingerprinter(RawFingerprint(VARIED, None))
     compute_fingerprint(
         Path("/m/a.flac"),
@@ -289,7 +292,9 @@ def test_a_failed_decode_is_not_stored_and_keeps_its_reason(
 
 
 def test_a_too_short_print_needs_no_duration() -> None:
-    assert _compute(RawFingerprint(VARIED[:10], None)).state == "too_short"
+    result = _compute(RawFingerprint(VARIED[:10], None))
+    assert isinstance(result, FingerprintIdentity)
+    assert result.state == "too_short"
 
 
 def test_the_duration_unknown_reason_is_in_the_shared_vocabulary() -> None:
@@ -303,7 +308,7 @@ def test_the_duration_unknown_reason_is_in_the_shared_vocabulary() -> None:
 
 def test_registry_job_and_priority_reach_the_fingerprinter() -> None:
     fp = FakeFingerprinter(RawFingerprint(VARIED, 30.0))
-    registry = object()
+    registry = FfmpegProcessRegistry()
     compute_fingerprint(
         Path("/m/a.flac"),
         fp,
@@ -377,7 +382,7 @@ def test_compute_identity_with_a_fingerprinter_computes_both_layers(exact_only: 
 
 def test_compute_identity_forwards_process_options_to_the_fingerprinter(exact_only: None) -> None:
     fp = FakeFingerprinter(RawFingerprint(VARIED, 30.0))
-    registry = object()
+    registry = FfmpegProcessRegistry()
     compute_identity(
         Path("/m/a.flac"),
         "flac",

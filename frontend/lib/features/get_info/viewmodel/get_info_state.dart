@@ -4,12 +4,12 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 
-final class GetInfoState extends ValueEqual {
-  GetInfoState({
+/// What a Get info page shows of anything it can be opened for: its tags, and
+/// how they are being edited.
+abstract class GetInfoEditState extends ValueEqual {
+  GetInfoEditState({
     required this.status,
     required this.tabName,
-    required this.title,
-    required this.facts,
     required List<FieldDescriptor> tags,
     required Map<String, Object?> stored,
     required this.edit,
@@ -23,18 +23,13 @@ final class GetInfoState extends ValueEqual {
   }) : tags = List.unmodifiable(tags),
        stored = Map.unmodifiable(stored);
 
-  /// Loading until the track is read and it is known what can be edited. An
-  /// [EmptyStatus] with a message when the library does not have the track any
-  /// more.
+  /// Loading until the library is read and it is known what can be edited. An
+  /// [EmptyStatus] with a message when the library does not have the track,
+  /// album or artist any more.
   final LoadStatus status;
 
   /// The name of the tab that is shown.
   final String tabName;
-
-  /// As a person reads it: a track without a title has its stand-in here.
-  final String title;
-
-  final GetInfoFacts facts;
 
   /// The tags the server lets a user edit, in its order. Empty when there are
   /// none: the page is view-only then.
@@ -59,7 +54,7 @@ final class GetInfoState extends ValueEqual {
   /// Whether [edit] differs from [stored].
   final bool hasUnsavedChanges;
 
-  /// Whether a save rewrites the file on the server too.
+  /// Whether a save rewrites the files on the server too.
   final bool writesFile;
 
   final bool offersEdit;
@@ -69,8 +64,6 @@ final class GetInfoState extends ValueEqual {
   List<Object?> get fields => [
     status,
     tabName,
-    title,
-    facts,
     tags,
     stored,
     edit,
@@ -82,6 +75,34 @@ final class GetInfoState extends ValueEqual {
     offersEdit,
     offersConvert,
   ];
+}
+
+/// The Get info page of one track.
+final class GetInfoState extends GetInfoEditState {
+  GetInfoState({
+    required super.status,
+    required super.tabName,
+    required this.title,
+    required this.facts,
+    required super.tags,
+    required super.stored,
+    required super.edit,
+    required super.suggestions,
+    required super.isEditing,
+    required super.isSaving,
+    required super.hasUnsavedChanges,
+    required super.writesFile,
+    required super.offersEdit,
+    required super.offersConvert,
+  });
+
+  /// As a person reads it: a track without a title has its stand-in here.
+  final String title;
+
+  final GetInfoFacts facts;
+
+  @override
+  List<Object?> get fields => [...super.fields, title, facts];
 }
 
 /// What is known of the audio and the files of a track, and cannot be edited.

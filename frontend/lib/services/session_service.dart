@@ -5,14 +5,18 @@ import 'package:flutter/foundation.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/auth_api.dart';
+import 'package:frontend/api/same_host_redirects.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart'
     show DatabaseVersionRefused, databaseVersionRefusalIn;
+import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart'
     show ServerBindingRecord;
+import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
 import 'package:frontend/services/download/track_downloader.dart'
@@ -23,6 +27,9 @@ import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/session/app_update_check.dart';
+import 'package:frontend/services/session/known_servers.dart';
+import 'package:frontend/services/session/server_address.dart';
 import 'package:frontend/services/session/session_outcomes.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_readiness.dart';
@@ -38,6 +45,7 @@ part 'session/server_block_watch.dart';
 part 'session/session_launch.dart';
 part 'session/session_resets.dart';
 part 'session/sign_in_flow.dart';
+part 'session/typed_server.dart';
 
 /// Writes the session log line for a refused database ([e] is or wraps a
 /// [DatabaseVersionRefused]): the two versions, nothing else. Any other
@@ -49,6 +57,36 @@ void _logDatabaseRefusal(Ref ref, Object e) {
     'Database not opened: reason=version_refused found=${refusal.found} '
     'expected=${refusal.expected}',
   );
+}
+
+/// The addresses [text] can mean that this platform may use, in the order to
+/// ask them.
+List<String> _usableAddresses(Ref ref, String text) {
+  final requiresHttps = ref.read(capabilitiesProvider).requiresHttps;
+  return [
+    for (final address in addressesToAsk(text))
+      if (mayUseAddress(address, requiresHttps: requiresHttps)) address,
+  ];
+}
+
+/// What [ask] gives at the first of [addresses] where something answers, each
+/// asked through a client that follows redirects on its own host only. [ask]
+/// gives null where nothing answered; null when that is so at all of them.
+Future<T?> _atFirstAnswering<T extends Object>(
+  Ref ref,
+  List<String> addresses,
+  Future<T?> Function(ApiClient api, SameHostRedirects redirects) ask,
+) async {
+  final client = ref.read(unauthenticatedApiClientProvider);
+  for (final address in addresses) {
+    late final SameHostRedirects redirects;
+    final api = client(
+      address,
+    ).withTransport((inner) => redirects = SameHostRedirects(inner));
+    final answer = await ask(api, redirects);
+    if (answer != null) return answer;
+  }
+  return null;
 }
 
 /// Whether [error] is this device's database refused for being of another
@@ -73,6 +111,8 @@ bool isDatabaseRefusal(Object error) => databaseVersionRefusalIn(error) != null;
 ///   the held sign-in's confirmed reset, log-out.
 /// - [_SessionLaunch] (`session_launch.dart`): the saved-session launch.
 /// - [_ManualConnect] (`manual_connect.dart`): the manual connect.
+///
+/// [_askServer] (`typed_server.dart`) asks an address that is not saved.
 class SessionService {
   SessionService(this._ref) {
     _resetCheck = _PendingResetCheck(_ref);
@@ -109,6 +149,9 @@ class SessionService {
   /// ([_ManualConnect.connect]).
   Future<ConnectOutcome> connect(String url) =>
       _namingRefusal(() => _connect.connect(url));
+
+  /// Asks a typed address whether its server answers ([_askServer]).
+  Future<ServerAnswer?> askServer(String typed) => _askServer(_ref, typed);
 
   /// A database of another schema version fails launch and connect; the
   /// session log names it, then it is rethrown.

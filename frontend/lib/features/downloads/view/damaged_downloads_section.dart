@@ -5,6 +5,7 @@ import 'package:frontend/features/downloads/view/redownload_row.dart';
 import 'package:frontend/features/downloads/view/text_beside_button.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/keeps_focus_within.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/rows_with_kept_focus.dart';
@@ -29,21 +30,23 @@ class DamagedDownloadsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SliverPadding(
     padding: EdgeInsets.only(left: measures.left, right: measures.right),
-    sliver: SliverMainAxisGroup(
-      slivers: [
-        SliverToBoxAdapter(
-          child: PulledUp(
-            by: measures.raisedHead,
-            child: const Section('Damaged'),
+    sliver: KeepsFocusWithin(
+      child: SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: PulledUp(
+              by: measures.raisedHead,
+              child: const Section('Damaged'),
+            ),
           ),
-        ),
-        SliverToBoxAdapter(child: _aboutAll(context)),
-        rowsWithKeptFocus(
-          state.damaged,
-          keyOf: (row) => ValueKey(row.id),
-          rowOf: _rowOf,
-        ),
-      ],
+          SliverToBoxAdapter(child: _aboutAll(context)),
+          rowsWithKeptFocus(
+            state.damaged,
+            keyOf: (row) => ValueKey(row.id),
+            rowOf: _rowOf,
+          ),
+        ],
+      ),
     ),
   );
 
@@ -105,6 +108,7 @@ class DamagedDownloadsSection extends StatelessWidget {
     onRedownload: () => commands.pressRedownloadDamaged(row.id),
     other: Button(
       label: 'Delete file',
+      spokenLabel: 'Delete file ${row.title}',
       size: .low,
       onTap: () => commands.pressDeleteDamaged(row.id),
     ),

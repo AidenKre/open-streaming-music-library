@@ -36,7 +36,7 @@ Map<String, Object?> _uploads({
 }) => {
   'version': version,
   'limits': limits ?? _limitsBlock(),
-  if (audioExtensions != null) 'audio_extensions': audioExtensions,
+  'audio_extensions': ?audioExtensions,
 };
 
 void main() {

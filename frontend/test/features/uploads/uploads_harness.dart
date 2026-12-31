@@ -4,7 +4,6 @@ import 'package:drift/drift.dart' show Value;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/uploads/uploads_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
 import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/models/uploads_notice.dart';
@@ -23,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/devices.dart';
 import '../../helpers/fake_upload_source_picker.dart';
+import '../../helpers/queued_destinations.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
@@ -109,10 +109,7 @@ class UploadsHarness {
   bool get isAskingServer =>
       container.read(uploadsVisibilityProvider).visible.value;
 
-  List<Destination> get destinations => [
-    for (final queued in container.read(effectsQueueProvider))
-      if (queued.effect case DestinationEffect(:final destination)) destination,
-  ];
+  List<Destination> get destinations => queuedDestinations(container);
 
   Future<S> shows<S>(
     ProviderListenable<S> provider,

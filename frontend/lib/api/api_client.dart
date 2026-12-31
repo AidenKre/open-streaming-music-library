@@ -124,6 +124,10 @@ class ApiClient {
     );
   }
 
+  /// A client on the same URL whose requests go through [wrap]'s client.
+  ApiClient withTransport(http.Client Function(http.Client inner) wrap) =>
+      _sibling(wrap(_http));
+
   /// A sibling client (same URL, same transport, token kept) that runs
   /// [check] on the `X-Server-Instance-Id` stamp of every response before the
   /// caller sees it. Its network failures reach THIS client's listeners.
@@ -144,8 +148,7 @@ class ApiClient {
   /// connection captured together with its token (`awaitVerified()` then
   /// `verifiedConnection` in the same synchronous segment).
   ///
-  /// No stamp (an older server) means no check; an unbound row or no row
-  /// means no check either.
+  /// No stamp (an older server) means no check; no row means no check either.
   ///
   /// Residual: the check runs on the RESPONSE, so a server that replaced the
   /// bound one between the connection check and the pass still receives the
@@ -515,7 +518,7 @@ class ApiClient {
     final uri = _buildUri(pathSegments);
     final aborted = Completer<void>();
     var wasAborted = false;
-    Object? bodyError;
+    ({Object error, StackTrace stack})? bodyFailure;
     StreamSubscription<List<int>>? inner;
     var sent = 0;
 
@@ -532,7 +535,7 @@ class ApiClient {
             wrapper.add(chunk);
           },
           onError: (Object error, StackTrace stackTrace) {
-            bodyError ??= error;
+            bodyFailure ??= (error: error, stack: stackTrace);
             unawaited(inner?.cancel());
             wrapper.addError(error, stackTrace);
             unawaited(wrapper.close());
@@ -579,9 +582,9 @@ class ApiClient {
         rethrow;
       } catch (_) {
         if (wasAborted) throw const UploadTransferAborted();
-        final failure = bodyError;
+        final failure = bodyFailure;
         if (failure != null) {
-          Error.throwWithStackTrace(failure, StackTrace.current);
+          Error.throwWithStackTrace(failure.error, failure.stack);
         }
         rethrow;
       }
@@ -790,17 +793,11 @@ class ApiClient {
       }
       // An empty 2xx body reads as `{}`, like a literal `{}`: either comes
       // from something in front of the server, not from OSML.
-      if (data.isEmpty) {
-        return const HealthResult(
-          HealthStatus.serverError,
-          'Unexpected response from server',
-          null,
-          true,
-        );
-      }
-      return const HealthResult(
+      return HealthResult(
         HealthStatus.serverError,
         'Unexpected response from server',
+        null,
+        data.isEmpty,
       );
     } on ApiException catch (e) {
       return HealthResult(
@@ -824,8 +821,8 @@ class ApiClient {
 
   /// The original picture, or with a [size] the server's thumbnail of it.
   String coverArtUrl(int coverArtId, {CoverSize? size}) {
-    final original = '$baseUrl/cover_art/$coverArtId';
-    return size == null ? original : '$original?size=${size.pixels}';
+    final query = {if (size != null) 'size': '${size.pixels}'};
+    return _buildUri(['cover_art', '$coverArtId'], query: query).toString();
   }
 
   /// Runs [attempt] exactly once, wrapped in the per-attempt timeout. Logs

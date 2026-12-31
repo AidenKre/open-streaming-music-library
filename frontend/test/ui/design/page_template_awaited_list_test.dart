@@ -72,11 +72,12 @@ void _landingTests() {
       'rows, and never tells the frame that it is at the top', (tester) async {
     final told = <double>[];
     final stage = PageStage(tester);
+    await stage.show(_page(isLoaded: true));
+    final header = tester.getTopLeft(rowAt(0)).dy;
+    final start = StartAtOffset(header + 40 * rowHeight);
+    await stage.showOtherTab();
     Future<void> show({required bool isLoaded}) => stage.show(
-      _page(
-        isLoaded: isLoaded,
-        start: const StartAtRow(40, rowHeight: rowHeight),
-      ),
+      _page(isLoaded: isLoaded, start: start),
       frame: (page) => PageFrameScope(onOffset: told.add, child: page),
     );
     await show(isLoaded: false);

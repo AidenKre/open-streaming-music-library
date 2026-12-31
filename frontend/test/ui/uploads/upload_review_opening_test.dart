@@ -28,6 +28,7 @@ const _track = TrackUI(
   uuidId: 't-1',
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   title: 'Imported song',
   artist: 'Artist',
   duration: 120,

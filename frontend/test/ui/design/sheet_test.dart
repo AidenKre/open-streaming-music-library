@@ -17,6 +17,7 @@ void main() {
   _widthTests();
   _bottomPlaceTests();
   _heightTests();
+  _aboveButtonsTests();
   _sliverTests();
   _buttonTests();
   _nameTests();
@@ -97,12 +98,12 @@ void _bottomPlaceTests() {
 
 void _heightTests() {
   for (final (place, highest, highestOverKeyboard) in const [
-    // 85% of the 732 pixels above the bar, or of the 788 above the tabs, and
+    // 90% of the 732 pixels above the bar, or of the 788 above the tabs, and
     // of the 461 between the safe area and the keyboard.
-    (PanelPlace.centred, 622.2, 391.85),
-    (PanelPlace.bottom, 669.8, 391.85),
+    (PanelPlace.centred, 658.8, 414.9),
+    (PanelPlace.bottom, 709.2, 414.9),
   ]) {
-    testWidgets('a long ${place.name} sheet has 85% of its room, also over the '
+    testWidgets('a long ${place.name} sheet has 90% of its room, also over the '
         'keyboard; its content scrolls and its buttons stay', (tester) async {
       final stage = PanelStage(tester);
       await stage.show();
@@ -166,6 +167,34 @@ void _heightTests() {
     await tester.pumpAndSettle();
     expect(tester.getRect(find.byType(Display)).top, lessThan(before - 150));
   });
+}
+
+void _aboveButtonsTests() {
+  for (final place in PanelPlace.values) {
+    testWidgets('the room above the buttons of a ${place.name} sheet stays '
+        'free while its content scrolls', (tester) async {
+      final stage = PanelStage(tester);
+      await stage.show();
+      for (final height in const [40.0, 3000.0]) {
+        await stage.open(
+          (_) => Sheet(
+            name: 'Reset',
+            aboveButtons: 40,
+            buttons: [stage.part('Main')],
+            child: SizedBox(key: const ValueKey('content'), height: height),
+          ),
+          place: place,
+        );
+        final scrolled = tester.getRect(find.byType(Scrollable).last);
+        expect(
+          targetOf(tester, 'Main').top - scrolled.bottom,
+          closeTo(40, 0.1),
+          reason: '$height high',
+        );
+        await goBack(tester);
+      }
+    });
+  }
 }
 
 void _sliverTests() {

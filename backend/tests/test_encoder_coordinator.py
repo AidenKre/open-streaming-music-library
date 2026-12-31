@@ -27,6 +27,7 @@ from app.services.encoder_coordinator import (
     EncodeResult,
     PrefetchOutcome,
     SourceAudio,
+    SourceChanged,
     SourceUnavailable,
     TranscodeFn,
 )
@@ -689,7 +690,7 @@ class TestSourceChangedDuringEncode:
         c = _make_coordinator(tmp_path, transcode_fn=transcode_fn)
         _, default_cache, _ = c._snapshot_default_state()
 
-        assert (
+        with pytest.raises(SourceChanged):
             c.encode_for_stream(
                 "u1",
                 quality,
@@ -698,8 +699,6 @@ class TestSourceChangedDuringEncode:
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
             )
-            is None
-        )
         assert not c.cache.has("u1", quality)
         assert not must(default_cache).has("u1", quality)
         assert list(c._scratch_dir.glob("*.m4a")) == []
@@ -1048,11 +1047,12 @@ class TestPlaybackCount:
 # ── The slot or lane the encoder's tools run under ────────────────────────────
 
 
-class _NoSlotPool:
+class _NoSlotPool(WorkPool):
     """A pool that fails the test when a slot is asked for: prefetch and a stream stay outside it
     and only tell it the playback count."""
 
-    playback = 0
+    def __init__(self) -> None:
+        super().__init__(hard_maximum=1, base_budget=1)
 
     def acquire(self, *args: object, **kwargs: object) -> NoReturn:
         raise AssertionError("acquire was called")
