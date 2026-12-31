@@ -492,8 +492,8 @@ void main() {
     expect(counter.rows, lessThanOrEqualTo(10));
   });
 
-  test('the page turning visible over 303 intents reads only the failed '
-      'rows it compares with the listing', () async {
+  test('the page turning visible over 303 intents reads the one batch it '
+      'compares with the listing and no row of a file', () async {
     final visible = ValueNotifier(false);
     addTearDown(visible.dispose);
     await harness(visible: visible);
@@ -513,7 +513,7 @@ void main() {
 
     expect(h.api.calls, contains('listBatches'));
     expect(counter.reads, isNotEmpty);
-    expect(counter.reads.reduce((a, b) => a > b ? a : b), 3);
+    expect(counter.reads.reduce((a, b) => a > b ? a : b), 1);
   });
 
   test('adopting a listed page over 301 intents, ten items listed, reads '
