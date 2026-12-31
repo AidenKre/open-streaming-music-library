@@ -190,6 +190,11 @@ class FakePlaybackEngine implements PlaybackEngine {
               !streamsOldFileOf(newEntry))) {
         continue;
       }
+      // Like the engine: the playing stream is left alone when a file comes.
+      if (newHasFile && _streamsCurrent(oldEntry)) {
+        _appliedKinds[newEntry.itemId] = PlaybackSourceKind.remote;
+        continue;
+      }
       _build([newEntry]);
       refreshedSources.add(
         RefreshedSource(
@@ -218,6 +223,11 @@ class FakePlaybackEngine implements PlaybackEngine {
       );
     }
   }
+
+  bool _streamsCurrent(QueuePlaybackEntry loaded) =>
+      loaded.itemId == _committedCurrentItemId &&
+      (!sourceAvailability(loaded) ||
+          _appliedKinds[loaded.itemId] == PlaybackSourceKind.remote);
 
   @override
   Future<void> replaceFutureEntries({

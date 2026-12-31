@@ -18,10 +18,12 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/queue_window.dart';
+import 'package:frontend/playback/source_failure_classifier.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
@@ -324,6 +326,7 @@ class RunningQueue {
   /// give an order that can be worked out by hand: c d e becomes d e c.
   final Random _random;
   final _downloaded = <String>{};
+  final _downloadVersions = StreamController<int>();
 
   /// The error of every play or queue action that failed.
   final loggedErrors = <Object?>[];
@@ -363,6 +366,8 @@ class RunningQueue {
     final session = FakeAudioSessionPort();
     addTearDown(session.controller.close);
     addTearDown(gate.dispose);
+    addTearDown(_downloadVersions.close);
+    _downloadVersions.add(_downloaded.length);
     container = testContainer(
       db: db,
       api: noServerApi(),
@@ -386,9 +391,18 @@ class RunningQueue {
         queueRandomProvider.overrideWithValue(_random),
         queueRepositoryProvider.overrideWithValue(repo),
         playbackTargetResolverProvider.overrideWithValue(
-          PlaybackTargetResolver(
-            repo,
-            fileExists: (path) async => _downloaded.contains(path),
+          PlaybackTargetResolver(repo, fileExists: _isOnDevice),
+        ),
+        downloadStatusVersionProvider.overrideWith(
+          (ref) => _downloadVersions.stream,
+        ),
+        sourceFailureClassifierProvider.overrideWith(
+          (ref) => SourceFailureClassifier(
+            fileExists: _isOnDevice,
+            trackKnownLocally: (uuid) async =>
+                (await db.getTrackByUuid(uuid)).isNotEmpty,
+            askTrack: (uuid) => askTrackVia(server, uuid),
+            isOffline: () => ref.read(offlineModeProvider),
           ),
         ),
         queuePlayerProvider.overrideWith(
@@ -442,6 +456,19 @@ class RunningQueue {
     await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
       TracksCompanion(filePath: Value(path), downloadedCodec: Value(codec)),
     );
+  }
+
+  Future<bool> _isOnDevice(String path) async => _downloaded.contains(path);
+
+  /// The file of the download of [uuid] is gone; its record is not.
+  void loseFile(String uuid) => _downloaded.remove('/downloads/$uuid');
+
+  /// The download of [uuid] ends, and the player has heard of it.
+  Future<void> downloadLands(String uuid) async {
+    await download(uuid);
+    final heard = nextTask('download refresh');
+    _downloadVersions.add(_downloaded.length);
+    await (await heard).settled;
   }
 
   void goOffline() {

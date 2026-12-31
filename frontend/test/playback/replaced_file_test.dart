@@ -231,6 +231,7 @@ void _refusalTests() {
 
   test('the stream in place of a missing download names its file', () async {
     final queue = await _playing(downloaded: ['a']);
+    queue.loseFile('a');
 
     await _refused(queue);
 
