@@ -31,7 +31,8 @@ String folderFoundText(String name, FolderWalkResult walk) {
     '1 audio file',
     'audio files',
   );
-  return '$files (${formatBytes(walk.bytesFound)}) in $name';
+  // A heading that wraps takes 'in' along with the name.
+  return '$files (${formatBytes(walk.bytesFound)}) in\u00a0$name';
 }
 
 const anotherFolderText =

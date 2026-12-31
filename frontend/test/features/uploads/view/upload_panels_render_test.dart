@@ -138,7 +138,7 @@ void _sheetTests() {
             stage.adding,
             addingState(
               question: FolderQuestion(
-                foundText: '7 audio files (164 MB) in New Music',
+                foundText: '7 audio files (164 MB) in\u00a0New Music',
                 leftOutLines: const [
                   (
                     text:

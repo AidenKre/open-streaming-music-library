@@ -7,6 +7,7 @@ import 'package:frontend/features/uploads/uploads_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/page_frame_scope.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/page_smoke.dart';
@@ -135,6 +136,29 @@ void _returnTests() {
       expect(stage.commands.calls, ['shown again']);
     },
   );
+
+  testWidgets('a return from another tab or page is left to the arrival of '
+      'the page', (tester) async {
+    final isShown = ValueNotifier(true);
+    addTearDown(isShown.dispose);
+    final stage = ChildrenStage(childrenState(files: [childEntry('a.flac')]));
+    await stage.show(
+      tester,
+      around: (page) => ValueListenableBuilder(
+        valueListenable: isShown,
+        builder: (_, shown, child) => PageFrameScope(
+          isInView: shown,
+          child: Visibility(visible: shown, maintainState: true, child: child!),
+        ),
+        child: page,
+      ),
+    );
+    for (final shown in [false, true]) {
+      isShown.value = shown;
+      await tester.pumpAndSettle();
+    }
+    expect(stage.commands.calls, isEmpty);
+  });
 }
 
 final _states = {

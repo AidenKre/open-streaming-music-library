@@ -12,6 +12,7 @@ import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/reason_line.dart';
@@ -32,15 +33,19 @@ class _UploadChildrenPageState extends ConsumerState<UploadChildrenPage> {
   /// How many rows before its end the list asks for the next server page.
   static const _nearEnd = 20;
 
-  bool? _wasInView;
+  bool _wasCovered = false;
 
-  /// What lies over all of a page, such as the review, stops its tickers.
+  /// What lies over all of a page, such as the review, stops its tickers and
+  /// leaves it in view. Another tab or page does not, and is an arrival of the
+  /// page when it goes.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final isInView = TickerMode.valuesOf(context).enabled;
-    final isBack = _wasInView == false && isInView;
-    _wasInView = isInView;
+    final isCovered =
+        !TickerMode.valuesOf(context).enabled &&
+        PageFrameScope.isInViewOf(context);
+    final isBack = _wasCovered && !isCovered;
+    _wasCovered = isCovered;
     if (isBack) {
       scheduleMicrotask(() {
         if (mounted) _commands.onShownAgain();
@@ -88,6 +93,7 @@ class _UploadChildrenPageState extends ConsumerState<UploadChildrenPage> {
     final files = state.files;
     final next = state.nextPage;
     final sides = EdgeInsets.only(left: measures.left, right: measures.right);
+    final above = EdgeInsets.only(top: measures.aboveFiles);
     return [
       if (state.offReason case final reason?)
         SliverPadding(
@@ -95,7 +101,7 @@ class _UploadChildrenPageState extends ConsumerState<UploadChildrenPage> {
           sliver: SliverToBoxAdapter(child: ReasonLine(reason)),
         ),
       SliverPadding(
-        padding: sides,
+        padding: sides + above,
         sliver: SliverList.builder(
           itemCount: files.length + (next == null ? 0 : 1),
           itemBuilder: (_, index) {

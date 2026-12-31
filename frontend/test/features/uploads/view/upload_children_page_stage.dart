@@ -80,18 +80,24 @@ class ChildrenStage {
     uploadChildrenCommandsProvider(childrenOpened).overrideWithValue(commands),
   ];
 
-  Future<void> show(WidgetTester tester, {Size size = const Size(390, 844)}) =>
-      pumpApp(
-        tester,
-        const UploadChildrenPage(childrenOpened),
-        surface: size,
-        overrides: overrides,
-        wrap: (page, overrides) => ProviderScope(
-          key: UniqueKey(),
-          overrides: overrides,
-          child: osmlApp(.dark, page),
-        ),
-      );
+  /// [around] puts the page below what it is to find there.
+  Future<void> show(
+    WidgetTester tester, {
+    Size size = const Size(390, 844),
+    Widget Function(Widget page) around = _asItIs,
+  }) => pumpApp(
+    tester,
+    around(const UploadChildrenPage(childrenOpened)),
+    surface: size,
+    overrides: overrides,
+    wrap: (page, overrides) => ProviderScope(
+      key: UniqueKey(),
+      overrides: overrides,
+      child: osmlApp(.dark, page),
+    ),
+  );
+
+  static Widget _asItIs(Widget page) => page;
 
   Future<void> change(WidgetTester tester, UploadChildrenState value) async {
     ProviderScope.containerOf(

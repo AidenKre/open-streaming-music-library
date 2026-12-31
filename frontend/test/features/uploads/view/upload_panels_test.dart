@@ -181,6 +181,10 @@ void _offTests() {
     }
     expect(isOn('Cancel the upload of Zulu'), isTrue);
     expect(isOn('Dismiss Zulu'), isTrue);
+    expect(isOn('Choose the folder of Zulu'), isTrue);
+
+    await stage.change(tester, stage.adding, addingState(isAdding: true));
+    expect(isOn('Choose the folder of Zulu'), isFalse);
   });
 }
 
@@ -263,7 +267,25 @@ void _placeTests() {
     await stage.show(tester);
     expect(linesWith(tester, 'No uploads yet.'), 0);
 
+    await stage.change(
+      tester,
+      stage.state,
+      uploadsState(
+        status: const EmptyStatus(message: 'Nothing to review.'),
+        filter: .toReview,
+      ),
+    );
+    expect(linesWith(tester, 'Nothing to review.'), 1);
+
     await stage.change(tester, stage.runs, runsState());
+    await stage.change(
+      tester,
+      stage.state,
+      uploadsState(
+        status: const EmptyStatus(message: 'No uploads yet.'),
+        counts: const {.all: 0},
+      ),
+    );
     expect(linesWith(tester, 'No uploads yet.'), 1);
   });
 }

@@ -51,10 +51,17 @@ class UploadRunPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isAdding = ref.watch(
+      uploadAddingStateProvider.select((adding) => adding.isAdding),
+    );
     final progress = run.progress;
     final done = [?progress?.text, ?run.ignoredText].join('  ·  ');
     final showsLimit = isWide && run.limitText != null;
-    final buttons = _buttons(ref, showsRetry: run.limitText == null);
+    final buttons = _buttons(
+      ref,
+      showsRetry: run.limitText == null,
+      isAdding: isAdding,
+    );
     return UploadPanel(
       title: run.isFolder ? 'Folder' : 'Files',
       isWide: isWide,
@@ -99,7 +106,11 @@ class UploadRunPanel extends ConsumerWidget {
       countText(total, '1 audio file', 'audio files'),
   ].join('  ·  ');
 
-  List<Widget> _buttons(WidgetRef ref, {required bool showsRetry}) {
+  List<Widget> _buttons(
+    WidgetRef ref, {
+    required bool showsRetry,
+    required bool isAdding,
+  }) {
     final commands = ref.read(uploadRunsCommandsProvider);
     final name = run.name;
     return [
@@ -117,6 +128,7 @@ class UploadRunPanel extends ConsumerWidget {
         Button(
           label: 'Choose folder',
           spokenLabel: 'Choose the folder of $name',
+          enabled: !isAdding,
           onTap: () =>
               ref.read(uploadAddingCommandsProvider).pressChooseFolder(run.id),
         ),
@@ -201,9 +213,9 @@ class OtherDevicePanel extends ConsumerWidget {
           onTap: () => commands.pressReviewBatch(upload.id),
         ),
       if (upload.failedImports case final failed? when failed > 0)
-        Button(
-          label: 'Try again (${formatCount(failed)})',
-          spokenLabel: 'Try again for ${upload.name}',
+        _tryAgain(
+          failed,
+          name: upload.name,
           enabled: canUseServer,
           isBusy: upload.isRetryingImports,
           onTap: () => commands.pressRetryBatchImports(upload.id),
@@ -230,12 +242,26 @@ Button _retry(
   UploadRunsCommands commands,
   UploadRunEntry run,
   bool canUseServer,
-) => Button(
-  label: 'Try again (${formatCount(run.failedImports!)})',
-  spokenLabel: 'Try again for ${run.name}',
+) => _tryAgain(
+  run.failedImports!,
+  name: run.name,
   enabled: canUseServer,
   isBusy: run.isRetryingImports,
   onTap: () => commands.pressRetryRunImports(run.id),
+);
+
+Button _tryAgain(
+  int failed, {
+  required String name,
+  required bool enabled,
+  required bool isBusy,
+  required VoidCallback onTap,
+}) => Button(
+  label: 'Try again (${formatCount(failed)})',
+  spokenLabel: 'Try again for $name',
+  enabled: enabled,
+  isBusy: isBusy,
+  onTap: onTap,
 );
 
 class _CornerStop extends StatelessWidget {
