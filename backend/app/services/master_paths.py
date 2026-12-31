@@ -71,6 +71,18 @@ class MasterVerdict:
 _REJECTED = MasterVerdict(MasterState.REJECTED)
 
 
+class LibraryFolderAway(OSError):
+    """The person's library folder is not there, as on a disk that is not mounted:
+    every file in it seems gone."""
+
+
+def master_is_gone(path: str | Path, root: str | Path) -> bool:
+    """Whether the file at ``path`` is certainly gone: nothing is there, not even a
+    link, while the library folder ``root`` is. An OSError (``LibraryFolderAway``
+    when the folder is not there) means that it cannot be told now."""
+    raise NotImplementedError
+
+
 def check_master_path(
     music_library_dir: str | Path, user: dict | None, file_path: str | Path
 ) -> MasterVerdict:
