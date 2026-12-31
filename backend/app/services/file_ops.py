@@ -26,6 +26,7 @@ from app.core.internal_dirs import is_internal_path
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.database.core import _fold_path
+from app.services.import_outcome import tell_operator
 from app.services.keyed_locks import KeyedLocks
 
 # The lines these helpers log keep the logger name they had in organizer.py.
@@ -223,11 +224,16 @@ def move_file(
         except PermissionError as e:
             return MoveResult(moved=False, refusal=e)
         if blocked:
-            logger.warning("could not move a file: the destination's parent is not a directory")
+            tell_operator(
+                "could not move a file: the destination's parent is not a directory",
+                own_logger=logger,
+            )
             return _NOT_MOVED
         # Never replaces anything, not even a dangling symbolic link.
         if os.path.lexists(destination_path):
-            logger.warning("could not move a file: the destination already exists")
+            tell_operator(
+                "could not move a file: the destination already exists", own_logger=logger
+            )
             return _NOT_MOVED
         try:
             parent.mkdir(parents=True, exist_ok=True)
@@ -244,11 +250,13 @@ def move_file(
         except PermissionError as e:
             return MoveResult(moved=False, refusal=e)
         except (FileExistsError, OSError) as e:
-            logger.warning("could not move a file: %s", e.strerror or type(e).__name__)
+            tell_operator(
+                "could not move a file: %s", e.strerror or type(e).__name__, own_logger=logger
+            )
             return _NOT_MOVED
         # A link swapped in between the look above and the rename: put it back.
         if not _is_regular_file(destination_path):
-            logger.warning("could not move a file: it is not a regular file")
+            tell_operator("could not move a file: it is not a regular file", own_logger=logger)
             if source is None:
                 move_back(destination_path, file_path)
             else:

@@ -259,16 +259,15 @@ class Organizer:
             other_device = False
         if other_device:
             if importing_archive_members.get():
-                logger.warning(
-                    "could not move a file: MUSIC_LIBRARY_DIR/.import-unpack, "
-                    "where archives are unpacked,"
-                    " and the user's music folder are on different filesystems"
+                places = (
+                    "MUSIC_LIBRARY_DIR/.import-unpack, where archives are unpacked,"
+                    " and the user's music folder"
                 )
             else:
-                logger.warning(
-                    "could not move a file: the import folder and the music library are on "
-                    "different filesystems"
-                )
+                places = "the import folder and the music library"
+            tell_operator(
+                "could not move a file: %s are on different filesystems", places, own_logger=logger
+            )
             return ImportOutcome.MOVE_FAILED
         try:
             with (
@@ -408,8 +407,10 @@ class Organizer:
 
     @staticmethod
     def _tracks_not_read(e: DatabaseError) -> ImportOutcome:
-        logger.warning(
-            "import failed: the library's tracks could not be read: %s", type(e).__name__
+        tell_operator(
+            "import failed: the library's tracks could not be read: %s",
+            type(e).__name__,
+            own_logger=logger,
         )
         return ImportOutcome.DATABASE_ERROR
 
@@ -444,7 +445,11 @@ class Organizer:
             try:
                 forget = self.ctx.note_move(track)
             except DatabaseError as e:
-                logger.warning("import failed: the move was not noted: %s", type(e).__name__)
+                tell_operator(
+                    "import failed: the move was not noted: %s",
+                    type(e).__name__,
+                    own_logger=logger,
+                )
                 return ImportOutcome.DATABASE_ERROR
         moved = (
             move_file(file_path=file_path, destination_path=destination_path)
@@ -493,7 +498,11 @@ class Organizer:
         except OSError as e:
             if left_its_path(file_path, source):
                 return ImportOutcome.CHANGED
-            logger.warning("could not write a file through to the disk: %s", type(e).__name__)
+            tell_operator(
+                "could not write a file through to the disk: %s",
+                type(e).__name__,
+                own_logger=logger,
+            )
             return ImportOutcome.MOVE_FAILED
         return None
 
@@ -546,7 +555,7 @@ class Organizer:
                     art.result = self.ctx.add_cover_art(art.image, self.ctx.owner_id)
                     metadata = metadata.model_copy(update={"cover_art_id": art.result.cover_art_id})
                 except ValueError as e:
-                    operator_logger.warning(
+                    tell_operator(
                         'Art of "%s" of user %s %s; the track is imported without it and '
                         "its art is read again at the next start",
                         escape_unprintable(file_path.name),
@@ -556,7 +565,7 @@ class Organizer:
                         else "is not an image this server can read",
                     )
                 except DatabaseError as e:
-                    operator_logger.warning(
+                    tell_operator(
                         'Cover art of "%s" of user %s was not stored (%s); the track is '
                         "imported without it and its art is read again at the next start",
                         escape_unprintable(file_path.name),
