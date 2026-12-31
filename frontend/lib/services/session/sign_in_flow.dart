@@ -1,5 +1,11 @@
 part of '../session_service.dart';
 
+/// What a refused sign-in or registration says.
+String _refusalSentence(ApiException refusal) =>
+    newAccountRefusalCodes.contains(refusal.errorCode)
+    ? newAccountsClosedMessage
+    : refusal.detailMessage ?? 'Could not sign in.';
+
 /// Signing in, and the one sign-in that may be held in memory while the user
 /// decides about a reset. This class is the only owner of the held sign-in:
 /// the resets take it through [takeHeld], and nothing else reads or clears
@@ -94,7 +100,7 @@ class _SignInFlow {
     try {
       session = await authenticate(authApi);
     } on ApiException catch (e) {
-      return SignInFailed(e.detailMessage ?? 'Could not sign in.');
+      return SignInFailed(_refusalSentence(e));
     } on FormatException {
       return const SignInFailed('The server sent an unexpected answer.');
     } catch (_) {

@@ -5,7 +5,6 @@ import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/upload_group.dart';
-import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
@@ -24,7 +23,7 @@ SyncPartFacts historyFacts(
   EventCopy copyOf(HistoryEventPayload event) =>
       _copyOf(event, history.trackNames, times);
   return (
-    summary: [history.summary],
+    summary: [history.summary(isOffline: isOffline)],
     details: SyncPartDetails(
       lines: [
         _count('Waiting to upload', history.pending),
@@ -115,23 +114,25 @@ SyncPartFacts signInFacts(CredentialStorageStatus status) {
   );
 }
 
-/// [groups] are the rows of the Uploads list; null while they are not known.
+/// [groups] are the rows of the Uploads list. Null while they or [uploads] are
+/// not known.
 SyncPartFacts uploadsFacts(
   UploadDiagnostics? uploads,
   Map<UploadGroup, int>? groups,
 ) {
-  if (uploads == null) return null;
+  if (uploads == null || groups == null) return null;
+  // What the Uploads page has under Failed.
+  final attention = UploadIntentStore.countUnder(groups, .failed);
   return (
-    summary: uploads.quarantined > 0
-        ? [uploads.summary]
-        : _movingUploads(groups ?? const {}) ?? [uploads.summary],
+    summary: attention > 0
+        ? [uploadsNeedYouText(attention)]
+        : _movingUploads(groups) ?? [uploads.toSendText],
     details: SyncPartDetails(
       lines: [
         _count('Waiting to send', uploads.pending),
-        _count('Need your attention', uploads.quarantined),
+        _count('Need your attention', attention),
         _count('Uploads being prepared', uploads.preparing),
         _count('Uploads waiting for their folder', uploads.waitingForFolder),
-        _count('From an earlier sign-in', uploads.earlierSignIn),
       ],
     ),
   );
@@ -142,8 +143,7 @@ SyncPartFacts uploadsFacts(
 List<String>? _movingUploads(Map<UploadGroup, int> groups) {
   final uploading = UploadIntentStore.countUnder(groups, .uploading);
   final waiting = UploadIntentStore.countUnder(groups, .waiting);
-  final ready =
-      groups[const SameStateUploads(UploadItemState.reviewReady)] ?? 0;
+  final ready = UploadIntentStore.countUnder(groups, .toReview);
   if (uploading == 0 && ready == 0) return null;
   return [
     if (uploading > 0) '${formatCount(uploading)} uploading',

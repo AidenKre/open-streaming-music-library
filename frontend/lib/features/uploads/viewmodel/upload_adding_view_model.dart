@@ -227,7 +227,9 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
     add.question = FolderQuestion(
       foundText: folderFoundText(name, walk),
       leftOutLines: [
-        for (final kind in FolderLeftOut.values) ?kind.textOf(walk),
+        for (final kind in FolderLeftOut.values)
+          if (kind.textOf(walk) case final text?)
+            (text: text, isProblem: kind.isProblem),
       ],
       anotherFolderText: anotherFolderText,
     );

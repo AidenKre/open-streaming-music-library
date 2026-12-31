@@ -29,9 +29,9 @@ SwitchRow _reduceMotionRow(ReduceMotion reduceMotion) {
   return SwitchRow(
     Setting.reduceMotion,
     title: 'Reduce motion',
-    subtitle: 'Stops the drift and the moving bars',
-    compactSubtitle: 'Stops drift and moving bars',
-    keywords: const ['animation', 'accessibility'],
+    subtitle: 'Stops the rain and the moving bars',
+    compactSubtitle: 'Stops rain and moving bars',
+    keywords: const ['animations', 'accessibility'],
     lockedReason: isForced ? 'Turned on in system settings.' : null,
     forcedValue: isForced ? true : null,
     standsOutWhenOn: true,
@@ -41,7 +41,14 @@ SwitchRow _reduceMotionRow(ReduceMotion reduceMotion) {
 final _themeRow = ChoiceRow(
   Setting.theme,
   title: 'Theme',
-  keywords: const ['dark', 'light', 'colours', 'colors'],
+  keywords: const [
+    'dark mode',
+    'dark theme',
+    'light mode',
+    'light theme',
+    'colours',
+    'colors',
+  ],
   values: AppThemeChoice.values,
   labelOf: (theme) => switch (theme) {
     AppThemeChoice.dark => 'Dark',
@@ -53,7 +60,7 @@ SwitchRow _rainRow({required String? offBecause}) => SwitchRow(
   Setting.rain,
   title: 'Rain',
   subtitle: 'Falls behind every page',
-  keywords: const ['animation', 'background'],
+  keywords: const ['animations', 'background'],
   lockedReason: offBecause,
   forcedValue: offBecause == null ? null : false,
 );
@@ -62,6 +69,6 @@ const _batterySaverRow = SwitchRow(
   Setting.batterySaver,
   title: 'Battery saver',
   subtitle: 'Stops the rain and all motion',
-  keywords: ['animation', 'power'],
+  keywords: ['animations', 'power'],
   standsOutWhenOn: true,
 );

@@ -41,18 +41,22 @@ class UploadAddingState extends ValueEqual {
   ];
 }
 
+/// A line about what a folder's upload leaves out. It is a problem where
+/// something could not be read.
+typedef FolderLine = ({String text, bool isProblem});
+
 /// Whether to upload a folder that was read. Nothing is sent before the answer.
 class FolderQuestion extends ValueEqual {
   FolderQuestion({
     required this.foundText,
-    required List<String> leftOutLines,
+    required List<FolderLine> leftOutLines,
     required this.anotherFolderText,
   }) : leftOutLines = List.unmodifiable(leftOutLines);
 
   final String foundText;
 
   /// One for each kind of thing the upload leaves out.
-  final List<String> leftOutLines;
+  final List<FolderLine> leftOutLines;
 
   /// Says that it is not the folder the waiting upload needs, so that it would
   /// be a new upload; null when it was picked for none.

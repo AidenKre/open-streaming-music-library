@@ -110,9 +110,10 @@ class UploadFilterRow extends StatelessWidget {
 
 /// The switch 'Import without review' with its words before it.
 class ImportSwitchRow extends ConsumerWidget {
-  const ImportSwitchRow({super.key, required this.measures});
+  const ImportSwitchRow({super.key, this.margin = EdgeInsets.zero});
 
-  final UploadsMeasures measures;
+  /// Around the line, which has room of its own above and below it.
+  final EdgeInsets margin;
 
   static const _label = 'Import without review';
 
@@ -124,12 +125,7 @@ class ImportSwitchRow extends ConsumerWidget {
     final commands = ref.watch(uploadAddingCommandsProvider);
     final osml = context.osml;
     return Padding(
-      padding: EdgeInsets.only(
-        left: measures.left + osml.space(.xs),
-        right: measures.switchRight,
-        top: osml.space(.sm),
-        bottom: osml.space(.sm),
-      ),
+      padding: margin + EdgeInsets.symmetric(vertical: osml.space(.sm)),
       child: Row(
         children: [
           Expanded(

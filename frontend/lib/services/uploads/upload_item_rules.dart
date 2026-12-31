@@ -55,18 +55,6 @@ const storageCodes = {
   'free_space_unknown',
 };
 
-/// The fallback for a `failed` item the server retries, used only while the
-/// server's own per-item `retryable` flag is unknown.
-const serverRetryableCodes = {
-  'probe_timeout',
-  'probe_unavailable',
-  'upload_source_missing',
-  'upload_validation_failed',
-  'insufficient_storage',
-  'free_space_unknown',
-  'upload_write_failed',
-};
-
 /// The error codes of a `review_ready` item the server will refuse again, so
 /// the user cannot fix it by confirming: it is shown as not
 /// importable, needs attention, and cannot be reviewed.
@@ -89,7 +77,7 @@ bool needsUserAttention(UploadItemState state, String? errorCode) =>
     isServerRefusedReview(state, errorCode);
 
 /// Whether a row offers Retry. [retryable]: the server's flag; null when
-/// unknown.
+/// unknown, which offers none.
 bool offersServerRetry(
   UploadItemState state,
   String? errorCode, {
@@ -97,7 +85,7 @@ bool offersServerRetry(
   required bool bytesHere,
 }) =>
     state == UploadItemState.failed &&
-    (retryable ?? serverRetryableCodes.contains(errorCode)) &&
+    retryable == true &&
     // The server's Retry of a lost received file waits for the bytes again,
     // which this device can't send without them.
     (errorCode != 'upload_source_missing' || bytesHere);

@@ -39,8 +39,9 @@ List<UploadRun> watchNotDismissed(
   List<UploadRun> runs,
   Map<String, Map<UploadItemState, int>>? counts,
 ) {
+  // Without the server's tally: a run dismissed before stays away.
   bool canBeDismissed(UploadRun run) =>
-      UploadRunSummary(run, counts?[run.runId] ?? const {}).offersDismiss;
+      UploadRunSummary(run, counts?[run.runId] ?? const {}).endedOverLimit;
   if (!runs.any(canBeDismissed)) return runs;
   final dismissed = ref.watch(dismissedUploadsProvider).value;
   return [

@@ -24,6 +24,7 @@ from app.core.permission_refusal import ENTER_FOLDER, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database import Database
 from app.database.operation_receipts import OperationConflict
+from app.database.upload_typed_tags import reviewed_fields
 from app.library import folder_entry_refusal, is_plain_folder_name
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track_meta_data import TrackMetaData
@@ -68,9 +69,9 @@ from app.services.upload_errors import (
 from app.services.upload_journal import (
     commit_journal_fields,
     copy_needs_no_decode,
-    reviewed_fields,
     tag_write_supported,
     validated_extension,
+    with_typed_tags,
     writes_tags,
 )
 from app.services.upload_receipt import ReceiptFiles, owner_dir, remove_verified
@@ -124,18 +125,16 @@ def accept(
         detected = (
             None if row["detected_metadata"] is None else json.loads(row["detected_metadata"])
         )
-        extension = validated_extension(detected)
-        if extension is None:
-            raise upload_item_not_committable(row["state"])
-        if request.write_tags and not tag_write_supported(detected):
+        if request.write_tags and tag_write_supported(detected) is False:
             raise tag_write_unsupported()
         ack = request.acknowledged_duplicates
+        edits = request.edits.edit_fields()
         return commit_journal_fields(
             row,
             owner_id=library.owner_id,
             uploads_root=uploads_root,
             operation_uuid=str(request.operation_uuid),
-            edits=request.edits.edit_fields(),
+            edits=edits if request.use_file_tags else with_typed_tags(row, edits),
             write_tags=request.write_tags,
             acknowledged={"library_tracks": ack.library_tracks, "staged_items": ack.staged_items},
             new_uuid=new_uuid(),

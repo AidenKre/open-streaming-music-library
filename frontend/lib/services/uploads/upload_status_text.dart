@@ -10,11 +10,11 @@ import 'package:frontend/api/api_client.dart'
 import 'package:frontend/api/authenticated_client.dart'
     show TokenWithheldException;
 import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
-import 'package:frontend/models/byte_text.dart'
-    show formatBytes, formatBytesBriefly;
+import 'package:frontend/models/byte_text.dart' show formatBytesBriefly;
 import 'package:frontend/models/count_text.dart' show countText, formatCount;
 import 'package:frontend/models/dto/upload_dtos.dart'
-    show UploadHoldReason, UploadUsage;
+    show UploadHoldReason, UploadTally;
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/library_permission_text.dart'
     show
         libraryFolderUnusableCode,
@@ -25,9 +25,10 @@ import 'package:frontend/services/operations/submission_failure_rules.dart'
     show valuesRefusedCode;
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show archivesNotIncludedText;
+import 'package:frontend/services/uploads/upload_intent_store.dart'
+    show archiveChildrenHeldCode;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show UploadRunState;
-import 'package:frontend/services/uploads/upload_storage_use.dart';
 import 'package:frontend/services/uploads/upload_types.dart'
     show LeftOutReason, ReselectOutcome, RetryOutcome, batchForgottenCode;
 import 'package:frontend/services/uploads/uploads_overview.dart'
@@ -293,7 +294,7 @@ String? uploadDetailText(
     'The file changed after it was picked. Pick the original file again, '
         'or cancel it and add it again.',
   UploadItemState.failed || UploadItemState.rejected => switch (errorCode) {
-    'upload_archive_children_held' => archiveChildrenHeldText,
+    archiveChildrenHeldCode => archiveChildrenHeldText,
     'upload_too_large' => 'This file is larger than the server accepts.',
     'upload_limit_exceeded' => 'This upload is over a limit set by the server.',
     'storage_limit_exceeded' =>
@@ -424,38 +425,6 @@ String leftOutReasonText(LeftOutReason reason) => switch (reason) {
 /// A file of a run waiting for its folder, which needs its bytes.
 const waitingForFolderText = 'Waiting for the folder';
 
-/// The storage line: what the library and the uploads waiting on
-/// the server take, against the limit. Null while a field it needs is
-/// unknown, so an unknown size is never shown as zero. When the bytes queued
-/// to upload are known and above 0, ", {size} queued to upload" follows;
-/// an unknown or 0 figure adds nothing.
-String? usageLineText(UploadUsage? usage) {
-  final used = usage?.usedText;
-  if (used == null) return null;
-  final line = '$used used';
-  final queued = usage!.queuedBytes;
-  if (queued == null || queued <= 0) return line;
-  return '$line, ${formatBytes(queued)} queued to upload';
-}
-
-/// How many files wait to be checked by the server; null at 0
-/// and while the count is unknown.
-String? waitingToCheckText(UploadUsage? usage) {
-  final n = usage?.waitingToCheck;
-  if (n == null || n <= 0) return null;
-  return '${countText(n, '1 file', 'files')} waiting to be checked';
-}
-
-/// Said while the server holds its background work back and files wait to be
-/// checked; null otherwise and while either is unknown.
-String? serverBusyText(UploadUsage? usage) {
-  final waiting = usage?.waitingToCheck;
-  if (usage?.backgroundPaused != true || waiting == null || waiting <= 0) {
-    return null;
-  }
-  return 'The server is busy. Checking is slower until it is quieter.';
-}
-
 /// The notice when a folder holds no audio file.
 String noAudioFilesText(String folderName, {int archives = 0}) => archives == 0
     ? 'No audio files in $folderName.'
@@ -552,4 +521,39 @@ String retryFailedImportsText(int sent, {int kept = 0}) {
       : '${formatCount(kept)} files you started editing were kept for '
             'review.';
   return '$sentText $keptText';
+}
+
+/// The line over one tally: "{n} files", then the groups that are above 0,
+/// joined with " · ", and the run's files left out. A null [total] (the run
+/// has not counted its files yet) leaves "{n} files" out, so the line starts
+/// with its first group; null when nothing is left to show. [needAttention]
+/// counts the run's files that wait on the person (see
+/// `UploadRunSummary.tallyOf`).
+String? tallyText({
+  required int? total,
+  required UploadTally tally,
+  int leftOut = 0,
+  int needAttention = 0,
+}) {
+  return joinKnownFacts([
+    if (total != null) countText(total, '1 file', 'files'),
+    if (tally.imported > 0) '${formatCount(tally.imported)} imported',
+    if (tally.skipped > 0)
+      '${formatCount(tally.skipped)} skipped (already in your library)',
+    if (tally.needReview > 0)
+      '${formatCount(tally.needReview)} '
+          '${tally.needReview == 1 ? 'needs' : 'need'} review',
+    if (tally.failed > 0) '${formatCount(tally.failed)} failed',
+    if (needAttention > 0)
+      '${formatCount(needAttention)} '
+          '${needAttention == 1 ? 'needs' : 'need'} attention',
+    if (tally.waitingToCheck > 0)
+      '${formatCount(tally.waitingToCheck)} waiting to be checked',
+    if (tally.queued > 0) '${formatCount(tally.queued)} queued',
+    if (tally.uploading > 0) '${formatCount(tally.uploading)} uploading',
+    if (tally.importing > 0) '${formatCount(tally.importing)} importing',
+    if (tally.cancelled > 0) '${formatCount(tally.cancelled)} cancelled',
+    if (tally.expired > 0) '${formatCount(tally.expired)} expired',
+    if (leftOut > 0) '${formatCount(leftOut)} left out',
+  ]);
 }

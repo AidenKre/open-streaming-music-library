@@ -39,6 +39,38 @@ class FakeUploadsCommands
       calls.add('import without review: $isOn');
 
   @override
+  void pressChooseFolder(String runId) => calls.add('choose folder $runId');
+
+  @override
+  void pressStopReading() => calls.add('stop reading');
+
+  @override
+  void confirmFolder() => calls.add('upload the folder');
+
+  @override
+  void cancelFolder() => calls.add('cancel the folder');
+
+  @override
+  void pressReviewRun(String runId) => calls.add('review run $runId');
+
+  @override
+  void pressReviewBatch(String batchUuid) =>
+      calls.add('review batch $batchUuid');
+
+  @override
+  void pressRetryRunImports(String runId) => calls.add('retry run $runId');
+
+  @override
+  void pressRetryBatchImports(String batchUuid) =>
+      calls.add('retry batch $batchUuid');
+
+  @override
+  void pressCancelRun(String runId) => calls.add('cancel run $runId');
+
+  @override
+  void pressDismissRun(String runId) => calls.add('dismiss run $runId');
+
+  @override
   void confirmCancelRun() => calls.add('confirm the cancel');
 
   @override

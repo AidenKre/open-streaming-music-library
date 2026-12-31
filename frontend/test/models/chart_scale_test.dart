@@ -25,7 +25,7 @@ void _unitTests() {
       final scale = _scale([30 * _minute, 5 * _hour, 0, 90 * _minute]);
       expect(scale.unit, ChartUnit.hours);
       expect(scale.numberOf(30 * _minute), '0.5');
-      expect(scale.numberOf(5 * _hour), '5.0');
+      expect(scale.numberOf(5 * _hour), '5');
       expect(scale.numberOf(90 * _minute), '1.5');
       expect(
         _scale([50 * _minute, 50 * _minute, 50 * _minute]).unit,
@@ -43,11 +43,21 @@ void _numberTests() {
       expect(_scale([412 * _hour]).numberOf(412 * _hour), '17.2');
     });
 
+    test('has no decimal when it is whole, also after rounding', () {
+      final scale = _scale([40 * _hour]);
+      expect(scale.numberOf(18 * _hour), '18');
+      expect(scale.numberOf(18.5 * _hour), '18.5');
+      expect(scale.numberOf(18.04 * _hour), '18');
+      expect(scale.numberOf(0), '0');
+      expect(scale.labels, ['0', '20', '40']);
+      expect(_scale([3 * _hour]).labels, ['0', '1.5', '3']);
+    });
+
     test('under the limit of its unit does not read as 100', () {
       expect(_scale([5999]).numberOf(5999), '99');
       expect(_scale([359999]).numberOf(359999), '99.9');
       expect(_scale([99.99 * _day]).numberOf(99.99 * _day), '99.9');
-      expect(_scale([100 * _day]).numberOf(100 * _day), '100.0');
+      expect(_scale([100 * _day]).numberOf(100 * _day), '100');
     });
   });
 }
@@ -57,10 +67,10 @@ void _topTests() {
     test('has 0, half and a rounded top', () {
       expect(_scale([24 * _minute]).labels, ['0', '15', '30']);
       expect(_scale([88 * _minute]).labels, ['0', '50', '100']);
-      expect(_scale([7.9 * _hour]).labels, ['0', '4.0', '8.0']);
-      expect(_scale([38 * _hour]).labels, ['0', '20.0', '40.0']);
-      expect(_scale([17.2 * _day]).labels, ['0', '10.0', '20.0']);
-      expect(_scale([101 * _day]).labels, ['0', '100.0', '200.0']);
+      expect(_scale([7.9 * _hour]).labels, ['0', '4', '8']);
+      expect(_scale([38 * _hour]).labels, ['0', '20', '40']);
+      expect(_scale([17.2 * _day]).labels, ['0', '10', '20']);
+      expect(_scale([101 * _day]).labels, ['0', '100', '200']);
     });
 
     test('ends at the largest value when that is round, and past it when it '

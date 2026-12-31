@@ -19,12 +19,11 @@ import 'package:frontend/api/authenticated_client.dart'
 import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
-import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
-import 'package:frontend/services/uploads/announced_upload.dart';
+import 'package:frontend/services/uploads/upload_allocation.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -41,49 +40,6 @@ const knownFilesBatchSize = 200;
 /// withheld token, the same files are not asked again sooner than this.
 const knownFilesRetryDelay = Duration(seconds: 30);
 
-/// The allocation body of one batch, the only builder of it: the
-/// preparation freezes it when the batch is stored, and the pass rebuilds it
-/// from the stored rows after a kill between the two, so the two never
-/// differ. The items are listed by their selection index. [run] may be
-/// absent (an intent with no run, or a run whose row is gone): the body is
-/// then that of an upload that is reviewed. [importDuplicates]: an upload of
-/// a file the library is known to have.
-AllocationRequest allocationRequestOf(
-  UploadRun? run,
-  List<AnnouncedUpload> files, {
-  bool importDuplicates = false,
-}) {
-  final sorted = [...files]
-    ..sort((a, b) => a.selectionIndex.compareTo(b.selectionIndex));
-  return AllocationRequest(
-    batchUuid: sorted.first.batchUuid,
-    autoImport: importDuplicates || (run?.autoImport ?? false),
-    importDuplicates: importDuplicates,
-    items: [
-      for (final i in sorted)
-        AllocationItem(
-          itemUuid: i.itemUuid,
-          filename: i.displayName,
-          byteLength: i.descriptor!.length,
-          sha256: i.descriptor!.sha256,
-        ),
-    ],
-  );
-}
-
-/// Stores [request] as the batch's allocation still to be sent. The same body
-/// stored before is left as it is; another one throws [SubmissionConflict].
-Future<void> freezeAllocation(
-  DurableSubmission submissions,
-  String bindingToken,
-  AllocationRequest request,
-) => submissions.prepare(
-  kind: uploadAllocationSubmissionKind,
-  operationUuid: request.batchUuid,
-  frozenBodyJson: request.toFrozenJson(),
-  bindingToken: bindingToken,
-);
-
 /// Step 1: a local intent of this binding with the same path, length and
 /// modification time whose digest is stored. Its digest and length stand
 /// for the file, which is then not read.
@@ -95,10 +51,13 @@ abstract interface class PreparationShortcut {
   );
 }
 
-/// Step 4: the item UUID of a local intent still waiting for bytes with this
-/// digest and length; it takes this file as its source and no new item is
-/// made.
+/// Step 4: the item UUID of a local intent with this digest and length that
+/// still needs its bytes from this device; it takes this file as its source
+/// and no new item is made.
 abstract interface class ReattachLookup {
+  /// Writes what the server says ended among the files of [intent]'s batch.
+  Future<void> writeEnded(UploadIntentRecord intent);
+
   Future<String?> waitingIntentFor(String sha256, int length);
 }
 
@@ -123,6 +82,8 @@ class _NoShortcut implements PreparationShortcut {
 
 class _NoReattach implements ReattachLookup {
   const _NoReattach();
+  @override
+  Future<void> writeEnded(UploadIntentRecord intent) async {}
   @override
   Future<String?> waitingIntentFor(String sha256, int length) async => null;
 }
@@ -190,6 +151,9 @@ class IntentReattachLookup implements ReattachLookup {
 
   final UploadIntentStore _intents;
   final Future<String?> Function() _bindingToken;
+
+  @override
+  Future<void> writeEnded(UploadIntentRecord intent) async {}
 
   @override
   Future<String?> waitingIntentFor(String sha256, int length) async {
@@ -482,10 +446,19 @@ class UploadPreparation {
   /// queued again; its digest joins the held set and it counts once. A row
   /// waiting for bytes takes the file again when its length and modification
   /// time are unchanged; a changed file is left to its row, whose transfer
-  /// verifies the content.
+  /// verifies the content. A file that the server let expire is not held: its
+  /// row leaves the list, and the file is prepared as a new one.
   Future<bool> _heldBefore(FileUploadSource source) async {
-    final row = await _intents.findInRunByPath(_token, _runId, source.path);
+    var row = await _intents.findInRunByPath(_token, _runId, source.path);
+    if (row != null && UploadStateGroup.waitingForBytes.contains(row.state)) {
+      await _reattach.writeEnded(row);
+      row = await _intents.find(_token, row.itemUuid);
+    }
     if (row == null) return false;
+    if (row.state == UploadItemState.expired) {
+      await _intents.dismiss(_token, row.itemUuid);
+      return false;
+    }
     final sha256 = row.expectedSha256;
     final length = row.expectedLength;
     if (sha256 != null && length != null) {
@@ -516,7 +489,7 @@ class UploadPreparation {
       _token,
       [itemUuid],
       source: Value(_descriptorOf(source, key)),
-      onlyIfStateIn: UploadStateGroup.waitingForBytes.states,
+      onlyIfStateIn: UploadStateGroup.needsBytesHere.states,
     );
     await _intents.update(
       _token,

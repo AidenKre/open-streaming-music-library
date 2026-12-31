@@ -6,7 +6,9 @@ import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/view/item_menu_view.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/queue/queue.dart';
+import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -23,8 +25,6 @@ import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
-import 'package:frontend/ui/uploads/uploads_page.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/pump_app.dart';
@@ -51,14 +51,11 @@ void main() {
 
 void _topBarTests() {
   for (final size in [phoneWindow, desktopWindow]) {
-    testWidgets('at ${size.width} px Settings and Uploads open over the '
+    testWidgets('at ${size.width} px Settings opens over the '
         'whole frame, and Back returns to the tab', (tester) async {
       await _stage.show(tester, size: size);
       await openTab(tester, 'Search');
-      for (final (name, type) in const [
-        ('Settings', SettingsPage),
-        ('Uploads', UploadsPage),
-      ]) {
+      for (final (name, type) in const [('Settings', SettingsPage)]) {
         await tester.tap(find.byTooltip(name));
         await drawMotion(tester);
         final page = find.byType(type);
@@ -90,24 +87,29 @@ void _topBarTests() {
 
 void _downloadsTests() {
   for (final size in [phoneWindow, desktopWindow]) {
-    testWidgets('at ${size.width} px Downloads opens its page inside the frame '
-        'on the shown tab, and its Back returns to the tab', (tester) async {
-      await _stage.show(tester, size: size);
-      await openTab(tester, 'Search');
-      await tester.tap(find.byTooltip('Downloads'));
-      await drawMotion(tester);
-      final page = find.byType(DownloadsPage);
-      expect(isAboveFrame(tester, page), isFalse);
-      expect(navigationStateOf(tester).tab, ShellTab.search);
-      expect(navigationStateOf(tester).pages, const [OpenDownloads()]);
+    for (final (name, type, opened) in const [
+      ('Downloads', DownloadsPage, OpenDownloads()),
+      ('Uploads', UploadsPage, OpenUploads()),
+    ]) {
+      testWidgets('at ${size.width} px $name opens its page inside the frame '
+          'on the shown tab, and its Back returns to the tab', (tester) async {
+        await _stage.show(tester, size: size);
+        await openTab(tester, 'Search');
+        await tester.tap(find.byTooltip(name));
+        await drawMotion(tester);
+        final page = find.byType(type);
+        expect(isAboveFrame(tester, page), isFalse);
+        expect(navigationStateOf(tester).tab, ShellTab.search);
+        expect(navigationStateOf(tester).pages, [opened]);
 
-      await tester.tap(buttonNamed('Back'));
-      await drawMotion(tester);
-      expect(page, findsNothing);
-      expect(navigationStateOf(tester).pages, isEmpty);
-      expect(find.byType(SearchPage), findsOneWidget);
-      await teardownTree(tester);
-    });
+        await tester.tap(buttonNamed('Back'));
+        await drawMotion(tester);
+        expect(page, findsNothing);
+        expect(navigationStateOf(tester).pages, isEmpty);
+        expect(find.byType(SearchPage), findsOneWidget);
+        await teardownTree(tester);
+      });
+    }
   }
 }
 
@@ -141,7 +143,7 @@ void _queueTests() {
       await open();
       await drawMotion(tester);
       expect(find.byType(QueuePage), findsOneWidget);
-      expect(find.byType(FullPlayer), findsNothing);
+      expect(find.byType(PlayerPage), findsNothing);
       expect(frameTopBar, findsNothing);
       expect(navigationStateOf(tester).tab, ShellTab.queue);
 
@@ -160,7 +162,7 @@ void _queueTests() {
     effectsOf(tester).open(const OpenQueue());
     await drawMotion(tester);
     expect(find.byType(QueuePage), findsOneWidget);
-    expect(find.byType(FullPlayer), findsNothing);
+    expect(find.byType(PlayerPage), findsNothing);
     await teardownTree(tester);
   });
 

@@ -67,6 +67,7 @@ class UploadRunsViewModel extends ViewModel<UploadRunsState>
   UploadRunEntry _entryOf(UploadRunSummary run) => UploadRunEntry(
     id: run.runId,
     name: run.label,
+    isFolder: run.isFolder,
     statusText:
         runLine(
           run,

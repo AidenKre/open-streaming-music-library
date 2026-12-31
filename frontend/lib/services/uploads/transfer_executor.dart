@@ -420,6 +420,32 @@ class TransferExecutor {
     }
   }
 
+  /// Ends the send of a row that may still be sent: as the server's [answered]
+  /// item says, else in [state] with [code].
+  Future<void> _writeSent(
+    String token,
+    String itemUuid,
+    UploadItem? answered, {
+    required String state,
+    String? code,
+  }) {
+    final startable = UploadStateGroup.awaitingBytes.states;
+    return answered == null
+        ? _intents.update(
+            token,
+            [itemUuid],
+            lastState: Value(state),
+            lastErrorCode: Value(code),
+            onlyIfStateIn: startable,
+          )
+        : _intents.takeServerState(
+            token,
+            answered,
+            code: answered.error?.code ?? code,
+            onlyIfStateIn: startable,
+          );
+  }
+
   /// What the server says about the item, as a submission status.
   (SubmissionStatus, UploadItem) _statusOf(UploadItem item) {
     final state = item.state;
@@ -542,6 +568,7 @@ class TransferExecutor {
                 },
                 abortTrigger: Future.any([request.abortSignal, abort.future]),
               );
+              fetched = item;
               return item.toReceipt();
             } finally {
               watchdog?.cancel();
@@ -584,13 +611,8 @@ class TransferExecutor {
     }
     switch (outcome) {
       case SubmissionAccepted(:final receipt):
-        await _intents.update(
-          token,
-          [intent.itemUuid],
-          lastState: Value(receipt['state'] as String),
-          lastErrorCode: const Value(null),
-          onlyIfStateIn: startable,
-        );
+        final state = receipt['state'] as String;
+        await _writeSent(token, intent.itemUuid, fetched, state: state);
         _transferBackoff.reset();
       case SubmissionRejected(code: 'source_changed' || 'source_unavailable'):
         // Local and final for this operation; only a reselect resends.
@@ -624,24 +646,19 @@ class TransferExecutor {
         final dispatchable =
             item == null ||
             UploadStateGroup.awaitingOrReceivingBytes.contains(item.state);
-        await _intents.update(
+        await _writeSent(
           token,
-          [intent.itemUuid],
-          lastState: Value(
-            dispatchable ? UploadItemState.failed.wireName : item.rawState,
-          ),
-          lastErrorCode: Value(dispatchable ? code : item.error?.code ?? code),
-          onlyIfStateIn: startable,
+          intent.itemUuid,
+          dispatchable ? null : item,
+          state: UploadItemState.failed.wireName,
+          code: code,
         );
         // A 413 at the content request leaves the item `allocated` on the
         // server: the app cancels it once, so its bytes stop counting as
         // queued. The cancel's answer changes nothing in the row, and its
         // failure is not retried. Only the limit's 413 joins the run's
         // not-sent count; a file refused for its size is a failed file.
-        if (dispatchable &&
-            (code == storageLimitExceededCode ||
-                code == uploadTooLargeCode ||
-                code == libraryPermissionDeniedCode)) {
+        if (dispatchable && appCancelledCodes.contains(code)) {
           await _runs.countRefused(token, intent.runId, code, 1);
           try {
             await _api.cancelItem(intent.itemUuid, abortTrigger: _closing);

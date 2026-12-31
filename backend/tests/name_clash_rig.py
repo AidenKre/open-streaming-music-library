@@ -115,3 +115,34 @@ class Rig:
 
     def track_names(self) -> list[str]:
         return sorted(Path(t.file_path).name for t in stored_tracks(self.db))
+
+
+class ImportRig(Rig):
+    """The name clash rig with an import folder the server's ingest reads."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        super().__init__(tmp_path, monkeypatch)
+        self.import_folder = tmp_path / "import"
+        self.import_folder.mkdir()
+
+    def tracks(self) -> list[Track]:
+        return stored_tracks(self.db)
+
+    def drop(self, name: str, content: bytes) -> ImportOutcome:
+        """Put a file into the import folder and let the server look at it."""
+        path = self.import_folder / name
+        path.write_bytes(content)
+        return self.look_at(path)
+
+    def look_at(
+        self, path: Path, meta: TrackMetaData = META, art: bytes | None = None
+    ) -> ImportOutcome:
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            patch("app.services.organizer.get_track_metadata", return_value=meta),
+            patch("app.services.organizer.extract_cover_art_bytes", return_value=art),
+        ):
+            return self.ingestor.ingest(path, imported_dir=self.import_folder / ".imported")
+
+    def waiting(self) -> list[str]:
+        return sorted(p.name for p in self.import_folder.iterdir())

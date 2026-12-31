@@ -72,7 +72,7 @@ LoadStatus searchStatus(SearchReading reading) {
       offersFilter: !reading.isDownloadedOnly,
     );
   }
-  if (reading.libraryCount == 0) {
+  if (reading.hasMusic == false) {
     return statusOfEmptyLibrary(
       hasSynced: reading.hasSynced,
       syncLine: reading.syncLine,
@@ -81,9 +81,19 @@ LoadStatus searchStatus(SearchReading reading) {
   }
   if (lists.isEmpty) return _statusWithoutSearch(reading);
   if (!lists.every((rows) => rows.isSettledEmpty)) return const LoadingStatus();
-  return EmptyStatus(
-    message: noResultsMessage(reading.text),
-    actions: [if (reading.isHiddenByFilter) PageAction.browseServer],
+  final message = noResultsMessage(reading.text);
+  // What the filter hides is in the library, synced or not.
+  if (reading.isHiddenByFilter) {
+    return EmptyStatus(
+      message: message,
+      actions: const [PageAction.browseServer],
+    );
+  }
+  return statusOfEmptyList(
+    message: message,
+    hasMusic: reading.hasMusic,
+    hasSynced: reading.hasSynced,
+    syncLine: reading.syncLine,
   );
 }
 
@@ -91,7 +101,7 @@ LoadStatus _statusWithoutSearch(SearchReading reading) {
   final isAllHidden =
       reading.isDownloadedOnly &&
       reading.downloadedCount == 0 &&
-      reading.libraryCount != null;
+      reading.hasMusic != null;
   return isAllHidden
       ? const EmptyStatus(actions: [PageAction.browseServer])
       : const ReadyStatus();
