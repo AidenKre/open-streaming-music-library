@@ -275,5 +275,20 @@ void _oneQuestionTests() {
       await first;
       expect(auth.service.calls, ['logout keep']);
     });
+
+    test('presses while a reset runs send nothing', () async {
+      final auth = await AuthHarness.live();
+      auth.service.resetGate = Completer<void>();
+      final first = auth.commands.disconnect();
+      auth.confirm(await auth.question());
+      await stateWhere(auth.container, (s) => s is AuthResetting);
+      await auth.commands.disconnect();
+      await auth.commands.logOut();
+      await auth.commands.logOutKeepingUnsent();
+      auth.service.resetGate!.complete();
+      await first;
+      expect(auth.service.lossReads, 1);
+      expect(auth.service.calls, ['resetLocalData', 'reloadSession']);
+    });
   });
 }
