@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:frontend/features/auth/view/auth_head.dart';
+import 'package:frontend/features/auth/view/auth_text.dart';
 import 'package:frontend/models/app/known_server.dart';
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/ui/design/button.dart';

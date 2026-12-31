@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/auth/auth.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
-import 'package:frontend/features/auth/viewmodel/auth_view_model.dart';
 import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/services/clock.dart';
 
@@ -19,21 +18,12 @@ void main() {
       statusOf: null,
       moreWidths: const [320, 600, 834, 1000],
       overridesFor: (state) => [
-        authStateProvider.overrideWith(() => _Held(state)),
+        authStateProvider.overrideWith(() => HeldAuthViewModel(state)),
         authRainProvider.overrideWithValue(false),
         zoneOffsetProvider.overrideWithValue((_) => Duration.zero),
       ],
     ),
   );
-}
-
-class _Held extends AuthViewModel {
-  _Held(this.held);
-
-  final AuthState held;
-
-  @override
-  AuthState build() => held;
 }
 
 const _server = 'https://music.example.net/a/long/path/of/a/server/behind';

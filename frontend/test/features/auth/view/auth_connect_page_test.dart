@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/button.dart';
 
 import '../../../helpers/app_fonts.dart';
 import 'auth_stage.dart';
@@ -85,6 +86,10 @@ void _serverTests() {
     await tester.pump();
 
     expect(stage.service.connects, 1);
+    for (final server in twoServers) {
+      final use = buttonCalled('Use ${server.address}');
+      expect(tester.widget<Button>(use).enabled, isFalse);
+    }
     expect(fieldOf(tester, 'Server address').text, 'home.example.org');
     expect(
       tester.widget<EditableText>(editableOf('Server address')).controller.text,

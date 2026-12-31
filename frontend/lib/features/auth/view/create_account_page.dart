@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/features/auth/view/auth_columns.dart';
 import 'package:frontend/features/auth/view/auth_head.dart';
+import 'package:frontend/features/auth/view/auth_text.dart';
 import 'package:frontend/features/auth/view/signed_out_column.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
@@ -37,10 +38,10 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
       if (!layout.atLeast(.medium)) {
         return SignedOutColumn(
           title: _title,
-          titleStep: .displayEmpty,
+          titleStep: .displayConnect,
           markTop: 40,
           belowMark: 35,
-          belowTitle: 19,
+          belowTitle: 27,
           foot: widget.state.serverUrl,
           form: Column(
             mainAxisSize: MainAxisSize.min,
@@ -48,7 +49,7 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
             children: [
               ..._lines(isCentered: true),
               const SizedBox(height: 22),
-              _form(isWide: false),
+              _form(isWide: false, isCentered: true),
             ],
           ),
         );
@@ -80,10 +81,10 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
     children: [
       AuthHead(
         title: _title,
-        titleStep: isWide ? .displayLarge : .displayEmpty,
+        titleStep: isWide ? .displayLarge : .displayConnect,
         belowMark: isWide ? 53 : 24,
       ),
-      SizedBox(height: isWide ? 40 : 12),
+      SizedBox(height: isWide ? 40 : 20),
       ..._lines(isCentered: false, isWide: isWide),
       if (isWide) ...[
         const SizedBox(height: 118),
@@ -95,13 +96,16 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
     ],
   );
 
-  Widget _form({required bool isWide}) {
+  Widget _form({required bool isWide, bool isCentered = false}) {
     final closed = widget.state.closedNotice;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (closed != null) AuthText(closed) else ..._fields(isWide: isWide),
+        if (closed != null)
+          AuthText(closed, textAlign: isCentered ? .center : .start)
+        else
+          ..._fields(isWide: isWide),
         const SizedBox(height: 14),
         SizedBox(
           height: 48,

@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:frontend/features/auth/view/auth_head.dart';
+import 'package:frontend/features/auth/view/auth_text.dart';
 import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/ui/common/value_line.dart';
 import 'package:frontend/ui/design/rule.dart';
@@ -8,12 +8,20 @@ import 'package:frontend/ui/design/spoken_heading.dart';
 
 /// That the server answered, and what it answered about itself.
 class ServerFactsBox extends StatelessWidget {
-  const ServerFactsBox(this.facts, {super.key, required this.isWide});
+  const ServerFactsBox(
+    this.facts, {
+    super.key,
+    required this.isWide,
+    this.valuesReach = 0,
+  });
 
   final ServerAnswered facts;
 
   /// Whether the box stands further apart, as on a wide layout.
   final bool isWide;
+
+  /// How far the values reach to the right past what stands above them.
+  final double valuesReach;
 
   static const _markInsets = EdgeInsets.only(left: _markIndent);
   static const _markIndent = 8.0;
@@ -29,10 +37,10 @@ class ServerFactsBox extends StatelessWidget {
       Padding(
         padding: _markInsets,
         child: Row(
-          spacing: isWide ? 14 : 10,
+          spacing: isWide ? 12 : 8,
           children: [
             const ExcludeSemantics(
-              child: AuthText('*', step: .detail, ink: .success),
+              child: AuthText('*', step: .title, ink: .success, height: 1),
             ),
             Semantics(
               liveRegion: true,
@@ -42,7 +50,10 @@ class ServerFactsBox extends StatelessWidget {
         ),
       ),
       SizedBox(height: isWide ? 25 : 14),
-      const Rule(seed: 9),
+      Padding(
+        padding: EdgeInsets.only(right: valuesReach),
+        child: const Rule(seed: 9),
+      ),
       const SizedBox(height: 6),
       Padding(padding: isWide ? _wideInsets : _narrowInsets, child: _values()),
     ],

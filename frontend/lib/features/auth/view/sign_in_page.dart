@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/features/auth/view/auth_card.dart';
 import 'package:frontend/features/auth/view/auth_head.dart';
+import 'package:frontend/features/auth/view/auth_text.dart';
 import 'package:frontend/features/auth/view/signed_out_column.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
@@ -36,6 +37,9 @@ class _SignInPageState extends State<SignInPage> {
   /// How wide the sentence about the server is, so that it wraps evenly.
   static const _sentenceWidth = 340.0;
 
+  /// Clear of what the button prints below itself.
+  static const _underButton = 16.0;
+
   void _send() => widget.commands.signIn(_username, _password);
 
   @override
@@ -45,9 +49,9 @@ class _SignInPageState extends State<SignInPage> {
       if (!layout.atLeast(.medium)) {
         return SignedOutColumn(
           title: 'Sign in',
-          titleStep: .display,
+          titleStep: .displaySignIn,
           markTop: 64,
-          belowTitle: 57,
+          belowTitle: 54,
           foot: server,
           form: _form(serverLine: null),
         );
@@ -58,7 +62,7 @@ class _SignInPageState extends State<SignInPage> {
           padding: _around,
           child: SizedBox(
             width: 520,
-            child: AuthCard(
+            child: AuthCard.tapedAcross(
               padding: _cardPadding,
               minHeight: 600,
               child: Column(
@@ -67,11 +71,11 @@ class _SignInPageState extends State<SignInPage> {
                 children: [
                   const AuthHead(
                     title: 'Sign in',
-                    titleStep: .displayEmpty,
+                    titleStep: .displaySignInCard,
                     isCentered: true,
                     belowMark: 33,
                   ),
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 45),
                   _form(serverLine: server == null ? null : 'Server  $server'),
                 ],
               ),
@@ -101,7 +105,7 @@ class _SignInPageState extends State<SignInPage> {
         const SizedBox(height: 29),
         AuthText.quiet(serverLine, textAlign: TextAlign.center),
       ],
-      const SizedBox(height: 4),
+      SizedBox(height: serverLine == null ? _underButton : 4),
       Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: _sentenceWidth),

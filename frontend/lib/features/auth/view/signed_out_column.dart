@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/auth/view/auth_head.dart';
+import 'package:frontend/features/auth/view/auth_text.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 /// A page of a phone that stands on the paper itself, with the server it is

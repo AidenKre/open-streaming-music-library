@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/auth/auth.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
-import 'package:frontend/features/auth/viewmodel/auth_view_model.dart';
 import 'package:frontend/models/app/known_server.dart';
 import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/services/clock.dart';
@@ -42,15 +41,6 @@ const _motionTimes = [
   Duration(milliseconds: 3900),
 ];
 
-class _Held extends AuthViewModel {
-  _Held(this.held);
-
-  final AuthState held;
-
-  @override
-  AuthState build() => held;
-}
-
 /// What is typed into the fields of a picture, by their labels, and the label
 /// of the field that has the focus.
 typedef _Typed = ({Map<String, String> texts, String? focus});
@@ -78,8 +68,10 @@ Future<void> _draw(
         height: window.height,
         builder: (_) => ProviderScope(
           overrides: [
-            authStateProvider.overrideWith(() => _Held(state(window))),
-            authRainProvider.overrideWithValue(false),
+            authStateProvider.overrideWith(
+              () => HeldAuthViewModel(state(window)),
+            ),
+            authRainProvider.overrideWithValue(true),
             zoneOffsetProvider.overrideWithValue((_) => Duration.zero),
           ],
           child: osmlApp(
@@ -93,6 +85,11 @@ Future<void> _draw(
           }
           if (typed.focus case final label?) {
             await tester.tap(editableOf(label));
+            await tester.pump();
+            final field = tester.widget<EditableText>(editableOf(label));
+            field.controller.selection = TextSelection.collapsed(
+              offset: field.controller.text.length,
+            );
           }
           await tester.pump();
           await tester.pump(time);

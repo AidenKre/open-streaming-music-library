@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:frontend/ui/design/button.dart';
 
 import '../../../helpers/app_fonts.dart';
 import 'auth_stage.dart';
@@ -31,8 +34,14 @@ void _enterTests() {
     expect(stage.service.calls, isEmpty);
 
     await type(tester, 'Password', 'sunday-ride');
+    final gate = stage.service.signInGate = Completer();
     await pressAction(tester, TextInputAction.done);
+    expect(tester.widget<Button>(buttonCalled('Sign in')).isBusy, isTrue);
+    gate.complete();
+    await tester.pump();
+    await tester.pump();
 
+    expect(tester.widget<Button>(buttonCalled('Sign in')).isBusy, isFalse);
     expect(stage.service.calls, ['login mira']);
     expect(stage.service.passwords, ['sunday-ride']);
     expect(fieldOf(tester, 'Password').error, 'Wrong username or password.');

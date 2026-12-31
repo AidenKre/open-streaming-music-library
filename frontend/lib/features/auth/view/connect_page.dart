@@ -6,6 +6,7 @@ import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/features/auth/view/auth_card.dart';
 import 'package:frontend/features/auth/view/auth_columns.dart';
 import 'package:frontend/features/auth/view/auth_head.dart';
+import 'package:frontend/features/auth/view/auth_text.dart';
 import 'package:frontend/features/auth/view/server_facts_box.dart';
 import 'package:frontend/features/auth/view/servers_used.dart';
 import 'package:frontend/models/device_time_text.dart';
@@ -45,7 +46,22 @@ class _ConnectPageState extends State<ConnectPage> {
   static const _column = 480.0;
   static const _foot = 16.0;
 
-  /// From the top of a phone to the card, and the room below it.
+  /// Inside the card of a phone, where the values of a server reach further
+  /// right than the rest.
+  static const _phoneCardInsets = EdgeInsets.fromLTRB(
+    _inCard,
+    _overForm,
+    _inCard - _valuesReach,
+    _underForm,
+  );
+  static const _inCard = 20.0;
+  static const _overForm = 40.0;
+  static const _underForm = 24.0;
+  static const _valuesReach = 14.0;
+  static const _overServers = EdgeInsets.only(top: _serversGap);
+  static const _serversGap = 16.0;
+
+  /// From the top of a phone to the card, as drawn.
   static const _aboveCard = 222.0;
 
   @override
@@ -71,8 +87,12 @@ class _ConnectPageState extends State<ConnectPage> {
   Widget build(BuildContext context) => OsmlLayoutBuilder(
     builder: (context, layout) {
       final isWide = layout.atLeast(.wide);
-      final form = _form(isWide: isWide);
-      if (layout.atLeast(.medium)) {
+      final isPhone = !layout.atLeast(.medium);
+      final form = _form(
+        isWide: isWide,
+        valuesReach: isPhone ? _valuesReach : 0,
+      );
+      if (!isPhone) {
         return AuthColumns(
           head: _head(isWide: isWide),
           form: form,
@@ -88,6 +108,7 @@ class _ConnectPageState extends State<ConnectPage> {
           Padding(
             padding: _cardInsets,
             child: AuthCard(
+              padding: _phoneCardInsets,
               minHeight: math.max(
                 0,
                 MediaQuery.sizeOf(context).height - _aboveCard - _foot,
@@ -105,10 +126,10 @@ class _ConnectPageState extends State<ConnectPage> {
     children: [
       AuthHead(
         title: 'Connect',
-        titleStep: isWide ? .displayLarge : .displayEmpty,
+        titleStep: isWide ? .displayLarge : .displayConnect,
         belowMark: isWide ? 53 : 31,
       ),
-      SizedBox(height: isWide ? 40 : 7),
+      SizedBox(height: isWide ? 40 : 15),
       const AuthText('The address of your server.'),
       SizedBox(height: isWide ? 6 : 3),
       ConstrainedBox(
@@ -126,7 +147,25 @@ class _ConnectPageState extends State<ConnectPage> {
     ],
   );
 
-  Widget _form({required bool isWide}) => Column(
+  Widget _form({required bool isWide, required double valuesReach}) {
+    final beside = EdgeInsets.only(right: valuesReach);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: beside,
+          child: _addressForm(isWide: isWide),
+        ),
+        if (widget.state.server case final facts?)
+          ServerFactsBox(facts, isWide: isWide, valuesReach: valuesReach),
+        if (!isWide && widget.state.knownServers.isNotEmpty)
+          Padding(padding: beside + _overServers, child: _servers()),
+      ],
+    );
+  }
+
+  Widget _addressForm({required bool isWide}) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -152,12 +191,6 @@ class _ConnectPageState extends State<ConnectPage> {
           onTap: _connect,
         ),
       ),
-      if (widget.state.server case final facts?)
-        ServerFactsBox(facts, isWide: isWide),
-      if (!isWide && widget.state.knownServers.isNotEmpty) ...[
-        const SizedBox(height: 16),
-        _servers(),
-      ],
     ],
   );
 
