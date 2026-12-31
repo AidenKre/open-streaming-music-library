@@ -23,7 +23,7 @@ RecentlyPlayedState buildRecentlyPlayedState(
     for (final MapEntry(key: kind, value: pages) in reading.pages.entries)
       PlayedList(
         kind: kind,
-        status: _statusOf(pages, reading),
+        status: _statusOf(pages, isDownloadedOnly: reading.isDownloadedOnly),
         rows: [
           for (final played in pages.items ?? <PlayedItem>[])
             _rowOf(played, pages, nowUtcMs: reading.nowUtcMs),
@@ -42,7 +42,7 @@ RecentlyPlayedState buildRecentlyPlayedState(
   canRefresh: !reading.isOffline,
 );
 
-LoadStatus _statusOf(PlayedPages pages, RecentlyPlayedReading reading) {
+LoadStatus _statusOf(PlayedPages pages, {required bool isDownloadedOnly}) {
   final items = pages.items;
   if (items != null && items.isNotEmpty) return const ReadyStatus();
   if (pages.failed) {
@@ -51,7 +51,7 @@ LoadStatus _statusOf(PlayedPages pages, RecentlyPlayedReading reading) {
       canRetry: true,
     );
   }
-  final hasSynced = reading.hasSynced;
+  final hasSynced = pages.hasSynced;
   if (items == null || pages.hasMore || hasSynced == null) {
     return const LoadingStatus();
   }
@@ -59,7 +59,7 @@ LoadStatus _statusOf(PlayedPages pages, RecentlyPlayedReading reading) {
     return const EmptyStatus(message: historyNeverSyncedMessage);
   }
   return EmptyStatus(
-    message: reading.isDownloadedOnly
+    message: isDownloadedOnly
         ? noDownloadedRecentsMessage
         : noRecentlyPlayedMessage,
   );

@@ -49,8 +49,7 @@ final class RecentlyAddedState extends ValueEqual {
   final bool canPlay;
 
   /// Why they are off: only downloads can play now and there are none in what
-  /// they would play. Null when they are on, when there is nothing to play
-  /// online, and when that is not known yet.
+  /// they would play. Null when they are on, and when that is not known yet.
   final String? playOffReason;
 
   /// Whether a command that plays, queues or downloads is under way.

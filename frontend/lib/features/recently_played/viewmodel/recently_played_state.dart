@@ -43,8 +43,7 @@ final class RecentlyPlayedState extends ValueEqual {
   final bool canPlay;
 
   /// Why they are off: only downloads can play now and the lists have none.
-  /// Null when they are on, when there is nothing to play online, when that is
-  /// not known yet, and for a section.
+  /// Null when they are on, when that is not known yet, and for a section.
   final String? playOffReason;
 
   /// Whether a command that plays or queues is under way.
@@ -96,8 +95,9 @@ final class PlayedList extends ValueEqual {
 
   /// Loading until the first rows are there, and again after a change of the
   /// filter, but not while another snapshot is taken. An [EmptyStatus] says
-  /// [noRecentlyPlayedMessage] or [noDownloadedRecentsMessage], and before the
-  /// history has synced `historyNeverSyncedMessage`. An [ErrorStatus] says
+  /// [noRecentlyPlayedMessage] or [noDownloadedRecentsMessage], and until the
+  /// history and the library have synced `historyNeverSyncedMessage`. An
+  /// [ErrorStatus] says
   /// [recentlyPlayedLoadFailedMessage] and can be retried.
   final LoadStatus status;
 

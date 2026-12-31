@@ -28,6 +28,10 @@ typedef PlayedPages = ({
   bool hasMore,
   bool failed,
 
+  /// Whether every one of [playedSyncJobs] had ended on this device when these
+  /// were taken. Null while that is not known.
+  bool? hasSynced,
+
   /// The marks of [items], by their id. An artist and an album can have the
   /// same one, so each kind has its own.
   Map<String, CollectionMarks> collections,
@@ -41,10 +45,6 @@ typedef RecentlyPlayedReading = ({
   PlayedLists lists,
   bool isDownloadedOnly,
   Map<MediaKind, PlayedPages> pages,
-
-  /// Whether every one of [playedSyncJobs] has ended on this device. Null while
-  /// that is not known.
-  bool? hasSynced,
 
   /// Everything the lists of a page stand for. Null until every one of them has
   /// its snapshot, and for a section.
@@ -76,11 +76,16 @@ final recentlyPlayedReadingProvider = Provider.autoDispose
         lists: lists,
         isDownloadedOnly: lists.isDownloadedOnly,
         pages: {
-          for (final kind in place.kinds) kind: _readPages(ref, lists, kind),
+          for (final kind in place.kinds)
+            kind: _readPages(
+              ref,
+              lists,
+              kind,
+              hasEnded: endedAt == null
+                  ? null
+                  : playedSyncJobs.every(endedAt.containsKey),
+            ),
         },
-        hasSynced: endedAt == null
-            ? null
-            : playedSyncJobs.every(endedAt.containsKey),
         playable: playable,
         canPlay: playable == null
             ? null
@@ -100,7 +105,12 @@ RecentlyPlayedList? _playableOf(RecentlyPlayedPlace place, PlayedLists lists) {
       : null;
 }
 
-PlayedPages _readPages(Ref ref, PlayedLists lists, MediaKind kind) {
+PlayedPages _readPages(
+  Ref ref,
+  PlayedLists lists,
+  MediaKind kind, {
+  required bool? hasEnded,
+}) {
   final pages = lists[kind];
   final items = pages.rows
       ?.map(
@@ -116,6 +126,7 @@ PlayedPages _readPages(Ref ref, PlayedLists lists, MediaKind kind) {
     items: items,
     hasMore: pages.hasMore,
     failed: pages.failed,
+    hasSynced: hasEnded == null ? null : hasEnded && !lists.isEarly(kind),
     collections: watchCollectionMarks(ref, shown),
     tracks: watchTrackMarks(ref, tracksAmong(shown)),
   );

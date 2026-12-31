@@ -21,6 +21,7 @@ const _unsynced = EmptyStatus(
 void main() {
   _firstHistoryTests();
   _unsyncedTests();
+  _unreadSnapshotTests();
   _unknownSyncTests();
   _laterSyncTests();
   _homeSyncTests();
@@ -123,6 +124,23 @@ void _unsyncedTests() {
       await h.shows(overview, (state) => state.status == none);
     });
   }
+}
+
+void _unreadSnapshotTests() {
+  test('a list without rows says that the history has not synced until the '
+      'snapshot taken after the syncs is read', () async {
+    final h = await RecentlyPlayedHarness.create(hasHistory: false);
+    await h.open(overview);
+    await h.endsWell(SyncJob.library);
+    await h.seedHistory();
+    final capture = Completer<void>();
+    h.snapshots.captureGate = capture.future;
+    await h.endsWell(SyncJob.history);
+    await pumpEventQueue();
+    expect(h.state(overview).status, _unsynced);
+    capture.complete();
+    await h.showsNames(overview, _albums, [...played[_albums]!.take(5)]);
+  });
 }
 
 void _unknownSyncTests() {

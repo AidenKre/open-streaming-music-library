@@ -36,8 +36,8 @@ const libraryLoadFailedMessage = "Couldn't load your library.";
 const libraryNotSyncedMessage =
     'Your library has not synced to this device yet.';
 
-/// Shown in place of what was played while no sync has brought the listening
-/// history to this device, which may well have one.
+/// Shown in place of what was played until syncs have brought the listening
+/// history and the library to this device: there may well have been listens.
 const historyNeverSyncedMessage =
     'Your listening history has not synced to this device yet.';
 

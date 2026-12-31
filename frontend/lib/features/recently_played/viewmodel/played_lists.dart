@@ -3,14 +3,15 @@ import 'package:frontend/models/app/page_arrivals.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/recents_snapshot_pager.dart';
 import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/snapshot_paging_controller.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// The syncs that have to end before a list shows what was played: the listens,
-/// and the library they are of.
+/// The syncs that bring what was played: the listens, and the library they are
+/// of.
 const playedSyncJobs = [SyncJob.history, SyncJob.library];
 
 /// The Downloaded filter of one place, and a snapshot of every kind it lists.
@@ -42,6 +43,13 @@ class PlayedLists {
 
   /// What [setLastSyncs] was given last; null before the first time.
   LastSyncs? _syncs;
+
+  /// The snapshots shown when the last of [playedSyncJobs] ended for the first
+  /// time, which may lack what it brought.
+  var _early = <HistorySnapshotToken>[];
+
+  /// Whether the rows of [kind] are of one of these.
+  bool isEarly(MediaKind kind) => _early.contains(_pages[kind]!.token);
 
   static BrowseFilters _firstFilters(RecentlyPlayedPlace place) =>
       switch (place) {
@@ -120,8 +128,11 @@ class PlayedLists {
         if (now.endedAt[job] != before.endedAt[job]) job,
     ];
     final isFirst = ended.any((job) => before.endedAt[job] == null);
-    final takesLater = _place is RecentlyPlayedSectionPlace || _isEmpty;
-    if (isFirst || ended.isNotEmpty && takesLater) renew();
+    if (isFirst && playedSyncJobs.every(now.endedAt.containsKey)) {
+      _early = [for (final pages in _pages.values) ?pages.token];
+    }
+    final takesLaterSyncs = _place is RecentlyPlayedSectionPlace || _isEmpty;
+    if (isFirst || ended.isNotEmpty && takesLaterSyncs) renew();
   }
 
   bool get _isEmpty =>

@@ -89,6 +89,7 @@ void _overviewTests() {
       expect(list.names, _newest[kind], reason: kind.name);
       expect((await h.show(null)).namesByKind, _overview);
     }
+    expect(h.destinations, isEmpty);
   });
 
   test("Home's section has the first tracks and no other tab, order or "
