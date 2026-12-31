@@ -80,6 +80,9 @@ class FakeSessionService implements SessionService {
   // Sign-in.
   SignInOutcome outcome = const SignInSucceeded();
 
+  /// The passwords that [login] and [register] were given, in order.
+  final passwords = <String>[];
+
   /// When set, [login] and [register] wait for it.
   Completer<void>? signInGate;
 
@@ -90,6 +93,7 @@ class FakeSessionService implements SessionService {
   @override
   Future<SignInOutcome> login(String username, String password) async {
     calls.add('login $username');
+    passwords.add(password);
     await signInGate?.future;
     if (signInThrows != null) {
       Error.throwWithStackTrace(signInThrows!, StackTrace.current);
@@ -100,6 +104,7 @@ class FakeSessionService implements SessionService {
   @override
   Future<SignInOutcome> register(String username, String password) async {
     calls.add('register $username');
+    passwords.add(password);
     await signInGate?.future;
     if (signInThrows != null) {
       Error.throwWithStackTrace(signInThrows!, StackTrace.current);
