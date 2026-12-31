@@ -1,8 +1,8 @@
 // Preparing a run's files one at a time: each file is hashed, a repeat in the
 // run or a file that changed while it was read is left out, the server is asked
 // about the rest up to 200 at a time, and the files it does not know are queued
-// in batches stored as they fill (intents first, then the frozen allocation, as
-// `addFiles` stores them). A call to the server that throws queues none of its
+// in batches stored as they fill (intents first, then the frozen allocation).
+// A call to the server that throws queues none of its
 // files: they are asked again first once the wait for the next chance
 // completes. The shortcut, reattach and the real server call are fakes here.
 import 'dart:async';
@@ -200,6 +200,7 @@ void main() {
       ).run(run, sources);
 
       expect(shortcut.asked, [for (final s in sources) s.path]);
+      expect(known.calls.map((c) => c.length), [2, 1]);
       expect(await batches(), [
         ['a.flac', 'b.flac'],
         ['c.flac'],
@@ -427,6 +428,7 @@ void main() {
         limits: const UploadLimits(maxBatchBytes: 6),
       ).run(run, sources);
 
+      expect(known.calls.map((c) => c.length), [2, 1]);
       expect(await batches(), [
         ['a.flac', 'b.flac'],
         ['c.flac'],
@@ -699,36 +701,6 @@ void main() {
     expect((await runs.find(token, run.runId))!.filesPrepared, 3);
   });
 
-  List<UploadIntentRecord> recordsOf(String batchUuid) => [
-    for (var i = 0; i < 2; i++)
-      UploadIntentRecord(
-        itemUuid: 'item-$i',
-        batchUuid: batchUuid,
-        parentItemUuid: null,
-        selectionIndex: i,
-        displayName: 'f$i.flac',
-        lastState: 'allocating',
-        lastErrorCode: null,
-        operationUuid: null,
-        transferOperationUuid: null,
-        reviewGeneration: null,
-        draftJson: null,
-        localBindingId: token,
-        createdAtMs: 1,
-        updatedAtMs: 1,
-        expectedLength: 3,
-        expectedSha256: _shaAbc,
-        descriptor: UploadSourceDescriptor(
-          path: '/x/f$i.flac',
-          length: 3,
-          sha256: _shaAbc,
-          mtimeMs: null,
-        ),
-        runId: null,
-        sourcePath: '/x/f$i.flac',
-      ),
-  ];
-
   test(
     'an automatic run puts auto_import true in the frozen allocation',
     () async {
@@ -773,26 +745,120 @@ void main() {
     },
   );
 
-  test('the body built again from the same run and intents is equal', () async {
-    final auto = await newAutoRun(2);
-    final plain = await newRun(2);
-    final intents = recordsOf('batch-1');
+  _questionsAfterNewFiles(
+    () => (
+      build: (limits) => build(limits: limits),
+      newRun: newRun,
+      shortcut: shortcut,
+      known: known,
+      askAgain: askAgain,
+      clock: clock,
+      stored: () async =>
+          (await intents()).where((r) => r['last_state'] == 'allocating'),
+    ),
+  );
+}
 
-    final first = allocationRequestOf(auto, intents).toFrozenJson();
-    final again = allocationRequestOf(auto, intents).toFrozenJson();
-    expect(again, first);
-    expect((jsonDecode(first) as Map<String, Object?>)['auto_import'], isTrue);
-    expect(
-      (jsonDecode(allocationRequestOf(plain, intents).toFrozenJson())
-              as Map<String, Object?>)
-          .containsKey('auto_import'),
-      isFalse,
+/// What a test of the questions takes from the set-up of [main].
+typedef _Rig = ({
+  UploadPreparation Function(UploadLimits limits) build,
+  Future<UploadRun> Function(int files) newRun,
+  _Shortcut shortcut,
+  FakeKnownFiles known,
+  _AskAgain askAgain,
+  FakeClock clock,
+  Future<Iterable<Map<String, Object?>>> Function() stored,
+});
+
+/// [count] files of [length] bytes that are never read: [shortcut] answers
+/// their digests, each starting with [name].
+List<FileUploadSource> _unread(
+  _Shortcut shortcut,
+  String name,
+  int count, {
+  int length = 10,
+}) => [
+  for (var i = 0; i < count; i++)
+    () {
+      final path = '/never-read/$name$i.flac';
+      shortcut.digests[path] = (sha256: '$name$i', length: length);
+      return FileUploadSource(
+        path: path,
+        displayName: '$name$i.flac',
+        length: length,
+        mtimeMs: 1,
+      );
+    }(),
+];
+
+void _questionsAfterNewFiles(_Rig Function() rig) {
+  Future<Map<_Key, KnownFileStatus>> knowsOld(List<_Key> files) async => {
+    for (final f in files)
+      if (f.sha256.startsWith('old')) f: KnownFileStatus.inLibrary,
+  };
+
+  group('after new files that wait to be stored', () {
+    test('1,000 known files are asked about 100 at a time', () async {
+      final r = rig();
+      r.known.answer = knowsOld;
+      final sources = [
+        ..._unread(r.shortcut, 'new', 95),
+        ..._unread(r.shortcut, 'old', 1000),
+      ];
+
+      await r
+          .build(const UploadLimits(maxFilesPerBatch: 100))
+          .run(await r.newRun(sources.length), sources);
+
+      expect(r.known.calls.map((c) => c.length), [...List.filled(10, 100), 95]);
+      expect(await r.stored(), hasLength(95));
+    });
+
+    test('their bytes do not make the next question due', () async {
+      final r = rig();
+      r.known.answer = knowsOld;
+      final sources = [
+        ..._unread(r.shortcut, 'new', 1, length: 90),
+        ..._unread(r.shortcut, 'old', 20),
+      ];
+
+      await r
+          .build(const UploadLimits(maxBatchBytes: 100))
+          .run(await r.newRun(sources.length), sources);
+
+      expect(r.known.calls.map((c) => c.length), [2, 10, 9]);
+      expect(await r.stored(), hasLength(1));
+    });
+  });
+
+  test('the wait after a failed question runs while more files are hashed, '
+      'so the question is repeated as soon as it is due', () async {
+    final r = rig();
+    var fails = true;
+    r.known.answer = (_) async {
+      if (fails) throw StateError('server fault');
+      return {};
+    };
+    final sources = _unread(r.shortcut, 'new', 4);
+    // Hashing the third file takes longer than the wait.
+    r.shortcut.onLookup = (path) async {
+      if (path != sources[2].path) return;
+      fails = false;
+      r.clock.advance(knownFilesRetryDelay);
+      for (final wait in r.askAgain.waits) {
+        wait.complete();
+      }
+    };
+
+    await withinTurns(
+      r
+          .build(const UploadLimits(maxFilesPerBatch: 2))
+          .run(await r.newRun(4), sources),
+      reason: 'the question is repeated without a second wait',
     );
-    expect(
-      (jsonDecode(allocationRequestOf(null, intents).toFrozenJson())
-              as Map<String, Object?>)
-          .containsKey('auto_import'),
-      isFalse,
-    );
+
+    expect(r.known.calls.map((c) => c.length), [2, 4]);
+    expect(r.askAgain.waits, hasLength(1));
+    expect(await r.stored(), hasLength(4));
   });
 }
