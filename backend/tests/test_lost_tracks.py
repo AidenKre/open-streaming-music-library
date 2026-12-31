@@ -204,12 +204,13 @@ def test_a_song_whose_sound_cannot_be_read_now_waits_for_its_lost_place(
     assert rig.names() == []
     assert "import deferred: the audio of the new file cannot be read now" in caplog.messages
 
-    rig.failures[rig.import_folder / "other.flac"] = "killed"  # no lost track has this name
+    rig.seed_track("other (2).flac", b"three|tags")  # a track of this name, but its file is there
+    rig.failures[rig.import_folder / "other.flac"] = "killed"
     assert rig.drop("other.flac", b"two|tags") is ImportOutcome.IMPORTED
 
     del rig.failures[dropped]
     assert rig.look_at(dropped) is ImportOutcome.IMPORTED
-    assert rig.names() == sorted([name, "other.flac"])
+    assert rig.names() == sorted([name, "other (2).flac", "other.flac"])
     assert rig.track_at(rig.folder / name).uuid_id == lost.uuid_id
 
 

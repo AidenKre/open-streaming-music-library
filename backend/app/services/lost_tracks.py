@@ -37,7 +37,8 @@ class LostTrack(NamedTuple):
 
 
 class LossUnknown(Exception):
-    """Whether a file is gone for good cannot be told now; the message says why."""
+    """Whether a file is gone for good, or an import takes its place, cannot be told now;
+    the message says why."""
 
 
 def is_gone(path: Path, root: Path) -> bool:
