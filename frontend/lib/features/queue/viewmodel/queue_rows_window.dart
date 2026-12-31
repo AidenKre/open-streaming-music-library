@@ -58,6 +58,9 @@ class QueueRowsWindow {
   /// moves to.
   _OnScreen? _movesTo;
 
+  /// The stored queue whose rows these are; null while nothing plays.
+  int? get sessionId => _sessionId;
+
   List<QueueTrackEntry> get entries => _stretch?.entries ?? const [];
 
   bool get _hasBefore => !_startsAfterCurrent && (_stretch?.start ?? 0) > 0;
@@ -96,11 +99,14 @@ class QueueRowsWindow {
   /// The place of the current track in the play order, as of the last read.
   /// Null when that does not tell it.
   int? get currentPlayPosition {
-    if (_indexOf(_currentId) case final index?) {
-      return entries[index].playPosition;
+    // Rows that begin after the current track never have it, also while the
+    // rows from before a step still have the track that plays by now.
+    if (_startsAfterCurrent) {
+      final start = _stretch?.start;
+      return start == null ? null : start - 1;
     }
-    final stretch = _stretch;
-    return _startsAfterCurrent && stretch != null ? stretch.start - 1 : null;
+    final index = _indexOf(_currentId);
+    return index == null ? null : entries[index].playPosition;
   }
 
   bool get showsCurrent => _currentOnScreen != null;
@@ -268,6 +274,8 @@ class QueueRowsWindow {
     final top = _indexOf(_top?.entryId);
     final goesTo = top == null ? const <int>[] : _fromTop(top);
     final onScreen = _currentOnScreen;
+    // Above the first row stands the title, or what the page has there.
+    final isAtStart = top == 0 && _top!.offset < 0;
     final hasNewOrder = _hasNewOrder(stretch);
     _stretch = stretch;
     _addsBefore = _addsAfter = false;
@@ -276,7 +284,10 @@ class QueueRowsWindow {
       _moveToCurrent();
     } else if (_top case (entryId: _, :final offset, :final rowsBelow)?) {
       final kept = {for (final entry in entries) entry.itemId};
-      final entryId = goesTo.where(kept.contains).firstOrNull;
+      // There the list stays, also when rows come in before the first.
+      final entryId = isAtStart
+          ? entries.firstOrNull?.itemId
+          : goesTo.where(kept.contains).firstOrNull;
       _top = entryId == null
           ? null
           : (entryId: entryId, offset: offset, rowsBelow: rowsBelow);

@@ -110,6 +110,17 @@ class QueueFactsRepository {
     _db.artists,
   }, () => _origin(sessionId)).distinct();
 
+  /// The origin of the queue that the next start goes back to; null when
+  /// there is none, or none of its tracks is left.
+  Stream<QueueOrigin?> watchSavedOrigin() => watchTables(
+    _db,
+    {_db.queueSessions, _db.queueSessionItems, _db.albums, _db.artists},
+    () async {
+      final saved = await _queue.getActiveSessionSnapshot();
+      return saved?.currentItem == null ? null : _origin(saved!.session.id);
+    },
+  ).distinct();
+
   Future<QueueOrigin?> _origin(int sessionId) async {
     final session = await (_db.select(
       _db.queueSessions,

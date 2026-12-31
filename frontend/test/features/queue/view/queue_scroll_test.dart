@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/ui/design/display.dart';
 
 import 'queue_stage.dart';
 
@@ -121,7 +122,7 @@ void _newQueueTests() {
     final told = <Object?>[];
     await stage.show(startOffset: 900, startQueueId: 7, onListValue: told.add);
     expect(stage.scroll.pixels, 0);
-    expect(find.text('Queue').hitTestable(), findsOneWidget);
+    expect(find.byType(Display).hitTestable(), findsOneWidget);
     expect(find.textContaining('40 tracks').hitTestable(), findsOneWidget);
     expect(told.last, 8);
 

@@ -8,6 +8,7 @@ import 'package:frontend/features/queue/queue.dart';
 import 'package:frontend/features/queue/view/queue_current_track.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/track_row.dart';
+import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 
 import '../../../helpers/fake_covers.dart';
@@ -236,7 +237,7 @@ void _pressTests() {
     await tester.pump();
 
     expect(stage._scroll.pixels, 0);
-    expect(find.text('Queue').hitTestable(), findsOneWidget);
+    expect(find.byType(Display).hitTestable(), findsOneWidget);
     await teardownTree(tester);
   });
 }
