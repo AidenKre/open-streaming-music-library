@@ -1619,7 +1619,7 @@ class UploadManager {
       // Only the batches the pass can act on are read: those of a file the
       // person cancelled, and the oldest batches waiting for their
       // allocation, as many files as the window of unsent files has room
-      // for. The files that wait for their turn beyond it, and the files
+      // for. The batches that wait for their turn beyond those, and the files
       // already sent, are never read.
       final cancelling = await _intents.forBindingInStates(token, const {
         UploadItemState.cancelling,

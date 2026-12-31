@@ -4,7 +4,7 @@
 // nothing), and every read is for one binding. A count is null until known,
 // never 0. Model code: imports nothing from `ui/`.
 import 'package:drift/drift.dart'
-    show BooleanExpressionOperators, OrderingTerm, Value, Variable;
+    show BooleanExpressionOperators, Expression, OrderingTerm, Value, Variable;
 // The generated row class of `upload_runs` is also called `UploadRun`; it is
 // reached through the prefix so this file's value type keeps the name.
 import 'package:flutter/foundation.dart' show listEquals;
@@ -150,16 +150,20 @@ class UploadRunStore {
       UploadRun._fromRow(r),
   ];
 
-  /// The ids of this binding's runs that wait for their folder: they send
+  /// Holds for this binding's runs that wait for their folder: they send
   /// nothing until the person picks it.
+  static Expression<bool> waitsForFolder(
+    $UploadRunsTable run,
+    String bindingToken,
+  ) =>
+      run.localBindingId.equals(bindingToken) &
+      run.state.equals(UploadRunState.needsFolder);
+
+  /// The ids of the runs [waitsForFolder] holds for.
   Future<Set<String>> waitingForFolder(String bindingToken) async => {
-    for (final r
-        in await (_db.select(_db.uploadRuns)..where(
-              (t) =>
-                  t.localBindingId.equals(bindingToken) &
-                  t.state.equals(UploadRunState.needsFolder),
-            ))
-            .get())
+    for (final r in await (_db.select(
+      _db.uploadRuns,
+    )..where((t) => waitsForFolder(t, bindingToken))).get())
       r.runId,
   };
 

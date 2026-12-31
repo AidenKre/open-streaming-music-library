@@ -36,6 +36,8 @@ import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/announced_upload.dart';
 import 'package:frontend/services/uploads/throttled_rows.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
+import 'package:frontend/services/uploads/upload_run_store.dart'
+    show UploadRunStore;
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
 
@@ -625,15 +627,12 @@ class UploadIntentStore {
     return (await query.map((r) => r.read(count)).getSingle()) ?? 0;
   }
 
-  /// Holds for the rows of no run that waits for its folder, those of no run
-  /// among them.
+  /// Holds for a row unless its run waits for its folder; a row of no run
+  /// passes.
   Expression<bool> _notWaitingForFolder(String bindingToken) {
     final waiting = _db.selectOnly(_db.uploadRuns)
       ..addColumns([_db.uploadRuns.runId])
-      ..where(
-        _db.uploadRuns.localBindingId.equals(bindingToken) &
-            _db.uploadRuns.state.equals(UploadRunState.needsFolder),
-      );
+      ..where(UploadRunStore.waitsForFolder(_db.uploadRuns, bindingToken));
     return _db.uploadIntents.runId.isNull() |
         _db.uploadIntents.runId.isNotInQuery(waiting);
   }

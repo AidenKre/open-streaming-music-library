@@ -137,8 +137,8 @@ class UploadAnyway {
     );
   }
 
-  /// Whether [batchUuid] is an upload made here. Its rows do not say so: the
-  /// allocation frozen in their transaction does.
+  /// Whether [batchUuid] was made to import duplicates. Its rows do not say
+  /// so: the allocation frozen in their transaction does.
   Future<bool> importsDuplicates(String batchUuid) async {
     final body = (await _submissions.find(batchUuid))?.frozenBodyJson;
     return body != null && AllocationRequest.frozenImportsDuplicates(body);
