@@ -40,7 +40,7 @@ void _factTests() {
       ('Duration', '4:12'),
       ('Channels', '2 (stereo)'),
       ('Size', '30 MB'),
-      ('On this device', 'Downloaded · 192 kbps · 6 MB'),
+      ('On this device', 'Downloaded · 192 kbps · 6.0 MB'),
       ('Path', '/music/Night Drive.m4a'),
     ]);
   });

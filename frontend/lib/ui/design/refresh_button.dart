@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import 'box.dart';
@@ -70,6 +72,14 @@ class RefreshScope extends StatefulWidget {
   const RefreshScope({super.key, required this.child});
 
   final Widget child;
+
+  /// Does [refresh] as a press on a [RefreshButton] of the scope around
+  /// [context] would: not while they are busy, and they are until it completes.
+  /// Without a scope it only calls [refresh].
+  static void run(BuildContext context, Future<void> Function() refresh) {
+    final shared = context.getInheritedWidgetOfExactType<_SharedRefresh>();
+    unawaited(shared == null ? refresh() : shared.run(refresh));
+  }
 
   @override
   State<RefreshScope> createState() => _RefreshScopeState();

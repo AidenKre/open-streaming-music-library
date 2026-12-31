@@ -8,6 +8,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/scenarios/painted_frame.dart';
 import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/app_theme.dart';
@@ -53,6 +54,8 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
   overrides: [
     ...screen.overrides,
+    // Its sources read the database and the server.
+    activitySourcesProvider.overrideWithValue(const []),
     allowedMotionProvider.overrideWith((ref) {
       final asSet = allowedMotionBy(
         ref.watch(settingsProvider),

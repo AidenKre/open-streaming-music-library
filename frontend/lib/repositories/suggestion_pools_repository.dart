@@ -31,7 +31,6 @@ class SuggestionPoolsRepository {
   Future<List<ArtistPool>> _artists(int boundary, int nowMs) async {
     final vars = [
       Variable.withInt(boundary),
-      Variable.withReal(double.maxFinite),
       Variable.withInt(nowMs),
       Variable.withInt(nowMs - _recentArtistWindowMs),
     ];
@@ -52,7 +51,7 @@ class SuggestionPoolsRepository {
           // scanning history_events per candidate track.
           'AND t.uuid_id NOT IN (SELECT entity_ref FROM history_events '
           'WHERE $playRowFilterSql '
-          'AND occurred_at < ?3 AND $qualifiedPlaySql)',
+          'AND occurred_at < ?2 AND $qualifiedPlaySql)',
           variables: vars,
           readsFrom: {_db.historyEvents, _db.tracks, _db.trackmetadata},
         )
@@ -96,15 +95,14 @@ class SuggestionPoolsRepository {
           'COUNT(CASE WHEN $qualifiedPlaySql THEN 1 END) AS q, '
           'MAX(CASE WHEN $qualifiedPlaySql THEN occurred_at END) AS last_q '
           'FROM history_events '
-          'WHERE $playRowFilterSql AND occurred_at < ?3 '
+          'WHERE $playRowFilterSql AND occurred_at < ?2 '
           'AND $resolvableTrackSql '
           'GROUP BY entity_ref) e '
           'JOIN tracks t ON t.uuid_id = e.entity_ref '
           'JOIN trackmetadata tm ON tm.uuid_id = t.uuid_id '
-          'WHERE e.q >= 2 AND e.last_q <= ?4',
+          'WHERE e.q >= 2 AND e.last_q <= ?3',
           variables: [
             Variable.withInt(boundary),
-            Variable.withReal(double.maxFinite),
             Variable.withInt(nowMs),
             Variable.withInt(nowMs - _rediscoverMinAgeMs),
           ],
@@ -132,14 +130,13 @@ final int _rediscoverMinAgeMs = rediscoverMinAge.inMilliseconds;
 final int _recentArtistWindowMs = recentArtistWindow.inMilliseconds;
 
 /// Recent artists: the artist key of counted listens in the window, kept when
-/// at least one is qualified. ?1 boundary, ?2 maxFinite, ?3 now, ?4 window
-/// start.
+/// at least one is qualified. ?1 boundary, ?2 now, ?3 window start.
 final String _recentArtistsSql =
     'SELECT $currentArtistKeySql AS k, '
     '$listeningMicrosSql AS micros, '
     'COUNT(CASE WHEN $qualifiedPlaySql THEN 1 END) AS q '
     'FROM history_events '
-    'WHERE $playRowFilterSql AND occurred_at >= ?4 AND occurred_at < ?3 '
+    'WHERE $playRowFilterSql AND occurred_at >= ?3 AND occurred_at < ?2 '
     'AND k IS NOT NULL GROUP BY k HAVING q >= 1';
 
 final suggestionPoolsRepositoryProvider = Provider<SuggestionPoolsRepository>(

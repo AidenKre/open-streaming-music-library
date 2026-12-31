@@ -240,7 +240,7 @@ void _storageTests() {
           (
             usage(1, 5000000, null),
             32000000000,
-            'On this device 5 MB of 32 GB 1 track downloaded '
+            'On this device 5.0 MB of 32 GB 1 track downloaded '
                 '$server Downloads 1 track',
             0.00015625,
           ),

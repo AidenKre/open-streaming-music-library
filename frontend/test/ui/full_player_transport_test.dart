@@ -14,6 +14,7 @@ TrackUI _track(double? seconds) => TrackUI(
   uuidId: 'track-1',
   createdAt: 1,
   lastUpdated: 1,
+  revision: 1,
   title: 'Track 1',
   artist: 'Artist',
   album: 'Album',

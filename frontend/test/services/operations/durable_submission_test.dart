@@ -59,9 +59,9 @@ void main() {
           ServerBindingCompanion.insert(
             id: const Value(1),
             localBindingId: token,
-            instanceId: const Value(testInstanceId),
+            instanceId: testInstanceId,
             lastBaseUrl: 'http://test',
-            userId: const Value(testUserId),
+            userId: testUserId,
             catalogReconciledAtBinding: const Value(true),
             boundAt: clock.nowUtcMs(),
           ),
@@ -696,7 +696,7 @@ void main() {
       await expectNeverSent();
 
       await binding.fence(); // reset, then a different server is bound
-      await ServerBindingRepository(db).ensureProvisional('http://other');
+      await ServerBindingRepository(db).bind('http://other');
       await expectNeverSent();
     });
 
