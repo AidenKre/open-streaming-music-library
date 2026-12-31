@@ -51,6 +51,9 @@ class FakeSessionService implements SessionService {
   int connects = 0;
 
   @override
+  Future<ServerAnswer?> askServer(String typed) async => null;
+
+  @override
   Future<ConnectOutcome> connect(String url) async {
     connects++;
     await connectGate?.future;

@@ -11,11 +11,15 @@ class ServerIdentity {
     this.instanceId, {
     this.authVersion,
     this.breakingChangeCount,
+    this.signupEnabled,
   });
 
   /// `auth.version`; null when the server has no `auth` block (unknown,
   /// never 0).
   final int? authVersion;
+
+  /// `auth.signup_enabled`; null when the server does not say.
+  final bool? signupEnabled;
 
   /// Null: a legacy server without the `server` block.
   final String? instanceId;
