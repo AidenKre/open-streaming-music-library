@@ -1337,7 +1337,7 @@ class ConversionOrchestrator:
                 # Never twice: the track is free again, and a request would be refused.
                 self._evict(run)
         finally:
-            self._release(reservation)
+            self.storage_ledger.release_or_leave(reservation)
 
     @staticmethod
     def _placement_error(
@@ -1432,14 +1432,6 @@ class ConversionOrchestrator:
                 uuid_id,
                 type(e).__name__,
             )
-
-    def _release(self, reservation: int) -> None:
-        try:
-            self.storage_ledger.release(reservation)
-        # Reason: A failed release keeps the job's own outcome; startup reconcile handles the row.
-        except Exception as e:  # noqa: BLE001
-            # Keep the job's own outcome; the row is left for startup reconcile.
-            logger.warning("conversion storage release failed (%s)", type(e).__name__)
 
     @staticmethod
     def _generation(library: Library, uuid_id: str) -> int | None:

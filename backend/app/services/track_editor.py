@@ -350,7 +350,7 @@ class TrackEditor:
                 saved = self._save_batch(plan, copies, staged)
         finally:
             if reservation is not None:
-                self._release(reservation)
+                not_none(self._ledger, "the storage ledger").release_or_leave(reservation)
         self._notify_identity()
         return saved
 
@@ -565,7 +565,7 @@ class TrackEditor:
             return write(library, copy, fields, base_revision, temp), True
         finally:
             if reservation is not None:
-                self._release(reservation)
+                not_none(self._ledger, "the storage ledger").release_or_leave(reservation)
 
     def _stage_edited_copy(self, copy: PlannedCopy, slot: Slot | None) -> Path:
         """The planned copy, flushed, in staging (outside the watched folders;
@@ -597,13 +597,6 @@ class TrackEditor:
                 raise TagEditDiskFull() from e
             raise MasterWriteError("could not write the new master to disk") from e
         return temp
-
-    def _release(self, reservation: int) -> None:
-        try:
-            not_none(self._ledger, "the storage ledger").release(reservation)
-        # Reason: Never replaces the edit's outcome; the next start's reconcile releases the lease.
-        except Exception as e:  # noqa: BLE001
-            logger.warning("tag edit storage release failed (%s)", type(e).__name__)
 
     def _give_back(self, reservation: int | None, nbytes: int) -> None:
         """``nbytes`` of the reserved room are on the disk now. Room that cannot be

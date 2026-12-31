@@ -9,3 +9,9 @@ export 'package:frontend/features/player/viewmodel/preview_commands.dart'
     show PreviewCommands, togglePreview;
 export 'package:frontend/features/player/viewmodel/preview_view_model.dart'
     show previewCommandsProvider, previewStateProvider;
+export 'package:frontend/features/player/viewmodel/visualizer_view_model.dart'
+    show
+        VisualizerCommands,
+        visualizerCommandsProvider,
+        visualizerLevelsProvider,
+        visualizerPlayingProvider;

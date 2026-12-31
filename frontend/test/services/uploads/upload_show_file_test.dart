@@ -77,6 +77,7 @@ void _stateTests() {
       'source_changed',
       'needs_reselect',
       'review_ready',
+      'expired',
     });
   });
 
@@ -85,6 +86,7 @@ void _stateTests() {
       'failed',
       'rejected',
       'source_changed',
+      'expired',
     });
   });
 

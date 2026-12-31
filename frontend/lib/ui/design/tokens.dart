@@ -208,6 +208,9 @@ enum OsmlTypeSize {
   /// The words of a tab, and the name of a page in the bar at the top.
   tab(15.03),
 
+  /// A pitch named under the picture of the sound.
+  pitch(10.5),
+
   /// The tick of a chosen row.
   tick(20),
 

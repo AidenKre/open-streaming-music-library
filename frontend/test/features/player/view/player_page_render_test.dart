@@ -2,11 +2,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
+import 'package:frontend/features/player/view/now_playing_texts.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/common/cover.dart';
+import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/printed_line.dart';
 import 'package:frontend/ui/design/scrollbar.dart';
 import 'package:frontend/ui/design/toner_patch.dart';
@@ -24,12 +26,13 @@ import 'player_stage.dart';
 import 'volume_stage.dart' show volumeSign, volumeStrip;
 
 /// The page in the frame of the app, with the sample content of the approved
-/// pages and its parts at the places that they have there. The approved pages
-/// also have the picture of the sound, and on a phone a row of buttons: without
-/// them what follows stands nearer to what is above it, 64 pixels from the
-/// times and 127 from the queue of a phone, and 162 from the queue of a wide
-/// window. The left column of a wide window stands 32 pixels lower, below
-/// Close. The room of a button for a finger is as wide as the way to the next.
+/// pages and its parts at the places that they have there. It is drawn here
+/// without the picture of the sound, and the approved pages also have a row of
+/// buttons on a phone. Without the two, what follows stands nearer to what is
+/// above it: 64 pixels nearer to the times and 127 to the queue of a phone, and
+/// 162 to the queue of a wide window. The left column of a wide window stands
+/// 32 pixels lower, below Close. The room of a button for a finger is as wide
+/// as the way to the next.
 void main() {
   setUpAll(loadAppFonts);
 
@@ -391,20 +394,29 @@ void _phoneQueueTests() {
 }
 
 void _wideTitleTests() {
-  testWidgets('a long title on a wide page takes a second line and leaves the '
-      'button of the menu free', (tester) async {
+  testWidgets('a long title on a wide page is cut on its one line and leaves '
+      'the button of the menu free', (tester) async {
     await _draw(
       tester,
       _playing(title: longTitle),
       name: 'long_title',
       windows: const [wideWindow],
       expectDrawn: (_) {
-        final first = linesReading(tester, 'SYMPHONY NO. 5 IN C').first;
-        expect(first.left, closeTo(540, 3));
+        final title = tester
+            .widget<Display>(
+              find.descendant(
+                of: find.byType(NowPlayingTitle),
+                matching: find.byType(Display),
+              ),
+            )
+            .text;
+        expect(title, startsWith('SYMPHONY NO. 5 IN C'));
+        expect(title, endsWith('…'));
         expect(
-          linesReading(tester, 'Mira Velde').single.top,
-          greaterThan(first.bottom + 40),
+          tester.getTopLeft(find.byType(NowPlayingTitle)).dx,
+          closeTo(540, 3),
         );
+        expectTextsAt(tester, const {'Mira Velde': Offset(542, 196)});
         expect(buttonNamed('More actions').hitTestable(), findsOneWidget);
       },
     );

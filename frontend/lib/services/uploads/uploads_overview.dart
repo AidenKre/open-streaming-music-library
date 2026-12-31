@@ -361,20 +361,17 @@ class UploadRunSummary {
     filesLeft = found == null
         ? null
         : (notAdded < 0 ? 0 : notAdded) + needBytes;
+    final isBeforeSending =
+        state == UploadRunState.preparing ||
+        state == UploadRunState.needsFolder;
     cancelCount = found == null || tallyNeedBytes == null
         ? null
-        : (state == UploadRunState.preparing ||
-                      state == UploadRunState.needsFolder
-                  ? math.max(0, notAdded)
-                  : 0) +
-              tallyNeedBytes;
+        : (isBeforeSending ? math.max(0, notAdded) : 0) + tallyNeedBytes;
+    final isSendingFiles = UploadRunState.sendingFiles.contains(state);
     nothingLeftToCancel =
         state == UploadRunState.done ||
-        (state == UploadRunState.sending && nothingLeftToDo) ||
-        ((state == UploadRunState.preparing ||
-                state == UploadRunState.sending ||
-                state == UploadRunState.needsFolder) &&
-            cancelCount == 0);
+        (isSendingFiles && nothingLeftToDo) ||
+        ((isSendingFiles || isBeforeSending) && cancelCount == 0);
   }
 
   /// The files the line's Cancel ends: those not prepared yet (while the run
@@ -389,9 +386,10 @@ class UploadRunSummary {
   /// in it. Null while the tally is unknown, never 0.
   final int? keptCount;
 
-  /// Cancel would end nothing: the run is done; or it is sending and has
-  /// nothing left to do; or it is preparing, sending or waiting for its
-  /// folder and [cancelCount] is 0. False while [cancelCount] is unknown.
+  /// Cancel would end nothing: the run is done; or it is sending, or stopped
+  /// at the storage limit, and has nothing left to do; or it is one of those,
+  /// preparing or waiting for its folder, and [cancelCount] is 0. False while
+  /// [cancelCount] is unknown.
   late final bool nothingLeftToCancel;
 
   /// The files that still need the folder: those not prepared yet and those the
@@ -430,10 +428,12 @@ class UploadRunSummary {
   final bool nothingLeftToDo;
 
   /// The run's line offers Cancel: it is not finished, and something is left
-  /// for this device to do.
+  /// for this device to do. One stopped at the storage limit offers it while
+  /// files of it are still to send.
   bool get offersCancel =>
       state == UploadRunState.preparing ||
       (state == UploadRunState.sending && !nothingLeftToDo) ||
+      (state == UploadRunState.stoppedAtLimit && unsent > 0) ||
       state == UploadRunState.needsFolder;
 
   /// Its files that need their bytes from this device (the four states

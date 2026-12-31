@@ -5,20 +5,17 @@ import 'package:frontend/features/player/view/now_playing_parts.dart';
 import 'package:frontend/features/player/view/now_playing_texts.dart';
 import 'package:frontend/features/player/view/player_times_and_slider.dart';
 import 'package:frontend/features/player/view/player_transport.dart';
+import 'package:frontend/features/player/view/player_visualizer.dart';
+import 'package:frontend/features/player/view/player_wide_names.dart';
 import 'package:frontend/features/queue/queue.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/ui/common/crossed_cover_place.dart';
 import 'package:frontend/ui/common/facts_line.dart';
-import 'package:frontend/ui/common/more_button.dart';
 import 'package:frontend/ui/design/cut_line.dart';
-import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
-import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/scrollbar.dart';
-import 'package:frontend/ui/design/spaced_capitals.dart';
-import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/toner_patch.dart';
 
 /// The cover of the [track], [size] pixels wide and high, and under it what is
@@ -171,7 +168,7 @@ class PlayerControlsColumn extends StatelessWidget {
           child: Column(
             crossAxisAlignment: .stretch,
             children: [
-              _Names(track, hint),
+              PlayerWideNames(track, hint),
               const SizedBox(height: _aboveTimes),
               PlayerTimesAndSlider(
                 track: track,
@@ -182,6 +179,7 @@ class PlayerControlsColumn extends StatelessWidget {
               const PlayerTransport(isWide: true),
               if (track?.unsupportedCodec case final sentence?)
                 PlayerCodecSentence(sentence),
+              const PlayerVisualizer(isWide: true),
               const SizedBox(height: _aboveRule),
               const Rule(color: .borderStrong, seed: 3),
               const SizedBox(height: _belowRule),
@@ -192,73 +190,6 @@ class PlayerControlsColumn extends StatelessWidget {
       ],
     );
   }
-}
-
-/// The title and the artist, with the source of the track and the button of its
-/// menu over the empty room above the letters of the title.
-class _Names extends ConsumerWidget {
-  const _Names(this.track, this.hint);
-
-  final PlayerTrack? track;
-  final NothingPlayingHint? hint;
-
-  static const _titleTop = 27.0;
-  static const _aroundArtist = 4.5;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final track = this.track;
-    final textScale = textScaleOf(context);
-    return Stack(
-      children: [
-        Padding(
-          padding: EdgeInsets.only(top: _titleTop * textScale),
-          child: Column(
-            crossAxisAlignment: .stretch,
-            children: [
-              if (track == null)
-                const Display(nothingPlayingTitle, step: .displayPlayer)
-              else
-                NowPlayingTitle(track.title, step: .displayPlayer),
-              if (track?.artist case final artist?)
-                PulledUp(
-                  by: _aroundArtist * textScale,
-                  child: NowPlayingArtist(artist, step: .title),
-                ),
-              if (hint case final hint?) NowPlayingHint(hint),
-            ],
-          ),
-        ),
-        if (track != null)
-          Row(
-            children: [
-              const Expanded(child: _Source()),
-              MoreButton(onTap: ref.watch(playerCommandsProvider).pressMore),
-            ],
-          ),
-      ],
-    );
-  }
-}
-
-class _Source extends ConsumerWidget {
-  const _Source();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => Padding(
-    padding: EdgeInsets.only(
-      left: context.osml.space(.xxs),
-      right: context.osml.space(.sm),
-    ),
-    child: DefaultTextStyle.merge(
-      maxLines: 1,
-      overflow: .ellipsis,
-      child: SpacedCapitals(
-        ref.watch(playerStateProvider.select(nowPlayingFrom)),
-        ink: .secondInk,
-      ),
-    ),
-  );
 }
 
 /// The queue in a scroll view of its own.

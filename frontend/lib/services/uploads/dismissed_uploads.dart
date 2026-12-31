@@ -7,17 +7,16 @@ import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// Whether [run] can be dismissed as a whole: it ended with files over the
-/// storage limit, which its entry and its notice say until then. Not while
-/// files of it are to be reviewed, as only its entry offers all of them.
-bool offersDismissRun(UploadRunSummary run) =>
-    _endedOverLimit(run) && !run.zipMayAwaitReview;
+extension UploadRunDismissal on UploadRunSummary {
+  /// The upload can be dismissed as a whole: it ended with files over the
+  /// storage limit, which its entry and its notice say until then. Not while
+  /// files of it are to be reviewed, as only its entry offers all of them.
+  bool get offersDismiss => endedOverLimit && !zipMayAwaitReview;
 
-/// [offersDismissRun] by this device's rows alone, without the server's tally.
-bool _endedOverLimit(UploadRunSummary run) =>
-    run.nothingLeftToDo &&
-    !run.hasFilesToReview &&
-    notUploadedText(run) != null;
+  /// [offersDismiss] by this device's rows alone, without the server's tally.
+  bool get endedOverLimit =>
+      nothingLeftToDo && !hasFilesToReview && notUploadedText(this) != null;
+}
 
 /// The ids of the upload runs the person dismissed, kept on this device.
 class DismissedUploads extends AsyncNotifier<Set<String>> {
@@ -54,7 +53,7 @@ List<UploadRun> watchNotDismissed(
 ) {
   // Without the server's tally: a run dismissed before stays away.
   bool canBeDismissed(UploadRun run) =>
-      _endedOverLimit(UploadRunSummary(run, counts?[run.runId] ?? const {}));
+      UploadRunSummary(run, counts?[run.runId] ?? const {}).endedOverLimit;
   if (!runs.any(canBeDismissed)) return runs;
   final dismissed = ref.watch(dismissedUploadsProvider).value;
   return [

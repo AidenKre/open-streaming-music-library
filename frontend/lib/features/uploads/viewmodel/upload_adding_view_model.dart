@@ -197,7 +197,12 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
               onProgress: onProgress,
             );
         if (walk == null) return false;
-        ignored.remember(runId, walk.otherFiles);
+        if (walk.audioFiles.isEmpty) {
+          sayNotice(noReadableAudioNotice(p.basename(path), walk));
+        } else {
+          ignored.remember(runId, walk.otherFiles);
+          sayNotice(unreadableNotice(walk));
+        }
         return true;
       });
 
@@ -218,11 +223,7 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
       ),
     );
     if (walk == null || add.isStopped || !ref.mounted) return null;
-    if (walk.audioFiles.isEmpty) {
-      return UploadsNotice(
-        noAudioFilesText(name, archives: walk.archivesSkipped),
-      );
-    }
+    if (walk.audioFiles.isEmpty) return noReadableAudioNotice(name, walk);
     add.question = FolderQuestion(
       foundText: folderFoundText(name, walk),
       leftOutLines: [
