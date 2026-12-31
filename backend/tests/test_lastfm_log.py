@@ -298,6 +298,18 @@ def test_r1_control_characters_in_a_reply_are_escaped_not_logged(
     assert "ERROR fake line" in message and "end</lfm>" in message
 
 
+def test_a_direction_mark_in_a_reply_is_written_escaped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+
+    log_request_failure(
+        "track.scrobble", status=500, error_code=None, reply="a\u202eb\nc", secrets=[]
+    )
+
+    assert caplog.records[0].getMessage().endswith("reply: a\\u202eb\\nc")
+
+
 def test_r1_an_escaped_excerpt_still_respects_the_4_kib_limit(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

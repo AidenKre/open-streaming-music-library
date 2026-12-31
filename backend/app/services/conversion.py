@@ -28,9 +28,9 @@ from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
     ENTER_FOLDER,
     OPEN_FOR_READING,
-    OPEN_FOR_WRITING,
     PERMISSION_REFUSED_MESSAGE,
     READ_DETAILS,
+    WRITE_HERE,
     read_refusal,
     report_permission_refusal,
 )
@@ -1304,7 +1304,7 @@ class ConversionOrchestrator:
                 user_id=library.owner_id,
                 root=root,
                 path=source,
-                attempt=OPEN_FOR_WRITING,
+                attempt=WRITE_HERE,
                 exc=error,
             )
         else:

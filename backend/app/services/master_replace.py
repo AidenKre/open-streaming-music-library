@@ -46,7 +46,7 @@ from typing import TypeVar
 
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
-from app.core.permission_refusal import OPEN_FOR_WRITING, report_permission_refusal
+from app.core.permission_refusal import WRITE_HERE, report_permission_refusal
 from app.database import DatabaseError
 from app.database.core import TrackPathTaken, _fold_path
 from app.database.database import Database
@@ -137,7 +137,7 @@ def report_move_refusal(library: Library, root: Path, dest: Path, refusal: Permi
         user_id=library.owner_id,
         root=root,
         path=_refused_path(refusal, root, dest),
-        attempt=OPEN_FOR_WRITING,
+        attempt=WRITE_HERE,
         exc=refusal,
     )
 
@@ -340,7 +340,7 @@ def settle_old_masters(
                     user_id=library.owner_id,
                     root=root,
                     path=move.source,
-                    attempt=OPEN_FOR_WRITING,
+                    attempt=WRITE_HERE,
                     exc=e,
                 )
                 refused[move] = entry_id

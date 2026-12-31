@@ -15,7 +15,7 @@ from app.core.durable_fs import fsync_dir
 from app.core.invariant import not_none
 from app.core.journaled_file import JournaledFile
 from app.core.owner import ANY_OWNER
-from app.core.permission_refusal import OPEN_FOR_WRITING, report_permission_refusal
+from app.core.permission_refusal import WRITE_HERE, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database.database import Database
 from app.database.deletion import DeletionRecheckFailed
@@ -492,7 +492,7 @@ class DeletionExecutor:
             user_id=owner,
             root=root,
             path=path,
-            attempt=OPEN_FOR_WRITING,
+            attempt=WRITE_HERE,
             exc=refusal,
         )
 

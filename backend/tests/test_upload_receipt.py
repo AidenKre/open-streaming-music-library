@@ -9,6 +9,7 @@ from typing import NoReturn
 import pytest
 
 from tests.conftest import AppClient
+from tests.refusal_words import CHANGE_PHRASE
 from tests.sqlite_helpers import sqlite_error
 from tests.test_upload_receipt_api import (
     DATA,
@@ -74,6 +75,21 @@ def test_another_step_or_error_logs_its_own_line_and_no_line_has_a_path(
     assert all("/" not in line and ".uploads" not in line for line in lines)
 
 
+def test_a_failed_write_with_an_unknown_error_number_names_the_errors_type(
+    client: AppClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    _batch, [it] = allocate(client, DATA)
+    runtime(client).files = FaultyFiles("open_part", OSError(99999, "x"))
+
+    with caplog.at_level(logging.WARNING, logger=OPERATOR):
+        put(client, it, [DATA])
+
+    assert _lines(caplog) == [
+        "An upload could not be written to the uploads folder (open the file: OSError); "
+        "the app will send it again."
+    ]
+
+
 def test_a_permission_error_logs_no_line(
     client: AppClient, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -108,7 +124,7 @@ def test_a_permission_error_is_a_final_refusal_with_one_operator_line_naming_it(
         if r.name == OPERATOR and r.getMessage().startswith("Permission refused")
     ]
     assert len(lines) == 1
-    assert "open the file for writing" in lines[0] and "Permission denied" in lines[0]
+    assert CHANGE_PHRASE in lines[0] and "Permission denied" in lines[0]
 
 
 def _permission_lines(caplog: pytest.LogCaptureFixture) -> list[str]:

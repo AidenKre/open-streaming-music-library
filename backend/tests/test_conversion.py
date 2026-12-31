@@ -2845,7 +2845,7 @@ class TestSameFileSwapRefused:
             if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
         ]
         assert len(lines) == 1, lines
-        assert "the server tried to open the file for writing" in lines[0]
+        assert "the server tried to change a file here" in lines[0]
         assert source.read_bytes() == original
         assert db.list_journal_entries() == []
         assert _catalog_row(db, track.uuid_id) == before

@@ -17,8 +17,8 @@ from app.core import permission_refusal
 from app.core.permission_refusal import (
     ENTER_FOLDER,
     OPEN_FOR_READING,
-    OPEN_FOR_WRITING,
     READ_DETAILS,
+    WRITE_HERE,
     NamedPaths,
     permission_refused_error,
     report_permission_refusal,
@@ -29,6 +29,7 @@ from app.services.encoder_coordinator import EncoderCoordinator, EncodeResult
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.track_locks import TrackLocks
 from tests.chmod_denial import without_access
+from tests.refusal_words import CHANGE_PHRASE
 from tests.rows import must
 
 DENIED = PermissionError(errno.EACCES, "Permission denied")
@@ -48,7 +49,7 @@ def _lines(caplog: pytest.LogCaptureFixture) -> list[str]:
         (ENTER_FOLDER, "enter the folder"),
         (READ_DETAILS, "read the file's details"),
         (OPEN_FOR_READING, "open the file for reading"),
-        (OPEN_FOR_WRITING, "open the file for writing"),
+        (WRITE_HERE, CHANGE_PHRASE),
     ],
 )
 def test_the_line_names_the_user_the_path_inside_the_music_folder_what_was_tried_and_the_error(
@@ -153,6 +154,22 @@ def test_a_control_character_in_a_name_cannot_break_the_line(
     [line] = _lines(caplog)
     assert 'on "u7/a?b?.flac" in the music folder' in line
     assert "\n" not in line
+
+
+def test_a_line_separator_or_a_direction_mark_in_a_name_is_written_escaped(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    _fresh(monkeypatch)
+    root = tmp_path / "music" / "u7"
+    name = "a\u2028b\u202ec\nd.flac"
+
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        report_permission_refusal(
+            user_id=7, root=root, path=root / name, attempt=READ_DETAILS, exc=DENIED
+        )
+
+    [line] = _lines(caplog)
+    assert 'on "u7/a\\u2028b\\u202ec\\nd.flac" in the music folder' in line
 
 
 def test_a_path_outside_the_music_folder_is_never_shown(

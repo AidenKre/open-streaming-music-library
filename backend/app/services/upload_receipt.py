@@ -28,8 +28,8 @@ from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
     MAKE_FOLDER_IN_IT,
-    OPEN_FOR_WRITING,
     RENAME_FILE_IN_IT,
+    WRITE_HERE,
     permission_refusal,
     report_permission_refusal,
 )
@@ -524,7 +524,7 @@ class _Receipt:
         elif self.current_step == "rename":
             path, attempt = item_dir, RENAME_FILE_IN_IT
         else:
-            path, attempt = item_dir, OPEN_FOR_WRITING
+            path, attempt = item_dir, WRITE_HERE
         report_permission_refusal(
             user_id=self.library.owner_id,
             root=self.runtime.uploads_root,

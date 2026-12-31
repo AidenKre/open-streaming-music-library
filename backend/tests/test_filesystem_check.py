@@ -268,3 +268,20 @@ def test_the_server_starts_and_warns_when_a_folder_is_on_another_filesystem(
         if r.name == OPERATOR and "not supported" in r.getMessage()
     ]
     assert lines and all("/" not in line for line in lines)
+
+
+def test_an_unknown_error_number_is_told_by_the_errors_type(
+    db: OwnedTestDatabase,
+    dirs: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sam = add_test_user(db, "sam")
+    root = _root(db, dirs, sam)
+    _devices(monkeypatch, unreadable={root: 99999})
+
+    lines = _check(db, dirs, caplog)
+
+    assert lines == [
+        f"The music library of user {sam} could not be checked for its filesystem (OSError)."
+    ]

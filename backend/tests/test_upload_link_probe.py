@@ -308,3 +308,26 @@ def test_one_users_unusable_root_does_not_stop_the_sweep_for_the_others(
     assert not twin.exists()
     assert scratch.exists()  # its twin could still be in the root that was skipped
     assert not list(outside.iterdir())
+
+
+def test_a_probe_that_meets_an_unknown_error_number_tells_the_errors_type(
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sam = add_test_user(db, "sam")
+    for root in _roots(db, music).values():
+        root.mkdir(parents=True, exist_ok=True)
+
+    def link(*args: object, **kwargs: object) -> NoReturn:
+        raise OSError(99999, "x")
+
+    monkeypatch.setattr(organizer.os, "link", link)
+
+    with caplog.at_level("WARNING", logger="uvicorn.error"):
+        assert _probe(db, music) == []
+
+    assert f"The music library of user {sam} could not be checked for hard links (OSError)." in [
+        r.getMessage() for r in caplog.records
+    ]

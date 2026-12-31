@@ -3,12 +3,12 @@ that read it: the staging error of a ZIP upload."""
 
 import errno
 import sqlite3
+import sys
 from pathlib import Path
 
 from app.core import disk_full
 from app.core.disk_full import (
     DISK_FULL_CATEGORY,
-    NO_SPACE_TEXT,
     is_disk_full,
     output_says_disk_full,
 )
@@ -21,7 +21,6 @@ from tests.sqlite_helpers import sqlite_error
 
 def test_constants_have_the_agreed_text() -> None:
     assert DISK_FULL_CATEGORY == "disk full"
-    assert NO_SPACE_TEXT == "No space left on device"
 
 
 def test_oserror_with_enospc_or_edquot_is_full() -> None:
@@ -66,6 +65,13 @@ def test_output_says_disk_full_on_text_and_bytes() -> None:
     assert not output_says_disk_full("Invalid data found")
     assert not output_says_disk_full(b"")
     assert not output_says_disk_full("")
+
+
+def test_the_tools_sentence_for_a_used_up_quota_says_a_full_disk() -> None:
+    sentence = "Disc quota exceeded" if sys.platform == "darwin" else "Disk quota exceeded"
+
+    assert output_says_disk_full(f"av_interleaved_write_frame(): {sentence}")
+    assert output_says_disk_full(f"Error writing: {sentence}\n".encode())
 
 
 def test_module_imports_nothing_from_the_app() -> None:

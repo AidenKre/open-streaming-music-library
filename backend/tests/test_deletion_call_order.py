@@ -433,8 +433,8 @@ def test_a_refused_move_clears_the_journal_and_fails_the_target(rig: DeletionRig
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises \
 PermissionError(EACCES)
         log WARNING uvicorn.error: Permission refused for user 1 on "owner/A/Album/a.flac" in the \
-music folder: the server tried to open the file for writing, and the system answered "Permission \
-denied".
+music folder: the server tried to change a file here, which needs the right to write in the \
+folder, and the system answered "Permission denied".
         worker.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> free
         worker.is_journaled_file(owner/A/Album/a.flac, <identity>) -> True
         db.clear_deletion_journal(<key>) -> True
@@ -494,8 +494,8 @@ def test_a_refused_move_with_an_unreadable_quarantine_keeps_the_journal(rig: Del
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises \
 PermissionError(EACCES)
         log WARNING uvicorn.error: Permission refused for user 1 on "owner/A/Album/a.flac" in the \
-music folder: the server tried to open the file for writing, and the system answered "Permission \
-denied".
+music folder: the server tried to change a file here, which needs the right to write in the \
+folder, and the system answered "Permission denied".
         worker.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> unknown
         db.get_deletion_journal(<key>) -> <journal intent>
         db.get_user(1) -> <user owner>
@@ -527,8 +527,8 @@ def test_a_refused_move_whose_journal_clear_fails_is_released(rig: DeletionRig) 
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises \
 PermissionError(EACCES)
         log WARNING uvicorn.error: Permission refused for user 1 on "owner/A/Album/a.flac" in the \
-music folder: the server tried to open the file for writing, and the system answered "Permission \
-denied".
+music folder: the server tried to change a file here, which needs the right to write in the \
+folder, and the system answered "Permission denied".
         worker.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> free
         worker.is_journaled_file(owner/A/Album/a.flac, <identity>) -> True
         db.clear_deletion_journal(<key>) raises OperationalError
@@ -567,8 +567,8 @@ def test_an_error_while_judging_a_refused_move_is_released(rig: DeletionRig) -> 
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises \
 PermissionError(EACCES)
         log WARNING uvicorn.error: Permission refused for user 1 on "owner/A/Album/a.flac" in the \
-music folder: the server tried to open the file for writing, and the system answered "Permission \
-denied".
+music folder: the server tried to change a file here, which needs the right to write in the \
+folder, and the system answered "Permission denied".
         worker.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) raises RuntimeError
         log WARNING deletion_worker: deletion rename recovery failed: RuntimeError
         db.get_deletion_journal(<key>) -> <journal intent>

@@ -1605,7 +1605,7 @@ def test_a_converted_file_whose_move_the_system_refuses_fails_with_the_permissio
     lines = [r.getMessage() for r in warnings]
     assert len(lines) == 1, lines
     assert warnings[0].name == "uvicorn.error"
-    assert "the server tried to open the file for writing" in lines[0]
+    assert "the server tried to change a file here" in lines[0]
     assert f'on "{shown}" in the music folder' in lines[0]
     assert ".staging" not in lines[0]
     assert str(tmp_path) not in lines[0]

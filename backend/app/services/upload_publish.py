@@ -19,7 +19,7 @@ from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
 from app.core.permission_refusal import (
     MAKE_FOLDER_IN_IT,
-    OPEN_FOR_WRITING,
+    WRITE_HERE,
     permission_refusal,
     report_permission_refusal,
 )
@@ -91,7 +91,7 @@ class SimulatedCrash(BaseException):
 class _Refusal(NamedTuple):
     error: PermissionError
     path: str | PurePath  # the first name it gives inside the library folder
-    attempt: str = OPEN_FOR_WRITING
+    attempt: str = WRITE_HERE
 
 
 def _library_refusal(exc: BaseException, root: Path) -> _Refusal | None:
