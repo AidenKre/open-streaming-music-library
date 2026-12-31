@@ -330,7 +330,7 @@ void _totalsTests() {
         }
       }
       expect({for (final label in labels) label.top}, hasLength(4 ~/ perLine));
-      expect(_spokenValue(tester, 'Qualified plays'), '150');
+      expect(_spokenValue(tester, 'Plays'), '150');
     });
   }
 }

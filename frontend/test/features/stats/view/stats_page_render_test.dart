@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/features/stats/view/stats_period_buttons.dart';
+import 'package:frontend/features/stats/view/stats_picker.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -11,7 +12,9 @@ import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/ui/design/box.dart';
 
 import '../../../helpers/app_fonts.dart';
+import '../../../ui/design/print_piece.dart' show linesOf, targetsOf;
 import '../../../ui/shell/sample_app_frame.dart' hide linesReading;
+import 'picker_samples.dart';
 import 'stats_page_stage.dart';
 import 'stats_samples.dart';
 
@@ -26,6 +29,8 @@ void main() {
   _heavyTests();
   _statusTests();
   _noteTests();
+  _calendarTests();
+  _pickerTests();
 }
 
 Future<void> _draw(
@@ -51,6 +56,9 @@ Future<void> _draw(
       tester.element(find.byType(StatsPage)),
     ).read(navigationCommandsProvider).open(const OpenStats(), tab: .home);
     await tester.pump();
+    // A picker opens in the frame after the page, and fades in.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
   },
   expectDrawn: expectDrawn,
 );
@@ -61,7 +69,7 @@ void _expectHead(WidgetTester tester, Size window, {bool isAllTime = false}) {
   final isWide = window == wideWindow;
   expectTextsAt(tester, {
     'LISTENING TIME': isWide ? const Offset(50, 256) : const Offset(20, 264),
-    'QUALIFIED PLAYS': isWide ? const Offset(342, 256) : const Offset(210, 264),
+    'PLAYS': isWide ? const Offset(342, 256) : const Offset(210, 264),
     'UNIQUE TRACKS': isWide ? const Offset(634, 256) : const Offset(20, 336),
   });
   expectTextsAt(tester, {
@@ -158,7 +166,7 @@ void _dockedTests() {
           'DAY': Offset(65, 203),
           'THIS MONTH': Offset(705, 143),
           'November 2026': Offset(410, 136),
-          'QUALIFIED PLAYS': Offset(242, 256),
+          'PLAYS': Offset(242, 256),
           'UNIQUE TRACKS': Offset(434, 256),
           'ACTIVE DAYS': Offset(626, 256),
         });
@@ -284,6 +292,114 @@ void _noteTests() {
           final words = wordsOnPage(tester).join(' ');
           expect(words, contains(note));
           expect(words, contains('UNIQUE TRACKS'));
+        },
+      );
+    });
+  }
+}
+
+void _calendarTests() {
+  testWidgets(
+    'a past month stands as a calendar beside or above its top lists',
+    (tester) async {
+      await _draw(
+        tester,
+        approvedStats['month']!,
+        name: 'calendar_past_month',
+        expectDrawn: (window) {
+          final isWide = window == wideWindow;
+          expectTextsAt(tester, {
+            'Mon': isWide ? const Offset(85, 366) : const Offset(29.5, 448),
+            '30': isWide ? const Offset(55, 653) : const Offset(23, 705),
+            // On a narrow page the lists are below the player.
+            if (isWide) ...{
+              'TOP ARTISTS': const Offset(782, 332),
+              '1  Mira Velde': const Offset(782, 366),
+              '1  Salt and Signal': const Offset(782, 494),
+              '3  Velvet Notes': const Offset(782, 682),
+            },
+          });
+        },
+      );
+    },
+  );
+
+  testWidgets('this month has numbers up to today', (tester) async {
+    await _draw(
+      tester,
+      thisMonth,
+      name: 'calendar_this_month',
+      expectDrawn: (_) {
+        expect(linesReading(tester, '22'), hasLength(2));
+        expect(linesReading(tester, '31'), hasLength(1));
+        expect(linesReading(tester, 'TOP ARTISTS'), hasLength(1));
+      },
+    );
+  });
+
+  testWidgets('beside bars the top lists stand in three columns', (
+    tester,
+  ) async {
+    await _draw(
+      tester,
+      approvedStats['week']!,
+      name: 'top_lists_week',
+      expectDrawn: (window) {
+        final isWide = window == wideWindow;
+        expectTextsAt(tester, {
+          'TOP ARTISTS': isWide ? const Offset(50, 526) : const Offset(18, 578),
+          '1  Mira Velde': isWide
+              ? const Offset(50, 562)
+              : const Offset(18, 614),
+          if (isWide) 'TOP ALBUMS': const Offset(448, 526),
+        });
+      },
+    );
+  });
+}
+
+void _pickerTests() {
+  for (final (name, frame, picker, first) in [
+    ('day', 'day', dayPicker, '30'),
+    ('week', 'week', weekPicker, '26'),
+    ('month', 'month', monthPicker, 'Jan'),
+    ('year', 'year', yearPicker, '2021'),
+  ]) {
+    testWidgets('the picker of a $name stands below the buttons', (
+      tester,
+    ) async {
+      final sample = approvedStats[frame]!;
+      await _draw(
+        tester,
+        statsState(
+          frame: sample.frame,
+          period: sample.period,
+          numbers: sample.numbers,
+          picker: picker,
+        ),
+        name: 'picker_$name',
+        expectDrawn: (window) {
+          final sheet = find.byType(StatsPickerSheet);
+          expect(sheet, findsOne);
+          final paper = tester.getRect(sheet);
+          final isWide = window == wideWindow;
+          expect(paper.left, closeTo(isWide ? 816 : 10, 0.1));
+          expect(paper.top, closeTo(246, 0.1));
+          expect(paper.width, closeTo(isWide ? 400 : 370, 0.1));
+          final close = targetsOf(
+            tester,
+            sheet,
+          ).singleWhere((target) => target.name == 'button Close').rect;
+          final approvedTop = switch (name) {
+            'day' || 'week' => 630.0,
+            'month' => 518.0,
+            _ => 462.0,
+          };
+          expect(paper.top + close.top, closeTo(approvedTop, 0.1));
+          expect(close.width, closeTo(110, 0.1));
+          expect([
+            for (final line in linesOf(tester, sheet)) line.text,
+          ], contains(first));
         },
       );
     });

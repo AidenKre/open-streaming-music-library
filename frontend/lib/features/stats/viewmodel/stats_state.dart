@@ -229,6 +229,7 @@ final class StatsRow extends ValueEqual {
     required this.id,
     required this.rank,
     required this.name,
+    required this.time,
     required this.plays,
     required this.isGone,
     required this.canTap,
@@ -242,8 +243,14 @@ final class StatsRow extends ValueEqual {
   final int rank;
   final String name;
 
-  /// '41 plays'.
-  final String plays;
+  /// The listening time: '3 h 2 min'.
+  final String time;
+
+  /// '41 plays'; null without a full play.
+  final String? plays;
+
+  /// What the row says of the listening: the time, then the plays.
+  String get detail => [time, ?plays].join(' · ');
 
   /// Whether the item has left the library. The row then says
   /// [rowGoneMessage] and has no item menu.
@@ -253,7 +260,7 @@ final class StatsRow extends ValueEqual {
   final bool canTap;
 
   @override
-  List<Object?> get fields => [id, rank, name, plays, isGone, canTap];
+  List<Object?> get fields => [id, rank, name, time, plays, isGone, canTap];
 }
 
 /// One page of the picker: the days of a month, the months of a year, or some

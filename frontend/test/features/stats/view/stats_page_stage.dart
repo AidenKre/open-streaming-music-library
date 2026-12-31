@@ -28,7 +28,7 @@ const novemberPeriod = StatsPeriod(
 
 const sampleTotals = [
   StatsTotal('Listening time', '8 h 49 m'),
-  StatsTotal('Qualified plays', '150'),
+  StatsTotal('Plays', '150'),
   StatsTotal('Unique tracks', '84'),
   StatsTotal('Active days', '30'),
 ];
@@ -54,12 +54,43 @@ StatsNumbers numbersOf(
   StatsChart chart, {
   String? since,
   List<StatsTotal> totals = sampleTotals,
+  List<StatsTopList> topLists = const [],
 }) => StatsNumbers(
   since: since,
   totals: totals,
   chart: chart,
-  topLists: const [],
+  topLists: topLists,
 );
+
+/// A row of a top list, which can be tapped unless told otherwise. Its id is
+/// its name.
+StatsRow statsRow(
+  int rank,
+  String name, {
+  String time = '1 h',
+  String? plays = '3 plays',
+  bool isGone = false,
+  bool canTap = true,
+}) => StatsRow(
+  id: name,
+  rank: rank,
+  name: name,
+  time: time,
+  plays: plays,
+  isGone: isGone,
+  canTap: canTap,
+);
+
+/// The three top lists, each with the rows of its names.
+List<StatsTopList> topListsOf({
+  required List<StatsRow> artists,
+  required List<StatsRow> albums,
+  required List<StatsRow> tracks,
+}) => [
+  StatsTopList(kind: .artist, title: 'Top artists', rows: artists),
+  StatsTopList(kind: .album, title: 'Top albums', rows: albums),
+  StatsTopList(kind: .track, title: 'Top tracks', rows: tracks),
+];
 
 /// Shows November 2026 unless told otherwise.
 StatsState statsState({
@@ -69,6 +100,7 @@ StatsState statsState({
   StatsFrame frame = StatsFrame.week,
   StatsPeriod? period = novemberPeriod,
   StatsNumbers? numbers,
+  StatsPicker? picker,
   bool isOffline = false,
 }) => StatsState(
   status: status,
@@ -79,7 +111,7 @@ StatsState statsState({
   numbers: status is LoadingStatus || status is ErrorStatus
       ? null
       : numbers ?? numbersOf(threeDays),
-  picker: null,
+  picker: picker,
   isOffline: isOffline,
   isBusy: false,
 );
