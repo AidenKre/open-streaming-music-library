@@ -536,6 +536,7 @@ void _startAfterTheCheckTests() {
       final again = await _refusedSong();
       await again.engine.pause();
       await again.engine.play();
+      await pumpEventQueue();
       await again.verified();
       expect(again.plugin.sounding, '/tracks/u2/stream');
     });
