@@ -218,7 +218,19 @@ def accept_job(
     now: int = NOW,
 ) -> str:
     """Accept a job of (uuid, base_revision) targets, in this order."""
-    owner = world.owner if owner is None else owner
+    return accept_deletion(
+        world.db, world.owner if owner is None else owner, *targets, op=op, now=now
+    )
+
+
+def accept_deletion(
+    db: OwnedTestDatabase,
+    owner: int,
+    *targets: tuple[str, int | None],
+    op: str | None = None,
+    now: int = NOW,
+) -> str:
+    """``accept_job`` in a library with no ``World`` around it."""
     op = op or str(uuidlib.uuid4())
     request = DeletionJobRequest.model_validate(
         {
@@ -227,7 +239,7 @@ def accept_job(
             "confirmed_count": len(targets),
         }
     )
-    assert Library(world.db, owner).create_deletion_job(request, now=now)
+    assert Library(db, owner).create_deletion_job(request, now=now)
     return op
 
 
