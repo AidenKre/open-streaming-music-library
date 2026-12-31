@@ -88,7 +88,7 @@ class _Server extends StatelessWidget {
                 .type(.detail)
                 .copyWith(color: context.osml.color(.textMuted)),
           ),
-        ConnectionWord(isOnline: server.isOnline),
+        ConnectionWord(isOnline: server.isOnline, step: .detail),
       ],
     ),
   );
