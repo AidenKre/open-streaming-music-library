@@ -1,7 +1,6 @@
 import 'package:frontend/features/suggestions/viewmodel/suggestion_picks.dart';
 import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/capabilities.dart';
@@ -10,13 +9,7 @@ import 'package:frontend/services/track_marks.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// A pick with what the app knows of it now.
-typedef SuggestedTrack = ({
-  TrackUI track,
-  TrackMarks marks,
-
-  /// Why it does not play now; null when it does.
-  String? playOffReason,
-});
+typedef SuggestedTrack = ({TrackUI track, TrackMarks marks});
 
 /// What has been read of one rail; see `RailRows`.
 typedef SuggestionRailReading = ({
@@ -32,6 +25,9 @@ typedef SuggestionsReading = ({
   /// What the commands act on. It can be ahead of the rest.
   SuggestionPicks picks,
   bool alwaysShowsRowMenu,
+
+  /// Why nothing but a download plays now; null while streams do.
+  String? playOffReason,
   List<SuggestionRailReading> rails,
 });
 
@@ -44,22 +40,14 @@ final suggestionsReadingProvider = Provider.autoDispose<SuggestionsReading>((
   final marks = watchTrackMarks(ref, [
     for (final rail in SuggestionRail.values) ...?picks[rail]?.tracks,
   ]);
-  final codecs = ref.watch(codecSupportProvider);
-  final onlyDownloadsPlay = ref.watch(streamsUnavailableNowProvider);
-  final isOffline = ref.watch(offlineModeProvider);
-  SuggestedTrack read(TrackUI track) => (
-    track: track,
-    marks: marks[track.uuidId]!,
-    playOffReason: playOffReasonOf(
-      codecs.availabilityOf([track], offline: onlyDownloadsPlay),
-      isOffline: isOffline,
-    ),
-  );
+  SuggestedTrack read(TrackUI track) =>
+      (track: track, marks: marks[track.uuidId]!);
   return (
     picks: picks,
     alwaysShowsRowMenu: ref
         .watch(capabilitiesProvider)
         .showsRowMenuButtonAlways,
+    playOffReason: _playOffReason(ref),
     rails: [
       for (final rail in SuggestionRail.values)
         if (picks[rail] case final shown?)
@@ -73,3 +61,5 @@ final suggestionsReadingProvider = Provider.autoDispose<SuggestionsReading>((
     ],
   );
 });
+
+String? _playOffReason(Ref ref) => throw UnimplementedError();

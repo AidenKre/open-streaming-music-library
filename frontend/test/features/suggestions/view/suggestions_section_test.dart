@@ -32,7 +32,7 @@ const _moreFromArtists = SuggestionRail.moreFromArtists;
 
 const _aboutRediscover = [
   'Rediscover',
-  'Tracks you enjoyed, but haven’t played in two weeks',
+  'Tracks you enjoyed, but haven’t played in 14 days',
 ];
 const _aboutMoreFromArtists = [
   'More from your artists',
@@ -326,10 +326,10 @@ void _cardTests() {
       tester,
       suggestionsState([
         readyRail(_rediscover, [
-          suggestion('b', 'Night Drive', playOffReason: reason),
+          suggestion('b', 'Night Drive', canPlay: false),
           suggestion('a', 'Amber Lines'),
         ]),
-      ]),
+      ], playOffReason: reason),
       window: wideWindow,
     );
     Iterable<String> typed() =>
@@ -374,7 +374,6 @@ void _placeTests() {
     await changeSuggestions(
       tester,
       suggestionsState([
-        // The same tracks can be picked again.
         readyRail(_rediscover, rows, pickRound: 2),
         readyRail(_moreFromArtists, rows),
       ]),

@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/suggestions/suggestions_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/ui/library_row.dart';
 
 import '../../helpers/run_async_until.dart';
 import 'suggestions_harness.dart';
@@ -150,7 +151,7 @@ void _duringReplaceTests() {
       reason: 'the read of the next pick',
     );
     await h.startElsewhere(oldId(7));
-    await h.shows((state) => state.rails.first.rows[6].track.isPlaying);
+    await h.shows((state) => state.rails.first.rows[6].isPlaying);
     gate.complete();
     await h.shows(
       (state) => !state.names[rediscover]!.any(
@@ -274,10 +275,8 @@ void _lastRowTests() {
     for (final uuid in ['m9', 'm8', 'm6']) {
       await h.startElsewhere(uuid);
       await h.shows(
-        (state) => !(state
-            .of(moreFromArtists)!
-            .rows
-            .any((row) => row.track.id == uuid)),
+        (state) =>
+            !(state.of(moreFromArtists)!.rows.any((row) => row.id == uuid)),
       );
     }
     expect(
@@ -295,12 +294,12 @@ void _tapTests() {
     h.commands.tapRow(rediscover, oldId(5));
     await h.startElsewhere(oldId(5));
     final playing = await h.shows(
-      (state) => state.of(rediscover)!.rows[4].track.isPlaying,
+      (state) => state.of(rediscover)!.rows[4].isPlaying,
     );
     expect(playing.names, names);
 
     await h.startElsewhere('p2');
-    await h.shows((state) => !state.of(rediscover)!.rows[4].track.isPlaying);
+    await h.shows((state) => !state.of(rediscover)!.rows[4].isPlaying);
     expect(h.state.names, names);
     await h.startElsewhere(oldId(5));
     await h.showsNames({
@@ -321,7 +320,7 @@ void _tapTests() {
       moreFromArtists: ['Cedar', 'Dune', 'Birch'],
     });
     await h.startElsewhere(oldId(5));
-    await h.shows((state) => state.of(rediscover)!.rows[4].track.isPlaying);
+    await h.shows((state) => state.of(rediscover)!.rows[4].isPlaying);
     gate.complete();
     await h.shows((state) => !state.isBusy);
     expect(h.state.names[rediscover], old(1, 20));
@@ -380,8 +379,8 @@ void _manyStepsTest() {
     for (var step = 0; step < 60; step++) {
       final rails = h.state.rails;
       final shown = rails[random.nextInt(rails.length)];
-      final id = shown.rows[random.nextInt(shown.rows.length)].track.id;
-      bool isPlaying(SuggestedTrackRow row) => row.track.isPlaying;
+      final id = shown.rows[random.nextInt(shown.rows.length)].id;
+      bool isPlaying(LibraryTrackRow row) => row.isPlaying;
       switch (random.nextInt(4)) {
         case 0:
           h.commands.tapRow(shown.rail, id);
@@ -390,7 +389,7 @@ void _manyStepsTest() {
             (state) => state
                 .of(shown.rail)!
                 .rows
-                .any((row) => row.track.id == id && row.track.isPlaying),
+                .any((row) => row.id == id && row.isPlaying),
           );
           await h.shows((state) => !state.isBusy);
         case 1:
@@ -408,7 +407,7 @@ void _manyStepsTest() {
           await h.startElsewhere(id);
           await h.shows(
             (state) => state.rails.every(
-              (rail) => rail.rows.every((row) => row.track.id != id),
+              (rail) => rail.rows.every((row) => row.id != id),
             ),
           );
       }

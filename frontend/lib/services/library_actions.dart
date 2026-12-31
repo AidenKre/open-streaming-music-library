@@ -454,7 +454,7 @@ String? playOffReasonOf(
   required bool isOffline,
 }) => availability.canPlay || availability.isUnknown
     ? null
-    : _onlyDownloadsPlayMessage(isOffline: isOffline);
+    : onlyDownloadsPlayMessage(isOffline: isOffline);
 
 /// Why playing a whole list is off, where [canPlay] is that of
 /// `canPlayListProvider`; null when it is on, when the list has no tracks, or
@@ -465,7 +465,7 @@ String? playOffReasonOfList({
   required bool onlyDownloadsPlay,
   required bool? canPlay,
 }) => onlyDownloadsPlay && canPlay == false
-    ? _onlyDownloadsPlayMessage(isOffline: isOffline)
+    ? onlyDownloadsPlayMessage(isOffline: isOffline)
     : null;
 
 /// Whether Play is on for a whole list, and why it is off.
@@ -487,7 +487,7 @@ ListPlay watchPlayOfList(Ref ref, PlayableList list) {
 
 /// Why nothing plays while only downloads can: offline, or else because the
 /// server could not be checked.
-String _onlyDownloadsPlayMessage({required bool isOffline}) => isOffline
+String onlyDownloadsPlayMessage({required bool isOffline}) => isOffline
     ? nothingPlaysOfflineMessage
     : unavailableUntilServerAnswersMessage;
 
@@ -497,7 +497,7 @@ String _onlyDownloadsPlayMessage({required bool isOffline}) => isOffline
 String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
   Accepted() || Superseded() => null,
   RejectedEmpty() => 'Nothing to play here right now.',
-  RejectedUnplayableOffline(:final isOffline) => _onlyDownloadsPlayMessage(
+  RejectedUnplayableOffline(:final isOffline) => onlyDownloadsPlayMessage(
     isOffline: isOffline,
   ),
   RejectedExpiredSnapshot() => 'This list was out of date. Try again.',

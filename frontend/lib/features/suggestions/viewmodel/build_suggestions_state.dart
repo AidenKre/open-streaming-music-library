@@ -16,12 +16,9 @@ SuggestionsState buildSuggestionsState(
           rail: rail.rail,
           status: status,
           rows: [
-            for (final (:track, :marks, :playOffReason)
+            for (final (:track, :marks)
                 in rail.tracks ?? const <SuggestedTrack>[])
-              SuggestedTrackRow(
-                libraryTrackRowOf(track, marks),
-                playOffReason: playOffReason,
-              ),
+              libraryTrackRowOf(track, marks),
           ],
           pickRound: rail.pickRound,
           updateStatus: rail.hasFailed && status is ReadyStatus
@@ -34,6 +31,7 @@ SuggestionsState buildSuggestionsState(
   ],
   alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
   isBusy: isBusy,
+  playOffReason: reading.playOffReason,
 );
 
 /// Null for a rail with nothing to suggest.

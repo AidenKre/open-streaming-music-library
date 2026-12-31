@@ -3,6 +3,7 @@ import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/features/suggestions/suggestions_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/suggestions.dart' show SuggestionRail;
+import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/ui/common/card.dart';
 import 'package:frontend/ui/common/card_face.dart';
 import 'package:frontend/ui/common/collection_words.dart';
@@ -124,18 +125,17 @@ class SuggestionRailView extends StatelessWidget {
     child: Row(
       crossAxisAlignment: .start,
       children: [
-        for (final row in rail.rows)
+        for (final track in rail.rows)
           SizedBox(
-            key: ValueKey(row.track.id),
+            key: ValueKey(track.id),
             width: _cardWidth,
-            child: _card(row),
+            child: _card(track),
           ),
       ],
     ),
   );
 
-  Widget _card(SuggestedTrackRow row) {
-    final track = row.track;
+  Widget _card(LibraryTrackRow track) {
     final card = Card(
       id: track.id,
       kind: .track,
@@ -161,9 +161,12 @@ class SuggestionRailView extends StatelessWidget {
           ? (id, at) => commands.pressRowMore(rail.rail, id, at)
           : null,
     );
-    return switch (row.playOffReason) {
-      null => card,
-      final reason => Tooltip(message: reason, child: card),
+    return switch (state.playOffReason) {
+      final reason? when !track.canPlay => Tooltip(
+        message: reason,
+        child: card,
+      ),
+      _ => card,
     };
   }
 

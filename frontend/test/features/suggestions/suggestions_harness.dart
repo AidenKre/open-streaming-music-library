@@ -236,7 +236,7 @@ extension ShownRails on SuggestionsState {
 
   Map<SuggestionRail, List<String>> get names => {
     for (final shown in rails)
-      shown.rail: [for (final row in shown.rows) row.track.title],
+      shown.rail: [for (final row in shown.rows) row.title],
   };
 
   Map<SuggestionRail, LoadStatus> get statuses => {
@@ -250,12 +250,12 @@ String _describe(SuggestionsState? state) => state == null
 
 String _describeRail(ShownSuggestionRail shown) =>
     '${shown.rail.name} ${shown.status} then ${shown.updateStatus} '
-    '${[for (final row in shown.rows) row.track.title]}';
+    '${[for (final row in shown.rows) row.title]}';
 
 /// Fails when a rail is ready without rows, or has a track twice.
 void expectWhole(SuggestionsState state) {
   for (final shown in state.rails) {
-    final ids = [for (final row in shown.rows) row.track.id];
+    final ids = [for (final row in shown.rows) row.id];
     expect(ids.toSet(), hasLength(ids.length), reason: '$ids');
     expect(shown.status is ReadyStatus, ids.isNotEmpty, reason: '$shown');
   }

@@ -18,43 +18,40 @@ import '../fake_suggestions_commands.dart';
 
 export '../../../ui/design/page_stage.dart' show compactWindow, wideWindow;
 
-/// A track that can play, with nothing of it on this device.
-SuggestedTrackRow suggestion(
+/// A track with nothing of it on this device.
+LibraryTrackRow suggestion(
   String id,
   String title, {
   String? artist = 'Mira Velde',
   int? cover,
   bool isPlaying = false,
+  bool canPlay = true,
   RowDownload download = const NotDownloaded(),
-  String? playOffReason,
-}) => SuggestedTrackRow(
-  LibraryTrackRow(
-    id: id,
-    coverArtId: cover,
-    canPlay: playOffReason == null,
-    isPlaying: isPlaying,
-    title: title,
-    artist: artist,
-    album: 'Salt and Signal',
-    year: 2019,
-    length: const Duration(minutes: 4, seconds: 12),
-    download: download,
-    offersDownload: false,
-    unsupportedCodec: null,
-    isConverting: false,
-  ),
-  playOffReason: playOffReason,
+}) => LibraryTrackRow(
+  id: id,
+  coverArtId: cover,
+  canPlay: canPlay,
+  isPlaying: isPlaying,
+  title: title,
+  artist: artist,
+  album: 'Salt and Signal',
+  year: 2019,
+  length: const Duration(minutes: 4, seconds: 12),
+  download: download,
+  offersDownload: false,
+  unsupportedCodec: null,
+  isConverting: false,
 );
 
 /// [count] tracks 'Track 1' and so on, whose ids sort the other way round.
-List<SuggestedTrackRow> manySuggestions(int count) => [
+List<LibraryTrackRow> manySuggestions(int count) => [
   for (var number = 1; number <= count; number++)
     suggestion('id ${99 - number}', 'Track $number'),
 ];
 
 ShownSuggestionRail readyRail(
   SuggestionRail rail,
-  List<SuggestedTrackRow> rows, {
+  List<LibraryTrackRow> rows, {
   int pickRound = 1,
   LoadStatus updateStatus = const ReadyStatus(),
 }) => ShownSuggestionRail(
@@ -89,10 +86,12 @@ SuggestionsState suggestionsState(
   List<ShownSuggestionRail> rails, {
   bool alwaysShowsRowMenu = false,
   bool isBusy = false,
+  String? playOffReason,
 }) => SuggestionsState(
   rails: rails,
   alwaysShowsRowMenu: alwaysShowsRowMenu,
   isBusy: isBusy,
+  playOffReason: playOffReason,
 );
 
 /// Gives the section [state] and has its commands recorded in [commands].

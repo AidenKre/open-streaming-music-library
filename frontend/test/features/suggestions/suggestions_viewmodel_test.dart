@@ -117,7 +117,7 @@ void _awayTests() {
       ..setDownloadedOnly(true)
       ..setHomeVisible(false);
     await h.startElsewhere(oldId(4));
-    await h.shows((state) => state.rails.first.rows[3].track.isPlaying);
+    await h.shows((state) => state.rails.first.rows[3].isPlaying);
     expect(h.state.names, shown);
     expect(h.loads, 1);
 
@@ -371,7 +371,7 @@ void _filterTests() {
     final names = h.state.names;
     h.goOffline();
     final state = await h.shows(
-      (state) => !state.rails.first.rows.first.track.canPlay,
+      (state) => !state.rails.first.rows.first.canPlay,
     );
     expect(state.names, names);
     expect(h.loads, 1);

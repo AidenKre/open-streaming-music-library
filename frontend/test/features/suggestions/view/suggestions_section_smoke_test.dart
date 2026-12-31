@@ -58,15 +58,12 @@ final _states = {
           artist: longArtist,
           download: const DownloadSaved(quality: 'Original'),
         ),
-        suggestion(
-          'a',
-          'Cannot play',
-          playOffReason: 'Nothing here plays offline.',
-        ),
+        suggestion('a', 'Cannot play', canPlay: false),
       ], updateStatus: updateFailed),
       readyRail(.moreFromArtists, manySuggestions(20)),
     ],
     alwaysShowsRowMenu: true,
     isBusy: true,
+    playOffReason: 'Nothing here plays offline.',
   ),
 };

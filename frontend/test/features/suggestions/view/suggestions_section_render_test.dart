@@ -4,6 +4,7 @@ import 'package:frontend/features/suggestions/suggestions.dart';
 import 'package:frontend/features/suggestions/suggestions_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/suggestions.dart' show SuggestionRail;
+import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/page_spec.dart';
@@ -33,7 +34,7 @@ final _rows = [
 /// The first track of the albums of another artist than those.
 final _otherRows = [for (var album = 1; album < 23; album += 3) _rowOf(album)];
 
-SuggestedTrackRow _rowOf(int album) {
+LibraryTrackRow _rowOf(int album) {
   final track = sampleLibrary.tracksOf(sampleLibrary.albums[album]).first;
   return suggestion(
     track.uuidId,
@@ -82,7 +83,7 @@ Future<void> _draw(
   covers: {
     0,
     for (final rail in rails)
-      for (final row in rail.rows) ?row.track.coverArtId,
+      for (final row in rail.rows) ?row.coverArtId,
   },
   prepare: prepare,
   expectDrawn: (_) {

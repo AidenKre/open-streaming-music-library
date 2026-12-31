@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/playback/playback_requests.dart';
 
 import 'suggestions_harness.dart';
 
@@ -52,31 +53,29 @@ void _tapTests() {
 }
 
 void _offTests() {
-  test('a row that cannot play now says why and starts nothing', () async {
+  test('while only downloads play, the rails say why, a tap on a row that '
+      'cannot play is told so, and its buttons do nothing', () async {
     final h = await SuggestionsHarness.opened(onDevice: {oldId(2)});
-    Future<List<String?>> reasons() async {
-      final state = await h.shows(
-        (state) => !state.of(rediscover)!.rows.first.track.canPlay,
-      );
-      return [
-        for (final row in state.of(rediscover)!.rows.take(2)) row.playOffReason,
-      ];
-    }
+    expect(h.state.playOffReason, isNull);
+    // What playing answers for a track that is not on this device.
+    h.actions.playOutcome = const RejectedUnplayableOffline(isOffline: false);
 
     h.isServerBlocked = true;
-    expect(await reasons(), ['Unavailable until the server answers', null]);
+    final state = await h.shows(
+      (state) => !state.of(rediscover)!.rows.first.canPlay,
+    );
+    expect(state.playOffReason, 'Unavailable until the server answers');
+    h.commands.pressRowAction(rediscover, oldId(1), .playNext);
+    expect(h.actions.calls, isEmpty);
+    h.commands.tapRow(rediscover, oldId(1));
+    await h.shows((state) => !state.isBusy);
+    expect(h.actions.calls, ['playFromList ${oldId(1)} @0 suggestions']);
+    expect(h.toasts, ['Unavailable until the server answers']);
+
     h.goOffline();
     await h.shows(
-      (state) =>
-          state.of(rediscover)!.rows.first.playOffReason ==
-          'Nothing here plays offline.',
+      (state) => state.playOffReason == 'Nothing here plays offline.',
     );
-    h.commands
-      ..tapRow(rediscover, oldId(1))
-      ..pressRowAction(rediscover, oldId(1), .playNext);
-    expect(h.actions.calls, isEmpty);
-    h.commands.tapRow(rediscover, oldId(2));
-    expect(h.actions.calls, ['playFromList ${oldId(2)} @0 suggestions']);
   });
 }
 

@@ -17,6 +17,7 @@ final class SuggestionsState extends ValueEqual {
     required List<ShownSuggestionRail> rails,
     required this.alwaysShowsRowMenu,
     required this.isBusy,
+    required this.playOffReason,
   }) : rails = List.unmodifiable(rails);
 
   /// The rails to show, from the top. A rail is left out while its setting is
@@ -29,15 +30,23 @@ final class SuggestionsState extends ValueEqual {
   /// Whether a command that plays or queues is under way.
   final bool isBusy;
 
+  /// Why the rows that cannot play now do not; null while every one can.
+  final String? playOffReason;
+
   @override
-  List<Object?> get fields => [rails, alwaysShowsRowMenu, isBusy];
+  List<Object?> get fields => [
+    rails,
+    alwaysShowsRowMenu,
+    isBusy,
+    playOffReason,
+  ];
 }
 
 final class ShownSuggestionRail extends ValueEqual {
   ShownSuggestionRail({
     required this.rail,
     required this.status,
-    required List<SuggestedTrackRow> rows,
+    required List<LibraryTrackRow> rows,
     required this.pickRound,
     required this.updateStatus,
   }) : rows = List.unmodifiable(rows);
@@ -51,11 +60,12 @@ final class ShownSuggestionRail extends ValueEqual {
   /// are [rows], and only then.
   final LoadStatus status;
 
-  final List<SuggestedTrackRow> rows;
+  /// Each keeps following its track.
+  final List<LibraryTrackRow> rows;
 
-  /// Another one when all [rows] are new picks, also when they are the same
-  /// tracks again, and not when single rows are replaced. The rail then starts
-  /// at its beginning.
+  /// Another one when new picks are other tracks than the [rows] before them,
+  /// or in another order, and not when single rows are replaced. The rail then
+  /// starts at its beginning.
   final int pickRound;
 
   /// An [ErrorStatus] with [suggestionsUpdateFailedMessage] when the last read
@@ -64,17 +74,4 @@ final class ShownSuggestionRail extends ValueEqual {
 
   @override
   List<Object?> get fields => [rail, status, rows, pickRound, updateStatus];
-}
-
-/// A row that keeps following its track.
-final class SuggestedTrackRow extends ValueEqual {
-  const SuggestedTrackRow(this.track, {required this.playOffReason});
-
-  final LibraryTrackRow track;
-
-  /// Why it does not play now; null when it does.
-  final String? playOffReason;
-
-  @override
-  List<Object?> get fields => [track, playOffReason];
 }
