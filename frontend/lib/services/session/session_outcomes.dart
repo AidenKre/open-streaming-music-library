@@ -1,5 +1,6 @@
-/// What a launch, a manual connect and a sign-in can answer. Value types
-/// only; re-exported by `session_service.dart`.
+/// What a launch, a manual connect and a sign-in can answer, and the sentences
+/// for a connect or a sign-in that threw instead. Re-exported by
+/// `session_service.dart`.
 library;
 
 enum SessionStartKind {

@@ -1,9 +1,5 @@
 import 'package:frontend/models/app/confirm_prompt.dart';
 
-/// A question that ends something on this device, before its answers are
-/// wired to it.
-typedef AuthQuestion = ({String title, String body, String confirmLabel});
-
 const _resetsThisDevice =
     'resets this device: the local library, downloads, queue and settings are '
     'deleted.';
@@ -14,9 +10,28 @@ String _beforeReset(String lead, List<String> losses) => [
   if (losses.isNotEmpty) 'These will be lost:\n${losses.join('\n')}',
 ].join('\n\n');
 
+/// A question whose confirm ends something on this device.
+ConfirmPrompt _question({
+  required String title,
+  required String body,
+  required String confirmLabel,
+  required PromptAnswer onAnswer,
+}) => ConfirmPrompt(
+  title: title,
+  body: body,
+  confirmLabel: confirmLabel,
+  destructive: true,
+  onConfirm: () => onAnswer(true),
+  onCancel: () => onAnswer(false),
+);
+
 /// Before the reset that connects to the server at [url], which is another one
 /// than the library on this device belongs to.
-AuthQuestion serverSwitchQuestion(String url, List<String> losses) => (
+ConfirmPrompt serverSwitchQuestion(
+  String url,
+  List<String> losses,
+  PromptAnswer onAnswer,
+) => _question(
   title: 'Connect to a different server?',
   body: _beforeReset(
     'The server at $url is not the one this library belongs to. '
@@ -24,10 +39,15 @@ AuthQuestion serverSwitchQuestion(String url, List<String> losses) => (
     losses,
   ),
   confirmLabel: 'Reset and connect',
+  onAnswer: onAnswer,
 );
 
 /// Before the reset that signs [username] in over another user's data.
-AuthQuestion userSwitchQuestion(String username, List<String> losses) => (
+ConfirmPrompt userSwitchQuestion(
+  String username,
+  List<String> losses,
+  PromptAnswer onAnswer,
+) => _question(
   title: 'Log in as $username?',
   body: _beforeReset(
     "This device holds another account's data. "
@@ -35,48 +55,43 @@ AuthQuestion userSwitchQuestion(String username, List<String> losses) => (
     losses,
   ),
   confirmLabel: 'Remove and log in',
+  onAnswer: onAnswer,
 );
 
-AuthQuestion reconnectQuestion(List<String> losses) => (
-  title: 'Reset for this server?',
-  body: _beforeReset(
-    "This deletes this device's local library, downloads, queue and "
-    'settings, then reconnects to the server at the saved address.',
-    losses,
-  ),
-  confirmLabel: 'Reset and reconnect',
-);
+ConfirmPrompt reconnectQuestion(List<String> losses, PromptAnswer onAnswer) =>
+    _question(
+      title: 'Reset for this server?',
+      body: _beforeReset(
+        "This deletes this device's local library, downloads, queue and "
+        'settings, then reconnects to the server at the saved address.',
+        losses,
+      ),
+      confirmLabel: 'Reset and reconnect',
+      onAnswer: onAnswer,
+    );
 
-AuthQuestion disconnectQuestion(List<String> losses) => (
-  title: 'Reset and disconnect?',
-  body: _beforeReset(
-    'This deletes the local library database, downloads, caches, '
-    'queue, playback state, and saved settings on this device.',
-    losses,
-  ),
-  confirmLabel: 'Reset and disconnect',
-);
+ConfirmPrompt disconnectQuestion(List<String> losses, PromptAnswer onAnswer) =>
+    _question(
+      title: 'Reset and disconnect?',
+      body: _beforeReset(
+        'This deletes the local library database, downloads, caches, '
+        'queue, playback state, and saved settings on this device.',
+        losses,
+      ),
+      confirmLabel: 'Reset and disconnect',
+      onAnswer: onAnswer,
+    );
 
 /// Before a log-out that drops [losses], the unsent work of this sign-in.
-AuthQuestion logOutQuestion(List<String> losses) => (
-  title: 'Log out and discard unsent changes?',
-  body: [
-    "This device hasn't finished sending these to the server. If you log "
-        'out, this device stops trying.',
-    losses.join('\n'),
-    'Downloads and your library stay on this device.',
-  ].join('\n\n'),
-  confirmLabel: 'Log out and discard',
-);
-
-ConfirmPrompt promptFor(
-  AuthQuestion question, {
-  required void Function(bool confirmed) onAnswer,
-}) => ConfirmPrompt(
-  title: question.title,
-  body: question.body,
-  confirmLabel: question.confirmLabel,
-  destructive: true,
-  onConfirm: () => onAnswer(true),
-  onCancel: () => onAnswer(false),
-);
+ConfirmPrompt logOutQuestion(List<String> losses, PromptAnswer onAnswer) =>
+    _question(
+      title: 'Log out and discard unsent changes?',
+      body: [
+        "This device hasn't finished sending these to the server. If you log "
+            'out, this device stops trying.',
+        losses.join('\n'),
+        'Downloads and your library stay on this device.',
+      ].join('\n\n'),
+      confirmLabel: 'Log out and discard',
+      onAnswer: onAnswer,
+    );

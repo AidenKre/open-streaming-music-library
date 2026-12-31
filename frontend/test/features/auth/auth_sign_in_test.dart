@@ -35,6 +35,13 @@ void _connectTests() {
       expect(auth.state, const AuthSignIn(serverUrl: 'https://ok'));
     });
 
+    test('a blank address sends nothing', () async {
+      final auth = await AuthHarness.launch();
+      await auth.commands.connect('  ');
+      expect(auth.state, AuthConnect(knownServers: const []));
+      expect(auth.service.connects, 0);
+    });
+
     test('a fault says the address was not saved', () async {
       final auth = await AuthHarness.launch();
       auth.service.connectThrows = StateError('database is locked');
@@ -78,7 +85,29 @@ void _signInTests() {
         isSignIn(error: 'Could not finish signing in.', username: 'sam'),
       );
       await auth.commands.signIn('sam', 'secret-pw');
-      expect(auth.service.calls, ['login sam', 'login sam']);
+      auth.commands.pressCreateAccount();
+      await auth.commands.register('sam', '12345678', '12345678');
+      expect(
+        auth.state,
+        isSignIn(error: 'Could not finish signing in.', username: 'sam'),
+      );
+      expect(auth.service.calls, ['login sam', 'login sam', 'register sam']);
+    });
+
+    test('a refusal on Create account stays there', () async {
+      final auth = await AuthHarness.signedOut();
+      auth.service.outcome = const SignInFailed('Sign-up is closed.');
+      auth.commands.pressCreateAccount();
+      await auth.commands.register('sam', '12345678', '12345678');
+      expect(
+        auth.state,
+        const AuthSignIn(
+          serverUrl: 'https://s',
+          username: 'sam',
+          error: 'Sign-up is closed.',
+          isCreatingAccount: true,
+        ),
+      );
     });
 
     test('input is checked before anything is sent', () async {

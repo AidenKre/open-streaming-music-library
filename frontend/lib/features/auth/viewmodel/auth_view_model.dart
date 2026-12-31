@@ -17,8 +17,8 @@ import 'package:riverpod/riverpod.dart';
 /// The session before the app is open, and what ends or blocks it. The rules
 /// are those of `SessionService`; this calls them and says where they lead.
 class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
-  /// A command, or its question, is out.
-  bool _isOut = false;
+  /// A command, or its question, is not finished.
+  bool _isBusy = false;
   String? _serverUrl;
   List<KnownServer> _knownServers = const [];
 
@@ -26,9 +26,9 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
 
   @override
   AuthState build() {
-    final blocked = _service.serverBlocked;
-    blocked.addListener(_onBlockedChanged);
-    ref.onDispose(() => blocked.removeListener(_onBlockedChanged));
+    ref.listen(serverBlockedProvider, (_, _) {
+      if (_isOpen) state = _openState();
+    });
     unawaited(_launch());
     return const AuthStarting();
   }
@@ -74,15 +74,16 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
   );
 
   AuthState _openState() {
-    final reason = _service.serverBlocked.value;
+    final reason = ref.read(serverBlockedProvider);
     return reason == ServerBlockedReason.none
         ? const AuthLive()
         : AuthBlocked(reason);
   }
 
-  void _onBlockedChanged() {
-    if (state is AuthLive || state is AuthBlocked) state = _openState();
-  }
+  bool get _isOpen => state is AuthLive || state is AuthBlocked;
+
+  bool get _couldNotReadSession =>
+      state is AuthCredentialsUnreadable || state is AuthLaunchFailed;
 
   AuthState? _databaseStateOf(Object error) {
     final refusal = databaseVersionRefusalIn(error);
@@ -96,18 +97,18 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
       developer.log('$what: ${error.runtimeType}', name: 'AuthViewModel');
 
   Future<void> _oneAtATime(Future<void> Function() run) async {
-    if (_isOut) return;
-    _isOut = true;
+    if (_isBusy) return;
+    _isBusy = true;
     try {
       await run();
     } finally {
-      _isOut = false;
+      _isBusy = false;
     }
   }
 
   @override
   Future<void> connect(String address) => _oneAtATime(() async {
-    if (state is! AuthConnect) return;
+    if (state is! AuthConnect || address.trim().isEmpty) return;
     state = _connectState(address: address, isConnecting: true);
     final ConnectOutcome outcome;
     try {
@@ -209,7 +210,7 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
 
   void _showSignIn({required bool isCreatingAccount}) {
     final page = state;
-    if (_isOut || page is! AuthSignIn) return;
+    if (_isBusy || page is! AuthSignIn) return;
     state = AuthSignIn(
       serverUrl: page.serverUrl,
       username: page.username,
@@ -219,28 +220,25 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
 
   @override
   void changeServer() {
-    if (_isOut || state is! AuthSignIn) return;
+    if (_isBusy || state is! AuthSignIn) return;
     state = _connectState();
   }
 
-  /// Whether no session is there to be ended: not read yet, or being reset.
-  bool get _hasNoSession =>
-      state is AuthStarting ||
-      state is AuthResetting ||
-      state is AuthResetIncomplete;
-
   @override
   Future<void> logOut() => _oneAtATime(() async {
-    if (_hasNoSession) return;
+    if (!_isOpen) return;
     final losses = await _service.pendingLogoutLosses();
     if (!ref.mounted) return;
-    if (!losses.isEmpty && !await _ask(logOutQuestion(losses.lines))) return;
+    if (!losses.isEmpty &&
+        !await _ask((answer) => logOutQuestion(losses.lines, answer))) {
+      return;
+    }
     await _signOut(keepUnsent: false);
   });
 
   @override
   Future<void> logOutKeepingUnsent() => _oneAtATime(() async {
-    if (_hasNoSession) return;
+    if (!_isOpen) return;
     await _signOut(keepUnsent: true);
   });
 
@@ -257,7 +255,7 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
 
   @override
   Future<void> disconnect() => _oneAtATime(() async {
-    if (_hasNoSession) return;
+    if (!_isOpen) return;
     await _askDisconnect();
   });
 
@@ -280,40 +278,35 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
       _askBeforeReset(disconnectQuestion, _service.resetLocalData);
 
   Future<void> _askServerSwitch(String url) => _askBeforeReset(
-    (losses) => serverSwitchQuestion(url, losses),
+    (losses, answer) => serverSwitchQuestion(url, losses, answer),
     () => _service.resetForNewServer(url),
     onCancel: _service.cancelPendingSignIn,
   );
 
   Future<void> _askUserSwitch(String username) => _askBeforeReset(
-    (losses) => userSwitchQuestion(username, losses),
+    (losses, answer) => userSwitchQuestion(username, losses, answer),
     _service.confirmPendingSignIn,
     onCancel: _service.cancelPendingSignIn,
   );
 
   /// Asks [question] with what would be lost, and runs [reset] on its confirm.
   Future<void> _askBeforeReset(
-    AuthQuestion Function(List<String> losses) question,
+    ConfirmPrompt Function(List<String> losses, PromptAnswer answer) question,
     Future<LocalResetException?> Function() reset, {
     Future<void> Function()? onCancel,
   }) async {
     final losses = await _service.pendingLossSummaries();
     if (!ref.mounted) return;
-    if (await _ask(question(losses))) {
+    if (await _ask((answer) => question(losses, answer))) {
       await _reset(reset);
     } else {
       await onCancel?.call();
     }
   }
 
-  /// Whether the user confirmed [question].
-  Future<bool> _ask(AuthQuestion question) {
-    final answer = Completer<bool>();
-    ref
-        .read(promptCommandsProvider)
-        .publish(promptFor(question, onAnswer: answer.complete));
-    return answer.future;
-  }
+  /// Whether the user confirmed the prompt that [question] builds.
+  Future<bool> _ask(ConfirmPrompt Function(PromptAnswer answer) question) =>
+      askPrompt(ref.read(promptCommandsProvider), question);
 
   Future<void> _reset(Future<LocalResetException?> Function() reset) async {
     if (!ref.mounted) return;
@@ -353,16 +346,12 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
 
   @override
   Future<void> tryAgain() => _oneAtATime(() async {
-    if (state is AuthCredentialsUnreadable || state is AuthLaunchFailed) {
-      await _service.reloadSession();
-    }
+    if (_couldNotReadSession) await _service.reloadSession();
   });
 
   @override
   Future<void> logInAgain() => _oneAtATime(() async {
-    if (state is! AuthCredentialsUnreadable && state is! AuthLaunchFailed) {
-      return;
-    }
+    if (!_couldNotReadSession) return;
     await _service.forgetStoredSignIn();
     if (ref.mounted) state = AuthSignIn(serverUrl: _serverUrl);
   });

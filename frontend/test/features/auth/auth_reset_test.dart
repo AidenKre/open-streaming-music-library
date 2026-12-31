@@ -54,6 +54,19 @@ void _outcomeTests() {
         'Reset incomplete',
         downloadsLeftByResetMessage,
       ),
+      'a failed wipe and a sign-in that was not saved': (
+        [
+          _wipe(StateError('wipe')),
+          SignInNotSavedFailure(StateError('keychain'), StackTrace.empty),
+        ],
+        'Reset incomplete',
+        'Some local data could not be cleared.',
+      ),
+      'downloads left and another failure': (
+        [_wipe(const DownloadsLeftByReset(2)), _wipe(StateError('wipe'))],
+        'Reset incomplete',
+        'Some local data could not be cleared.',
+      ),
       'a sign-in that was not saved': (
         [
           _stop(),
@@ -123,6 +136,18 @@ void _blockedTests() {
       await auth.commands.logOutKeepingUnsent();
       expect(auth.service.calls, ['logout keep']);
       expect(auth.service.lossReads, 0);
+    });
+
+    test('another server can be left through Disconnect', () async {
+      final auth = await AuthHarness.launch(
+        kind: SessionStartKind.online,
+        blocked: ServerBlockedReason.differentServer,
+      );
+      final done = auth.commands.disconnect();
+      auth.confirm(await auth.question());
+      await done;
+      expect(auth.service.calls, ['resetLocalData', 'reloadSession']);
+      expect(auth.service.blockedResets, 0);
     });
 
     test('does not take the place of another screen, also while a reset '

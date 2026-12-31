@@ -29,7 +29,7 @@ abstract interface class AuthCommands {
 
   /// Asks, then removes the data on this device. In front of a different
   /// server the app connects to the same address again; on a database of
-  /// another version it is [disconnect].
+  /// another version it asks and does what [disconnect] does.
   Future<void> reset();
 
   /// Reads the saved session again after it could not be read.

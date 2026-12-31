@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/database/database.dart' show DatabaseVersionRefused;
 import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/logout_losses.dart';
@@ -79,6 +80,7 @@ void main() {
   _resetQuestionTests();
   _switchTests();
   _logOutTests();
+  _noSessionTests();
   _oneQuestionTests();
 }
 
@@ -185,12 +187,56 @@ void _logOutTests() {
       expect(auth.service.calls, ['logout']);
     });
 
+    test('lists the counts that were read', () async {
+      final auth = await AuthHarness.live();
+      auth.service.logoutLosses = const LogoutLosses(
+        unsentUploads: 2,
+        reviewDrafts: 0,
+        unsentReviews: 0,
+        unsentCancels: 0,
+        unsentDeletions: 0,
+        unconfirmedDeletions: 1,
+      );
+      final done = auth.commands.logOut();
+      final question = await auth.question();
+      expect(
+        question.body,
+        contains(
+          "2 uploads that didn't finish\n"
+          "1 track deletion the server hasn't confirmed",
+        ),
+      );
+      auth.cancel(question);
+      await done;
+    });
+
     test('a failed one still ends at signing in', () async {
       final auth = await AuthHarness.live();
       auth.service.logoutError = StateError('could not clear');
       await auth.commands.logOut();
       expect(auth.state, isA<AuthSignIn>());
     });
+  });
+}
+
+void _noSessionTests() {
+  test('without an open app, Log out and Disconnect do nothing', () async {
+    final closed = [
+      await AuthHarness.launch(),
+      await AuthHarness.signedOut(),
+      await AuthHarness.launch(kind: SessionStartKind.credentialsUnavailable),
+      await AuthHarness.launch(startError: StateError('x')),
+      await AuthHarness.launch(startError: DatabaseVersionRefused(2, 3)),
+    ];
+    for (final auth in closed) {
+      final before = auth.state;
+      await auth.commands.logOut();
+      await auth.commands.logOutKeepingUnsent();
+      await auth.commands.disconnect();
+      expect(auth.state, before);
+      expect(auth.service.calls, isEmpty);
+      expect(auth.service.lossReads, 0);
+    }
   });
 }
 
@@ -216,6 +262,18 @@ void _oneQuestionTests() {
       auth.cancel(await auth.question());
       await again;
       expect(auth.service.lossReads, 2);
+    });
+
+    test('presses while a log-out runs send nothing', () async {
+      final auth = await AuthHarness.live();
+      auth.service.logoutGate = Completer<void>();
+      final first = auth.commands.logOutKeepingUnsent();
+      await auth.commands.logOut();
+      await auth.commands.logOutKeepingUnsent();
+      await auth.commands.disconnect();
+      auth.service.logoutGate!.complete();
+      await first;
+      expect(auth.service.calls, ['logout keep']);
     });
   });
 }
