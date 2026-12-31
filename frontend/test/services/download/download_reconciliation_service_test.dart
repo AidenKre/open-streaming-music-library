@@ -87,15 +87,22 @@ void main() {
   late DownloadReconciliationService service;
   late Directory tmp;
 
+  DownloadReconciliationService reconciliation({
+    Future<bool> Function(String path)? fileExists,
+    OwnedPathLocks? locks,
+  }) => DownloadReconciliationService(
+    db: db,
+    statusReader: reader,
+    filesFolder: () async => tmp,
+    fileExists: fileExists,
+    locks: locks,
+  );
+
   setUp(() async {
     db = testDatabase(closeAtEnd: false);
     reader = DownloadStatusReader();
     tmp = await Directory.systemTemp.createTemp('reconcile_test_');
-    service = DownloadReconciliationService(
-      db: db,
-      statusReader: reader,
-      filesFolder: () async => tmp,
-    );
+    service = reconciliation();
   });
 
   tearDown(() async {
@@ -237,10 +244,7 @@ void main() {
       downloadedQuality: '320',
     );
     final fresh = p.join(tmp.path, 'new-a.m4a');
-    final racing = DownloadReconciliationService(
-      filesFolder: () async => tmp,
-      db: db,
-      statusReader: reader,
+    final racing = reconciliation(
       fileExists: (path) async {
         // A re-download commits a new path while the old one is checked.
         await (db.update(db.tracks)..where((t) => t.uuidId.equals('a'))).write(
@@ -343,10 +347,7 @@ void main() {
     final checks = <String, int>{};
     final gate = Completer<void>();
     final held = Completer<void>();
-    final svc = DownloadReconciliationService(
-      filesFolder: () async => tmp,
-      db: db,
-      statusReader: reader,
+    final svc = reconciliation(
       fileExists: (path) async {
         checks[path] = (checks[path] ?? 0) + 1;
         if (!held.isCompleted) held.complete();
@@ -383,10 +384,7 @@ void main() {
         final old = p.join(tmp.path, 'old-a.m4a');
         await _insertTrack(db, 'a', filePath: old, downloadedQuality: '320');
         final fresh = p.join(tmp.path, 'new-a.m4a');
-        final racing = DownloadReconciliationService(
-          filesFolder: () async => tmp,
-          db: db,
-          statusReader: reader,
+        final racing = reconciliation(
           locks: OwnedPathLocks(),
           fileExists: (path) async {
             if (path == old) {
@@ -413,10 +411,7 @@ void main() {
           await _insertTrack(db, 'a', filePath: path, downloadedQuality: '128');
           final locks = _ObservedLocks();
           final scanned = Completer<void>();
-          final svc = DownloadReconciliationService(
-            filesFolder: () async => tmp,
-            db: db,
-            statusReader: reader,
+          final svc = reconciliation(
             locks: locks,
             fileExists: (path) async {
               final exists = File(path).existsSync();
@@ -457,12 +452,7 @@ void main() {
     test('a missing file is still cleared under the lock', () async {
       final path = p.join(tmp.path, 'gone.m4a');
       await _insertTrack(db, 'a', filePath: path, downloadedQuality: '320');
-      final svc = DownloadReconciliationService(
-        filesFolder: () async => tmp,
-        db: db,
-        statusReader: reader,
-        locks: OwnedPathLocks(),
-      );
+      final svc = reconciliation(locks: OwnedPathLocks());
       expect(await svc.reconcile(), isTrue);
       expect((await _readDownloadState(db, 'a')).filePath, isNull);
     });
@@ -476,10 +466,7 @@ void main() {
     await _insertTrack(db, 'a', filePath: a);
     await _insertTrack(db, 'b', filePath: b);
     final seen = <String, int>{};
-    final svc = DownloadReconciliationService(
-      filesFolder: () async => tmp,
-      db: db,
-      statusReader: reader,
+    final svc = reconciliation(
       locks: OwnedPathLocks(),
       fileExists: (path) async {
         final n = seen[path] = (seen[path] ?? 0) + 1;

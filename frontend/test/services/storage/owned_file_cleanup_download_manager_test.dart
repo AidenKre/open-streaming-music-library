@@ -127,11 +127,7 @@ void main() {
         () async {
           final f = download('u1.m4a');
           final d = download('u1.damaged.m4a');
-          await insertTrack(
-            'u1',
-            filePath: p.basename(f.path),
-            damagedFilePath: p.basename(d.path),
-          );
+          await insertTrack('u1', filePath: f.name, damagedFilePath: d.name);
           await delete(buildManager(), 'u1');
           expect((f.existsSync(), d.existsSync()), (false, false));
           expect(await _paths(db, 'u1'), (null, null));
@@ -143,7 +139,7 @@ void main() {
       test('an unlink failure keeps a durable row and asks for a retry; the '
           'retry deletes the file', () async {
         final f = download('u1.m4a');
-        await insertTrack('u1', filePath: p.basename(f.path));
+        await insertTrack('u1', filePath: f.name);
         unlinkError = const FileSystemException(
           'Cannot delete file',
           '',
@@ -174,7 +170,7 @@ void main() {
       test('rows carry the binding token of the session', () async {
         final token = await seedTestBinding(db);
         final f = download('u1.m4a');
-        await insertTrack('u1', filePath: p.basename(f.path));
+        await insertTrack('u1', filePath: f.name);
         unlinkError = const FileSystemException('Cannot delete file');
         await delete(buildManager(), 'u1');
         expect((await _cleanupRows(db)).single['local_binding_id'], token);
@@ -182,11 +178,11 @@ void main() {
 
       test('the reference is never dropped without its cleanup row', () async {
         final f = download('u1.m4a');
-        await insertTrack('u1', filePath: p.basename(f.path));
+        await insertTrack('u1', filePath: f.name);
         // The enqueue cannot be written: the clear must roll back with it.
         await db.customStatement('DROP TABLE owned_file_cleanup');
         await expectLater(delete(buildManager(), 'u1'), throwsA(anything));
-        expect(await _paths(db, 'u1'), (p.basename(f.path), null));
+        expect(await _paths(db, 'u1'), (f.name, null));
         expect(f.existsSync(), isTrue);
       });
 
@@ -210,19 +206,16 @@ void main() {
           final f = download('u1.m4a');
           final other = download('u2.m4a');
           final otherDamaged = download('u2.damaged.m4a');
-          await insertTrack('u1', filePath: p.basename(f.path));
+          await insertTrack('u1', filePath: f.name);
           await insertTrack(
             'u2',
-            filePath: p.basename(other.path),
-            damagedFilePath: p.basename(otherDamaged.path),
+            filePath: other.name,
+            damagedFilePath: otherDamaged.name,
           );
           await delete(buildManager(), 'u1');
           expect(f.existsSync(), isFalse);
           expect((other.existsSync(), otherDamaged.existsSync()), (true, true));
-          expect(await _paths(db, 'u2'), (
-            p.basename(other.path),
-            p.basename(otherDamaged.path),
-          ));
+          expect(await _paths(db, 'u2'), (other.name, otherDamaged.name));
           expect(await _cleanupRows(db), isEmpty);
         },
       );
@@ -231,11 +224,7 @@ void main() {
       // columns; it is enqueued once.
       test('a path held in both columns is enqueued once', () async {
         final f = download('u1.m4a');
-        await insertTrack(
-          'u1',
-          filePath: p.basename(f.path),
-          damagedFilePath: p.basename(f.path),
-        );
+        await insertTrack('u1', filePath: f.name, damagedFilePath: f.name);
         unlinkError = const FileSystemException('Cannot delete file');
         await delete(buildManager(), 'u1');
         expect([for (final r in await _cleanupRows(db)) r['path']], ['u1.m4a']);
@@ -247,15 +236,11 @@ void main() {
       test("only the listed track's files are enqueued", () async {
         final f = download('u1.m4a');
         final d = download('u1.damaged.m4a');
-        await insertTrack(
-          'u1',
-          filePath: p.basename(f.path),
-          damagedFilePath: p.basename(d.path),
-        );
+        await insertTrack('u1', filePath: f.name, damagedFilePath: d.name);
         await insertTrack(
           'u2',
-          filePath: p.basename(download('u2.m4a').path),
-          damagedFilePath: p.basename(download('u2.damaged.m4a').path),
+          filePath: download('u2.m4a').name,
+          damagedFilePath: download('u2.damaged.m4a').name,
         );
         final manager = DownloadManager(
           apiClient: testApiClient(
@@ -291,7 +276,7 @@ void main() {
     test('${bulk ? 'deleteDownloadsForUuids' : 'deleteDownload'} publishes '
         'the tracks change after the cleanup attempt', () async {
       final f = download('u1.m4a');
-      await insertTrack('u1', filePath: p.basename(f.path));
+      await insertTrack('u1', filePath: f.name);
       final manager = buildManager();
       final seenAtNotification = <(bool, int)>[];
       final seen = Completer<void>();
@@ -325,7 +310,7 @@ void main() {
   test('a cleanup attempt that throws still completes the delete and asks '
       'for a retry', () async {
     final f = download('u1.m4a');
-    await insertTrack('u1', filePath: p.basename(f.path));
+    await insertTrack('u1', filePath: f.name);
     final manager = DownloadManager(
       apiClient: testApiClient(
         'http://test:8080',
@@ -351,7 +336,7 @@ void main() {
   test('deleteDownloadsForUuids enqueues every chunk', () async {
     final uuids = [for (var i = 0; i < 5; i++) 'u$i'];
     for (final u in uuids) {
-      await insertTrack(u, filePath: p.basename(download('$u.m4a').path));
+      await insertTrack(u, filePath: download('$u.m4a').name);
     }
     unlinkError = const FileSystemException('Cannot delete file');
     await buildManager(deleteChunkSize: 2).deleteDownloadsForUuids(uuids);
