@@ -183,9 +183,8 @@ Widget pageOf(Destination destination) => switch (answerTo(destination)) {
 };
 
 /// Runs the switch below the session host and the frame's scope, with every
-/// model behind the sheets faked. No sheet is built unless a test pumps:
-/// [onSession] reads what an opened one would build. Pages are only in the
-/// navigation [state].
+/// model behind the sheets faked. No sheet is built unless a test pumps. Pages
+/// are only in the navigation [state].
 class SwitchHarness {
   SwitchHarness(this.tester);
 
@@ -279,18 +278,6 @@ class SwitchHarness {
   Future<void> open(Destination destination) async {
     openDestination(context, ref, destination);
     await tester.idle();
-  }
-
-  /// Opens [destination], which must put a sheet above the shell and leave the
-  /// tabs as they are. Gives what the sheet shows.
-  Future<Widget> onSession(Destination destination) async {
-    final before = top;
-    final (tab, pages) = (state.tab, state.pages);
-    await open(destination);
-    final sheet = top;
-    expect(sheet, isNot(same(before)), reason: '$destination opens a sheet');
-    expect((state.tab, state.pages), (tab, pages), reason: 'the tabs');
-    return (sheet as ModalBottomSheetRoute).builder(session.context);
   }
 
   void closeAll() => session.popUntil((route) => route.isFirst);
