@@ -23,7 +23,6 @@ class ScenarioSessionService implements SessionService {
 
   final SessionStart start;
   final bool isAcceptingAccounts;
-
   final bool isResetPartial;
 
   @override

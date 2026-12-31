@@ -5,7 +5,7 @@ import 'package:frontend/ui/design/button.dart';
 
 const _deletionLead = 'This deletes, on this device only:';
 
-/// After [_deletionLead], where the reset also leaves the server.
+/// Under what is deleted, where the reset also leaves the server.
 const _serverIsKept =
     'Your library on the server is not touched. You will be asked for the '
     'server address again.';
