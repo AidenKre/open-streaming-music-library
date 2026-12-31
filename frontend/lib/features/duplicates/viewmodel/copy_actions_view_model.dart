@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:frontend/features/duplicates/viewmodel/copy_actions_commands.dart';
 import 'package:frontend/features/duplicates/viewmodel/copy_actions_reading.dart';
 import 'package:frontend/features/duplicates/viewmodel/copy_actions_state.dart';
@@ -23,9 +25,10 @@ class CopyActionsViewModel extends ViewModel<CopyActionsState>
     implements CopyActionsCommands {
   PreviewCommands get _preview => ref.read(previewCommandsProvider);
 
+  DuplicatesViewModel get _page => ref.read(duplicatesStateProvider.notifier);
+
   /// The pair on screen as the server listed it last; null without one.
-  DuplicatePairDto? get _pair =>
-      ref.read(duplicatesStateProvider.notifier).shownPair;
+  DuplicatePairDto? get _pair => _page.shownPair;
 
   /// Listens and never watches: a new build would not know which pair was on
   /// screen before. Nothing else of the page listens to the preview, so leaving
@@ -37,8 +40,15 @@ class CopyActionsViewModel extends ViewModel<CopyActionsState>
         final idBefore = before?.pairId;
         if (idBefore != null && idBefore != now.pairId) _preview.close();
         state = _currentState();
+        _page.hearOfCopies(now.tracks);
       })
       ..listen(previewStateProvider, (_, _) => state = _currentState());
+    // The library may have the copies already, and no state of the page may
+    // change while this one is built.
+    scheduleMicrotask(() {
+      if (!ref.mounted) return;
+      _page.hearOfCopies(ref.read(copyActionsReadingProvider).tracks);
+    });
     return _currentState();
   }
 

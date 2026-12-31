@@ -14,6 +14,7 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duplicate_pair_status.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
@@ -63,6 +64,8 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
 
   bool _areDeletionsKnown = false;
 
+  final _revisions = LibraryRevisions();
+
   /// The tracks that syncs deleted while the page was open.
   final _deletedTracks = <String>{};
 
@@ -83,7 +86,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
       _takeDecisions(before.decisions, now.decisions);
       if (before.isOffline && !now.isOffline) _onReconnect();
     }
-    _readOnIfNeeded();
+    _readIfDue();
     return _stateNow();
   }
 
@@ -253,6 +256,12 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   bool _hasPairToShow(DuplicatesListing listing) =>
       _chosen.isThereToShow(_shownOf(listing));
 
+  /// What the library on this device has of the copies on screen.
+  void hearOfCopies(Map<String, TrackUI?> copies) {
+    _revisions.hear(copies);
+    _show();
+  }
+
   /// The pair on screen as the server listed it last.
   DuplicatePairDto? get shownPair {
     final shown = _shownOf(_listing);
@@ -266,14 +275,16 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     isMoreAwaited: _isReading && (_listing?.hasMore ?? false),
   );
 
-  /// Reads on when the pair to show is on a page that was not read yet.
-  void _readOnIfNeeded() {
+  /// Reads the list again when the library has a newer copy of the pair on
+  /// screen, or on when the pair to show is on a page that was not read yet.
+  void _readIfDue() {
     final listing = _listing;
-    if (listing != null &&
-        listing.hasMore &&
-        !_isReading &&
+    if (listing == null || _isReading || _reading.isOffline) return;
+    final pair = shownPair;
+    if (pair != null && _revisions.askFor(pair)) {
+      unawaited(_readList(again: true));
+    } else if (listing.hasMore &&
         _listError == null &&
-        !_reading.isOffline &&
         !_hasPairToShow(listing)) {
       unawaited(_readList(again: false));
     }
@@ -293,7 +304,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   }
 
   void _show() {
-    _readOnIfNeeded();
+    _readIfDue();
     state = _stateNow();
   }
 

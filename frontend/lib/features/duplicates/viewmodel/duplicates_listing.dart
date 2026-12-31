@@ -1,5 +1,6 @@
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duplicate_pair_status.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/duplicates/duplicates_decisions.dart';
 import 'package:frontend/services/duplicates/duplicates_delete_rules.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
@@ -69,6 +70,31 @@ class DuplicatesListing {
   bool _reaches(DuplicatePairDto pair) =>
       !hasMore ||
       _pairs.isNotEmpty && compareDuplicatePairs(pair, _pairs.last) <= 0;
+}
+
+/// The revisions that the library on this device has of copies, and those of
+/// them that a list was read again for.
+class LibraryRevisions {
+  final _held = <String, int>{};
+  final _askedFor = <(String, int)>{};
+
+  void hear(Map<String, TrackUI?> copies) {
+    for (final track in copies.values.nonNulls) {
+      _held[track.uuidId] = track.revision;
+    }
+  }
+
+  /// Whether the library has a copy of [pair] newer than it is listed, at a
+  /// revision that this did not answer true for yet.
+  bool askFor(DuplicatePairDto pair) {
+    var isNews = false;
+    for (final listed in [pair.trackA, pair.trackB]) {
+      final held = _held[listed.uuidId];
+      if (held == null || held <= listed.revision) continue;
+      isNews |= _askedFor.add((listed.uuidId, held));
+    }
+    return isNews;
+  }
 }
 
 /// The pair of a list that the user went to, and whether the one after it was
