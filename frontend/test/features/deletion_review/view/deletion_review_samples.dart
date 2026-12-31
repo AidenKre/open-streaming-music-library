@@ -108,8 +108,8 @@ final reviewSamples = <String, DeletionReviewState>{
         _one.title,
         length: _one.length,
         verdict:
-            'Remove missing-file catalog entry: the file is already gone from '
-            'the server, so only the catalog entry will be deleted.',
+            'The file is already missing on the server. Deleting takes the '
+            'track out of your library.',
       ),
     ],
   ),

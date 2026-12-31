@@ -112,8 +112,8 @@ void _trackTests() {
             const Duration(minutes: 2, seconds: 43),
             'MP3',
             null,
-            'Remove missing-file catalog entry: the file is already gone from '
-                'the server, so only the catalog entry will be deleted.',
+            'The file is already missing on the server. Deleting takes the '
+                'track out of your library.',
           ),
           (
             'Title gone',
@@ -461,7 +461,11 @@ void _closingTests() {
               ..['master_error'] = libraryPermissionDeniedCode,
       });
       final review = await h.openReady(requestOf(['a']));
-      expect(review.state.tracks.single.verdict, libraryPermissionText);
+      expect(
+        review.state.tracks.single.verdict,
+        'The server may not be able to remove this file. Its admin has to '
+        'allow it.',
+      );
       expect(review.state.canDelete, isTrue);
     });
   });

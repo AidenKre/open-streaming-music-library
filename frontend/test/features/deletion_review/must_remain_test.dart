@@ -11,6 +11,7 @@ import 'deletion_review_harness.dart';
 void main() {
   _libraryTests();
   _serverTests();
+  _busyCopyTests();
   _deletionTests();
   _pressTests();
   _refreshTests();
@@ -94,6 +95,10 @@ void _libraryTests() {
   });
 }
 
+const _busyCopy =
+    'The server is working on the other copy. Nothing was deleted. Try again '
+    'later.';
+
 const _noFile =
     "The server can't find or read the file of the other copy. Nothing was "
     'deleted.';
@@ -119,7 +124,7 @@ final _answers = <(String, Map<String, dynamic> Function(int sent), String?)>[
   (
     'is being worked on, as by a deletion of another device',
     (sent) => previewTargetJson('k', sent, busy: true),
-    _pairChanged,
+    _busyCopy,
   ),
   (
     'has no file',
@@ -163,6 +168,21 @@ void _serverTests() {
     expect(after.error, "Couldn't reach the server. Nothing was deleted.");
     expect((after.isOpen, after.offersNewReview), (true, true));
     expect(await h.sent(), isEmpty);
+  });
+}
+
+void _busyCopyTests() {
+  group('a copy that the server works on', () {
+    test('is no pair that changed until it changes in the library', () async {
+      final h = await DeletionReviewHarness.create();
+      h.serverSays({'k': (sent) => previewTargetJson('k', sent, busy: true)});
+      final review = await h.openReady(_oneCopy);
+      expect(review.state.problem, _busyCopy);
+
+      await h.setRevision('k', 5);
+      final changed = await review.shows((it) => it.problem != _busyCopy);
+      expect(changed.problem, _pairChanged);
+    });
   });
 }
 

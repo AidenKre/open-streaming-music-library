@@ -19,7 +19,6 @@ void _itemTests() {
   group('deletion items', () {
     test('words and grades each phase; a completed job has no item', () {
       const expected = {
-        DeleteJobPhase.submitting: (ActivitySeverity.info, 'Deleting 3 tracks'),
         DeleteJobPhase.accepted: (ActivitySeverity.info, 'Deleting 3 tracks'),
         DeleteJobPhase.running: (ActivitySeverity.info, 'Deleting 3 tracks'),
         DeleteJobPhase.unconfirmed: (
@@ -69,7 +68,7 @@ void _itemTests() {
 
     test('counts its targets, else its items, else says tracks', () {
       final items = _itemsFor([
-        deleteJob('one', DeleteJobPhase.submitting),
+        deleteJob('one', DeleteJobPhase.accepted),
         deleteJob(
           'listed',
           DeleteJobPhase.running,
@@ -81,6 +80,24 @@ void _itemTests() {
       expect(
         [for (final item in items) item.title],
         ['Deleting 1 track', 'Deleting 2 tracks', 'Deleting tracks'],
+      );
+    });
+  });
+}
+
+void _notSentTests() {
+  group('a deletion that is not sent yet', () {
+    test('is not told as being deleted', () {
+      final items = _itemsFor([
+        deleteJob('three', DeleteJobPhase.submitting, targets: 3),
+        deleteJob('bare', DeleteJobPhase.submitting, targets: 0),
+      ]);
+      expect(
+        [for (final item in items) (item.severity, item.title)],
+        [
+          (ActivitySeverity.info, 'Deletion of 3 tracks not sent yet'),
+          (ActivitySeverity.info, 'Deletion of tracks not sent yet'),
+        ],
       );
     });
   });
@@ -211,5 +228,6 @@ void main() {
   _closedBannerTests();
   _endedTests();
   _itemTests();
+  _notSentTests();
   _progressTests();
 }

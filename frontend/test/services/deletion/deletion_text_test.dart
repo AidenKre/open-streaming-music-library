@@ -59,6 +59,7 @@ void _plain(String text) {
 
 void main() {
   _refreshableVerdictTests();
+  _whatHappensNextTests();
 
   group('preview verdicts', () {
     test('every verdict has its own plain sentence', () {
@@ -73,23 +74,6 @@ void main() {
       expect(
         previewVerdictText(PreviewVerdict.fileStatusUnknown),
         "The server can't check this file, so it may refuse to delete it.",
-      );
-    });
-
-    test(
-      'a file the server may not look at shows the server\'s one sentence',
-      () {
-        expect(
-          previewVerdictText(PreviewVerdict.filePermissionDenied),
-          libraryPermissionText,
-        );
-      },
-    );
-
-    test('a missing master is told as removing the catalog entry', () {
-      expect(
-        previewVerdictText(PreviewVerdict.missingMaster),
-        contains('Remove missing-file catalog entry'),
       );
     });
   });
@@ -111,15 +95,6 @@ void main() {
       );
       expect(t, startsWith('Deleted'));
       expect(t.toLowerCase(), contains('missing'));
-    });
-
-    test('a file the server had no permission to move reads the server\'s '
-        'sentence', () {
-      final t = deleteItemOutcomeText(
-        _item('failed', error: libraryPermissionDeniedCode),
-      );
-      expect(t, libraryPermissionText);
-      expect(t, isNot(contains(libraryPermissionDeniedCode)));
     });
 
     test('a deletion that failed for a database error other than busy says '
@@ -172,12 +147,6 @@ void main() {
       final texts = [for (final p in DeleteJobPhase.values) jobPhaseText(p)];
       texts.forEach(_plain);
       expect(texts.toSet().length, DeleteJobPhase.values.length);
-    });
-
-    test('a lost answer says the app is checking and will not resend', () {
-      final t = jobPhaseText(DeleteJobPhase.unconfirmed).toLowerCase();
-      expect(t, contains('checking'));
-      expect(t, contains('not be sent again'));
     });
   });
 
@@ -277,5 +246,54 @@ void _refreshableVerdictTests() {
       previewVerdictText(PreviewVerdict.alreadyDeleted).toLowerCase(),
       contains('already deleted'),
     );
+  });
+}
+
+void _whatHappensNextTests() {
+  group('what is the case and what happens next:', () {
+    test('a file that is already missing', () {
+      expect(
+        previewVerdictText(PreviewVerdict.missingMaster),
+        'The file is already missing on the server. Deleting takes the track '
+        'out of your library.',
+      );
+    });
+
+    test('a file the server may not be able to remove', () {
+      expect(
+        previewVerdictText(PreviewVerdict.filePermissionDenied),
+        'The server may not be able to remove this file. Its admin has to '
+        'allow it.',
+      );
+    });
+
+    test('a deletion the server had no permission for is not deleted', () {
+      expect(
+        deleteItemOutcomeText(
+          _item('failed', error: libraryPermissionDeniedCode),
+        ),
+        "Not deleted: the server isn't allowed to remove the file. The "
+        "server's admin needs to fix it.",
+      );
+    });
+
+    test('a deletion that is not sent, and one whose answer was lost', () {
+      expect(jobPhaseText(DeleteJobPhase.submitting), 'Not sent yet');
+      expect(
+        jobPhaseText(DeleteJobPhase.unconfirmed),
+        'Sent, but the answer was lost. The app will ask what happened.',
+      );
+    });
+
+    test('a server without deletion, and one not yet known to be yours', () {
+      expect(
+        unavailableText(DeleteJobsUnavailableReason.notAdvertised),
+        "This server doesn't support deleting tracks.",
+      );
+      expect(
+        unavailableText(DeleteJobsUnavailableReason.notConnected),
+        "Can't confirm yet that this is your server.",
+      );
+    });
   });
 }

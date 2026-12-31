@@ -75,7 +75,7 @@ void _firstPartTests() => group('the first part', () {
     final state = await h.shows((state) => state.unfinished.length == 3);
 
     expect(state.first, [sending, 'right', 'left']);
-    expect(state.unfinished.first.statusText, 'Sending to the server');
+    expect(state.unfinished.first.statusText, 'Not sent yet');
   });
 
   test('a running deletion below the receipts loaded, which could not be asked '

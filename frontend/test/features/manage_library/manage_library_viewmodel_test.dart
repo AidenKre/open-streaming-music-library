@@ -217,7 +217,7 @@ final _table = <String, (_Server, _Says)>{
   'not offered': (
     _server(const AppInfo()),
     (
-      text: "This server doesn't offer library tools.",
+      text: "This server doesn't support deleting tracks.",
       canReview: false,
       canCheckAgain: true,
     ),
