@@ -445,7 +445,6 @@ def test_an_item_that_ends_leaves_no_identity_row(db: OwnedTestDatabase, music: 
     assert db.expire_upload_item(
         expired["item_uuid"],
         owner_id=expired["owner_id"],
-        from_state="review_ready",
         progress_before=NOW,
         now=NOW,
     )

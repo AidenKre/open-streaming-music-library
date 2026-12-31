@@ -35,8 +35,10 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
+from tests.schema_fixtures import allowed_upload_item_states
 from tests.sqlite_helpers import database_path, sqlite_error
-from tests.upload_commit_fixtures import reservations
+from tests.upload_commit_fixtures import journal, reservations
+from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit
 from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import BOOT, ReadyFields, item_row, new_uuid, stage_item
 
@@ -183,6 +185,41 @@ def test_an_ended_item_is_not_expired_again(db: OwnedTestDatabase, music: Path, 
     janitor(db, music).run_once()
 
     assert item_row(db, staged)["state"] == state
+
+
+def test_only_the_states_that_wait_for_the_person_are_found_and_expired(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    waiting = {"allocated", "review_ready", "duplicate_conflict", "failed"}
+    states = sorted(allowed_upload_item_states())
+    idle = {state: staged_in(db, music, state, progress_at=OLD) for state in states}
+    just_used = {state: staged_in(db, music, state, progress_at=YOUNG) for state in states}
+
+    def expires(staged: dict) -> bool:
+        return db.expire_upload_item(
+            staged["item_uuid"], owner_id=staged["owner_id"], progress_before=OLD, now=NOW
+        )
+
+    found = {row["item_uuid"] for row in db.list_expirable_upload_items(progress_before=OLD)}
+    assert found == {idle[state]["item_uuid"] for state in waiting}
+    assert {state for state in states if expires(just_used[state])} == set()
+    assert {state for state in states if expires(idle[state])} == waiting
+
+
+def test_an_import_that_ends_as_a_possible_duplicate_after_six_days_keeps_its_file_seven_more(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    commit = prepared_commit(db, music, progress_at=NOW - 6 * DAY)
+    library_track(db, music)
+    publish = make_publisher(db, music, clock=lambda: NOW)
+    assert publish(journal(db, commit)) == "duplicate_conflict"
+
+    janitor(db, music, NOW + EXPIRY - 1).run_once()
+    assert item_row(db, commit)["state"] == "duplicate_conflict"
+    assert commit["source"].read_bytes() == commit["content"]
+
+    janitor(db, music, NOW + EXPIRY).run_once()
+    assert_expired_and_gone(db, commit)
 
 
 @pytest.mark.parametrize("state", ["cancelled", "expired", "imported", "duplicate"])

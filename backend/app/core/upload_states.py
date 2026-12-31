@@ -10,6 +10,15 @@ from enum import StrEnum
 # registry's terminal states; the janitor's and retention's "ended").
 ENDED_STATES: tuple[str, ...] = ("imported", "duplicate", "expanded", "expired", "cancelled")
 
+# The states in which an upload waits for the person: the janitor expires it
+# once it made no progress for the whole expiry time.
+EXPIRABLE_STATES: tuple[str, ...] = (
+    "allocated",
+    "review_ready",
+    "duplicate_conflict",
+    "failed",
+)
+
 # The states in which a removed staged source may be released
 # (``Database.release_removed_upload_source``).
 SOURCE_RELEASE_STATES: tuple[str, ...] = (*ENDED_STATES, "failed")

@@ -2604,26 +2604,13 @@ class UploadsPart(DatabaseCore):
         item_uuid: str | uuid.UUID,
         *,
         owner_id: int,
-        from_state: str,
         progress_before: int,
         now: int,
     ) -> bool:
         """Janitor: an owned unconfirmed item becomes ``expired`` only if it is
         still in ``from_state`` and its progress is still at or before ``progress_before``
         (a concurrent user action wins)."""
-        if from_state not in ("allocated", "review_ready", "duplicate_conflict", "failed"):
-            raise ValueError("from_state must be an unconfirmed item state")
-        with self._connection(commit=True, immediate=True) as conn:
-            return self._transition_upload_item_in(
-                conn,
-                owner_id=owner_id,
-                item_uuid=item_uuid,
-                from_states=(from_state,),
-                to_state="expired",
-                now=now,
-                fields={"lease_boot_id": None},
-                progress_at_most=progress_before,
-            )
+        raise NotImplementedError
 
     def list_ended_upload_items(self, *, updated_since: int | None = None) -> list[dict]:
         """Janitor: every owner's item in an ended state with its recorded paths;
