@@ -13,7 +13,7 @@ import re
 import shutil
 import stat
 import time
-from collections.abc import Collection, Iterable
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
@@ -21,6 +21,7 @@ from typing import Self
 from app.config import Settings
 from app.core.internal_dirs import DELETING, IMPORT_UNPACK_DIR, STAGING, UPLOADS
 from app.core.operator_log import operator_logger
+from app.database import is_being_deleted
 from app.database.database import Database
 from app.database.table_registry import delete_order
 from app.library import library_root
@@ -111,11 +112,11 @@ def _configured_dirs(paths: DeletePaths) -> list[Path]:
     ]
 
 
-def check_delete_guards(
-    user: dict, paths: DeletePaths, others: Iterable[dict] = (), *, import_folder: bool = True
-) -> None:
-    """``import_folder`` is False once the account's import folder was emptied:
-    it is left alone from then on, so whatever stands there is not examined."""
+def check_delete_guards(db: Database, user: dict, paths: DeletePaths) -> None:
+    """Once the account's import folder was emptied it is left alone, so
+    whatever stands there is not examined."""
+    others = [u for u in db.list_user_folders() if u["id"] != user["id"]]
+    import_folder = not db.import_folder_removed(user["id"])
     try:
         library_root(paths.music_library_dir, user)
     except PathEscapesRoot as exc:
@@ -278,9 +279,7 @@ def run_user_delete(db: Database, user_id: int, paths: DeletePaths) -> None:
     if user is None:
         return
     require_disk_marks(db, paths)
-    others = [u for u in db.list_user_folders() if u["id"] != user_id]
-    in_use = not db.import_folder_removed(user_id)
-    check_delete_guards(user, paths, others=others, import_folder=in_use)
+    check_delete_guards(db, user, paths)
     for step in STEPS:
         # A disk that went away looks like folders already removed.
         require_disk_marks(db, paths)
@@ -293,7 +292,7 @@ def resume_user_deletes(db: Database, paths: DeletePaths) -> None:
         # Checked with no delete waiting too, so every start says so.
         require_disk_marks(db, paths)
         for user in db.list_user_folders():
-            if user["deleting_at"] is None:
+            if not is_being_deleted(user):
                 continue
             try:
                 run_user_delete(db, user["id"], paths)

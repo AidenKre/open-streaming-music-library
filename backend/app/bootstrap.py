@@ -20,7 +20,7 @@ from app.core.secret_file import (
     read_secret_file,
     warn_if_group_or_world_readable,
 )
-from app.database import UsernameTaken
+from app.database import UsernameTaken, is_being_deleted
 from app.database.database import Database
 from app.library_folders import choose_library_folder
 
@@ -110,7 +110,7 @@ def _reconcile(
             database.rename_user(admin["id"], username, username_key(username))
         except UsernameTaken:
             holder = database.get_user_by_username_key(username_key(username))
-            if holder is not None and holder["deleting_at"] is not None:
+            if holder is not None and is_being_deleted(holder):
                 raise BootstrapError(
                     f"OSML_ADMIN_USERNAME {username!r} is held by "
                     f"{holder['username']}, who is being deleted; run "

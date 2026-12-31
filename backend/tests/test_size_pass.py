@@ -149,7 +149,7 @@ def test_the_read_goes_per_owner_through_the_size_index_and_scans_no_tracks(
         assert len(sizes_db.tracks_missing_size(limit=10)) == 2
     reads = _owner_reads(statements)
     assert len(reads) == 2  # one probe per owner
-    (listing,) = [s for s in statements if "FROM users" in s]
+    (listing,) = [s for s in statements if "FROM live_users" in s]
     conn = _real_connect(sizes_db.context.database_path)
     try:
         plan = "\n".join(row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + listing))

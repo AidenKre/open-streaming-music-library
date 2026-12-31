@@ -27,7 +27,7 @@ from .tracks import (
     EmptyTrackEdit,
     RevisionConflict,
 )
-from .users import UsernameTaken
+from .users import UsernameTaken, is_being_deleted
 
 __all__ = [
     "ANY_OWNER",
@@ -50,5 +50,6 @@ __all__ = [
     "TrackNotFound",
     "TrackPendingDeletion",
     "UsernameTaken",
+    "is_being_deleted",
     "server_database",
 ]

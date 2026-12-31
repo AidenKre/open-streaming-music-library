@@ -48,8 +48,7 @@ def _check_queue_predicate(alias: str = "i") -> str:
         f"{a}.state = 'validating' AND {a}.source_path IS NOT NULL"  # noqa: S608
         f" AND {a}.cancel_requested = 0"
         f" AND ({a}.lease_boot_id IS NULL OR {a}.lease_boot_id <> ?)"
-        f" AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = {a}.owner_id"
-        " AND u.deleting_at IS NOT NULL)"
+        f" AND EXISTS (SELECT 1 FROM live_users u WHERE u.id = {a}.owner_id)"
         f" AND ({a}.parent_item_uuid IS NULL OR EXISTS (SELECT 1 FROM upload_items p"
         f" WHERE p.owner_id = {a}.owner_id AND p.item_uuid = {a}.parent_item_uuid"
         " AND p.state = 'expanded' AND p.cancel_requested = 0))"
@@ -101,10 +100,11 @@ def _owners_with_work(
         r[0]
         for r in conn.execute(
             # Reason: The queue predicate and a literal term chosen by a flag.
-            "SELECT id FROM users WHERE deleting_at IS NULL"  # noqa: S608
-            " AND EXISTS (SELECT 1 FROM upload_items i"
+            "SELECT id FROM live_users"  # noqa: S608
+            " WHERE EXISTS (SELECT 1 FROM upload_items i"
             " INDEXED BY idx_upload_items_check_queue"
-            f" WHERE i.owner_id = users.id{only} AND {_check_queue_predicate('i')}) ORDER BY id",
+            f" WHERE i.owner_id = live_users.id{only} AND {_check_queue_predicate('i')})"
+            " ORDER BY id",
             (() if auto_import is None else (auto_import,)) + (boot_id,),
         )
     ]

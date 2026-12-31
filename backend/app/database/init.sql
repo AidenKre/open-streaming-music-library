@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS users (
     CHECK ((storage_limit_kind = 'bytes') = (storage_limit_bytes IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_master_admin ON users(is_master_admin) WHERE is_master_admin = 1;
+-- One definition of an account that is not being deleted: every query that must skip one reads this view, and no consumer writes its own predicate.
+CREATE VIEW IF NOT EXISTS live_users AS SELECT * FROM users WHERE deleting_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS user_settings (
     "user_id" INTEGER NOT NULL REFERENCES users("id"),
