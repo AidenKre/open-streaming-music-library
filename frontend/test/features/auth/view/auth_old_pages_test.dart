@@ -2,23 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/services/library_sync_status.dart';
-import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/widgets/library_sync_status_view.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
+import '../../../helpers/fake_session_service.dart';
 import 'auth_stage.dart' show buttonCalled, press;
 import 'gated_app.dart';
-
-const _unsent = LogoutLosses(
-  unsentUploads: 2,
-  reviewDrafts: 0,
-  unsentReviews: 0,
-  unsentCancels: 0,
-  unsentDeletions: 0,
-  unconfirmedDeletions: 0,
-);
 
 void main() {
   _oldSettingsTests();
@@ -49,7 +40,7 @@ void _oldSettingsTests() {
     testWidgets('Log out asks while work is unsent; Cancel keeps the session, '
         'the confirm closes the app', (tester) async {
       final app = await GatedApp.show(tester, root: const SettingsPage());
-      app.service.logoutLosses = _unsent;
+      app.service.logoutLosses = twoUnsentUploads;
       await _pressRow(tester, 'Log out');
       await _answer(app, 'Cancel');
       expect(app.service.calls, isEmpty);

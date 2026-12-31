@@ -5,6 +5,7 @@ import 'package:frontend/features/settings/view/settings_row_texts.dart';
 import 'package:frontend/features/settings/view/settings_switch.dart';
 import 'package:frontend/features/settings/view/settings_value_row.dart';
 import 'package:frontend/ui/common/buttons_beside_texts.dart';
+import 'package:frontend/ui/common/connection_word.dart';
 import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -86,7 +87,7 @@ class SettingsRowView extends StatelessWidget {
       case ValueControl():
         return _value(control, isWide: isWide);
       case ServerControl(:final address, :final isOnline):
-        final connection = isOnline ? 'online' : 'offline';
+        final connection = ConnectionWord.wordFor(isOnline: isOnline);
         return _texts([?address, connection], isWide: isWide);
     }
   }

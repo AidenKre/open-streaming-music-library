@@ -1,3 +1,4 @@
+import 'package:frontend/database/database.dart' show databaseVersionRefusalIn;
 import 'package:frontend/models/app/known_server.dart';
 import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/models/app/value_equal.dart';
@@ -197,4 +198,14 @@ enum BlockedAnswer {
 
   /// `AuthCommands.disconnect`.
   disconnect,
+}
+
+/// The state for [error] where it is the refusal of the database, which another
+/// version of the app made; else null.
+AuthState? databaseStateOf(Object error) {
+  final refusal = databaseVersionRefusalIn(error);
+  if (refusal == null) return null;
+  return refusal.found > refusal.expected
+      ? const AuthDatabaseNewer()
+      : const AuthDatabaseOlder();
 }

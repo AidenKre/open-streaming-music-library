@@ -1,4 +1,5 @@
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/services/session/server_name.dart';
 
 /// What a reset deletes from this device.
 const deletedByReset = [
@@ -9,6 +10,12 @@ const deletedByReset = [
 ];
 
 const _serversStay = 'The list of servers stays on this device.';
+
+/// What a reset that also disconnects leaves alone on the server at
+/// [serverUrl], and what it asks for afterwards.
+String serverIsKept([String? serverUrl]) =>
+    'Your library on ${serverNameOf(serverUrl ?? '') ?? 'the server'} is not '
+    'touched. You will be asked for the server address again.';
 
 const _resetsThisDevice =
     'resets this device: the local library, downloads, queue and settings are '
@@ -83,19 +90,22 @@ ConfirmPrompt reconnectQuestion(List<String> losses, PromptAnswer onAnswer) =>
       onAnswer: onAnswer,
     );
 
-ConfirmPrompt disconnectQuestion(List<String> losses, PromptAnswer onAnswer) =>
-    _question(
-      title: 'Reset and disconnect?',
-      body: _withLosses([
-        [
-          'This deletes, on this device only:',
-          for (final deleted in deletedByReset) '·  $deleted',
-        ].join('\n'),
-        'Your library on the server is not touched. $_serversStay',
-      ], losses),
-      confirmLabel: 'Reset and disconnect',
-      onAnswer: onAnswer,
-    );
+ConfirmPrompt disconnectQuestion(
+  List<String> losses,
+  PromptAnswer onAnswer, {
+  String? serverUrl,
+}) => _question(
+  title: 'Reset and disconnect?',
+  body: _withLosses([
+    [
+      'This deletes, on this device only:',
+      for (final deleted in deletedByReset) '·  $deleted',
+    ].join('\n'),
+    '${serverIsKept(serverUrl)} $_serversStay',
+  ], losses),
+  confirmLabel: 'Reset and disconnect',
+  onAnswer: onAnswer,
+);
 
 /// Before a log-out that drops [losses], the unsent work of this sign-in.
 ConfirmPrompt logOutQuestion(List<String> losses, PromptAnswer onAnswer) =>

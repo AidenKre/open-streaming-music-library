@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:frontend/ui/shell/blocked_server_page.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 
 import 'auth_stage.dart' show buttonCalled, press;
@@ -94,5 +97,24 @@ void _leavingTests() {
     await tester.pumpAndSettle();
     expect(find.text(_open).hitTestable(), findsOneWidget);
     expect(buttonCalled('Back'), findsNothing);
+  });
+
+  testWidgets('only the answers leave where something lies above them', (
+    tester,
+  ) async {
+    final app = await _opened(tester, ServerBlockedReason.differentServer);
+    unawaited(
+      Navigator.of(tester.element(find.byType(BlockedServerPage))).push(
+        PageRouteBuilder<void>(
+          opaque: false,
+          pageBuilder: (_, _, _) => const Text('a page above'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    app.service.blocked.value = ServerBlockedReason.none;
+    await tester.pumpAndSettle();
+    expect(find.text('a page above'), findsOneWidget);
+    expect(find.byType(BlockedServerPage, skipOffstage: false), findsNothing);
   });
 }

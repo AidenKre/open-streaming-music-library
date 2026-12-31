@@ -6,6 +6,16 @@ import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/session_service.dart';
 
+/// Two uploads that never reached the server, and nothing else unsent.
+const twoUnsentUploads = LogoutLosses(
+  unsentUploads: 2,
+  reviewDrafts: 0,
+  unsentReviews: 0,
+  unsentCancels: 0,
+  unsentDeletions: 0,
+  unconfirmedDeletions: 0,
+);
+
 /// A scripted [SessionService] for controller and widget tests. It
 /// implements the interface and shares no code with the real class: every
 /// answer comes from the fields below, and nothing is read, stored or sent.

@@ -7,21 +7,13 @@ import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/library_sync_status.dart';
-import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:http/testing.dart';
 
+import '../../helpers/fake_session_service.dart';
 import '../../helpers/test_offline.dart';
+import '../settings/settings_harness.dart';
 import 'auth_harness.dart';
-
-const _unsent = LogoutLosses(
-  unsentUploads: 2,
-  reviewDrafts: 0,
-  unsentReviews: 0,
-  unsentCancels: 0,
-  unsentDeletions: 0,
-  unconfirmedDeletions: 0,
-);
 
 void main() {
   setUp(storedPreferences);
@@ -46,6 +38,7 @@ List<Override> _surroundings({
 
 Future<AuthHarness> _live([List<Override>? overrides]) => AuthHarness.launch(
   kind: SessionStartKind.online,
+  serverUrl: 'https://music.example.net',
   overrides: overrides ?? _surroundings(),
 );
 
@@ -84,6 +77,26 @@ void _serverRowTests() {
       expect(server.address, isNull);
       expect(server.isOnline, isFalse);
     });
+
+    test('reach the Settings page offline as they are', () async {
+      final page = SettingsHarness(
+        rows: const {
+          SettingsSection.serverAndAccount: [
+            ServerRow(
+              id: 'serverAndAccount.server',
+              title: 'Server',
+              address: 'music.example.net',
+              isOnline: false,
+            ),
+          ],
+        },
+      );
+      await page.load();
+      expect(
+        page.state.serverRows.single.control,
+        const ServerControl(address: 'music.example.net', isOnline: false),
+      );
+    });
   });
 }
 
@@ -100,7 +113,7 @@ void _signOutTests() {
     test('with unsent work asks first; Cancel keeps the session, the confirm '
         'drops the work', () async {
       final auth = await _live();
-      auth.service.logoutLosses = _unsent;
+      auth.service.logoutLosses = twoUnsentUploads;
       _action(auth, 'Sign out').onPressed();
       auth.cancel(await auth.question());
       expect(auth.state, isA<AuthLive>());
@@ -135,6 +148,13 @@ void _disconnectTests() {
         ),
       );
       expect(question.body, endsWith('These will be lost:\n2 unsent uploads'));
+      expect(
+        question.body,
+        contains(
+          'Your library on music.example.net is not touched. You will be asked '
+          'for the server address again.',
+        ),
+      );
       auth.confirm(question);
       await stateWhere(auth.container, (state) => state is AuthConnect);
       expect(auth.service.calls, ['resetLocalData', 'reloadSession']);

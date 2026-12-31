@@ -17,6 +17,9 @@ class ConnectionWord extends StatelessWidget {
   /// The type step of the word.
   final OsmlType step;
 
+  static String wordFor({required bool isOnline}) =>
+      isOnline ? 'online' : 'offline';
+
   /// How far each sign stands from the middle of its room in the line. The star
   /// is drawn in the upper half of its box.
   static const _starShift = Offset(-0.5, 2.25);
@@ -24,7 +27,7 @@ class ConnectionWord extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final word = isOnline ? 'online' : 'offline';
+    final word = wordFor(isOnline: isOnline);
     final OsmlColor ink = isOnline ? .success : .error;
     return Semantics(
       label: word,

@@ -6,7 +6,8 @@ import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 
 /// The rows of Server & account at the foot of the wide page's left column: the
-/// server, and below it what can be done, side by side.
+/// server, below it what can be done, side by side where there is room, and
+/// then any further row.
 class ServerFoot extends StatelessWidget {
   const ServerFoot(this.rows, {super.key, required this.commands});
 
@@ -32,16 +33,17 @@ class ServerFoot extends StatelessWidget {
               key: settingsRowKey(row.id),
               padding: indent,
               child: _Server(server),
-            )
-          else if (row.control is! ActionControl)
-            Padding(
-              padding: indent,
-              child: SettingsRowView(row, commands: commands),
             ),
         if (actions.isNotEmpty) ...[
           const SizedBox(height: 9),
           _actions(context, actions),
         ],
+        for (final row in rows)
+          if (row.control is! ServerControl && row.control is! ActionControl)
+            Padding(
+              padding: indent,
+              child: SettingsRowView(row, commands: commands),
+            ),
       ],
     );
   }
@@ -49,21 +51,19 @@ class ServerFoot extends StatelessWidget {
   Widget _actions(
     BuildContext context,
     List<(SettingsRowState, ActionControl)> actions,
-  ) => Row(
+  ) => Wrap(
+    crossAxisAlignment: .center,
     children: [
       for (final (index, (row, control)) in actions.indexed)
-        Flexible(
-          flex: index == 0 ? 0 : 1,
-          child: ConstrainedBox(
-            key: settingsRowKey(row.id),
-            constraints: BoxConstraints(minWidth: index == 0 ? _firstWidth : 0),
-            child: Button(
-              label: row.title,
-              kind: index == 0 ? .quiet : .textOnly,
-              enabled: control.lockedReason == null,
-              isBusy: control.isRunning,
-              onTap: () => commands.press(row.id),
-            ),
+        ConstrainedBox(
+          key: settingsRowKey(row.id),
+          constraints: BoxConstraints(minWidth: index == 0 ? _firstWidth : 0),
+          child: Button(
+            label: row.title,
+            kind: index == 0 ? .quiet : .textOnly,
+            enabled: control.lockedReason == null,
+            isBusy: control.isRunning,
+            onTap: () => commands.press(row.id),
           ),
         ),
     ],

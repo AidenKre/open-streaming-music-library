@@ -160,6 +160,28 @@ void _rowTests() {
     );
   });
 
+  testWidgets('with large text the actions keep their words whole, and a '
+      'further row stands under them', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final rows = [
+      ..._accountRows,
+      settingsRow('further', const LinkControl(), title: 'A further row'),
+    ];
+    await showSettings(
+      tester,
+      settingsState({SettingsSection.serverAndAccount: rows}),
+      window: wideWindow,
+    );
+    final signOut = tester.getRect(buttonCalled('Sign out'));
+    final disconnect = tester.getRect(buttonCalled('Disconnect'));
+    expect(disconnect.top, greaterThanOrEqualTo(signOut.bottom));
+    expect(
+      tester.getTopLeft(find.text('A further row').first).dy,
+      greaterThan(disconnect.bottom),
+    );
+  });
+
   testWidgets('on a phone the account rows close the list', (tester) async {
     await _draw(
       tester,
@@ -196,9 +218,11 @@ void _questionTests() {
       'sign_out_question': logOutQuestion(const [
         "2 uploads that didn't finish",
       ], _drop),
-      'disconnect_question': disconnectQuestion(const [
-        '70 downloaded tracks',
-      ], _drop),
+      'disconnect_question': disconnectQuestion(
+        const [],
+        _drop,
+        serverUrl: 'https://music.example.net',
+      ),
     };
     for (final MapEntry(key: name, value: question) in questions.entries) {
       for (final window in [compactWindow, wideWindow]) {

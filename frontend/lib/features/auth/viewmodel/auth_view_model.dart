@@ -4,7 +4,6 @@ import 'dart:developer' as developer;
 import 'package:frontend/features/auth/viewmodel/auth_commands.dart';
 import 'package:frontend/features/auth/viewmodel/auth_questions.dart';
 import 'package:frontend/features/auth/viewmodel/auth_state.dart';
-import 'package:frontend/features/auth/viewmodel/auth_surroundings.dart';
 import 'package:frontend/features/auth/viewmodel/server_facts.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/known_server.dart';
@@ -298,8 +297,11 @@ class AuthViewModel extends ViewModel<AuthState>
     }
   });
 
-  Future<void> _askDisconnect() =>
-      _askBeforeReset(disconnectQuestion, _service.resetLocalData);
+  Future<void> _askDisconnect() => _askBeforeReset(
+    (losses, answer) =>
+        disconnectQuestion(losses, answer, serverUrl: _serverUrl),
+    _service.resetLocalData,
+  );
 
   Future<void> _askServerSwitch(String url) => _askBeforeReset(
     (losses, answer) => serverSwitchQuestion(url, losses, answer),

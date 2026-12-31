@@ -21,7 +21,7 @@ class ConnectionText extends ConsumerWidget {
     final (isOffline, trackCount) = ref.watch(
       topBarStateProvider.select((bar) => (bar.isOffline, bar.trackCount)),
     );
-    final connection = isOffline ? 'offline' : 'online';
+    final connection = ConnectionWord.wordFor(isOnline: !isOffline);
     final count = trackCount == null
         ? null
         : MediaKind.tracks.countLine(trackCount);
