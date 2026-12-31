@@ -52,7 +52,7 @@ NAMES_THE_DATABASE_PATH = {
     (
         "database/schema.py",
         "_existing_schema_version",
-    ): "the read-only schema check (the exception below)",
+    ): "the read-only schema check",
     (
         "database/schema.py",
         "require_current_schema",

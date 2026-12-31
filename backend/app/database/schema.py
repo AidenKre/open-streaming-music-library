@@ -4,13 +4,10 @@ One part of ``Database`` (``app/database/database.py``). It imports the shared
 core and never another part.
 """
 
-import errno
-import shutil
 import sqlite3
-import tempfile
 import uuid
 from collections.abc import Callable
-from contextlib import ExitStack
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import quote
 
@@ -35,6 +32,12 @@ class SchemaVersionRefused(Exception):
                 f"This database is at schema {found_version}; start the server once "
                 f"to upgrade it to schema {supported_version}, then run this command again."
             )
+        elif found_version > supported_version:
+            message = (
+                f"This database has schema {found_version}; this server reads "
+                f"schema {supported_version}. A newer server made it: start that "
+                "version again."
+            )
         else:
             message = (
                 f"This database has schema {found_version}; this server reads "
@@ -57,21 +60,9 @@ UNREADABLE_DATABASE_FILE = (
 )
 
 
-# The refusal when the temporary copy for the version check cannot be made. The
-# server's start-up ends it with SERVER_START_ENDING; the admin tool with
-# ADMIN_TOOL_ENDING.
-TEMPORARY_COPY_REFUSED = (
-    "{path} could not be copied to the temporary folder ({error}) to check its "
-    "version. Set TMPDIR to a folder "
-)
-SERVER_START_ENDING = "the server can write to that has room, then start the server again."
-ADMIN_TOOL_ENDING = "this command can write to that has room, then run it again."
-
-
 def _is_file_system_error(exc: Exception, path: Path) -> bool:
     """A permission error, or SQLite unable to open the database file although
-    it is a regular file (it cannot be read: its permissions or owner). Other
-    OSErrors (a full or failing disk while copying the -wal) are not."""
+    it is a regular file (it cannot be read: its permissions or owner)."""
     if isinstance(exc, PermissionError):
         return True
     return getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_CANTOPEN and path.is_file()
@@ -100,64 +91,37 @@ class SchemaPart(DatabaseCore):
 
     MINIMUM_SCHEMA_VERSION = 1
 
-    def _existing_schema_version(self, *, ending: str = SERVER_START_ENDING) -> int | None:
+    def _existing_schema_version(self) -> int | None:
         """Version of the existing file, or None when there is no schema yet.
 
         Read-only and pragma-free: ``_connection()``'s WAL pragma would rewrite
         the header of a non-WAL file, so a refused file must never reach it.
-        ``ending`` ends the refusal for a temporary copy that cannot be made.
         """
         path = self.context.database_path
-        # Three cases, none of which may touch the refused file's bytes,
-        # mtimes or sidecars:
-        # - no -wal: nothing is pending and the main file is exact; a WAL-mode
-        #   file cannot open ro without sidecars, so read it immutable.
-        # - -wal and -shm: pending frames must be read; readonly_shm=1 stops
-        #   sqlite rewriting the -shm index.
-        # - -wal but no -shm: sqlite would create the -shm, so read a copy of
-        #   the main file and -wal in a temp dir that is removed afterwards.
         wal = path.with_name(path.name + "-wal")
-        shm = path.with_name(path.name + "-shm")
-        read_path, mode = path, "ro&immutable=1"
-        copy_stage = None  # "folder" or "copy" while making the temp copy
         try:
             # Inside the try: a folder without search permission raises here.
             if not path.exists():
                 return None
-            with ExitStack() as stack:
-                if wal.exists() and shm.exists():
-                    mode = "ro&readonly_shm=1"
-                elif wal.exists():
-                    copy_stage = "folder"
-                    tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
-                    copy_stage = "copy"
-                    read_path = tmp / path.name
-                    shutil.copyfile(path, read_path)
-                    shutil.copyfile(wal, tmp / wal.name)
-                    copy_stage = None
-                    mode = "ro"
-                conn = sqlite3.connect(f"file:{quote(str(read_path))}?mode={mode}", uri=True)
-                stack.callback(conn.close)  # runs before the temp dir goes
+            # A WAL-mode file without a -wal does not open read-only; nothing is
+            # pending then, so it is read as immutable.
+            mode = "ro" if wal.exists() else "ro&immutable=1"
+            with closing(sqlite3.connect(f"file:{quote(str(path))}?mode={mode}", uri=True)) as conn:
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
                 tables = conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
         except (sqlite3.DatabaseError, OSError) as exc:  # OperationalError is a subclass
-            # The temporary folder could not be made or is full: the database
-            # is not the problem, so neither piece of advice below applies.
-            if isinstance(exc, OSError) and (
-                copy_stage == "folder"
-                or (copy_stage == "copy" and exc.errno in (errno.ENOSPC, errno.EDQUOT))
-            ):
-                raise DatabaseUnreadable(
-                    TEMPORARY_COPY_REFUSED.format(path=path, error=exc) + ending
-                ) from exc
             if _is_file_system_error(exc, path):
                 raise DatabaseUnreadable(
                     UNREADABLE_DATABASE_FILE.format(path=path, error=exc)
                 ) from exc
-            if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_NOTADB:
+            # The low byte is the primary result code of an extended one.
+            code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+            if code == sqlite3.SQLITE_NOTADB:
                 reason = "is not a SQLite database"
-            else:
+            elif code == sqlite3.SQLITE_CORRUPT:
                 reason = f"cannot be read as a SQLite database ({exc})"
+            else:
+                raise DatabaseUnreadable(f"{path} cannot be read ({exc}).") from exc
             raise DatabaseUnreadable(
                 f"{path} {reason}. Back it up and start with a fresh APP_DATA_DIR."
             ) from exc
@@ -179,7 +143,7 @@ class SchemaPart(DatabaseCore):
 
     def require_current_schema(self) -> None:
         """Read-only check for the admin CLI: never creates, never migrates."""
-        version = self._existing_schema_version(ending=ADMIN_TOOL_ENDING)
+        version = self._existing_schema_version()
         if version is None:
             raise DatabaseMissing(
                 f"No database at {self.context.database_path}; start the server once to create it."
