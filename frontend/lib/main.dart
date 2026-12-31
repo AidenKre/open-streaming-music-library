@@ -45,6 +45,12 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+const audioServiceConfig = AudioServiceConfig(
+  androidNotificationChannelId: 'com.osml.audio',
+  androidNotificationChannelName: 'Audio playback',
+  androidNotificationOngoing: true,
+);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   addFontLicences();
@@ -64,11 +70,7 @@ Future<void> main() async {
   );
   final audioHandler = await AudioService.init<AudioServiceBridge>(
     builder: AudioServiceBridge.new,
-    config: const AudioServiceConfig(
-      androidNotificationChannelId: 'com.osml.audio',
-      androidNotificationChannelName: 'Audio playback',
-      androidNotificationOngoing: true,
-    ),
+    config: audioServiceConfig,
   );
   // Which codecs this device can decode, asked once.
   final codecSupport = await CodecSupport.probe(capabilities);

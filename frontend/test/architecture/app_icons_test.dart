@@ -1,15 +1,29 @@
-// Every icon file has the pixel size its Contents.json entry names and no
-// transparency, which the App Store refuses.
+// The icon files of each platform. The App Store refuses a transparent icon,
+// and Android looks a resource up only when the app runs.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/main.dart';
+
+import '../helpers/android_sources.dart';
 
 const _sets = [
   'ios/Runner/Assets.xcassets/AppIcon.appiconset',
   'macos/Runner/Assets.xcassets/AppIcon.appiconset',
 ];
+
+const _res = 'android/app/src/main/res';
+
+/// Pixels per dp of each density Android picks a picture by.
+const _densities = {
+  'mdpi': 1.0,
+  'hdpi': 1.5,
+  'xhdpi': 2.0,
+  'xxhdpi': 3.0,
+  'xxxhdpi': 4.0,
+};
 
 List<String> _chunkTypes(ByteData data) {
   final types = <String>[];
@@ -18,6 +32,23 @@ List<String> _chunkTypes(ByteData data) {
   }
   return types;
 }
+
+void _expectOpaquePng(File file, List<int> size) {
+  final data = ByteData.sublistView(file.readAsBytesSync());
+  final name = file.path;
+
+  expect(_chunkTypes(data).first, 'IHDR', reason: name);
+  expect([data.getUint32(16), data.getUint32(20)], size, reason: name);
+  // Colour types 4 and 6 carry alpha; tRNS adds it to the others.
+  expect(data.getUint8(25), isNot(anyOf(4, 6)), reason: name);
+  expect(_chunkTypes(data), isNot(contains('tRNS')), reason: name);
+}
+
+/// The launcher icon the manifest names, as `type/name`.
+String _launcherIcon() => androidAttribute(
+  applicationTag(readAndroidManifest())!,
+  'icon',
+)!.substring(1);
 
 void main() {
   for (final set in _sets) {
@@ -35,14 +66,82 @@ void main() {
             .split('x')
             .map((side) => (double.parse(side) * scale).round())
             .toList();
-        final data = ByteData.sublistView(File('$set/$name').readAsBytesSync());
-
-        expect(_chunkTypes(data).first, 'IHDR', reason: name);
-        expect([data.getUint32(16), data.getUint32(20)], size, reason: name);
-        // Colour types 4 and 6 carry alpha; tRNS adds it to the others.
-        expect(data.getUint8(25), isNot(anyOf(4, 6)), reason: name);
-        expect(_chunkTypes(data), isNot(contains('tRNS')), reason: name);
+        _expectOpaquePng(File('$set/$name'), size);
       }
     });
   }
+  _androidLauncherIcon();
+  _androidNotificationIcon();
+}
+
+void _androidLauncherIcon() {
+  group('the Android launcher icon', () {
+    test('is opaque and 48 dp at every density', () {
+      final [type, name] = _launcherIcon().split('/');
+
+      for (final MapEntry(key: density, value: factor) in _densities.entries) {
+        final side = (48 * factor).round();
+        _expectOpaquePng(File('$_res/$type-$density/$name.png'), [side, side]);
+      }
+    });
+
+    test('is adaptive, each layer 108 dp at every density or a colour', () {
+      final [type, name] = _launcherIcon().split('/');
+      final adaptive = File(
+        '$_res/$type-anydpi-v26/$name.xml',
+      ).readAsStringSync();
+      final layers = {
+        for (final layer in RegExp(
+          r'<(background|foreground)\s+android:drawable="@(\w+)/(\w+)"',
+        ).allMatches(adaptive))
+          layer[1]!: (type: layer[2]!, name: layer[3]!),
+      };
+      expect(layers.keys, unorderedEquals(['background', 'foreground']));
+
+      for (final layer in layers.values) {
+        if (layer.type == 'color') {
+          final values = Directory('$_res/values')
+              .listSync()
+              .whereType<File>()
+              .map((file) => file.readAsStringSync())
+              .join();
+          expect(values, contains('<color name="${layer.name}">'));
+          continue;
+        }
+        for (final MapEntry(key: density, value: factor)
+            in _densities.entries) {
+          final file = File('$_res/${layer.type}-$density/${layer.name}.png');
+          final data = ByteData.sublistView(file.readAsBytesSync());
+          final side = (108 * factor).round();
+          expect(
+            [data.getUint32(16), data.getUint32(20)],
+            [side, side],
+            reason: file.path,
+          );
+        }
+      }
+    });
+  });
+}
+
+void _androidNotificationIcon() {
+  group('the notification of the playing music', () {
+    test('names a flat white drawable that a release build keeps', () {
+      final icon = audioServiceConfig.androidNotificationIcon;
+      final drawable = File('$_res/$icon.xml');
+      expect(drawable.existsSync(), isTrue, reason: drawable.path);
+      final colours = RegExp(
+        r'android:(?:fill|stroke)Color="([^"]+)"',
+      ).allMatches(drawable.readAsStringSync()).map((match) => match[1]);
+      expect(colours, isNotEmpty);
+      expect(colours, everyElement('#FFFFFFFF'));
+
+      // The name reaches Android only as a text from Dart, so the resource
+      // shrinker sees no use of it.
+      final kept = RegExp(
+        r'tools:keep="([^"]+)"',
+      ).firstMatch(File('$_res/raw/keep.xml').readAsStringSync())![1]!;
+      expect(kept.split(','), contains('@$icon'));
+    });
+  });
 }
