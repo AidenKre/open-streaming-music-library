@@ -12,6 +12,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _commandTests();
+  _cornerTests();
   _sentTests();
   _offTests();
   _limitTests();
@@ -93,6 +94,32 @@ void _commandTests() {
       expect(_button(label), findsNothing, reason: label);
     }
     expect(buttonNamed('Try again (0)'), findsNothing);
+  });
+}
+
+void _cornerTests() {
+  testWidgets('a line that would run under Stop begins below it', (
+    tester,
+  ) async {
+    const read = 'Looking for audio files in New Music: 30 found';
+    const long = 'Field recordings from the long winter';
+    final stage = UploadsStage(
+      adding: addingState(folderReadText: read),
+      runs: runsState(null, [runEntry('run', name: long, offersCancel: true)]),
+    );
+    for (final width in [390.0, 1280.0]) {
+      await stage.show(tester, width: width);
+      for (final (spoken, line) in [
+        ('Stop reading the folder', read),
+        ('Cancel the upload of $long', long),
+      ]) {
+        expect(
+          tester.getTopLeft(find.text(line)).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(_button(spoken)).dy),
+          reason: '$line at $width',
+        );
+      }
+    }
   });
 }
 

@@ -27,7 +27,7 @@ class FolderReadPanel extends ConsumerWidget {
     ),
     children: [
       SizedBox(height: isWide ? 16 : 8),
-      _line(context, readText),
+      _LineBesideStop(readText, isWide: isWide),
       SizedBox(height: isWide ? 4 : 8),
       const ProgressBar(label: 'Reading the folder', value: null, look: .typed),
     ],
@@ -69,7 +69,10 @@ class UploadRunPanel extends ConsumerWidget {
           : null,
       children: [
         SizedBox(height: isWide ? 16 : 8),
-        _line(context, _nameLine),
+        if (run.offersCancel)
+          _LineBesideStop(_nameLine, isWide: isWide)
+        else
+          _line(context, _nameLine),
         if (progress != null) ...[
           SizedBox(height: isWide ? 4 : 8),
           ProgressBar(
@@ -82,7 +85,7 @@ class UploadRunPanel extends ConsumerWidget {
         for (final text in [done, ?run.statusText, ?run.tallyText])
           if (text.isNotEmpty) _small(context, text),
         if (showsLimit) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 4),
           UploadLimitPart(run, canUseServer: canUseServer),
         ],
         if (buttons.isNotEmpty) ...[
@@ -142,18 +145,18 @@ class UploadLimitPart extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final osml = context.osml;
-    final body = osml.type(.body);
+    final detail = osml.type(.detail);
     return Column(
       mainAxisSize: .min,
       crossAxisAlignment: .stretch,
       children: [
         const Rule(color: .borderStrong, seed: 5),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         Text(
           run.limitText!,
-          style: body.copyWith(
+          style: detail.copyWith(
             color: osml.color(.error),
-            height: 19 / body.fontSize!,
+            height: 19 / detail.fontSize!,
           ),
         ),
         if ((run.failedImports ?? 0) > 0) ...[
@@ -256,10 +259,42 @@ class _CornerStop extends StatelessWidget {
   );
 }
 
-Widget _line(BuildContext context, String text) {
-  final osml = context.osml;
-  return Text(text, style: osml.type(.body).copyWith(color: osml.color(.text)));
+/// The first line of a panel with a [_CornerStop]. One that is too long to end
+/// before the button begins below it.
+class _LineBesideStop extends StatelessWidget {
+  const _LineBesideStop(this.text, {required this.isWide});
+
+  final String text;
+  final bool isWide;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: _lineStyle(context)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      // The frame of the button stands a little inside its target.
+      final fits = painter.width <= constraints.maxWidth - (isWide ? 88 : 72);
+      painter.dispose();
+      return Padding(
+        padding: EdgeInsets.only(
+          top: fits ? 0 : context.osml.space(isWide ? .sm : .md),
+        ),
+        child: _line(context, text),
+      );
+    },
+  );
 }
+
+TextStyle _lineStyle(BuildContext context) {
+  final osml = context.osml;
+  return osml.type(.body).copyWith(color: osml.color(.text));
+}
+
+Widget _line(BuildContext context, String text) =>
+    Text(text, style: _lineStyle(context));
 
 Widget _small(BuildContext context, String text) {
   final osml = context.osml;

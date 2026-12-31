@@ -41,10 +41,7 @@ class UploadStorageCard extends StatelessWidget {
             share: storage.usedFraction,
           ),
         ],
-        if (batch != null) ...[
-          const SizedBox(height: 4),
-          ValueLine(label: 'This batch', value: batch),
-        ],
+        if (batch != null) ValueLine(label: 'This batch', value: batch),
         if (storage.roomLeftText case final roomLeft?) ...[
           SizedBox(height: batch == null ? 4 : 26),
           ValueLine(label: 'Room left', value: roomLeft),

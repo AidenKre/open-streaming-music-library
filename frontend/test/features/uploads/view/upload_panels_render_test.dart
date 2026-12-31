@@ -41,7 +41,7 @@ final _run = runEntry(
 const _storage = UploadStorageState(
   libraryText: '49.99 GB of 50 GB',
   usedFraction: 0.9998,
-  batchText: '173 MB',
+  batchText: '164 MB',
   roomLeftText: '12 MB',
 );
 
@@ -138,7 +138,7 @@ void _sheetTests() {
             stage.adding,
             addingState(
               question: FolderQuestion(
-                foundText: '7 audio files (173 MB) in New Music',
+                foundText: '7 audio files (164 MB) in New Music',
                 leftOutLines: const [
                   (
                     text:
@@ -152,8 +152,7 @@ void _sheetTests() {
               ),
             ),
           );
-          await tester.pump(const Duration(seconds: 1));
-          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpAndSettle();
         },
         expectDrawn: (_) => expect(find.byType(Sheet), findsOneWidget),
       );

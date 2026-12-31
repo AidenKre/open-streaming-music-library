@@ -4,6 +4,7 @@ import 'package:frontend/features/uploads/uploads_viewmodel.dart';
 import 'package:frontend/features/uploads/view/upload_filter_row.dart';
 import 'package:frontend/ui/common/panel_while_open.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_route.dart';
@@ -47,46 +48,58 @@ class _FolderSheetState extends ConsumerState<FolderSheet> {
     final commands = ref.watch(uploadAddingCommandsProvider);
     final another = question.anotherFolderText;
     final osml = context.osml;
-    return Sheet(
-      name: question.foundText,
-      width: .medium,
-      aboveButtons: osml.space(.lg),
-      buttons: [
-        Button(label: 'Cancel', onTap: commands.cancelFolder),
-        Button(
-          label: another == null ? 'Upload' : 'Upload as new',
-          kind: .primary,
-          onTap: commands.confirmFolder,
-        ),
-      ],
-      child: Column(
-        mainAxisSize: .min,
-        crossAxisAlignment: .stretch,
-        spacing: osml.space(.xs),
-        children: [
-          if (another != null) _Line((text: another, isProblem: true)),
-          for (final line in question.leftOutLines) _Line(line),
-          Padding(
-            padding: EdgeInsets.only(top: osml.space(.md)),
-            child: const ImportSwitchRow(),
+    return OsmlLayoutBuilder(
+      builder: (_, layout) => Sheet(
+        name: question.foundText,
+        width: .medium,
+        aboveButtons: layout.responsive(compact: 56, medium: 8),
+        buttons: [
+          _answer(Button(label: 'Cancel', onTap: commands.cancelFolder)),
+          _answer(
+            Button(
+              label: another == null ? 'Upload' : 'Upload as new',
+              kind: .primary,
+              onTap: commands.confirmFolder,
+            ),
           ),
         ],
+        child: Column(
+          mainAxisSize: .min,
+          crossAxisAlignment: .stretch,
+          spacing: osml.space(.sm),
+          children: [
+            if (another != null)
+              _Line((text: another, isProblem: true), layout),
+            for (final line in question.leftOutLines) _Line(line, layout),
+            Padding(
+              padding: EdgeInsets.only(top: osml.space(.md)),
+              child: const ImportSwitchRow(),
+            ),
+          ],
+        ),
       ),
     );
   }
+
+  Widget _answer(Widget button) => ConstrainedBox(
+    constraints: const BoxConstraints(minWidth: 120),
+    child: button,
+  );
 }
 
 /// One thing to know before the answer, with a mark before one that is a
 /// problem.
 class _Line extends StatelessWidget {
-  const _Line(this.line);
+  const _Line(this.line, this.layout);
 
   final FolderLine line;
+  final OsmlLayout layout;
 
   @override
   Widget build(BuildContext context) {
     final osml = context.osml;
     final body = osml.type(.body);
+    final lineHeight = layout.responsive<double>(compact: 20, medium: 21);
     return Row(
       crossAxisAlignment: .start,
       children: [
@@ -105,7 +118,7 @@ class _Line extends StatelessWidget {
             line.text,
             style: body.copyWith(
               color: osml.color(line.isProblem ? .text : .textMuted),
-              height: 20 / body.fontSize!,
+              height: lineHeight / body.fontSize!,
             ),
           ),
         ),
