@@ -311,10 +311,8 @@ class ListenRecorder {
       try {
         await _history.deleteDraft(token, play.eventUuid);
       } catch (deleteError, deleteStack) {
-        _onError(
-          deleteError,
-          deleteStack,
-        ); // may hold the accumulating slot until restart
+        // May hold the accumulating slot until restart.
+        _onError(deleteError, deleteStack);
       }
       return false;
     } catch (error, stack) {
@@ -324,10 +322,8 @@ class ListenRecorder {
       } on BindingFencedException {
         return false;
       } catch (freezeError, freezeStack) {
-        _onError(
-          freezeError,
-          freezeStack,
-        ); // still retried from memory this run
+        // Still retried from memory this run.
+        _onError(freezeError, freezeStack);
         _unfrozen = true;
       }
       _retries.add(_Retry(token, play));
