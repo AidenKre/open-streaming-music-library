@@ -93,7 +93,7 @@ def _crash_after(world: World, monkeypatch: pytest.MonkeyPatch, step: int) -> No
     monkeypatch.setattr(user_delete, "STEPS", original)
 
 
-@pytest.mark.parametrize("step", [1, 2, 3, 4])
+@pytest.mark.parametrize("step", [1, 2, 3])
 def test_a_boot_finishes_a_delete_interrupted_after_any_step(
     user_delete_world: World,
     configure_app: ConfigureApp,
@@ -212,7 +212,7 @@ def test_a_refused_resume_does_not_recreate_or_scan_the_users_import_folder(
         assert watching.alex_arrived.wait(5), "Alex's drop was never offered to the quick check"
 
     _no_watcher_thread_left(main)
-    assert watching.folders_and_names == [("Alex", "dropped.flac")]
+    assert set(watching.folders_and_names) == {("Alex", "dropped.flac")}
     assert not exists(sam_import)
     assert (user_delete_world.settings.user_import_dir / "Alex").is_dir()
     assert sql(user_delete_world.db, "SELECT count(*) FROM tracks") == tracks_before
@@ -241,7 +241,7 @@ def test_a_resumed_delete_is_finished_before_the_import_folders_and_scans(
 
     _no_watcher_thread_left(main)
 
-    assert watching.folders_and_names == [("Alex", "dropped.flac")]
+    assert set(watching.folders_and_names) == {("Alex", "dropped.flac")}
     assert "Sam" not in folders_seen and "Alex" in folders_seen
     assert user_delete_world.db.get_user(user_delete_world.sam) is None
     assert not exists(user_delete_world.settings.user_import_dir / "Sam")

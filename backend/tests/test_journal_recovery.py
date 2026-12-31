@@ -1,8 +1,8 @@
-"""The idle pass finishes a tag edit whose swap was refused.
+"""The regular pass finishes a tag edit whose swap was refused.
 
 A "write to file" edit commits the new tags, then puts its staged copy over the
 master. When that swap is refused, the journal row and the staged copy are
-kept. While no writer holds the track's lock, the idle pass replays the staged
+kept. While no writer holds the track's lock, the regular pass replays the staged
 copy onto the master (through runtime recovery and its guards), so the file
 catches up with the saved tags without waiting for the track's next edit or a
 restart. A relocate or a conversion row whose staged copy is still there means

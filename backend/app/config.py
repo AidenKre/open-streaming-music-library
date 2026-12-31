@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     )
     # executes accepted server deletion jobs; off leaves them pending until a start with it on
     enable_deletion_worker: bool = True
+    # runs the batch edits accepted for the background; off leaves them waiting
+    enable_batch_edit_worker: bool = True
     deletion_janitor_interval_s: int = Field(
         default=3600, ge=1
     )  # seconds between the deletion worker's retries of pending committed clean-ups
@@ -145,6 +147,10 @@ class Settings(BaseSettings):
     # Server-internal free-disk floor for the storage ledger; not advertised.
     storage_free_space_floor_bytes: int = Field(default=256 * 1024**2, ge=0)
 
+    # On top of that floor: what pre-encoding leaves free, so that uploads still fit once
+    # it has stopped.
+    pre_encode_free_space_reserve_bytes: int = Field(default=5 * 1024**3, ge=1024**3)
+
     # Each user's storage limit unless they have their own: bytes, 200G, 1.5T, or none for
     # no limit (core/byte_sizes.parse_size; zero or nonsense stops the start). A change
     # needs a restart.
@@ -167,6 +173,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=ENV_FILE, env_file_encoding="utf-8", validate_default=True
     )
+
+    @property
+    def pre_encode_free_space_floor_bytes(self) -> int:
+        return self.storage_free_space_floor_bytes + self.pre_encode_free_space_reserve_bytes
 
     @model_validator(mode="after")
     def _fingerprint_thresholds_consistent(self) -> Self:

@@ -13,7 +13,6 @@ backs off and how it stops:
 """
 
 import os
-import sqlite3
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -33,6 +32,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fakes import T0, TOOLS, FakeClock, FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 if TYPE_CHECKING:
     from _typeshed import StrOrBytesPath
@@ -207,7 +207,7 @@ def test_f6_a_busy_database_while_recording_a_failure_is_the_busy_pause(
     def update(*args: object, **kwargs: object) -> bool:
         calls.append(1)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real_update(*args, **kwargs)
 
     monkeypatch.setattr(db, "update_identity_if_unchanged", update)

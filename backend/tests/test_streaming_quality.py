@@ -11,9 +11,9 @@ from httpx import Headers
 
 from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track, TrackMetaData
-from app.services import audio_identity, metadata, track_source
+from app.services import EncoderCoordinator, audio_identity, metadata, track_source
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
-from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator, EncodeResult
+from app.services.encoder_coordinator import EncodeCause, EncodeResult, SourceAudio
 from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, ToolLane, ToolOptions
 from app.services.transcoder import ORIGINAL_QUALITY
 from tests.conftest import AppClient
@@ -740,8 +740,6 @@ class TestWarmEndpoint:
         coordinator = _install_fake_coordinator(client, payload_for_quality=payload)
 
         body = {
-            "session_id": "sess-1",
-            "current_index": 0,
             "quality": "192",
             "track_uuids": [track1.uuid_id, track2.uuid_id],
         }
@@ -767,8 +765,6 @@ class TestWarmEndpoint:
 
         coordinator = _install_fake_coordinator(client, payload_for_quality=payload)
         body = {
-            "session_id": "sess-1",
-            "current_index": 0,
             "quality": "192",
             "track_uuids": [track.uuid_id],
         }
@@ -794,8 +790,6 @@ class TestWarmEndpoint:
         r = client.post(
             "/tracks/warm",
             json={
-                "session_id": "sess-1",
-                "current_index": 0,
                 "quality": "garbage",
                 "track_uuids": [track.uuid_id],
             },
@@ -815,8 +809,6 @@ class TestWarmEndpoint:
         r = client.post(
             "/tracks/warm",
             json={
-                "session_id": "sess-1",
-                "current_index": 0,
                 "quality": "original",
                 "track_uuids": [track.uuid_id],
             },
@@ -840,8 +832,6 @@ class TestWarmEndpoint:
 
         # First warm queues a real encode.
         body = {
-            "session_id": "sess-1",
-            "current_index": 0,
             "quality": "192",
             "track_uuids": [track.uuid_id],
         }
@@ -862,8 +852,6 @@ class TestWarmEndpoint:
         r = client.post(
             "/tracks/warm",
             json={
-                "session_id": "sess-1",
-                "current_index": 0,
                 "quality": "192",
                 "track_uuids": uuids,
             },
@@ -885,8 +873,6 @@ class TestWarmEndpoint:
         r = client.post(
             "/tracks/warm",
             json={
-                "session_id": "sess-1",
-                "current_index": 0,
                 "quality": "256",
                 "track_uuids": [track.uuid_id],
             },
@@ -901,44 +887,11 @@ class TestWarmEndpoint:
 
         assert encoded["calls"] == 1
 
-    def test_warm__current_index_skips_earlier_tracks(
-        self, client: AppClient, tmp_path: Path
-    ) -> None:
-        track1 = _add_track_with_file(client, tmp_path, name="t1.mp3")
-        track2 = _add_track_with_file(client, tmp_path, name="t2.mp3")
-        track3 = _add_track_with_file(client, tmp_path, name="t3.mp3")
-
-        encoded = {"calls": 0}
-
-        def payload(bitrate: int) -> bytes:
-            encoded["calls"] += 1
-            return b"ENC" * 30
-
-        coordinator = _install_fake_coordinator(client, payload_for_quality=payload)
-
-        # current_index=1 means start prefetching from track2 onward.
-        r = client.post(
-            "/tracks/warm",
-            json={
-                "session_id": "sess-1",
-                "current_index": 1,
-                "quality": "192",
-                "track_uuids": [track1.uuid_id, track2.uuid_id, track3.uuid_id],
-            },
-        )
-        assert r.status_code == 200
-        coordinator.drain()
-
-        # track1 should NOT be prefetched (before current_index).
-        assert not client.app.state.encoded_cache.has(track1.uuid_id, "192")
-        assert client.app.state.encoded_cache.has(track2.uuid_id, "192")
-        assert client.app.state.encoded_cache.has(track3.uuid_id, "192")
-
     def test_warm__without_count__limited_to_lookahead(
         self, client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Default behavior: only `prefetch_lookahead` uuids from current_index
-        # are warmed.
+        # Default behavior: only the first `prefetch_lookahead` uuids are
+        # warmed.
         import app.main as app_main
 
         monkeypatch.setattr(app_main.settings, "prefetch_lookahead", 1)
@@ -950,7 +903,6 @@ class TestWarmEndpoint:
         r = client.post(
             "/tracks/warm",
             json={
-                "current_index": 0,
                 "quality": "192",
                 "track_uuids": [track1.uuid_id, track2.uuid_id, track3.uuid_id],
             },
@@ -978,7 +930,6 @@ class TestWarmEndpoint:
         r = client.post(
             "/tracks/warm",
             json={
-                "current_index": 0,
                 "quality": "192",
                 "count": 3,
                 "track_uuids": [track1.uuid_id, track2.uuid_id, track3.uuid_id],
@@ -1027,7 +978,7 @@ class TestBitratePassthrough:
         result = coordinator.encode_for_stream(
             "uuid-a",
             "320",
-            source_bitrate_kbps=96,
+            source_audio=SourceAudio(None, 96),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1047,7 +998,7 @@ class TestBitratePassthrough:
         result = coordinator.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=192,
+            source_audio=SourceAudio(None, 192),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1065,7 +1016,7 @@ class TestBitratePassthrough:
         result = coordinator.encode_for_stream(
             "uuid-a",
             "128",
-            source_bitrate_kbps=320,
+            source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1079,7 +1030,7 @@ class TestBitratePassthrough:
     def test_transcodes_when_source_bitrate_unknown(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """None source_bitrate_kbps + ffprobe fails → transcode proceeds."""
+        """An unknown bitrate + ffprobe fails → transcode proceeds."""
         source = tmp_path / "track.mp3"
         source.write_bytes(b"not-real-audio")  # ffprobe will fail on this
         probes = _record_probes(monkeypatch, _PROBE_FAILED)
@@ -1088,7 +1039,6 @@ class TestBitratePassthrough:
         result = coordinator.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=None,
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1107,7 +1057,7 @@ class TestBitratePassthrough:
         result = coordinator.encode_for_stream(
             "uuid-a",
             "original",
-            source_bitrate_kbps=256,
+            source_audio=SourceAudio(None, 256),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1131,7 +1081,7 @@ class TestBitratePassthrough:
         first = coordinator.encode_for_stream(
             "uuid-a",
             "320",
-            source_bitrate_kbps=64,
+            source_audio=SourceAudio(None, 64),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1146,7 +1096,7 @@ class TestBitratePassthrough:
         second = coordinator.encode_for_stream(
             "uuid-a",
             "320",
-            source_bitrate_kbps=64,
+            source_audio=SourceAudio(None, 64),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
