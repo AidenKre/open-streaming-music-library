@@ -13,6 +13,7 @@ from typing import Literal
 import pytest
 from argon2 import PasswordHasher
 
+from app.auth import passwords
 from app.auth.passwords import (
     AuthBusy,
     WeakPassword,
@@ -148,6 +149,7 @@ class _BlockingHasher:
 def test_a_third_concurrent_hash_or_verify_is_refused_as_busy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(passwords, "HASH_WAIT_S", 0)
     settings = _settings()
     stored = hash_password(settings, COMPOSED)
     gate = _BlockingHasher(monkeypatch)

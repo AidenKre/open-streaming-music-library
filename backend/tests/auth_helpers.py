@@ -12,6 +12,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+import httpx
+
 from app.auth.sessions import SessionTokens, new_session_tokens
 from app.database.database import Database
 from app.models.track import Track
@@ -36,6 +38,13 @@ def create_session(database: Database, user_id: int) -> SessionTokens:
 def sha256_hex(token: str) -> str:
     """The stored form of a token, computed independently of the product."""
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def assert_auth_busy(response: httpx.Response) -> None:
+    assert response.status_code == 503, response.text
+    detail = response.json()["detail"]
+    assert detail["error"] == "auth_busy"
+    assert detail["retryable"] is True
 
 
 def flac_track(source: Path, title: str | None) -> Track:

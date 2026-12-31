@@ -252,18 +252,15 @@ def test_a_second_signup_with_the_same_key_is_refused(client: AppClient) -> None
     assert len(_users(client)) == 2
 
 
-def test_closed_signup_is_refused(open_app_client: OpenAppClient) -> None:
-    with open_app_client(env={"OSML_SIGNUP_ENABLED": "false"}) as client:
-        _assert_refused(client, _register(client), 403, "signup_disabled")
-
-
 def test_closed_signup_is_refused_before_the_password_is_hashed(
     open_app_client: OpenAppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.auth import accounts
 
     hashed = []
-    with open_app_client(env={"OSML_SIGNUP_ENABLED": "false"}) as client:
+    # Closed is the answer on a full server too.
+    env = {"OSML_SIGNUP_ENABLED": "false", "OSML_MAX_USERS": "1"}
+    with open_app_client(env=env) as client:
         monkeypatch.setattr(
             accounts, "hash_password", lambda settings, password: hashed.append(password)
         )
@@ -291,12 +288,6 @@ def test_a_full_server_is_refused_before_the_password_is_hashed(
         )
         _assert_refused(client, _register(client), 403, "user_limit_reached")
     assert hashed == []
-
-
-def test_a_full_server_is_refused(open_app_client: OpenAppClient) -> None:
-    # The admin alone fills a one-user server.
-    with open_app_client(env={"OSML_MAX_USERS": "1"}) as client:
-        _assert_refused(client, _register(client), 403, "user_limit_reached")
 
 
 def test_the_last_slot_can_be_taken_once(open_app_client: OpenAppClient) -> None:

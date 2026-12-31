@@ -29,3 +29,7 @@ def check(conn: sqlite3.Connection, settings: Settings) -> None:
     count = conn.execute("SELECT count(*) FROM users").fetchone()[0]
     if count >= settings.osml_max_users:
         raise UserLimitReached("the user limit has been reached")
+
+
+def check_user_limit(conn: sqlite3.Connection, settings: Settings) -> None:
+    raise NotImplementedError

@@ -1,21 +1,38 @@
-"""With both hashing slots taken, register and login answer 503
-``auth_busy`` with ``retryable: true``.
-
-The test holds the two slots with a gate inside argon2 (no sleeps).
+"""With both hashing slots taken, register and login wait for one for up to a
+second, then answer 503 ``auth_busy`` with ``retryable: true``.
 """
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
-import httpx
 import pytest
-from argon2 import PasswordHasher
 
-from app.auth.passwords import hash_password
+from app.auth import passwords
+from tests.auth_helpers import assert_auth_busy
 from tests.conftest import AppClient, OpenAppClient
 from tests.sqlite_helpers import table_count
 
 PASSWORD = "a long enough password"
+
+
+class _TakenSlots(threading.BoundedSemaphore):
+    """The two hashing slots, both taken. No wait takes real time: it is
+    recorded, ``during_wait`` runs, and it ends."""
+
+    def __init__(self) -> None:
+        super().__init__(2)
+        self.waits: list[float | None] = []
+        self.during_wait: Callable[[], None] = lambda: None
+        assert self.acquire() and self.acquire()
+
+    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
+        if super().acquire(blocking=False):
+            return True
+        if not blocking:
+            return False
+        self.waits.append(timeout)
+        self.during_wait()
+        return super().acquire(blocking=False)
 
 
 @pytest.fixture
@@ -29,59 +46,46 @@ def client(open_app_client: OpenAppClient) -> Iterator[AppClient]:
 
 
 @pytest.fixture
-def both_slots_held(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    release = threading.Event()
-    entered = threading.Semaphore(0)
-    real_hash = PasswordHasher.hash
-
-    def blocking_hash(hasher: PasswordHasher, *args: str | bytes, **kwargs: bytes | None) -> str:
-        entered.release()
-        assert release.wait(5), "gate never released"
-        return real_hash(hasher, *args, **kwargs)
-
-    monkeypatch.setattr(PasswordHasher, "hash", blocking_hash)
-    settings = client.app.state.settings
-    holders = [threading.Thread(target=hash_password, args=(settings, "x" * 8)) for _ in range(2)]
-    for holder in holders:
-        holder.start()
-    for _ in holders:
-        assert entered.acquire(timeout=5)
-    yield
-    release.set()
-    for holder in holders:
-        holder.join(5)
+def taken_slots(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> _TakenSlots:
+    slots = _TakenSlots()
+    monkeypatch.setattr(passwords, "_slots", slots)
+    return slots
 
 
-def _assert_busy(response: httpx.Response) -> None:
-    assert response.status_code == 503, response.text
-    detail = response.json()["detail"]
-    assert detail["error"] == "auth_busy"
-    assert detail["retryable"] is True
-    assert PASSWORD not in response.text
+def test_a_third_login_succeeds_when_a_slot_is_given_back_while_it_waits(
+    client: AppClient, taken_slots: _TakenSlots
+) -> None:
+    sessions = table_count(client, "auth_sessions")
+    taken_slots.during_wait = taken_slots.release
+
+    response = client.post("/auth/login", json={"username": "Sam", "password": PASSWORD})
+
+    assert response.status_code == 200, response.text
+    assert table_count(client, "auth_sessions") == sessions + 1
 
 
-def test_register_answers_auth_busy_and_creates_nothing(
-    client: AppClient, both_slots_held: None
+def test_register_answers_auth_busy_after_the_wait_and_creates_nothing(
+    client: AppClient, taken_slots: _TakenSlots
 ) -> None:
     users, sessions = table_count(client, "users"), table_count(client, "auth_sessions")
 
-    _assert_busy(client.post("/auth/register", json={"username": "Alex", "password": PASSWORD}))
+    response = client.post("/auth/register", json={"username": "Alex", "password": PASSWORD})
 
+    assert_auth_busy(response)
+    assert PASSWORD not in response.text
+    assert taken_slots.waits == [1]
     assert (table_count(client, "users"), table_count(client, "auth_sessions")) == (users, sessions)
 
 
-def test_login_answers_auth_busy_and_creates_no_session(
-    client: AppClient, both_slots_held: None
+@pytest.mark.parametrize("username", ["Sam", "nobody"])
+def test_login_answers_auth_busy_after_the_wait_and_creates_no_session(
+    client: AppClient, taken_slots: _TakenSlots, username: str
 ) -> None:
     sessions = table_count(client, "auth_sessions")
 
-    _assert_busy(client.post("/auth/login", json={"username": "Sam", "password": PASSWORD}))
+    response = client.post("/auth/login", json={"username": username, "password": PASSWORD})
 
+    assert_auth_busy(response)
+    assert PASSWORD not in response.text
+    assert taken_slots.waits == [1]
     assert table_count(client, "auth_sessions") == sessions
-
-
-def test_login_works_again_once_a_slot_is_free(client: AppClient) -> None:
-    assert (
-        client.post("/auth/login", json={"username": "Sam", "password": PASSWORD}).status_code
-        == 200
-    )

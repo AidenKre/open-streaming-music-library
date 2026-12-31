@@ -1,7 +1,7 @@
 """The register transaction.
 
 The argon2 hash is computed **before** the ``BEGIN IMMEDIATE`` register
-transaction. ``signup_policy.check(conn)`` refuses early and cheaply before the
+transaction. ``signup_policy.check_user_limit`` refuses early and cheaply before the
 hash, then decides inside the transaction, so two concurrent signups for the
 last slot (two connections) let exactly one win.
 """
@@ -87,7 +87,7 @@ def test_two_concurrent_signups_for_the_last_slot_let_exactly_one_win(
     settings = _settings(tmp_path, osml_max_users=2)  # the admin + one slot
     first_checked = threading.Event()
     release_first = threading.Event()
-    real_check = signup_policy.check
+    real_check = signup_policy.check_user_limit
     callers = []
 
     def gated_check(conn: sqlite3.Connection, settings_: Settings) -> None:
@@ -101,7 +101,7 @@ def test_two_concurrent_signups_for_the_last_slot_let_exactly_one_win(
             first_checked.set()
             assert release_first.wait(5), "never released"
 
-    monkeypatch.setattr(signup_policy, "check", gated_check)
+    monkeypatch.setattr(signup_policy, "check_user_limit", gated_check)
 
     # The second signup's connection reports when it asks for the write lock.
     second_locking = threading.Event()
@@ -152,7 +152,7 @@ def test_the_policy_check_runs_inside_the_write_transaction(
 ) -> None:
     settings = _settings(tmp_path)
     in_transaction = []
-    real_check = signup_policy.check
+    real_check = signup_policy.check_user_limit
 
     def recording_check(conn: sqlite3.Connection, settings_: Settings) -> None:
         in_transaction.append(conn.in_transaction)
@@ -165,7 +165,7 @@ def test_the_policy_check_runs_inside_the_write_transaction(
                 probe.close()
         real_check(conn, settings_)
 
-    monkeypatch.setattr(signup_policy, "check", recording_check)
+    monkeypatch.setattr(signup_policy, "check_user_limit", recording_check)
 
     accounts.register(db, settings, "Sam", PASSWORD)
 

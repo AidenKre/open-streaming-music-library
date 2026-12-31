@@ -15,8 +15,7 @@ import pytest
 from argon2 import PasswordHasher, extract_parameters
 from fastapi.routing import APIRoute
 
-from app.config import Settings
-from tests.auth_helpers import sha256_hex
+from tests.auth_helpers import assert_auth_busy, sha256_hex
 from tests.conftest import AppClient, OpenAppClient
 from tests.sqlite_helpers import sql_dicts
 
@@ -260,7 +259,7 @@ def _change_during_verify(
     monkeypatch.setattr(PasswordHasher, "verify", racing_verify)
 
 
-def test_a_password_reset_during_login_refuses_the_login(
+def test_a_password_reset_during_login_answers_busy_and_starts_no_session(
     client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     reset = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1).hash("the new password")
@@ -272,7 +271,7 @@ def test_a_password_reset_during_login_refuses_the_login(
         (reset,),
     )
 
-    _refusal(_login(client))
+    assert_auth_busy(_login(client))
 
     assert _sam(client)["password_hash"] == reset
     assert sql_dicts(client, "SELECT * FROM auth_sessions") == sessions_before
@@ -292,83 +291,35 @@ def test_a_password_reset_during_a_rehashing_login_is_not_undone(
         (reset,),
     )
 
-    _refusal(_login(client))
+    assert_auth_busy(_login(client))
 
     assert _sam(client)["password_hash"] == reset
     assert sql_dicts(client, "SELECT * FROM auth_sessions") == sessions_before
 
 
-def test_two_rehashing_logins_with_the_right_password_both_succeed(
+def test_a_login_that_finds_its_hash_renewed_is_asked_to_try_again_and_then_signs_in(
     client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two sign-ins on a hash with old parameters both verify
-    against it and both rehash; the one that stores second finds the first's
-    new hash. That is not a password reset: it signs in too."""
-    from app.auth import accounts
-
     old = PasswordHasher(time_cost=1, memory_cost=16, parallelism=1).hash(PASSWORD)
+    renewed = _sam(client)["password_hash"]
     sql_dicts(client, "UPDATE users SET password_hash = ? WHERE username_key = 'sam'", (old,))
-    sessions_before = len(sql_dicts(client, "SELECT * FROM auth_sessions"))
-    real_verify = PasswordHasher.verify
-    other = []
+    sessions_before = sql_dicts(client, "SELECT * FROM auth_sessions")
+    _change_during_verify(
+        client,
+        monkeypatch,
+        "UPDATE users SET password_hash = ? WHERE username_key = 'sam'",
+        (renewed,),
+    )
 
-    def other_login_during_verify(hasher: PasswordHasher, *args: str, **kwargs: str) -> bool:
-        result = real_verify(hasher, *args, **kwargs)
-        if not other:  # once: the other device's whole sign-in lands here
-            other.append(None)
-            state = client.app.state
-            other[0] = accounts.login(state.database, state.settings, "Sam", PASSWORD)
-        return result
+    assert_auth_busy(_login(client))
 
-    monkeypatch.setattr(PasswordHasher, "verify", other_login_during_verify)
-
-    response = _login(client)
-
-    assert other[0] is not None
-    assert response.status_code == 200, response.text
-    assert len(sql_dicts(client, "SELECT * FROM auth_sessions")) == sessions_before + 2
-    stored = _sam(client)["password_hash"]
-    assert stored != old and real_verify(PasswordHasher(), stored, PASSWORD)
-
-
-def test_a_login_whose_own_rehash_was_busy_still_signs_in_after_another_rehash(
-    client: AppClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The login that loses the race may have had no
-    hashing slot for its own rehash; it signs in all the same."""
-    from app.auth import accounts
-    from app.auth.passwords import AuthBusy
-
-    old = PasswordHasher(time_cost=1, memory_cost=16, parallelism=1).hash(PASSWORD)
-    sql_dicts(client, "UPDATE users SET password_hash = ? WHERE username_key = 'sam'", (old,))
-    real_verify, real_hash = PasswordHasher.verify, accounts.hash_password
-    other, hashes = [], []
-
-    def other_login_during_verify(hasher: PasswordHasher, *args: str, **kwargs: str) -> bool:
-        result = real_verify(hasher, *args, **kwargs)
-        if not other:
-            other.append(None)
-            state = client.app.state
-            other[0] = accounts.login(state.database, state.settings, "Sam", PASSWORD)
-        return result
-
-    def busy_after_the_first(settings: Settings, password: str) -> str:
-        hashes.append(None)
-        if len(hashes) > 1:  # the other sign-in rehashed; ours finds no slot
-            raise AuthBusy("password hashing is busy")
-        return real_hash(settings, password)
-
-    monkeypatch.setattr(PasswordHasher, "verify", other_login_during_verify)
-    monkeypatch.setattr(accounts, "hash_password", busy_after_the_first)
-
-    response = _login(client)
-
-    assert other[0] is not None and len(hashes) == 2
-    assert response.status_code == 200, response.text
+    assert _sam(client)["password_hash"] == renewed
+    assert sql_dicts(client, "SELECT * FROM auth_sessions") == sessions_before
+    assert _login(client).status_code == 200
 
 
 @pytest.mark.parametrize("column", ["disabled_at", "deleting_at"])
-def test_a_disable_during_login_refuses_the_login(
+def test_a_disable_during_login_answers_busy_and_starts_no_session(
     client: AppClient, monkeypatch: pytest.MonkeyPatch, column: str
 ) -> None:
     sessions_before = sql_dicts(client, "SELECT * FROM auth_sessions")
@@ -376,6 +327,6 @@ def test_a_disable_during_login_refuses_the_login(
         client, monkeypatch, f"UPDATE users SET {column} = 5 WHERE username_key = 'sam'"
     )
 
-    _refusal(_login(client))
+    assert_auth_busy(_login(client))
 
     assert sql_dicts(client, "SELECT * FROM auth_sessions") == sessions_before
