@@ -21,6 +21,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/providers/whole_library_provider.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_shuffle.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/queue_facts.dart';
 import 'package:riverpod/riverpod.dart';
@@ -67,18 +68,15 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
 
   PlayerTrack _trackState(TrackUI track) {
     final scope = TrackScope(track);
-    final unsupported = ref
-        .watch(codecSupportProvider)
-        .unsupportedCodecOf(track);
     return PlayerTrack(
       title: trackTitleOrUnknown(track.title),
       artist: track.artist,
       album: track.album,
-      coverArtId: track.hasAlbumArt ? track.coverArtId : null,
+      coverArtId: track.coverArtId,
       length: ref.watch(audioDurationProvider),
-      unsupportedCodec: unsupported == null
-          ? null
-          : unsupportedCodecSentence(unsupported),
+      unsupportedCodec: ref
+          .watch(codecSupportProvider)
+          .unsupportedCodecOf(track),
       canGoToAlbum: scope.album != null,
       canGoToArtist: scope.artist != null,
     );
@@ -86,38 +84,18 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
 
   /// Whatever is not known yet gives no hint.
   NothingPlayingHint? _nothingPlayingHint() {
-    for (final hint in NothingPlayingHint.values) {
-      final holds = _holds(hint);
-      if (holds == null) return null;
-      if (holds) return hint;
+    if (ref.watch(offlineModeProvider)) {
+      final downloads = ref.watch(downloadedStatsProvider).value?.trackCount;
+      if (downloads == null) return null;
+      if (downloads > 0) return .downloadsPlayOffline;
     }
-    return null;
+    final hasSynced = ref.watch(libraryCatalogSyncedProvider).value;
+    if (hasSynced == null || ref.watch(libraryHasMusicProvider) != false) {
+      return null;
+    }
+    if (!hasSynced) return .libraryNotSynced;
+    return ref.watch(hasWholeLibraryProvider) == true ? .libraryEmpty : null;
   }
-
-  /// Null while it is not known.
-  bool? _holds(NothingPlayingHint hint) => switch (hint) {
-    NothingPlayingHint.downloadsPlayOffline =>
-      ref.watch(offlineModeProvider) ? _hasDownloads : false,
-    NothingPlayingHint.libraryNotSynced => switch (ref
-        .watch(libraryCatalogSyncedProvider)
-        .value) {
-      null => null,
-      final synced => !synced,
-    },
-    NothingPlayingHint.libraryEmpty => switch (ref.watch(
-      hasWholeLibraryProvider,
-    )) {
-      true => ref.watch(_deviceHasNoTracksProvider).value,
-      final unknownOrNot => unknownOrNot,
-    },
-  };
-
-  /// Null while it is not known.
-  bool? get _hasDownloads =>
-      switch (ref.watch(downloadedStatsProvider).value?.trackCount) {
-        null => null,
-        final count => count > 0,
-      };
 
   QueuePlayer get _player => ref.read(queuePlayerProvider.notifier);
 
@@ -210,13 +188,6 @@ final playerFactsProvider = Provider.autoDispose<PlayerFacts>((ref) {
     album: factsOfAlbum(summary),
   );
 });
-
-final _deviceHasNoTracksProvider = StreamProvider<bool>(
-  (ref) => ref
-      .watch(databaseProvider)
-      .watchTracks(limit: 1)
-      .map((tracks) => tracks.isEmpty),
-);
 
 final playerStateProvider = NotifierProvider<PlayerViewModel, PlayerState>(
   PlayerViewModel.new,

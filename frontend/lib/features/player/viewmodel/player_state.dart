@@ -95,8 +95,8 @@ final class PlayerTrack extends ValueEqual {
   final int? coverArtId;
   final Duration? length;
 
-  /// The sentence that says this device cannot decode the track; null when it
-  /// can.
+  /// The codec of the track that this device cannot decode, named as a person
+  /// reads it; null when it can.
   final String? unsupportedCodec;
 
   /// Whether the library knows its album, and its artist, to open them.
@@ -145,7 +145,7 @@ final class PlayerFacts extends ValueEqual {
 /// What stands in the place of the title while nothing plays.
 const nothingPlayingTitle = 'Nothing playing';
 
-/// Why nothing plays, or what still can. The first that holds is shown.
+/// Why nothing plays, or what still can.
 enum NothingPlayingHint {
   /// Offline, with downloaded tracks.
   downloadsPlayOffline(
@@ -172,8 +172,3 @@ enum NothingPlayingHint {
   /// The sentence for a compact window.
   final String short;
 }
-
-/// Says that this device cannot decode [codec], named as the user reads it.
-String unsupportedCodecSentence(String codec) =>
-    'Unsupported codec: this device can\u2019t play $codec, '
-    'so a transcoded copy plays';

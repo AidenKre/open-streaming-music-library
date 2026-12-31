@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/player/view/motion_steps.dart';
 import 'package:frontend/features/player/view/painted_apart.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/models/ui/queue_origin.dart';
@@ -148,16 +149,16 @@ class NowPlayingHint extends StatelessWidget {
 
 /// Says below the transport that this device cannot decode the current track.
 class PlayerCodecSentence extends StatelessWidget {
-  const PlayerCodecSentence(this.sentence, {super.key});
+  const PlayerCodecSentence(this.codec, {super.key});
 
-  final String sentence;
+  final String codec;
 
   static const _above = 10.0;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: _above),
-    child: _SmallWords(sentence, textAlign: .center),
+    child: _SmallWords(unsupportedCodecExplanation(codec), textAlign: .center),
   );
 }
 

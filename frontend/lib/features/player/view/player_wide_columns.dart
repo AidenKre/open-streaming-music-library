@@ -177,8 +177,8 @@ class PlayerControlsColumn extends StatelessWidget {
               ),
               const SizedBox(height: _aboveButtons),
               const PlayerTransport(isWide: true),
-              if (track?.unsupportedCodec case final sentence?)
-                PlayerCodecSentence(sentence),
+              if (track?.unsupportedCodec case final codec?)
+                PlayerCodecSentence(codec),
               const PlayerVisualizer(isWide: true),
               const SizedBox(height: _aboveRule),
               const Rule(color: .borderStrong, seed: 3),

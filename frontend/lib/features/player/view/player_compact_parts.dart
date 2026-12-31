@@ -114,7 +114,7 @@ class PlayerCompactControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sentence = track?.unsupportedCodec;
+    final codec = track?.unsupportedCodec;
     return Column(
       crossAxisAlignment: .stretch,
       children: [
@@ -137,10 +137,10 @@ class PlayerCompactControls extends StatelessWidget {
                 ),
                 const SizedBox(height: _aboveButtons),
                 const PlayerTransport(isWide: false),
-                if (sentence != null)
+                if (codec != null)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: _margin),
-                    child: PlayerCodecSentence(sentence),
+                    child: PlayerCodecSentence(codec),
                   ),
               ],
             ),
