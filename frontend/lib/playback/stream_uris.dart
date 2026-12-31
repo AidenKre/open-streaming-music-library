@@ -28,6 +28,10 @@ Uri buildTrackStreamUri(
   );
 }
 
+/// The quality that the stream at [address] was asked for in.
+String streamQualityOf(Uri address) =>
+    address.queryParameters['quality'] ?? originalQuality;
+
 /// Replaces every `access_token=<value>` in [text] with
 /// `access_token=<redacted>`, so a player error that quotes a stream URL can
 /// be logged or shown. Case-insensitive, and also

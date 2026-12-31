@@ -6,7 +6,6 @@ import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/design/button.dart';
-import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/spaced_capitals.dart';
@@ -14,9 +13,10 @@ import 'package:frontend/ui/design/spoken_heading.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-/// '7 tracks · 28 min': what is still to come. Null while nothing is, or while
-/// that is not known.
-String? toComeLine(QueueState state) => joinKnownFacts(_toComeFacts(state));
+/// '7 tracks  ·  28 min' as the queue draws what is still to come. Null while
+/// nothing is, or while that is not known.
+String? toComeLine(QueueState state) =>
+    joinKnownFacts(_toComeFacts(state), separator: RowWords.betweenFacts);
 
 List<String> _toComeFacts(QueueState state) {
   final QueueState(:queuedCount, :queuedLength) = state;
@@ -30,55 +30,37 @@ List<String> _toComeFacts(QueueState state) {
   ];
 }
 
-/// QUEUE with the [toComeLine]: over it in the docked panel, before it in the
-/// player.
-class QueueHead extends StatelessWidget {
-  const QueueHead(
-    this.state,
-    this.placement, {
-    super.key,
-    required this.measures,
-  });
+/// The [toComeLine] as the queue has it beside or below its name, spoken with
+/// narrower gaps.
+class QueueToCome extends StatelessWidget {
+  const QueueToCome(this.state, {super.key});
 
   final QueueState state;
-  final QueuePlacement placement;
-  final QueueMeasures measures;
 
   @override
-  Widget build(BuildContext context) => placement == .docked
-      ? _titled(context)
-      : OsmlLayoutBuilder(
-          builder: (context, layout) =>
-              _inLine(context, isWide: layout.atLeast(.wide)),
-        );
-
-  Widget _toCome(BuildContext context) => Text(
-    _toComeFacts(state).join(RowWords.betweenFacts),
-    semanticsLabel: toComeLine(state) ?? '',
+  Widget build(BuildContext context) => Text(
+    toComeLine(state) ?? '',
+    semanticsLabel: joinKnownFacts(_toComeFacts(state)) ?? '',
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
     style: context.osml
         .type(.detail)
         .copyWith(color: context.osml.color(.textMuted)),
   );
+}
 
-  Widget _titled(BuildContext context) => SizedBox(
-    height: 93 * textScaleOf(context),
-    child: Stack(
-      children: [
-        Positioned(
-          left: measures.left,
-          top: 22,
-          child: const Display('Queue', step: .displayCompact),
-        ),
-        Positioned(
-          left: measures.left,
-          right: measures.right,
-          bottom: 5,
-          child: _toCome(context),
-        ),
-      ],
-    ),
+/// QUEUE with what is to come after it in the same line: the head of the queue
+/// in the player.
+class QueueHead extends StatelessWidget {
+  const QueueHead(this.state, {super.key, required this.measures});
+
+  final QueueState state;
+  final QueueMeasures measures;
+
+  @override
+  Widget build(BuildContext context) => OsmlLayoutBuilder(
+    builder: (context, layout) =>
+        _inLine(context, isWide: layout.atLeast(.wide)),
   );
 
   Widget _inLine(BuildContext context, {required bool isWide}) => SizedBox(
@@ -97,7 +79,7 @@ class QueueHead extends StatelessWidget {
               const SpokenHeading(
                 child: SpacedCapitals('Queue', ink: .firstInk),
               ),
-              Expanded(child: _toCome(context)),
+              Expanded(child: QueueToCome(state)),
             ],
           ),
         ),

@@ -83,9 +83,16 @@ class PageHeader {
 
   /// The lines in three parts: those before the tools, those with tools where
   /// [PageTools.stays] says that they stay, and those after them. Without such
-  /// tools all lines are in the first.
+  /// tools all lines are in the first, but for a first line that stays.
   ({List<Widget> above, List<Widget> staying, List<Widget> below}) get parts {
     final all = [...(isWide ? _wideLines : _compactLines)];
+    if (_firstLineStays) {
+      return (
+        above: const [],
+        staying: [all.first.line],
+        below: [for (final (:line, hasTools: _) in all.skip(1)) line],
+      );
+    }
     final lines = [
       for (final (index, (:line, hasTools: _)) in all.indexed)
         Padding(
@@ -103,6 +110,8 @@ class PageHeader {
       below: lines.sublist(end),
     );
   }
+
+  bool get _firstLineStays => _spec.firstLineStays && !isWide;
 
   PageTitle? get _title => _spec.title;
   Widget? get _tabs => _keyed(_spec.tools?.tabs, keys.tabs);
@@ -284,7 +293,8 @@ class PageHeader {
     false when _spec.exit != null => (
       left: PageMargins.compactAtExit.left,
       top: 2,
-      height: 56,
+      // One that stays ends at its buttons, so that it covers little.
+      height: _firstLineStays ? 0 : 56,
     ),
     false when _leading != null => (
       left: PageMargins.compactFrames.left,
@@ -306,7 +316,12 @@ class PageHeader {
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: height),
       child: Padding(
-        padding: EdgeInsets.only(left: left, right: _margins.right),
+        padding: EdgeInsets.only(
+          left: left,
+          right: _firstLineStays
+              ? PageMargins.compactBetweenButtons.right
+              : _margins.right,
+        ),
         child: PageFirstLine(
           measures: (
             top: top,

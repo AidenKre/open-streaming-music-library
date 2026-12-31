@@ -1271,6 +1271,7 @@ void _soleImporterTests() {
     'package:audio_service/audio_service.dart',
     'package:url_launcher/url_launcher.dart',
     'services/external_browser.dart',
+    'services/external_links.dart',
     'package:flutter_riverpod/legacy.dart',
   ];
   final imports = [

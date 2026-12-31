@@ -112,7 +112,7 @@ def test_empty_member() -> None:
 def test_actual_counters_stop_writes(kw: _Caps, code: str, cap: int) -> None:
     src = Source(None)  # endless: no declared size can bound it
     sink = _fails(code, src, **kw)
-    assert sink.size <= cap + 4
+    assert sink.size == cap
 
 
 @pytest.mark.parametrize(
@@ -194,4 +194,4 @@ def test_between_called_before_each_read() -> None:
         return src(n)
 
     _run(read, between=lambda: events.append("b"))
-    assert events[:4] == ["b", "r", "b", "r"]
+    assert events == ["b", "r"] * 3

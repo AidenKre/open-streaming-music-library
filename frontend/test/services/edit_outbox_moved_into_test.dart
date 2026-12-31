@@ -190,6 +190,12 @@ void _laterBatchTests(_App app, _Server server) {
       (EditOutboxHarness h) => h.rename(quintet, 'Combo'),
       (EditOutboxHarness h) => h.editTrack('a', {'artist': 'Quintet'}),
     ),
+    (
+      'the name of an artist goes before a later edit that lists a track of '
+          'another one under the new name',
+      (EditOutboxHarness h) => h.rename(quintet, 'Combo'),
+      (EditOutboxHarness h) => h.editTrack('a', {'album_artist': 'Combo'}),
+    ),
   ]) {
     test('while the server saves it, an edit of $name', () async {
       final h = app();
