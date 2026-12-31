@@ -123,23 +123,29 @@ void _maybeSavedBatchTests() {
 }
 
 void _unreadSuccessTests() {
-  test('an edit of an album answered with a success that cannot be read is '
-      'sent again as it was', () async {
-    final server = EditServer();
-    final h = await EditOutboxHarness.onServer(testDatabase(), server);
-    final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
-    final held = server.holdOnce(savedFirst: true);
-    final sending = h.outbox.flush();
-    await held.arrived;
-    held.release((200, ['saved']));
-    await sending;
-    // The batch would leave 'b' out if it could still be changed.
-    server.change('b', {'artist': 'Other', 'album_artist': 'Other'});
-    await h.sync();
-    await h.outbox.flush();
-    expect(server.batches.last, server.batches.first);
-    expect(server.saved, [id]);
-    expect(await h.entries(), isEmpty);
+  test('an edit of an album that may have been saved by an answer that does '
+      'not say so is sent again as it was', () async {
+    for (final answer in <(int, Object)>[
+      (200, ['saved']),
+      (500, {'detail': 'Internal Server Error'}),
+    ]) {
+      final server = EditServer();
+      final h = await EditOutboxHarness.onServer(testDatabase(), server);
+      final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+      final held = server.holdOnce(savedFirst: true);
+      final sending = h.outbox.flush();
+      await held.arrived;
+      held.release(answer);
+      await sending;
+      // The batch would leave 'b' out if it could still be changed.
+      server.change('b', {'artist': 'Other', 'album_artist': 'Other'});
+      await h.sync();
+      await h.outbox.flush();
+      final reason = 'after ${answer.$1}';
+      expect(server.batches.last, server.batches.first, reason: reason);
+      expect(server.saved, [id], reason: reason);
+      expect(await h.entries(), isEmpty, reason: reason);
+    }
   });
 }
 
