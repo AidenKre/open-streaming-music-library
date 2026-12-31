@@ -269,7 +269,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     return place == null ? null : shown[place];
   }
 
-  /// In [shown], the pairs of [_listing].
+  /// The place of the pair on screen in [shown], the pairs of [_listing].
   int? _placeIn(List<DuplicatePairDto> shown) => _chosen.placeOnScreen(
     shown,
     isMoreAwaited: _isReading && (_listing?.hasMore ?? false),
