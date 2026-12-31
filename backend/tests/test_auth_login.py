@@ -3,7 +3,7 @@
 Same body as register → 200 with the same shape. An unknown, disabled or
 deleting user and a wrong password all answer 401 ``invalid_credentials``,
 and every path performs exactly one argon2 verify (a dummy hash for an
-unknown user; the real hash before rejecting a disabled or deleting user),
+unknown or deleting user; the real hash before rejecting a disabled one),
 so timing doesn't tell them apart. A hash made with other parameters is
 rehashed on a successful login.
 """
@@ -173,11 +173,10 @@ def test_every_login_path_performs_exactly_one_verify(
     assert len(verifies) == 1
 
 
-@pytest.mark.parametrize("path", ["disabled", "deleting"])
-def test_a_disabled_or_deleting_user_is_verified_against_the_real_hash(
-    client: AppClient, verifies: list[tuple[str, ...]], path: str
+def test_a_disabled_user_is_verified_against_the_real_hash(
+    client: AppClient, verifies: list[tuple[str, ...]]
 ) -> None:
-    _setup_path(client, path)
+    _setup_path(client, "disabled")
     stored = _sam(client)["password_hash"]
     verifies.clear()
 
@@ -197,6 +196,28 @@ def test_an_unknown_user_is_verified_against_a_dummy_with_current_parameters(
 
     [(dummy, _password)] = verifies
     assert extract_parameters(dummy) == sam_params
+
+
+@pytest.mark.parametrize("marked_by", ["its owner", "the command line"])
+def test_a_deleting_account_is_verified_against_a_dummy_with_current_parameters(
+    client: AppClient, verifies: list[tuple[str, ...]], marked_by: str
+) -> None:
+    sam = _sam(client)
+    database = client.app.state.database
+    if marked_by == "its owner":  # clears the password hash
+        [session] = sql_dicts(
+            client, f"SELECT token_hash FROM auth_sessions WHERE user_id = {sam['id']}"
+        )
+        assert database.close_account(sam["id"], 1, session_hash=session["token_hash"])
+    else:  # keeps it
+        database.mark_user_deleting(sam["id"], 1)
+    verifies.clear()
+
+    _refusal(_login(client))
+
+    [(dummy, _password)] = verifies
+    assert dummy != sam["password_hash"]
+    assert extract_parameters(dummy) == extract_parameters(sam["password_hash"])
 
 
 def test_a_wrong_password_never_appears_in_the_response_or_log(

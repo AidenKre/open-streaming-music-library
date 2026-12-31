@@ -74,6 +74,15 @@ About the start command:
 
 **Signup is open by default:** anyone who can reach the port can create an account in the app. Add `OSML_SIGNUP_ENABLED=false` to `.env` if only you should have one.
 
+### Which address the server sees
+
+Sign-in is limited per network address: 20 attempts in 5 minutes, covering log in, sign-up and account deletion. Devices that reach the server from one address share that limit.
+
+- **Directly:** each device has its own address.
+- **Behind a proxy on this computer** (connecting to `127.0.0.1`): the server takes the device's address from the last `X-Forwarded-For` entry that is not `127.0.0.1`, so the proxy must set or append to that header, as an address without a port. A proxy that passes a client's own header on unchanged lets the client choose its address and get past the limit; with no header at all, every device counts as one. Do not set `FORWARDED_ALLOW_IPS=*`: any client could then choose its address.
+- **Behind a proxy on another computer:** every device counts as one.
+- **Docker:** the server can see one address for every device (Docker Desktop on Mac and Windows does this). With a proxy on this computer in front of the container, every device counts as one unless the container uses the host network. On Linux, to have it see each device's own, replace `ports` in `docker-compose.yml` with `network_mode: host`; the server then listens on port 8000, whatever `OSML_PORT` says.
+
 ### Master admin
 
 - `OSML_ADMIN_USERNAME` and one of `OSML_ADMIN_PASSWORD` or `OSML_ADMIN_PASSWORD_FILE` are required on every start.
@@ -210,7 +219,7 @@ backend/
 
 ### The music disk
 
-The server wrote one random value into both `.server-mark` files and keeps the same value in its database. While a mark is missing or different (the disk is not mounted, or another disk is at that path), it deletes no account and stops a deletion under way: it says so in its log, naming the mark, at each start, and `users delete` refuses. Deleting an account would otherwise leave its music behind without an owner.
+The server wrote one random value into both `.server-mark` files and keeps the same value in its database. While a mark is missing or different (the disk is not mounted, or another disk is at that path), it deletes no account and stops a deletion under way: it says so in its log, naming the mark, at each start and when it first meets the problem while removing an account, and `users delete` refuses. Deleting an account would otherwise leave its music behind without an owner.
 
 After moving the music to another disk on purpose:
 
@@ -304,6 +313,8 @@ Exit codes: `0` done, `1` refused or failed, `2` bad usage or refused settings.
 1. Stop the server. While another OSML process holds the data folder, it refuses with `Another OSML process is using this data folder (it holds <path>): ... nothing was deleted.`
 2. Run it. It prints `NAME: N tracks, B bytes in <folder>` and asks `Type the username (NAME) to delete it and all its data:`.
 3. It removes the user's music folder, import folder, database rows, sessions and cached encodings.
+
+An account deleted in the app stays in `users list`, with a time under `deleting`, until the running server has removed it (see [After an account is deleted](#after-an-account-is-deleted)). `users delete NAME` finishes it too, with the server stopped.
 
 It refuses while a `.server-mark` file is missing or different (see [The music disk](#the-music-disk)), and when its music, import or user-import folder differs from the one the server recorded at its last start, or when that record cannot be read (`could not read the server's recorded folders ...; nothing was deleted`). An interrupted delete finishes when you run it again or at the next server start.
 
@@ -555,8 +566,16 @@ The database holds Last.fm usernames and encrypted session keys. Keep `LASTFM_CR
 | Records of uploaded files | As long as their track | |
 | Records of sent scrobbles | 30 days; not cleaned up while a Last.fm setting is wrong | |
 | Listens queued while scrobbling is `stopped` | Sent when it runs again; those older than 14 days by then are dropped | |
-| Deletion receipts and deletion jobs | Until `users delete` removes their user | |
+| Deletion receipts and deletion jobs | Until their account is deleted | |
 | The latest work figures, shown by `work status` | One record, overwritten each time the work is measured | |
+
+### After an account is deleted
+
+- Signing in ends at once on every device. The running server then removes the files, the database rows and the covers.
+- The account's import folder is emptied once. Files put there afterwards stay.
+- An empty user row stays for about 15 minutes, while the server looks again for anything written late. Until it is gone nobody can sign up with that username, and it counts toward `OSML_MAX_USERS`. A restart removes it at once, if the music disk is there.
+- While the music disk is not there, nothing is removed; removal goes on when it is back.
+- If a folder turns out to be a link, or to overlap another user's, the account stays closed and its files stay. The server's log says why.
 
 ## Tests
 
