@@ -21,6 +21,27 @@ void main() {
   _sightTests();
   _buttonTests();
   _placeTests();
+  _consequenceTests();
+}
+
+void _consequenceTests() {
+  testWidgets(
+    'the sheet says which music may stop by the number of tracks that '
+    'are left',
+    (tester) async {
+      final several = find.textContaining('Any of these tracks');
+      final one = find.textContaining('If this track is playing');
+      final stage = DeletionReviewStage(tester, reviewSamples['several']!);
+      await stage.open();
+      expect(several, findsOne);
+      expect(one, findsNothing);
+
+      stage.state = reviewState(tracks: [approvedTracks.first]);
+      await tester.pumpAndSettle();
+      expect(several, findsNothing);
+      expect(one, findsOne);
+    },
+  );
 }
 
 final _field = find.byType(TextField);

@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 
@@ -15,6 +16,7 @@ void main() {
   _pickTests();
   _totalTests();
   _deletionTests();
+  _reviewTests();
   _pageTests();
   _manyStepsTest();
 }
@@ -210,6 +212,115 @@ void _deletionTests() => group('a deletion', () {
   );
 });
 
+void _reviewTests() => group('in the review', () {
+  test(
+    'a track that is taken out is no longer picked, nor in the next review',
+    withoutShortWaits(() async {
+      final h = await ManageLibraryHarness.create();
+      await h.open();
+      h.pick(['d', 'c', 'a']);
+      (await h.openReview())
+        ..pressRemove('c')
+        ..pressCancel();
+
+      final state = await h.shows((state) => state.pickedCount == 2);
+      expect(state.pickedIds, {'d', 'a'});
+      expect(state.pickedBytes, 5000);
+      h.commands.pressReviewDeletion();
+      expect(h.requested, [('d', 7), ('a', 9)]);
+    }),
+  );
+
+  test(
+    'the last track that is taken out leaves nothing picked',
+    withoutShortWaits(() async {
+      final h = await ManageLibraryHarness.create();
+      await h.open();
+      h.pick(['d', 'b']);
+      (await h.openReview())
+        ..pressRemove('d')
+        ..pressRemove('b');
+
+      expect((await h.reviewEnds()).isOpen, isFalse);
+      final state = await h.shows((state) => state.pickedCount == 0);
+      expect(state.canReviewDeletion, isFalse);
+    }),
+  );
+
+  test(
+    'a track that is refreshed is not reported as changed in the next one',
+    withoutShortWaits(() async {
+      final h = await ManageLibraryHarness.create();
+      h.deletions.api.onPreview = (targets) async =>
+          DeletionPreviewDto.fromJson({
+            'targets': [
+              for (final DeletionTargetDto(:uuidId, :baseRevision) in targets)
+                previewTargetJson(
+                  uuidId,
+                  baseRevision,
+                  revision: uuidId == 'c' ? 8 : null,
+                ),
+            ],
+          });
+      await h.open();
+      h.pick(['d', 'c']);
+      List<bool> changed() => [
+        for (final track in h.reviewState.tracks) track.offersRefresh,
+      ];
+      final sheet = await h.openReview();
+      expect(changed(), [false, true]);
+      sheet
+        ..pressRefresh('c')
+        ..pressCancel();
+
+      await h.openReview();
+      expect(h.requested, [('d', 7), ('c', 8)]);
+      expect(changed(), [false, false]);
+    }),
+  );
+
+  test(
+    'a change does not pick a track again that has left the library',
+    withoutShortWaits(() async {
+      final h = await ManageLibraryHarness.create();
+      await h.open();
+      h.pick(['d', 'c', 'a']);
+      final sheet = await h.openReview();
+      await h.removeFromLibrary(['d']);
+      await h.shows((state) => state.pickedCount == 2);
+
+      sheet.pressRemove('c');
+
+      final state = await h.shows((state) => state.pickedCount == 1);
+      expect(state.pickedIds, {'a'});
+      expect(state.pickedBytes, 1000);
+    }),
+  );
+
+  test(
+    'a change reaches the page while that is open, and is safe after it',
+    withoutShortWaits(() async {
+      final h = await ManageLibraryHarness.create();
+      await h.open();
+      h.pick(['d', 'c', 'a']);
+      final sheet = await h.openReview();
+      sheet.pressRemove('c');
+      expect((await h.shows((state) => state.pickedCount == 2)).pickedIds, {
+        'd',
+        'a',
+      });
+
+      h.hidePage();
+      h.container.read(navigationCommandsProvider).popToRoot(ShellTab.home);
+      await h.container.pump();
+      sheet.pressRemove('d');
+
+      expect(h.reviewState.count, 1);
+      expect((await h.open()).pickedIds, isEmpty);
+    }),
+  );
+});
+
 void _pageTests() => group('while the page', () {
   test(
     'is covered, its picks are kept and follow a deletion; closing it drops '
@@ -240,8 +351,8 @@ void _pageTests() => group('while the page', () {
 });
 
 void _manyStepsTest() => test(
-  'after any run of taps, clears, syncs and deletions the picks are the '
-  'tracks tapped since, in their order, at the revisions they had then',
+  'after any run of taps, clears, syncs, reviews and deletions the picks are '
+  'the tracks tapped since, in their order, at the revisions they had then',
   withoutShortWaits(() async {
     final h = await ManageLibraryHarness.create(hasMany: true);
     await h.open();
@@ -275,6 +386,11 @@ void _manyStepsTest() => test(
           await h.deletions.submitAll([(uuid, library[uuid]!)]);
           await h.deletions.settlePass();
           picks.remove(uuid);
+        case 4 when picks.isNotEmpty:
+          final out = picks.keys.elementAt(random.nextInt(picks.length));
+          h.commands.pressReviewDeletion();
+          h.review.pressRemove(out);
+          picks.remove(out);
         default:
           h.commands.tapRow(uuid);
           if (picks.remove(uuid) == null) picks[uuid] = library[uuid]!;

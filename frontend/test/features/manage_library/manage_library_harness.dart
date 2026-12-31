@@ -28,7 +28,7 @@ import '../../repositories/catalog_seed.dart';
 export 'package:frontend/features/manage_library/manage_library_viewmodel.dart';
 
 export '../../helpers/delete_jobs_harness.dart'
-    show deletionItemJson, deletionJobJson;
+    show deletionItemJson, deletionJobJson, previewTargetJson;
 
 /// What a server says of itself that lets people delete tracks, or not.
 AppInfo serverInfo({bool serverDelete = true}) => AppInfo(
@@ -241,6 +241,11 @@ class ManageLibraryHarness extends SteeredLibraryHarness {
     for (final track in request.tracks) (track.uuid, track.baseRevision),
   ];
 
+  DeletionReviewState get reviewState =>
+      container.read(deletionReviewStateProvider(request));
+  DeletionReviewCommands get review =>
+      container.read(deletionReviewCommandsProvider(request));
+
   /// Presses Review deletion and waits for the sheet to be read.
   Future<DeletionReviewCommands> openReview() async {
     commands.pressReviewDeletion();
@@ -251,7 +256,7 @@ class ManageLibraryHarness extends SteeredLibraryHarness {
       describe: (state) => '${state?.status}',
     );
     container.listen(sheet, (_, _) {});
-    return container.read(deletionReviewCommandsProvider(request));
+    return review;
   }
 
   /// Waits until the sheet of [request] has closed, or says why it sent

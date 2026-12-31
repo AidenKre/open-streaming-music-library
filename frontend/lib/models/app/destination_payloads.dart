@@ -81,6 +81,7 @@ final class DeletionRequest extends ValueEqual {
     List<SelectedTrack> tracks, {
     Map<String, List<String>> details = const {},
     this.mustRemain,
+    this.onSelectionChanged,
   }) : tracks = List.unmodifiable(tracks),
        details = Map.unmodifiable({
          for (final entry in details.entries)
@@ -103,6 +104,11 @@ final class DeletionRequest extends ValueEqual {
   /// For one copy of a duplicate pair, the other copy as it was compared:
   /// nothing is deleted unless it stays. Null when there is none.
   final SelectedTrack? mustRemain;
+
+  /// Told what is left to delete, at which revisions, when the review takes a
+  /// track out or refreshes one. Two requests that differ only in this are the
+  /// same.
+  final void Function(TrackSelection selection)? onSelectionChanged;
 
   @override
   List<Object?> get fields => [tracks, details, mustRemain];

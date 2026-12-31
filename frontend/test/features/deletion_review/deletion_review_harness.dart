@@ -27,6 +27,7 @@ DeletionRequest requestOf(
   List<String> uuids, {
   Map<String, List<String>> details = const {},
   SelectedTrack? mustRemain,
+  void Function(TrackSelection selection)? onSelectionChanged,
 }) => DeletionRequest(
   [
     for (final uuid in uuids)
@@ -34,6 +35,7 @@ DeletionRequest requestOf(
   ],
   details: details,
   mustRemain: mustRemain,
+  onSelectionChanged: onSelectionChanged,
 );
 
 /// Reviews over the real model of the deletions, with a scripted server, and a

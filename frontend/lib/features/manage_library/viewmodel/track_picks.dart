@@ -75,6 +75,10 @@ class TrackPicks {
 
   void clear() => _change(const TrackSelection.empty());
 
+  /// Takes over what a review of the picks left of them, and the revisions it
+  /// has them at. A track that is no longer picked stays so.
+  void takeOver(TrackSelection reviewed) => throw UnimplementedError();
+
   /// Follows the library for the tracks of [selection] from now on. An answer
   /// for the ones before no longer comes.
   void _change(TrackSelection selection) {

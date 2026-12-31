@@ -209,7 +209,7 @@ class _Consequences extends StatelessWidget {
           .text,
         ),
         line(notDeleteDownloadText, .detail, .textMuted),
-        line(streamsStopText, .detail, .textMuted),
+        line(streamsStopText(count), .detail, .textMuted),
         line(cannotBeUndoneText, .detail, .text),
       ],
     );

@@ -3,6 +3,21 @@ import 'package:frontend/models/deletion_review_text.dart';
 
 void main() {
   _numberTests();
+  _streamTests();
+}
+
+void _streamTests() {
+  test('the review says which music may stop, of one track and of several', () {
+    expect(
+      [streamsStopText(1), streamsStopText(2)],
+      [
+        'If this track is playing from the server on any device, it may stop '
+            'before its end.',
+        'Any of these tracks that is playing from the server may stop before '
+            'its end, on every device.',
+      ],
+    );
+  });
 }
 
 void _numberTests() {

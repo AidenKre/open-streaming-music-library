@@ -20,8 +20,8 @@ String removesFromServerText(int count) => count == 1
 const notDeleteDownloadText =
     'This is not Delete download, which only removes the copy on this device.';
 
-const streamsStopText =
-    'Tracks streaming on any device will stop at the next buffer refill.';
+/// What is loaded already plays on.
+String streamsStopText(int count) => throw UnimplementedError();
 
 const cannotBeUndoneText = "This can't be undone.";
 

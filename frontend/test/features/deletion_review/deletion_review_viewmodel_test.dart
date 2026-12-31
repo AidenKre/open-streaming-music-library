@@ -18,6 +18,46 @@ void main() {
   _previewTests();
   _syncTests();
   _closingTests();
+  _listenerTests();
+}
+
+void _listenerTests() {
+  test('who asked for the review is told what is left after each track that is '
+      'taken out or refreshed, and of nothing else', () async {
+    final h = await DeletionReviewHarness.create();
+    h.serverSays({'a': (sent) => previewTargetJson('a', sent, revision: 9)});
+    final told = <List<(String, int)>>[];
+    final review = await h.openReady(
+      requestOf(
+        ['c', 'a', 'b'],
+        onSelectionChanged: (selection) => told.add([
+          for (final it in selection.entries) (it.uuid, it.baseRevision),
+        ]),
+      ),
+    );
+    review.commands
+      ..pressRefresh('c')
+      ..pressRemove('k');
+    expect(told, isEmpty);
+
+    review.commands.pressRefresh('a');
+    expect(told, [
+      [('c', 7), ('a', 9), ('b', 3)],
+    ]);
+    await review.shows((it) => it.asksForNumber);
+    review.commands
+      ..pressRemove('c')
+      ..pressRemove('b')
+      ..pressRemove('a')
+      ..pressRemove('a');
+
+    expect(told.skip(1), [
+      [('a', 9), ('b', 3)],
+      [('a', 9)],
+      isEmpty,
+    ]);
+    expect(review.state.isOpen, isFalse);
+  });
 }
 
 void _numberTests() {
