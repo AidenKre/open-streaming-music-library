@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/player/view/visualizer_landscape.dart';
 import 'package:frontend/features/player/view/visualizer_line.dart';
@@ -20,6 +21,7 @@ class LandscapePainter extends CustomPainter {
     required this.size,
     required this.tokens,
     required this.characters,
+    required this.words,
     required Listenable time,
   }) : super(repaint: time);
 
@@ -28,6 +30,9 @@ class LandscapePainter extends CustomPainter {
   final LandscapeSize size;
   final OsmlTokens tokens;
   final InkCharacters characters;
+
+  /// What some of the far lines have typed into them.
+  final List<String> words;
 
   @override
   void paint(Canvas canvas, Size area) {
@@ -74,6 +79,7 @@ class LandscapePainter extends CustomPainter {
       place: place,
       tick: tick,
       strayInk: tokens.color(.text),
+      words: words,
     );
     if (line.isFront) {
       typing
@@ -156,5 +162,8 @@ class LandscapePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(LandscapePainter old) =>
-      levels != old.levels || size != old.size || tokens != old.tokens;
+      levels != old.levels ||
+      size != old.size ||
+      tokens != old.tokens ||
+      !listEquals(words, old.words);
 }

@@ -18,6 +18,26 @@ const _stuckMarks = '0=E#:X/1-%';
 /// At least as long as the longest smear.
 const _smearMarks = '░▒▓█▓▒░▒▓█';
 
+const _codes = [
+  '0X1F',
+  'ERR',
+  'NULL',
+  '0101',
+  '////',
+  '>>>>',
+  '####',
+  '%%%%',
+  '::::',
+];
+
+/// What some of the far lines have typed into them: the words of the track's
+/// [title] and [artist] among codes.
+List<String> landscapeWords(String? title, String? artist) => [
+  for (final name in [?title, ?artist])
+    ...name.toUpperCase().split(RegExp(r'\s+')).where((word) => word != ''),
+  ..._codes,
+];
+
 /// Types one line, with the faults it was born with. None moves a ridge.
 class LandscapeTyping {
   LandscapeTyping(
@@ -27,7 +47,9 @@ class LandscapeTyping {
     required this.place,
     required this.tick,
     required this.strayInk,
-  }) : _stuck = _fault(line, 402, part: 0.3, least: 4, spread: 12),
+    required List<String> words,
+  }) : _word = _wordOf(line, words),
+       _stuck = _fault(line, 402, part: 0.3, least: 4, spread: 12),
        _smear = _fault(line, 405, part: 0.28, least: 3, spread: 7),
        _torn = _fault(line, 401, part: 0.25, least: 6, spread: 16);
 
@@ -40,9 +62,27 @@ class LandscapeTyping {
   /// The ink of the few marks of a far line that stand out.
   final Color strayInk;
 
+  /// The word typed into this line and the column it begins at.
+  final ({int from, List<String> letters}) _word;
   final ({int from, int to}) _stuck;
   final ({int from, int to}) _smear;
   final ({int from, int to}) _torn;
+
+  static ({int from, List<String> letters}) _wordOf(
+    LandscapeLine line,
+    List<String> words,
+  ) {
+    if (line.isFront || noiseAt(line.step, 1, 403) >= 0.3) {
+      return (from: 0, letters: const []);
+    }
+    final from = (noiseAt(line.step, 2, 403) * (line.x.length - 8)).floor();
+    final word = words[(noiseAt(line.step, 3, 403) * words.length).floor()];
+    // On the first typed column from there on.
+    return (
+      from: from + (line.step - from) % line.stride,
+      letters: word.characters.toList(),
+    );
+  }
 
   /// The columns of a fault that [part] of the lines have, none for the front.
   static ({int from, int to}) _fault(
@@ -126,6 +166,10 @@ class LandscapeTyping {
   }
 
   String? _faultAt(int j) {
+    final letter = (j - _word.from) ~/ line.stride;
+    if (j >= _word.from && letter < _word.letters.length) {
+      return _word.letters[letter];
+    }
     if (j >= _stuck.from && j < _stuck.to) {
       return pickCharacter(_stuckMarks, noiseAt(line.step, 8, 402));
     }

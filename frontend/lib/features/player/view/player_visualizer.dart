@@ -6,6 +6,7 @@ import 'package:frontend/features/player/view/in_view.dart';
 import 'package:frontend/features/player/view/visualizer_landscape.dart';
 import 'package:frontend/features/player/view/visualizer_line.dart';
 import 'package:frontend/features/player/view/visualizer_painter.dart';
+import 'package:frontend/features/player/view/visualizer_typing.dart';
 import 'package:frontend/models/sound_levels.dart';
 import 'package:frontend/ui/common/crop_marks.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
@@ -96,6 +97,15 @@ class _PictureState extends ConsumerState<_Picture> {
     super.dispose();
   }
 
+  List<String> _watchWords() {
+    final (title, artist) = ref.watch(
+      playerStateProvider.select(
+        (player) => (player.track?.title, player.track?.artist),
+      ),
+    );
+    return landscapeWords(title, artist);
+  }
+
   @override
   Widget build(BuildContext context) {
     final _Picture(:shape, :isInView) = widget;
@@ -103,6 +113,7 @@ class _PictureState extends ConsumerState<_Picture> {
     final levels = isInView || !isPlaying
         ? ref.watch(visualizerLevelsProvider)
         : const LevelBuffer.empty();
+    final words = _watchWords();
     // Without levels there is nothing to move, and no position to ask for.
     final isKnown = levels != const LevelBuffer.empty();
     final commands = isKnown ? ref.watch(visualizerCommandsProvider) : null;
@@ -128,6 +139,7 @@ class _PictureState extends ConsumerState<_Picture> {
                       size: shape.landscape,
                       tokens: context.osml,
                       characters: _characters,
+                      words: words,
                       time: time,
                     ),
                   ),
