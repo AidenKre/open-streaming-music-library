@@ -17,6 +17,8 @@ const _pageFailed = ErrorStatus(
 
 void main() {
   _stretchTests();
+  _titleTests();
+  _playerStepTests();
   _failureTests();
   _replacedTests();
 }
@@ -141,6 +143,41 @@ void _stretchTests() {
     final state = await h.shows((state) => state.rows.length > 101);
     expect(state.stretch, ('Song 110', 'Song 290', 181));
     expect(h.facts.asked, asked + 1);
+  });
+}
+
+void _titleTests() {
+  test(
+    'a list that stands above its rows reads all before them at once',
+    () async {
+      final h = await _longQueue(at: 200);
+      final first = (await h.showsRead()).entryIds;
+      h.commands()
+        ..reportTop(first.first, -20, lastEntryId: first[8])
+        ..loadBefore();
+      final state = await h.shows((state) => state.rows.length > first.length);
+      expect(state.stretch.$1, 'Song 1');
+      expect((state.top, state.beforeStatus), (('Song 1', -20.0), _end));
+    },
+  );
+}
+
+void _playerStepTests() {
+  test('in the full player a new track is never shown as the current one, also '
+      'before its rows are read', () async {
+    final h = await QueueHarness.create(songs: 12);
+    await h.play(at: 5);
+    final first = (await h.showsRead(_player)).entryIds.first;
+    final gate = h.facts.gate = Completer<void>();
+    await h.moveTo(first);
+    final held = h.listen(_player);
+    expect(held.titles.first, 'Song 6');
+    expect(held.rows.map((row) => row.stage).toSet(), {QueueRowStage.toCome});
+    gate.complete();
+    await h.shows(
+      (state) => state.rows.first.title == 'Song 7',
+      placement: _player,
+    );
   });
 }
 

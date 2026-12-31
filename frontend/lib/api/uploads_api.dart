@@ -80,7 +80,7 @@ class UploadsApi {
   }
 
   Map<String, String> _pageQuery(String? after, int? limit) => {
-    if (after != null) 'after': after,
+    'after': ?after,
     if (limit != null) 'limit': '$limit',
   };
 

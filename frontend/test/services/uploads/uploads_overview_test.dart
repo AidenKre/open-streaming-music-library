@@ -306,7 +306,7 @@ void main() {
         sha256: 'abc',
         otherDeviceSending: {'b-1'},
       );
-      expect(waiting.statusText, 'Queued');
+      expect(waiting.statusText, 'Waiting');
       expect(waiting.detailText, isNull);
     });
   });
@@ -434,7 +434,7 @@ void main() {
       expect(row.sentBytes, 3 * _mb);
       expect(row.totalBytes, 10 * _mb);
       expect(row.fraction, closeTo(0.3, 1e-9));
-      expect(row.sizeText, '3.0 MB of 10.0 MB');
+      expect(row.sizeText, '3.1 MB of 10 MB');
     });
 
     test('a sending item with no progress yet: sent is unknown, not 0', () {
@@ -442,7 +442,7 @@ void main() {
       expect(row.sending, isTrue);
       expect(row.sentBytes, isNull);
       expect(row.fraction, isNull);
-      expect(row.sizeText, '10.0 MB');
+      expect(row.sizeText, '10 MB');
     });
 
     test('an unknown total: no fraction, no invented size', () {
@@ -453,7 +453,7 @@ void main() {
       ).rows.single;
       expect(sending.totalBytes, isNull);
       expect(sending.fraction, isNull);
-      expect(sending.sizeText, '3.0 MB sent');
+      expect(sending.sizeText, '3.1 MB sent');
       final idle = overviewOfIntents(
         intents: [_intent('i', 'validating', length: null)],
         progress: const {},
@@ -472,7 +472,7 @@ void main() {
         ).rows.single;
         expect(row.sending, isFalse, reason: s);
         expect(row.sentBytes, isNull, reason: s);
-        expect(row.sizeText, '10.0 MB', reason: s);
+        expect(row.sizeText, '10 MB', reason: s);
       }
       expect(_row('receiving').sending, isTrue);
     });
@@ -1000,7 +1000,7 @@ void main() {
         expect(row.statusText, 'Paused', reason: '$a $s');
         expect(row.sending, isFalse, reason: '$a $s');
         expect(row.sentBytes, isNull, reason: '$a $s');
-        expect(row.sizeText, '10.0 MB', reason: '$a $s');
+        expect(row.sizeText, '10 MB', reason: '$a $s');
       }
     }
     expect(_row('transferring').statusText, 'Uploading');

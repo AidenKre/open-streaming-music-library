@@ -34,30 +34,36 @@ final libraryCatalogSyncedProvider = FutureProvider<bool>((ref) async {
 
 /// What stands in place of a list while this device has no tracks. [hasSynced]
 /// is what [libraryCatalogSyncedProvider] gives, null while that is not known;
-/// [actions] are those of a library that is known to be empty.
+/// [actions] are those of a library that is known to be empty,
+/// [notSyncedActions] those of one that has not synced and is not syncing.
 LoadStatus statusOfEmptyLibrary({
   required bool? hasSynced,
   required SyncLine syncLine,
   List<PageAction> actions = const [],
+  List<PageAction> notSyncedActions = const [],
 }) => switch (hasSynced) {
   true => EmptyStatus(actions: actions),
-  false when syncLine is! SyncingLine => const EmptyStatus(
+  false when syncLine is! SyncingLine => EmptyStatus(
     message: libraryNotSyncedMessage,
+    actions: notSyncedActions,
   ),
   _ => const LoadingStatus(),
 };
 
-/// What stands in place of a list that could not be read. With downloads on
-/// this device, [downloadedCount] so many, they can still be shuffled and, when
-/// the page [offersFilter] to narrow its lists to them, be shown.
+/// What stands in place of a library that cannot be shown, which [message]
+/// tells of. With downloads on this device, [downloadedCount] so many, they can
+/// still be shuffled and, when the page [offersFilter] to narrow its lists to
+/// them, be shown.
 LoadStatus statusOfFailedLibrary({
   required int? downloadedCount,
   required bool offersFilter,
+  String message = libraryLoadFailedMessage,
+  bool canRetry = true,
 }) {
   final hasDownloads = (downloadedCount ?? 0) > 0;
   return ErrorStatus(
-    message: libraryLoadFailedMessage,
-    canRetry: true,
+    message: message,
+    canRetry: canRetry,
     actions: [
       if (hasDownloads && offersFilter) PageAction.playOffline,
       if (hasDownloads) PageAction.shuffleDownloaded,

@@ -5,6 +5,7 @@ import 'package:frontend/features/settings/viewmodel/settings_rows.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/library_tool.dart';
 import 'package:frontend/models/downloads_usage.dart';
+import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
@@ -31,6 +32,8 @@ void main() {
   _toolTests();
   _contributedRowTests();
   _searchTests();
+  _shownWordTests();
+  _appRowTests();
 }
 
 void _sectionTests() {
@@ -76,20 +79,7 @@ void _sectionTests() {
   });
 
   test('every row of the app has its own id and a title', () {
-    final container = testContainer(
-      overrides: [
-        settingsRowsOverride,
-        downloadedStatsProvider.overrideWithValue(
-          const AsyncData(
-            DownloadsUsage(trackCount: 1, bytes: 900, quality: null),
-          ),
-        ),
-        downloadsVolumeBytesProvider.overrideWithValue(const AsyncData(null)),
-        libraryToolsAdvertisedProvider.overrideWithValue(true),
-        duplicateReviewAdvertisedProvider.overrideWithValue(true),
-        uploadsAdvertisedProvider.overrideWithValue(true),
-      ],
-    );
+    final container = _appContainer();
     final rows = container
         .listen(settingsRowsProvider, (_, _) {})
         .read()
@@ -207,4 +197,118 @@ void _searchTests() {
       expect(page.state.searchText, text);
     });
   }
+}
+
+/// Every feature's rows, with all that the server can offer.
+ProviderContainer _appContainer() => testContainer(
+  settings: const AppSettings(),
+  overrides: [
+    settingsRowsOverride,
+    downloadedStatsProvider.overrideWithValue(
+      const AsyncData(DownloadsUsage(trackCount: 1, bytes: 900, quality: null)),
+    ),
+    downloadsVolumeBytesProvider.overrideWithValue(const AsyncData(null)),
+    libraryToolsAdvertisedProvider.overrideWithValue(true),
+    duplicateReviewAdvertisedProvider.overrideWithValue(true),
+    uploadsAdvertisedProvider.overrideWithValue(true),
+  ],
+);
+
+void _shownWordTests() {
+  test('a search for the name of a section finds all of its rows and no '
+      'others', () {
+    final page = SettingsHarness(
+      rows: {
+        for (final section in SettingsSection.values)
+          section: [
+            _link('First ${section.index}'),
+            _link('Second ${section.index}'),
+          ],
+      },
+    );
+
+    for (final section in SettingsSection.values) {
+      page.commands.search(section.title.toUpperCase());
+
+      expect(page.shownTitles, [
+        'First ${section.index}',
+        'Second ${section.index}',
+      ], reason: section.title);
+    }
+  });
+
+  test('a search finds a row by the words under its title and under its '
+      "link's", () {
+    final page = SettingsHarness(
+      rows: {
+        SettingsSection.about: const [
+          LinkRow(
+            id: 'wide',
+            title: 'Wide',
+            subtitle: 'Zebra stripes',
+            destination: OpenDownloads(),
+          ),
+          LinkRow(
+            id: 'compact',
+            title: 'Compact',
+            compactSubtitle: 'Okapi',
+            destination: OpenDownloads(),
+          ),
+          ValueRow(
+            id: 'value',
+            title: 'Value',
+            value: '1',
+            link: LinkRow(
+              id: 'link',
+              title: 'More',
+              subtitle: 'Quagga',
+              destination: OpenDownloads(),
+            ),
+          ),
+        ],
+      },
+    );
+
+    for (final (word, title) in const [
+      ('zebra', 'Wide'),
+      ('okapi', 'Compact'),
+      ('quagga', 'Value'),
+    ]) {
+      page.commands.search(word);
+
+      expect(page.shownTitles, [title], reason: word);
+    }
+  });
+}
+
+void _appRowTests() {
+  test('the words for each library tool and for the licences find their '
+      'rows', () {
+    final container = _appContainer();
+    final page = container.listen(settingsStateProvider, (_, _) {});
+
+    for (final (word, title) in const [
+      ('convert', 'Conversions'),
+      ('format', 'Conversions'),
+      ('delete', 'Manage library'),
+      ('remove', 'Manage library'),
+      ('import', 'Uploads'),
+      ('add music', 'Uploads'),
+      ('statistics', 'Listening stats'),
+      ('plays', 'Listening stats'),
+      ('license', 'Licences'),
+      ('licenses', 'Licences'),
+    ]) {
+      container.read(settingsCommandsProvider).search(word);
+
+      expect(
+        [
+          for (final section in page.read().sections)
+            for (final row in section.rows) row.title,
+        ],
+        contains(title),
+        reason: word,
+      );
+    }
+  });
 }

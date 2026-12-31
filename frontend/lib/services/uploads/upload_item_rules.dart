@@ -80,6 +80,31 @@ bool needsUserAttention(UploadItemState state, String? errorCode) =>
     UploadStateGroup.attention.contains(state) ||
     isServerRefusedReview(state, errorCode);
 
+/// Whether a row offers Retry. [retryable]: the server's flag; null when
+/// unknown.
+bool offersServerRetry(
+  UploadItemState state,
+  String? errorCode, {
+  required bool? retryable,
+  required bool bytesHere,
+}) =>
+    state == UploadItemState.failed &&
+    (retryable ?? serverRetryableCodes.contains(errorCode)) &&
+    // The server's Retry of a lost received file waits for the bytes again,
+    // which this device can't send without them.
+    (errorCode != 'upload_source_missing' || bytesHere);
+
+/// Whether the file was left unsent because the library had it when it was
+/// picked, as `UploadIntentStore.skippedUnsentCounts` counts them.
+bool wasSkippedUnsent(
+  UploadItemState state, {
+  required String? transferOperationUuid,
+  required String? runId,
+}) =>
+    state == UploadItemState.duplicate &&
+    transferOperationUuid == null &&
+    runId != null;
+
 /// Whether a row offers Upload anyway: the library already had its file, and
 /// the file was picked on this device ([bytesHere], from
 /// `UploadIntentRecord.bytesOnThisDevice`), so a stored digest tells it from

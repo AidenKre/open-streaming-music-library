@@ -123,6 +123,10 @@ class Capabilities {
   /// macOS sandbox drops the access.
   bool get keepsFolderAccessAfterRestart => _platform != TargetPlatform.macOS;
 
+  /// The app may reach another computer only over https.
+  bool get requiresHttps =>
+      _platform == TargetPlatform.iOS || _platform == TargetPlatform.macOS;
+
   bool get canSaveThroughPanel => !_isWeb && _isDesktop;
 
   /// The save panel itself asks before replacing a file. GTK's does not.

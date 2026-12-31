@@ -61,7 +61,7 @@ def _walk_ladder(
     final_state: str,
 ) -> None:
     """Drive four failures; assert each wait, no compute before it is due, and
-    ``failed`` only after the last. Returns how many computes ran."""
+    ``failed`` only after the last."""
     start = clock()
     worker.process_one()
     expected_at = start + WAITS[0]
