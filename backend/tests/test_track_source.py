@@ -841,7 +841,7 @@ def test_a_passthrough_open_that_finds_no_file_answers_404(
     r = client.get(f"/tracks/{uuid_id}/stream")
 
     assert r.status_code == 404
-    assert r.json()["detail"] == "The track's file is no longer available"
+    assert r.json()["detail"] == f"Source file for track {uuid_id} is no longer available"
     assert str(tmp_path) not in r.text
 
 

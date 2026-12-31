@@ -86,7 +86,8 @@ class TrackGone(TrackSourceError):
 
 
 class TrackFileMissing(TrackSourceError):
-    """The library has the track and no file is at its path."""
+    """The library has the track and no file is at its path: not a passing failure,
+    so clients keep the track, unless the whole music disk is away."""
 
     def __init__(self, uuid_id: str) -> None:
         super().__init__(404, f"Source file for track {uuid_id} is no longer available")
@@ -310,7 +311,7 @@ def _error_after_failed_open(
         return StreamFileRefused()
     logger.warning("track file could not be opened: %s", type(exc).__name__)
     if isinstance(exc, (FileNotFoundError, NotADirectoryError)) and not result.transcoded:
-        return TrackSourceError(404, "The track's file is no longer available")
+        return TrackFileMissing(track.uuid_id)
     return TrackSourceError(503, _FILE_NOT_OPENED)
 
 
@@ -380,8 +381,6 @@ def _attempt(
         _report_refusal(library, track.file_path, OPEN_FOR_READING, exc.error)
         return failed(StreamFileRefused())
     except SourceUnavailable:
-        # Row exists but its source file is not at its path: 404 says the file
-        # is gone, not a passing failure (clients keep the track).
         return failed(TrackFileMissing(uuid_id))
     except SourceChanged:
         return failed(_changed_while_opening()) if final else None

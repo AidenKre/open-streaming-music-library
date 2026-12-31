@@ -203,7 +203,8 @@ def unusable_folder_error() -> HTTPException:
 
 def music_disk_away_error(*, retryable: bool) -> HTTPException:
     """The one answer for what needs the music disk while it was not there at the
-    start: ``retryable`` when the same request can work after the next start."""
+    start. A refused change is final, so that the app shows the sentence; a song
+    is ``retryable``, so that a failed download can be tried again."""
     return api_error(
         503,
         "music_disk_away",
