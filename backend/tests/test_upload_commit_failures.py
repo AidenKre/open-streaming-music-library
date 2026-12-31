@@ -1306,6 +1306,76 @@ def test_a_publish_failing_after_a_long_wait_gets_the_full_retry_window(
     assert _expirable(db) == []
 
 
+def _changed_by(
+    db: OwnedTestDatabase, commit: dict, end: Callable[..., object], **how: object
+) -> dict:
+    """The item's columns that ``end`` changed, on an item this server leased at
+    review version 4."""
+    sql(
+        db,
+        "UPDATE upload_items SET lease_boot_id = ?, review_version = 4 WHERE item_uuid = ?",
+        (BOOT, commit["item_uuid"]),
+    )
+    before = item_row(db, commit)
+    assert end(owner_id=commit["owner_id"], operation_uuid=commit["op"], now=_FAIL_NOW, **how)
+    return {name: value for name, value in item_row(db, commit).items() if value != before[name]}
+
+
+def test_every_end_that_hands_an_import_back_changes_exactly_these_fields(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    def unreviewed(content: bytes) -> dict:
+        return import_without_review(db, ready_item(db, music / ".uploads", content=content))
+
+    handed_back = {"lease_boot_id": None, "updated_at": _FAIL_NOW, "progress_at": _FAIL_NOW}
+    prepare_failure = {
+        "boot_id": BOOT,
+        "error_code": "permission_refused",
+        "error_message": "No access",
+        "retryable": False,
+        "reservation_id": None,
+    }
+    refused = {
+        **handed_back,
+        "review_version": 5,
+        "error_code": "permission_refused",
+        "error_message": "No access",
+        "error_retryable": 0,
+    }
+
+    to_review = accept(db, unreviewed(b"one"), lease=BOOT)
+    assert _changed_by(
+        db, to_review, db.fail_upload_commit, item_state="review_ready", **prepare_failure
+    ) == {**refused, "state": "review_ready", "hold_reason": "import_failed"}
+
+    to_failed = accept(db, unreviewed(b"two"), lease=BOOT)
+    assert _changed_by(
+        db, to_failed, db.fail_upload_commit, item_state="failed", **prepare_failure
+    ) == {**refused, "state": "failed"}
+
+    unplaced = prepared_commit(db, music, staged=unreviewed(b"three"))
+    assert _changed_by(
+        db,
+        unplaced,
+        db.fail_upload_publish,
+        error_code="insufficient_storage",
+        error_message="Disk full",
+    ) == {
+        **handed_back,
+        "state": "review_ready",
+        "review_version": 5,
+        "error_code": "insufficient_storage",
+        "error_message": "Disk full",
+        "error_retryable": 1,
+        "hold_reason": "import_failed",
+    }
+
+    possible_duplicate = prepared_commit(db, music, staged=unreviewed(b"four"))
+    assert _changed_by(
+        db, possible_duplicate, db.record_upload_commit_conflict, track_uuids=["t"]
+    ) == {**handed_back, "state": "duplicate_conflict", "conflict_track_uuids": '["t"]'}
+
+
 def test_a_full_database_disk_reads_as_the_disk_full_error_like_a_full_file_disk() -> None:
     from app.services.upload_commit import _failure_for
 

@@ -70,9 +70,7 @@ def _transition(db: OwnedTestDatabase, music: Path, mine: dict) -> bool:
 
 
 def _expire(db: OwnedTestDatabase, music: Path, mine: dict) -> bool:
-    return db.expire_upload_item(
-        ITEM, owner_id=mine["owner_id"], from_state="review_ready", progress_before=NOW * 2, now=NOW
-    )
+    return db.expire_upload_item(ITEM, owner_id=mine["owner_id"], progress_before=NOW * 2, now=NOW)
 
 
 def _retry(db: OwnedTestDatabase, music: Path, mine: dict) -> bool:

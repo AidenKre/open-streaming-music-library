@@ -319,7 +319,6 @@ def _expire(from_state: str) -> _Case:
         assert db.expire_upload_item(
             s["item_uuid"],
             owner_id=s["owner_id"],
-            from_state=from_state,
             progress_before=NOW,
             now=NOW,
         )

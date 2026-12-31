@@ -9,7 +9,7 @@ import sqlite3
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from sqlite3 import Connection
-from typing import TYPE_CHECKING, Literal, TypeVar
+from typing import TYPE_CHECKING, Literal, NamedTuple, TypeVar
 
 from pydantic import BaseModel
 
@@ -23,6 +23,7 @@ from app.core.storage_purposes import ALL_PURPOSES, UPLOAD_RECEIVE, UPLOAD_SOURC
 from app.core.upload_states import (
     CANCELLABLE,
     ENDED_STATES,
+    EXPIRABLE_STATES,
     SOURCE_RELEASE_STATES,
     STAGED_MATCH_STATES,
     HoldReason,
@@ -90,6 +91,14 @@ _UPLOAD_TRANSITION_FIELDS = frozenset(
         "progress_at",
     }
 )
+
+
+class _ErrorColumns(NamedTuple):
+    """What an item's error columns say."""
+
+    code: str
+    message: str
+    retryable: bool
 
 
 # Item states a worker holds (a transfer or a validation): cancelling one sets
@@ -990,10 +999,10 @@ class UploadsPart(DatabaseCore):
     ) -> bool:
         """THE item compare-and-swap: move an owned item between states only if
         it is still in one of from_states. The caller holds the write
-        transaction. Does not touch progress_at; ``progress_at_most`` also requires the
-        item's progress to be no newer than that."""
+        transaction. progress_at changes only when ``fields`` names it;
+        ``progress_at_most`` also requires the item's progress to be no newer than that."""
         if to_state == "review_ready":
-            raise ValueError("an item enters review_ready only through its three writers")
+            raise ValueError("an item enters review_ready only through its own writers")
         owner = _require_owner(owner_id)
         fields = fields or {}
         unknown = set(fields) - _UPLOAD_TRANSITION_FIELDS
@@ -1662,37 +1671,44 @@ class UploadsPart(DatabaseCore):
                 " lease_boot_id = NULL, updated_at = ? WHERE owner_id = ? AND operation_uuid = ?",
                 (error_code, now, owner, key),
             )
-            reason = (
-                keep_typed_tags_in(conn, owner, item, key) if item_state == "review_ready" else None
-            )
-            cursor = conn.execute(
-                "UPDATE upload_items SET state = ?, review_version = review_version + 1,"
-                " error_code = ?, error_message = ?, error_retryable = ?, hold_reason = ?,"
-                " lease_boot_id = NULL,"
-                " updated_at = ?, progress_at = ?"
-                " WHERE owner_id = ? AND item_uuid = ? AND state = 'committing'",
-                (
-                    item_state,
-                    error_code,
-                    error_message,
-                    1 if retryable else 0,
-                    reason,
-                    now,
-                    now,
-                    owner,
-                    item,
-                ),
-            )
-            if cursor.rowcount != 1:
-                raise RuntimeError("commit item left committing under the write lock")
+            error = _ErrorColumns(error_code, error_message, retryable)
+            self._return_committing_item_in(conn, owner, item, key, item_state, error, now)
             if reservation_id is not None and keep_reservation:
                 self._settle_reservation_in(conn, reservation_id, purpose=UPLOAD_WORK)
             elif reservation_id is not None:
                 self._delete_reservations_in(
                     conn, where="id = ? AND owner_id = ?", args=(reservation_id, owner)
                 )
-            self._touch_upload_batch_in(conn, owner, item, now)
             return True
+
+    @staticmethod
+    def _return_committing_item_in(
+        conn: Connection,
+        owner: int,
+        item_uuid: str,
+        operation_uuid: str,
+        state: Literal["review_ready", "failed"],
+        error: _ErrorColumns,
+        now: int,
+    ) -> None:
+        """THE way back of an item whose import failed, at whichever step: to ``state``
+        with a new review version, the error and a new expiry clock. Back in review it
+        takes the tags typed for the import. The caller holds the transaction."""
+        hold_reason = (
+            keep_typed_tags_in(conn, owner, item_uuid, operation_uuid)
+            if state == "review_ready"
+            else None
+        )
+        cursor = conn.execute(
+            "UPDATE upload_items SET state = ?, review_version = review_version + 1,"
+            " error_code = ?, error_message = ?, error_retryable = ?, hold_reason = ?,"
+            " lease_boot_id = NULL, updated_at = ?, progress_at = ?"
+            " WHERE owner_id = ? AND item_uuid = ? AND state = 'committing'",
+            (state, *error, hold_reason, now, now, owner, item_uuid),
+        )
+        if cursor.rowcount != 1:
+            raise RuntimeError("commit item left committing under the write lock")
+        UploadsPart._touch_upload_batch_in(conn, owner, item_uuid, now)
 
     def record_upload_commit_art(
         self,
@@ -1873,6 +1889,7 @@ class UploadsPart(DatabaseCore):
                 "error_code": None,
                 "error_message": None,
                 "error_retryable": None,
+                "progress_at": now,
             },
         ):
             return None
@@ -2019,27 +2036,10 @@ class UploadsPart(DatabaseCore):
                 + " WHERE owner_id = ? AND operation_uuid = ?",
                 (error_code, now, owner, key),
             )
-            cursor = conn.execute(
-                "UPDATE upload_items SET state = 'review_ready',"
-                " review_version = review_version + 1,"
-                " error_code = ?, error_message = ?, error_retryable = ?, hold_reason = ?,"
-                " lease_boot_id = NULL,"
-                " updated_at = ?, progress_at = ?"
-                " WHERE owner_id = ? AND item_uuid = ? AND state = 'committing'",
-                (
-                    error_code,
-                    error_message,
-                    int(retryable),
-                    keep_typed_tags_in(conn, owner, row["item_uuid"], key),
-                    now,
-                    now,
-                    owner,
-                    row["item_uuid"],
-                ),
+            error = _ErrorColumns(error_code, error_message, retryable)
+            self._return_committing_item_in(
+                conn, owner, row["item_uuid"], key, "review_ready", error, now
             )
-            if cursor.rowcount != 1:
-                raise RuntimeError("commit item left committing under the write lock")
-            self._touch_upload_batch_in(conn, owner, row["item_uuid"], now)
             return True
 
     def record_upload_publish_art(
@@ -2587,15 +2587,15 @@ class UploadsPart(DatabaseCore):
             return True
 
     def list_expirable_upload_items(self, *, progress_before: int) -> list[dict]:
-        """Janitor: every owner's unconfirmed item (``allocated``, ``review_ready``,
-        ``duplicate_conflict``, ``failed``) whose last progress is at or before
-        ``progress_before``."""
+        """Janitor: every owner's item in one of ``EXPIRABLE_STATES`` whose last progress
+        is at or before ``progress_before``."""
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT owner_id, item_uuid, state FROM upload_items WHERE state IN"
-                " ('allocated', 'review_ready', 'duplicate_conflict', 'failed')"
+                # Reason: One ? per state of a constant tuple.
+                "SELECT owner_id, item_uuid FROM upload_items WHERE state IN"  # noqa: S608
+                f" ({', '.join('?' * len(EXPIRABLE_STATES))})"
                 " AND progress_at <= ? ORDER BY owner_id, item_uuid",
-                (progress_before,),
+                (*EXPIRABLE_STATES, progress_before),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -2604,21 +2604,18 @@ class UploadsPart(DatabaseCore):
         item_uuid: str | uuid.UUID,
         *,
         owner_id: int,
-        from_state: str,
         progress_before: int,
         now: int,
     ) -> bool:
-        """Janitor: an owned unconfirmed item becomes ``expired`` only if it is
-        still in ``from_state`` and its progress is still at or before ``progress_before``
+        """Janitor: an owned item becomes ``expired`` only if it is still in one of
+        ``EXPIRABLE_STATES`` and its progress is still at or before ``progress_before``
         (a concurrent user action wins)."""
-        if from_state not in ("allocated", "review_ready", "duplicate_conflict", "failed"):
-            raise ValueError("from_state must be an unconfirmed item state")
         with self._connection(commit=True, immediate=True) as conn:
             return self._transition_upload_item_in(
                 conn,
                 owner_id=owner_id,
                 item_uuid=item_uuid,
-                from_states=(from_state,),
+                from_states=EXPIRABLE_STATES,
                 to_state="expired",
                 now=now,
                 fields={"lease_boot_id": None},

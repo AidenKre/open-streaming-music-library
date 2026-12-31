@@ -192,7 +192,6 @@ class UploadJanitor:
             lambda row: self._database.expire_upload_item(
                 row["item_uuid"],
                 owner_id=row["owner_id"],
-                from_state=row["state"],
                 progress_before=now - self._expiry_s,
                 now=now,
             ),
