@@ -132,10 +132,18 @@ void _stateTableTest() {
         await press(tester, label);
         expect(commands.calls, [command], reason: '$reason $label');
       }
+      final hasPatches = switch (row.state) {
+        AuthConnect() || AuthSignIn(isCreatingAccount: true) => false,
+        _ => row.isOnCard,
+      };
+      expect(
+        find.byType(WanderingPatches),
+        hasPatches ? findsOneWidget : findsNothing,
+        reason: reason,
+      );
       if (row.state is! AuthConnect && row.state is! AuthSignIn) {
         final drawn = row.isOnCard ? findsOneWidget : findsNothing;
         expect(find.byType(AuthCard), drawn, reason: reason);
-        expect(find.byType(WanderingPatches), drawn, reason: reason);
       }
     }
   });
