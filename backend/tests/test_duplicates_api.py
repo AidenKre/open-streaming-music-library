@@ -692,7 +692,7 @@ def test_a_pair_restored_after_one_track_changed_is_removed_once_the_worker_has_
     # A conversion changes b's audio while the pair is dismissed: the worker
     # hashes b again and keeps the dismissed pair with its old type.
     (_root(lib) / "b.flac").write_bytes(b"converted audio")
-    assert lib.db.mark_audio_identity_stale(b, "conversion", owner_id=lib.owner)
+    assert lib.db.mark_audio_identity_stale(b, audio_unchanged=False, owner_id=lib.owner)
     run_identity_worker(lib)
     assert candidate(lib, a, b) == {"kind": "exact", "band_rank": 0, "status": "dismissed"}
     assert match_states(lib, a, b) == ["current", "current"]

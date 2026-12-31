@@ -19,6 +19,7 @@ import pytest
 from PIL import Image
 
 from app.database.database import DatabaseContext
+from app.database.track_writes import AudioColumns
 from app.database.tracks import SIZE_UNCHANGED
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -322,11 +323,7 @@ def test_a_refresh_for_a_changed_file_makes_its_unusable_art_readable_again(tmp_
     assert (
         db.refresh_track_audio_properties(
             track.uuid_id,
-            codec="mp3",
-            bitrate_kbps=128.0,
-            sample_rate_hz=44100,
-            channels=2,
-            duration=1.0,
+            AudioColumns("mp3", 128.0, 44100, 2, 1.0),
             owner_id=owner,
             file_size=5,
         )

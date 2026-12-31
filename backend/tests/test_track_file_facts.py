@@ -19,6 +19,7 @@ from app.database.size_pass_queries import FoundSize
 from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
 from app.database.tracks import SIZE_UNCHANGED
 from app.models.track import Track
+from app.models.track_meta_data import TrackMetaData
 from app.services.audio_identity import (
     KIND_PACKETS,
     KIND_PCM,
@@ -219,7 +220,7 @@ def test_facts_written_as_they_are_recorded_move_nothing(
     assert (revision, change_revision) == (track.revision, track.revision + 1)
 
     write(5, 24)
-    db.mark_audio_identity_stale(track.uuid_id, "tag_write", owner_id=db.owner_id)
+    db.mark_audio_identity_stale(track.uuid_id, audio_unchanged=True, owner_id=db.owner_id)
     _analyse(db, ExactAudioHash(KIND_PCM, DIGEST, 44100, 2, 24))
 
     assert _numbers(db, track) == (revision, change_revision)
@@ -231,7 +232,7 @@ def test_an_analysis_that_could_not_read_the_file_keeps_what_is_known(
     db: OwnedTestDatabase, tmp_path: Path
 ) -> None:
     track = _add(db, tmp_path / "a.flac", write=b"12345", bits=24)
-    db.mark_audio_identity_stale(track.uuid_id, "tag_write", owner_id=db.owner_id)
+    db.mark_audio_identity_stale(track.uuid_id, audio_unchanged=True, owner_id=db.owner_id)
 
     _analyse(db, ExactUnavailable("failed", "decode_error"), outcome="failed")
 
@@ -254,17 +255,40 @@ def test_each_fact_of_a_file_is_recorded_and_moves_only_the_streams_number(
     assert _numbers(db, track) == (track.revision, track.revision + 1)
 
 
-@pytest.mark.parametrize("reason", ["settle", "conversion"])
 def test_audio_that_changed_has_no_known_bit_depth_until_its_analysis(
-    db: OwnedTestDatabase, tmp_path: Path, reason: str
+    db: OwnedTestDatabase, tmp_path: Path
 ) -> None:
     track = _add(db, tmp_path / "a.flac", write=b"12345", bits=24)
 
-    db.mark_audio_identity_stale(track.uuid_id, reason, owner_id=db.owner_id)
+    db.mark_audio_identity_stale(track.uuid_id, audio_unchanged=False, owner_id=db.owner_id)
 
     [entry] = _entries_after(db, track.revision)
     assert (must(entry.track).master_size, must(entry.track).bits_per_sample) == (5, None)
     assert must(entry.track).revision == track.revision
+
+
+def test_what_was_read_from_a_changed_file_is_stored_on_its_track(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
+    track = _add(db, tmp_path / "a.flac")
+    title = must(db.get_track_by_uuid(track.uuid_id)).metadata.title
+    read = TrackMetaData(
+        title="A tag",
+        codec="alac",
+        duration=2.5,
+        bitrate_kbps=900.0,
+        sample_rate_hz=48000,
+        channels=1,
+    )
+
+    db.refresh_track_audio_properties(
+        track.uuid_id, AudioColumns.of(read), owner_id=db.owner_id, file_size=77
+    )
+
+    stored = must(db.get_track_by_uuid(track.uuid_id)).metadata
+    assert (stored.codec, stored.duration, stored.bitrate_kbps) == ("alac", 2.5, 900.0)
+    assert (stored.sample_rate_hz, stored.channels) == (48000, 1)
+    assert stored.title == title != "A tag"
 
 
 # --- every other write moves both numbers together ------------------------------------------------
@@ -287,11 +311,7 @@ def _move(db: OwnedTestDatabase, track: Track) -> None:
 def _refresh(db: OwnedTestDatabase, track: Track) -> None:
     db.refresh_track_audio_properties(
         track.uuid_id,
-        codec="flac",
-        bitrate_kbps=700.0,
-        sample_rate_hz=48000,
-        channels=2,
-        duration=1.0,
+        AudioColumns("flac", 700.0, 48000, 2, 1.0),
         owner_id=db.owner_id,
         file_size=77,
     )

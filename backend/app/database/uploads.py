@@ -2143,7 +2143,7 @@ class UploadsPart(DatabaseCore):
             self._seed_dismissed_candidates_in(conn, track.uuid_id, acknowledged)
             record_acknowledgements_in(conn, owner, row["item_uuid"], frozen)
             if row["digest_check"] == "unverified":
-                self._mark_audio_identity_stale_in(conn, track.uuid_id, "tag_write")
+                self._mark_audio_identity_stale_in(conn, track.uuid_id, audio_unchanged=True)
             if not self._transition_upload_item_in(
                 conn,
                 owner_id=owner,

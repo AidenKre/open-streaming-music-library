@@ -357,7 +357,7 @@ class TracksPart(DatabaseCore):
         (None: unknown, ``SIZE_UNCHANGED``: write none). ``journal=(old_path, temp_path)``
         inserts the in-place ``edit_journal`` row in the same transaction.
         ``master_rewritten`` (the master's bytes were rewritten) also marks the
-        audio identity stale ('tag_write') in the same txn. Raises
+        audio identity stale, its audio unchanged, in the same txn. Raises
         ``TrackNotFound`` / ``RevisionConflict``; lets
         ``sqlite3.OperationalError`` ("database is locked") propagate so the
         caller can surface a retryable error rather than a silent failure."""
@@ -384,7 +384,7 @@ class TracksPart(DatabaseCore):
             )
             self._reconcile_parents_in(conn, parents)
             if master_rewritten:
-                self._mark_audio_identity_stale_in(conn, uuid_id, "tag_write")
+                self._mark_audio_identity_stale_in(conn, uuid_id, audio_unchanged=True)
             if journal is None:
                 return EditApplied(revision, None)
             old_path, temp_path = journal
@@ -498,7 +498,7 @@ class TracksPart(DatabaseCore):
             conn, uuid_id, fields, moved_to, copy.file_size, parents=parents
         )
         if copy.staged is None:
-            self._mark_audio_identity_stale_in(conn, uuid_id, "tag_write")
+            self._mark_audio_identity_stale_in(conn, uuid_id, audio_unchanged=True)
             return SavedTrack(revision, copied=True)
         swap = JournalRow("inplace", uuid_id, copy.path, temp_path=copy.staged)
         entry = self._insert_journal_row_in(conn, swap, owner_id=owner_id)
@@ -715,29 +715,24 @@ class TracksPart(DatabaseCore):
     def refresh_track_audio_properties(
         self,
         uuid_id: str,
+        audio: AudioColumns,
         *,
-        codec: str | None,
-        bitrate_kbps: float | None,
-        sample_rate_hz: int | None,
-        channels: int | None,
-        duration: float | None,
         owner_id: int,
         file_path: str | None = None,
         file_size: int | None,
     ) -> int | None:
         """Re-write the file-derived fields of an owned track whose file changed
-        in one transaction and bump its revision. Unknown stays None;
-        ``file_size`` is the size of the file read, None when it cannot be read.
-        The audio identity is marked stale ('settle') in the same transaction.
+        in one transaction and bump its revision. ``file_size`` is the size of the
+        file read, None when it cannot be read. The audio may have changed: what is
+        known of it is dropped in the same transaction.
         Returns the new revision, or None when the owner has no such track."""
         _require_owner(owner_id)
-        audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels, duration)
         with self._connection(commit=True) as conn:
             return self._refresh_file_in(
                 conn,
                 uuid_id,
                 audio,
-                "settle",
+                audio_unchanged=False,
                 owner_id=owner_id,
                 file_path=file_path,
                 file_size=file_size,
@@ -747,11 +742,16 @@ class TracksPart(DatabaseCore):
         self, uuid_id: str, audio: AudioColumns, *, owner_id: int, file_size: int | None
     ) -> int | None:
         """``refresh_track_audio_properties`` for a new file that holds the track's
-        audio: the hash, the fingerprint and the duplicate pairs are kept."""
+        audio: the hash, the bit depth, the fingerprint and the duplicate pairs are kept."""
         _require_owner(owner_id)
         with self._connection(commit=True) as conn:
             return self._refresh_file_in(
-                conn, uuid_id, audio, "tag_write", owner_id=owner_id, file_size=file_size
+                conn,
+                uuid_id,
+                audio,
+                audio_unchanged=True,
+                owner_id=owner_id,
+                file_size=file_size,
             )
 
     def filter_owned_track_uuids(self, uuid_ids: list[str], *, owner_id: int) -> list[str]:

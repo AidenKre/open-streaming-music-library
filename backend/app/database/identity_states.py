@@ -31,10 +31,6 @@ FINGERPRINT_COLUMNS: tuple[str, ...] = (
 )
 
 
-# Why a track's audio identity went stale (see _mark_audio_identity_stale_in).
-STALE_REASONS = frozenset({"tag_write", "conversion", "settle"})
-
-
 # Layer states that mean "this track can definitively not be compared on that
 # layer". A track that settles into one of them keeps no open duplicate pairs of
 # that kind. 'failed' is not one of them: it means unknown, and unknown is not

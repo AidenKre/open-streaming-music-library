@@ -14,6 +14,7 @@ from typing import NoReturn, TypedDict, Unpack
 import pytest
 
 from app.database.database import Database
+from app.database.track_writes import AudioColumns
 from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.track import Track
@@ -355,9 +356,13 @@ def _settled_row(
     return uuid_id
 
 
-def _mark(db: OwnedTestDatabase, uuid_id: str, reason: str, *, commit: bool = True) -> bool:
+def _mark(
+    db: OwnedTestDatabase, uuid_id: str, *, audio_unchanged: bool, commit: bool = True
+) -> bool:
     with db._connection(commit=commit) as conn:
-        return Database._mark_audio_identity_stale_in(conn, uuid_id, reason)
+        return Database._mark_audio_identity_stale_in(
+            conn, uuid_id, audio_unchanged=audio_unchanged
+        )
 
 
 STALE = {
@@ -384,7 +389,7 @@ def test_a_tag_write_marks_the_exact_layer_pending_and_keeps_digest_and_fingerpr
 ) -> None:
     uuid_id = _settled_row(db)
 
-    assert _mark(db, uuid_id, "tag_write") is True
+    assert _mark(db, uuid_id, audio_unchanged=True) is True
 
     row = must(_identity(db, uuid_id))
     assert {k: row[k] for k in (*STALE, *KEPT, "fp_state")} == {
@@ -394,16 +399,15 @@ def test_a_tag_write_marks_the_exact_layer_pending_and_keeps_digest_and_fingerpr
     }
 
 
-@pytest.mark.parametrize("reason", ["conversion", "settle"])
 @pytest.mark.parametrize(
     "fp_before", ["current", "too_short", "low_information", "failed", "pending"]
 )
-def test_a_conversion_or_settle_marks_every_layer_pending(
-    db: OwnedTestDatabase, reason: str, fp_before: str
+def test_a_mark_for_changed_audio_marks_every_layer_pending(
+    db: OwnedTestDatabase, fp_before: str
 ) -> None:
     uuid_id = _settled_row(db, fp_state=fp_before)
 
-    assert _mark(db, uuid_id, reason) is True
+    assert _mark(db, uuid_id, audio_unchanged=False) is True
 
     row = must(_identity(db, uuid_id))
     # The audio changed, so the old digest is dropped (unknown until
@@ -417,31 +421,23 @@ def test_a_conversion_or_settle_marks_every_layer_pending(
     }
 
 
-@pytest.mark.parametrize("reason", ["tag_write", "conversion", "settle"])
-def test_a_mark_never_claims_a_fingerprinter_exists(db: OwnedTestDatabase, reason: str) -> None:
+@pytest.mark.parametrize("audio_unchanged", [True, False])
+def test_a_mark_never_claims_a_fingerprinter_exists(
+    db: OwnedTestDatabase, *, audio_unchanged: bool
+) -> None:
     """A row written without a fingerprinter stays ``unavailable``; only the
     startup reconcile turns it pending when a tool appears."""
     uuid_id = _settled_row(db, fp_state="unavailable")
 
-    _mark(db, uuid_id, reason)
+    _mark(db, uuid_id, audio_unchanged=audio_unchanged)
 
     assert must(_identity(db, uuid_id))["fp_state"] == "unavailable"
-
-
-def test_an_unknown_reason_is_refused_and_changes_nothing(db: OwnedTestDatabase) -> None:
-    uuid_id = _settled_row(db)
-    before = _identity(db, uuid_id)
-
-    with pytest.raises(ValueError):
-        _mark(db, uuid_id, "retag")
-
-    assert _identity(db, uuid_id) == before
 
 
 def test_marking_a_track_with_no_identity_row_changes_nothing(db: OwnedTestDatabase) -> None:
     uuid_id = _bare_track(db)
 
-    assert _mark(db, uuid_id, "tag_write") is False
+    assert _mark(db, uuid_id, audio_unchanged=True) is False
     assert _identity(db, uuid_id) is None
 
 
@@ -449,7 +445,7 @@ def test_the_mark_primitive_never_commits(db: OwnedTestDatabase) -> None:
     uuid_id = _settled_row(db)
     before = _identity(db, uuid_id)
 
-    _mark(db, uuid_id, "conversion", commit=False)
+    _mark(db, uuid_id, audio_unchanged=False, commit=False)
 
     assert _identity(db, uuid_id) == before
 
@@ -460,7 +456,7 @@ def test_the_mark_primitive_never_commits(db: OwnedTestDatabase) -> None:
 def test_the_owner_marks_its_own_track_through_its_library(db: OwnedTestDatabase) -> None:
     uuid_id = _settled_row(db)
 
-    assert Library(db, db.owner_id).mark_audio_identity_stale(uuid_id, "tag_write") is True
+    assert Library(db, db.owner_id).mark_audio_identity_stale(uuid_id, audio_unchanged=True) is True
     assert must(_identity(db, uuid_id))["generation"] == 8
 
 
@@ -471,7 +467,7 @@ def test_another_owner_can_never_mark_a_foreign_track(db: OwnedTestDatabase) -> 
     uuid_id = _settled_row(db)
     before = _identity(db, uuid_id)
 
-    assert Library(db, alex).mark_audio_identity_stale(uuid_id, "conversion") is False
+    assert Library(db, alex).mark_audio_identity_stale(uuid_id, audio_unchanged=False) is False
     assert _identity(db, uuid_id) == before
 
 
@@ -490,15 +486,11 @@ def test_no_identity_writer_opens_a_connection_inside_its_transaction(
         master_rewritten=True,
         file_size=SIZE_UNCHANGED,
     )
-    db.mark_audio_identity_stale(track.uuid_id, "tag_write")
+    db.mark_audio_identity_stale(track.uuid_id, audio_unchanged=True)
     assert (
         db.refresh_track_audio_properties(
             track.uuid_id,
-            codec="flac",
-            bitrate_kbps=None,
-            sample_rate_hz=None,
-            channels=None,
-            duration=None,
+            AudioColumns("flac", None, None, None),
             owner_id=db.owner_id,
             file_size=None,
         )

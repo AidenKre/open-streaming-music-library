@@ -188,7 +188,7 @@ def test_f5_a_writer_bumping_the_generation_lifts_the_set_aside(
     worker.process_one()
 
     with db._connection(commit=True) as conn:  # the in-place writer's mark lands
-        Database._mark_audio_identity_stale_in(conn, uuid_id, "tag_write")
+        Database._mark_audio_identity_stale_in(conn, uuid_id, audio_unchanged=True)
     worker.process_one()
 
     assert must(identity(db, uuid_id))["exact_digest"] == bytes_digest(path)

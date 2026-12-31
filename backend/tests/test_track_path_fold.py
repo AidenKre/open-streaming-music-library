@@ -78,11 +78,7 @@ def _conversion_moves_it(db: OwnedTestDatabase, uuid_id: str, path: str) -> None
 def _recovery_adopts_it(db: OwnedTestDatabase, uuid_id: str, path: str) -> None:
     db.refresh_track_audio_properties(
         uuid_id,
-        codec="aac",
-        bitrate_kbps=128.0,
-        sample_rate_hz=44100,
-        channels=2,
-        duration=1.0,
+        AudioColumns("aac", 128.0, 44100, 2, 1.0),
         file_path=path,
         owner_id=db.owner_id,
         file_size=None,

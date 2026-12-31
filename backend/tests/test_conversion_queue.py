@@ -14,6 +14,7 @@ import pytest
 
 from app.database import core
 from app.database.database import Database, DatabaseContext
+from app.database.track_writes import AudioColumns
 from app.models.track import Track
 from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.conversion import (
@@ -467,7 +468,7 @@ def _lossless_job(
     )
     monkeypatch.setattr(
         "app.services.conversion._probe_intrinsic_fields",
-        lambda path, codec: (codec, None, 44100, 2),
+        lambda path, codec: AudioColumns(codec, None, 44100, 2),
     )
     orch.check_strict_decode = lambda path, **kwargs: None
     orch.compute_identity = lambda path, codec, **kwargs: _identity_of(GOOD)

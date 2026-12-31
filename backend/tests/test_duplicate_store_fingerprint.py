@@ -266,7 +266,7 @@ def _exact_pair_then_convert(
     assert candidates(db)[pair(x, y)]["kind"] == "exact"
     # y re-encoded to MP3: new bytes in place, then the conversion writer's mark.
     paths["y"].write_bytes(b"mp3-of-the-same-audio")
-    mark_stale(db, y, "conversion")
+    mark_stale(db, y, audio_unchanged=False)
     _drain(worker)
     return x, y
 

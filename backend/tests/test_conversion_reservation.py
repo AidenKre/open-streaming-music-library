@@ -20,6 +20,7 @@ import pytest
 import app.services.conversion as conv_mod
 import tests.conversion_fixtures as conv
 from app.database.database import Database
+from app.database.track_writes import AudioColumns
 from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track
 from app.services import conversion_reservation, file_ops, master_replace
@@ -404,7 +405,9 @@ def _unexpected_error(
 ) -> None:
     _tagged(monkeypatch)
     monkeypatch.setattr(
-        conv_mod, "_probe_intrinsic_fields", lambda path, codec: ("aac", 192.0, 44100, 2)
+        conv_mod,
+        "_probe_intrinsic_fields",
+        lambda path, codec: AudioColumns("aac", 192.0, 44100, 2),
     )
 
     @bound_to(compute_identity)
@@ -544,9 +547,7 @@ def test_a_track_change_under_the_lock_releases_once(
     )
     real_probe = conv_mod._probe_intrinsic_fields
 
-    def probe_then_edit(
-        path: Path, target_codec: str
-    ) -> tuple[str, float | None, int | None, int | None]:
+    def probe_then_edit(path: Path, target_codec: str) -> AudioColumns:
         db.apply_track_metadata_edit(
             track.uuid_id, {"title": "Edited"}, track.revision, file_size=SIZE_UNCHANGED
         )

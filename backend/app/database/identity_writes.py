@@ -12,7 +12,6 @@ from app.database.identity_states import (
     EXACT_NOT_COMPARABLE_STATES,
     FINGERPRINT_NOT_COMPARABLE_STATES,
     IDENTITY_COLUMNS,
-    STALE_REASONS,
 )
 from app.database.revisions import FileFacts, Revisions
 
@@ -115,36 +114,10 @@ class IdentityWrites:
             )
 
     @staticmethod
-    def _mark_audio_identity_stale_in(conn: Connection, uuid_id: str, reason: str) -> bool:
-        """Transaction primitive: the audio bytes changed, so bump ``generation`` and
-        send the exact layer and the match back to pending. The exact digest is
-        kept only for 'tag_write' (the audio did not change). For 'conversion'
-        / 'settle' the audio changed, so the digest is cleared (unknown until
-        recomputed, never a wrong exact match), open exact pairs are dropped,
-        and the fingerprint is re-pended unless it is 'unavailable' (a mark
-        never claims a fingerprinter exists); the track's bit depth is unknown
-        again too. Returns whether a row existed; never inserts one."""
-        if reason not in STALE_REASONS:
-            raise ValueError(f"unknown audio identity stale reason {reason!r}")
-        fp_state = (
-            "fp_state"
-            if reason == "tag_write"
-            else "CASE WHEN fp_state = 'unavailable' THEN fp_state ELSE 'pending' END"
-        )
-        clear_digest = "" if reason == "tag_write" else "exact_kind = NULL, exact_digest = NULL, "
-        cursor = conn.execute(
-            # Reason: Both fragments are chosen between literals by the reason, which is checked
-            # above.
-            "UPDATE track_audio_identity SET generation = generation + 1, "  # noqa: S608
-            "exact_state = 'pending', match_state = 'pending', priority = 0, "
-            "attempts = 0, next_attempt_at = NULL, failure_reason = NULL, "
-            f"{clear_digest}fp_state = {fp_state} WHERE uuid_id = ?",
-            (uuid_id,),
-        )
-        if cursor.rowcount > 0 and reason != "tag_write":
-            IdentityWrites._drop_open_pairs_in(conn, uuid_id, "exact")
-            Revisions._record_file_facts_in(conn, uuid_id, {"bits_per_sample": None})
-        return cursor.rowcount > 0
+    def _mark_audio_identity_stale_in(
+        conn: Connection, uuid_id: str, *, audio_unchanged: bool
+    ) -> bool:
+        raise NotImplementedError
 
     @staticmethod
     def _write_conversion_identity_in(

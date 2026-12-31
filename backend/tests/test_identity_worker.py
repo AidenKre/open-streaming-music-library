@@ -264,8 +264,10 @@ def test_a_first_digest_leaves_a_pending_fingerprint_pending(
     )
 
 
-@pytest.mark.parametrize("reason", ["tag_write", "conversion", "settle"])
-def test_every_stale_mark_is_recomputed(db: OwnedTestDatabase, music: Path, reason: str) -> None:
+@pytest.mark.parametrize("audio_unchanged", [True, False])
+def test_every_stale_mark_is_recomputed(
+    db: OwnedTestDatabase, music: Path, *, audio_unchanged: bool
+) -> None:
     """Whatever made the layer stale (a tag write, a conversion, a recovery mark),
     the worker brings it back to current for the bytes now at the master path."""
     path = _file(music, "a.flac", b"old")
@@ -282,7 +284,9 @@ def test_every_stale_mark_is_recomputed(db: OwnedTestDatabase, music: Path, reas
     )
     path.write_bytes(b"new bytes")
     with db._connection(commit=True) as conn:
-        assert Database._mark_audio_identity_stale_in(conn, uuid_id, reason)
+        assert Database._mark_audio_identity_stale_in(
+            conn, uuid_id, audio_unchanged=audio_unchanged
+        )
 
     make_worker(db).process_one()
 
@@ -350,7 +354,7 @@ def test_an_in_place_tag_write_mid_compute_discards_the_result_and_recomputes(
         staged = music / "staged.tmp"
         staged.write_bytes(b"after the in-place tag write")
         os.replace(staged, path)
-        db.mark_audio_identity_stale(uuid_id, "tag_write")
+        db.mark_audio_identity_stale(uuid_id, audio_unchanged=True)
         db.delete_journal_entry(journal)
 
     compute.mid = inplace

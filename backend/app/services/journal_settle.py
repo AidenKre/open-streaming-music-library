@@ -30,6 +30,7 @@ from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER
 from app.database.core import TrackPathTaken
 from app.database.database import Database
+from app.database.track_writes import AudioColumns
 from app.services import recovery_audio
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion_texts import TRACK_CHANGED_ERROR
@@ -657,7 +658,7 @@ class _Row:
         if self.mark:
             mark_identity_stale(self.db, self.entry, identity_signal)
         elif self.adopt_src is not None and identity_signal is not None:
-            identity_signal.notify()  # the refresh marked it stale ('settle')
+            identity_signal.notify()  # the refresh marked it stale
         if self.swap_outcome == SWAP_DONE:
             # The bytes changed under the committed revision: clients must see it.
             self.db.bump_track_revision(self.uuid, owner_id=self.owner)
@@ -717,34 +718,20 @@ class _Row:
         """Point the track at ``file_path`` (None: unchanged) with the technical
         columns of the file read; unreadable: an edit keeps its columns, a
         conversion's become unknown. The size is that of the file now at
-        the track's path, NULL when it cannot be read. Marks the identity stale
-        ('settle')."""
+        the track's path, NULL when it cannot be read. Marks the identity stale."""
         reading = self.read(columns_from)
         if reading.probe == PROBE_OK:
-            meta = not_none(reading.metadata, "an OK reading's metadata")
-            columns = (
-                meta.codec,
-                meta.bitrate_kbps,
-                meta.sample_rate_hz,
-                meta.channels,
-                meta.duration,
-            )
+            audio = AudioColumns.of(not_none(reading.metadata, "an OK reading's metadata"))
         elif self.convert:
-            columns = (None, None, None, None, None)
+            audio = AudioColumns(None, None, None, None)
         else:
             track = not_none(self.db.get_track_by_uuid(self.uuid, owner_id=self.owner), "the track")
-            meta = track.metadata
-            columns = (meta.codec, meta.bitrate_kbps, meta.sample_rate_hz, meta.channels, None)
-        codec, bitrate, rate, channels, duration = columns
+            audio = AudioColumns.of(track.metadata)
         stat = stat_snapshot(columns_from if file_path is None else file_path)
         try:
             self.db.refresh_track_audio_properties(
                 self.uuid,
-                codec=codec,
-                bitrate_kbps=bitrate,
-                sample_rate_hz=rate,
-                channels=channels,
-                duration=duration,
+                audio,
                 file_path=file_path,
                 owner_id=self.owner,
                 file_size=snapshot_size(stat),

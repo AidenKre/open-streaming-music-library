@@ -24,6 +24,7 @@ from app.database.size_pass_queries import (
     MissingSize,
     SizePassQueriesPart,
 )
+from app.database.track_writes import AudioColumns
 from app.models import Track, TrackMetaData
 from app.services.settle_check import SETTLE_WINDOW_S, Refresh, SettleCheck, make_settle_refresh
 from app.services.size_pass import SIZE_CHECK_GAP_S, SIZE_PASS_BATCH, SIZE_PASS_INTERVAL_S, SizePass
@@ -379,11 +380,7 @@ def test_a_size_measured_before_an_in_place_write_is_not_written_after_it(
         # read the new file: it leaves an unknown size of its own, with the path unchanged.
         sizes_db.refresh_track_audio_properties(
             rewritten,
-            codec=None,
-            bitrate_kbps=None,
-            sample_rate_hz=None,
-            channels=None,
-            duration=None,
+            AudioColumns(None, None, None, None),
             owner_id=owner,
             file_size=None,
         )

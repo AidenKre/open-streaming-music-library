@@ -2,7 +2,7 @@
 
 When a file changed after import (the settle check), the exact digest taken
 before the move and any fingerprint taken since came from a partial file. The
-refresh marks every identity layer stale (``'settle'``) in its own transaction
+refresh marks every identity layer stale in its own transaction
 and signals the worker after the commit.
 """
 
@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from app.database.database import Database
+from app.database.track_writes import AudioColumns
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity, metadata
@@ -65,11 +66,7 @@ def _world(tmp_path: Path) -> tuple[OwnedTestDatabase, Path, Track, dict | None]
 def _refresh(db: OwnedTestDatabase, track: Track, owner_id: int | None = None) -> int | None:
     return db.refresh_track_audio_properties(
         track.uuid_id,
-        codec="flac",
-        bitrate_kbps=900.0,
-        sample_rate_hz=44100,
-        channels=2,
-        duration=4.0,
+        AudioColumns("flac", 900.0, 44100, 2, 4.0),
         owner_id=owner_id or db.owner_id,
         file_size=None,
     )
@@ -119,7 +116,7 @@ def test_the_mark_and_the_refresh_commit_together(
     db, _, track, before = _world(tmp_path)
     duration_before = _duration(db, track.uuid_id)
 
-    def crash(conn: sqlite3.Connection, uuid_id: str, reason: str) -> NoReturn:
+    def crash(conn: sqlite3.Connection, uuid_id: str, *, audio_unchanged: bool) -> NoReturn:
         raise sqlite3.OperationalError("disk I/O error")
 
     monkeypatch.setattr(Database, "_mark_audio_identity_stale_in", staticmethod(crash))

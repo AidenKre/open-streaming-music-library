@@ -654,11 +654,7 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         lambda db: Database.refresh_track_audio_properties(
             db,
             "u",
-            codec="flac",
-            bitrate_kbps=1.0,
-            sample_rate_hz=1,
-            channels=1,
-            duration=1.0,
+            AudioColumns("flac", 1.0, 1, 1, 1.0),
             owner_id=_ANY_OWNER_AS_ANY,
             file_size=None,
         ),

@@ -92,17 +92,10 @@ class LostTracks:
     def record_new_file(self, track: Track) -> bool:
         """Store the audio properties and the size of the file now at the track's path.
         False when the database did not take them."""
-        meta = track.metadata
         try:
             revision = self._library.refresh_same_audio_file(
                 track.uuid_id,
-                AudioColumns(
-                    meta.codec,
-                    meta.bitrate_kbps,
-                    meta.sample_rate_hz,
-                    meta.channels,
-                    meta.duration,
-                ),
+                AudioColumns.of(track.metadata),
                 file_size=snapshot_size(stat_snapshot(track.file_path)),
             )
         except DatabaseError as e:

@@ -1725,9 +1725,7 @@ class TestCancelRaces:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, target, bitrate, track.revision)
         real_probe = conversion_module._probe_intrinsic_fields
 
-        def probe_then_cancel(
-            path: Path, target_codec: str
-        ) -> tuple[str, float | None, int | None, int | None]:
+        def probe_then_cancel(path: Path, target_codec: str) -> AudioColumns:
             assert orch.cancel(_lib(orch), job_id) is True
             return real_probe(path, target_codec)
 

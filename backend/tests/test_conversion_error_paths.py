@@ -755,8 +755,6 @@ def _stubbed_job(
     transcode writes a small output file, the tag writer copies it, the probe
     reads every file as the converted aac, the audio identity of the converted
     copy is a failed one. No real ffmpeg or ffprobe starts."""
-    from types import SimpleNamespace
-
     from app.services.audio_identity import AudioIdentity, ExactUnavailable
 
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
@@ -782,7 +780,7 @@ def _stubbed_job(
     monkeypatch.setattr(
         conv_mod,
         "build_track_metadata",
-        lambda raw: SimpleNamespace(
+        lambda raw: TrackMetaData(
             codec="aac", bitrate_kbps=192.0, sample_rate_hz=44100, channels=2
         ),
     )

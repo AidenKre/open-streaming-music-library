@@ -40,7 +40,6 @@ import pytest
 from app import config
 from app.core.owner import ANY_OWNER
 from app.database import DatabaseContext
-from app.database.core import STALE_REASONS
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.duplicate_detection import MatcherParams
 from app.services.fingerprinter import pack_fingerprint
@@ -345,17 +344,17 @@ def _insert_missing(*, fingerprinter: bool) -> _Writer:
 WRITERS = [
     *[
         (
-            f"mark_audio_identity_stale[{reason},{w}]",
+            f"mark_audio_identity_stale[unchanged={unchanged},{w}]",
             w,
             w,
             _per_row(
-                lambda db, u, reason=reason: db.mark_audio_identity_stale(
-                    u, reason, owner_id=db.owner_id
+                lambda db, u, unchanged=unchanged: db.mark_audio_identity_stale(
+                    u, audio_unchanged=unchanged, owner_id=db.owner_id
                 )
             ),
             False,
         )
-        for reason in sorted(STALE_REASONS)
+        for unchanged in (True, False)
         for w in (True, False)
     ],
     *[

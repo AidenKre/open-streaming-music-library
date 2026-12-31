@@ -23,6 +23,7 @@ from typing import NamedTuple
 from app.core.disk_full import is_disk_full
 from app.core.invariant import not_none
 from app.database.database import Database
+from app.database.track_writes import AudioColumns
 from app.library import Library
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.encoded_cache import EncodedCache, evict_track_caches
@@ -293,7 +294,9 @@ def make_settle_refresh(
                 # Unreadable for now, but the file changed: the identity from
                 # the old bytes is stale.
                 if (
-                    database.mark_audio_identity_stale(uuid_id, "settle", owner_id=owner_id)
+                    database.mark_audio_identity_stale(
+                        uuid_id, audio_unchanged=False, owner_id=owner_id
+                    )
                     and identity_signal is not None
                 ):
                     identity_signal.notify()
@@ -301,11 +304,7 @@ def make_settle_refresh(
             stat = stat_snapshot(path)
             revision = database.refresh_track_audio_properties(
                 uuid_id,
-                codec=meta.codec,
-                bitrate_kbps=meta.bitrate_kbps,
-                sample_rate_hz=meta.sample_rate_hz,
-                channels=meta.channels,
-                duration=meta.duration,
+                AudioColumns.of(meta),
                 owner_id=owner_id,
                 file_size=snapshot_size(stat),
             )

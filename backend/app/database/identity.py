@@ -64,20 +64,19 @@ class IdentityPart(DatabaseCore):
             uuid_ids,
         ).rowcount
 
-    def mark_audio_identity_stale(self, uuid_id: str, reason: str, *, owner_id: int) -> bool:
+    def mark_audio_identity_stale(
+        self, uuid_id: str, *, audio_unchanged: bool, owner_id: int
+    ) -> bool:
         """Owner-scoped mark; used by the in-place edit after ``os.replace`` and by
         journal recovery. False (nothing changed) for a track the owner lacks."""
         _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
-            if (
-                conn.execute(
-                    "SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?",
-                    (uuid_id, owner_id),
-                ).fetchone()
-                is None
-            ):
-                return False
-            return self._mark_audio_identity_stale_in(conn, uuid_id, reason)
+            owned = conn.execute(
+                "SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?", (uuid_id, owner_id)
+            ).fetchone()
+            return owned is not None and self._mark_audio_identity_stale_in(
+                conn, uuid_id, audio_unchanged=audio_unchanged
+            )
 
     def write_conversion_identity(
         self,

@@ -5,10 +5,11 @@ A leaf module: the core and the parts import it, and it imports no database modu
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, Self
 
 if TYPE_CHECKING:
     from app.models.identity_types import AudioIdentity
+    from app.models.track_meta_data import TrackMetaData
 
 
 class _SizeUnchanged:
@@ -39,6 +40,10 @@ class AudioColumns:
     sample_rate_hz: int | None
     channels: int | None
     duration: float | None = None
+
+    @classmethod
+    def of(cls, metadata: "TrackMetaData") -> Self:
+        raise NotImplementedError
 
 
 @dataclass(frozen=True)

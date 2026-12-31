@@ -297,7 +297,7 @@ class ConversionJobsPart(DatabaseCore):
         "convert" journal row on this commit, so for that case a journal row
         exists iff the DB advanced -- the invariant start-up recovery
         (``journal_settle``) relies on to redo the pending replace. That commit
-        also marks the identity stale ('conversion', old digest cleared), so it
+        also marks the identity stale (old digest cleared), so it
         never leaves the old digest ``current``. A non-None ``result.identity`` is
         written in the same transaction (None leaves it untouched).
         ``file_size`` is the size of the file that becomes the master (the moved
@@ -346,5 +346,5 @@ class ConversionJobsPart(DatabaseCore):
                     "FROM conversion_jobs WHERE id = ?",
                     (uuid_id, old_path, temp_path, job_id),
                 ).lastrowid
-                self._mark_audio_identity_stale_in(conn, uuid_id, "conversion")
+                self._mark_audio_identity_stale_in(conn, uuid_id, audio_unchanged=False)
             return revision, journal_id

@@ -54,7 +54,6 @@ from app.database.identity_states import (
     FINGERPRINT_COLUMNS,
     FINGERPRINT_NOT_COMPARABLE_STATES,
     IDENTITY_COLUMNS,
-    STALE_REASONS,
 )
 from app.database.library_writes import LibraryWrites
 from app.database.operation_receipts import (
@@ -91,7 +90,6 @@ __all__ = [
     "FINGERPRINT_COLUMNS",
     "FINGERPRINT_NOT_COMPARABLE_STATES",
     "IDENTITY_COLUMNS",
-    "STALE_REASONS",
     "TRACK_SELECT_COLUMNS",
     "AllocationTotals",
     "CoverArtGone",

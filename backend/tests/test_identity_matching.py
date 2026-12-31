@@ -175,7 +175,7 @@ def test_a_pair_survives_its_partner_going_pending_after_a_tag_write(
     y = copy(db, music, "y")
     worker = worker_for(db)
     drain(worker)
-    mark_stale(db, y, "tag_write")  # Y: exact pending, digest kept
+    mark_stale(db, y, audio_unchanged=True)  # Y: exact pending, digest kept
     set_identity(db, y, next_attempt_at=T0 + 3600)  # Y's recompute is not due yet
     set_identity(db, x, match_state="pending")
 
@@ -209,7 +209,7 @@ def test_a_partner_reencoded_to_other_audio_drops_the_pair_once_both_are_current
     worker = worker_for(db)
     drain(worker)
     (music / "y.flac").write_bytes(b"re-encoded")
-    mark_stale(db, y, "conversion")
+    mark_stale(db, y, audio_unchanged=False)
 
     drain(worker)
 
@@ -222,8 +222,8 @@ def test_a_dismissed_pair_survives_recompute(db: OwnedTestDatabase, music: Path)
     worker = worker_for(db)
     drain(worker)
     sql(db, "UPDATE track_duplicate_candidates SET status = 'dismissed', status_changed_at = 5")
-    mark_stale(db, x, "conversion")
-    mark_stale(db, y, "tag_write")
+    mark_stale(db, x, audio_unchanged=False)
+    mark_stale(db, y, audio_unchanged=True)
 
     drain(worker)
 
@@ -319,7 +319,7 @@ def test_a_match_raced_by_a_writer_is_discarded_and_redone(
 
     def racing_find(*args: object, **kwargs: object) -> tuple[DuplicateMatch, ...]:
         found = real_find(*args, **kwargs)
-        mark_stale(db, x, "tag_write")  # a writer commits between find and store
+        mark_stale(db, x, audio_unchanged=True)  # a writer commits between find and store
         db.find_duplicates_for_track = real_find
         return found
 

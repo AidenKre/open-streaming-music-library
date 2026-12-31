@@ -686,7 +686,7 @@ class TrackEditor:
         flush_move(copy.source, temp)
         # In its own short transaction: the edit committed before the replace.
         try:
-            library.mark_audio_identity_stale(copy.uuid_id, "tag_write")
+            library.mark_audio_identity_stale(copy.uuid_id, audio_unchanged=True)
         # Reason: The edit is complete; the kept journal row is settled later.
         except Exception as e:  # noqa: BLE001
             logger.warning(

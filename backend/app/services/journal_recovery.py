@@ -175,11 +175,14 @@ def row_root(
 
 
 def mark_identity_stale(database: Database, entry: dict, identity_signal: Notifier | None) -> None:
-    """Mark by the journal intent (convert -> every layer, else tag_write), in the
-    row owner's own short txn, then wake the worker if a row was marked."""
-    reason = "conversion" if entry["intent"] == "convert" else "tag_write"
+    """Mark in the row owner's own short txn (only a conversion may have changed the
+    audio), then wake the worker if a row was marked."""
     if (
-        database.mark_audio_identity_stale(entry["uuid_id"], reason, owner_id=entry["owner_id"])
+        database.mark_audio_identity_stale(
+            entry["uuid_id"],
+            audio_unchanged=entry["intent"] != "convert",
+            owner_id=entry["owner_id"],
+        )
         and identity_signal is not None
     ):
         identity_signal.notify()

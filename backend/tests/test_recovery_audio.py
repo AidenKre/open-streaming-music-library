@@ -28,6 +28,7 @@ from typing import Any, NoReturn
 import pytest
 
 from app.database import ANY_OWNER
+from app.database.track_writes import AudioColumns
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity, organizer
@@ -415,11 +416,7 @@ def test_refreshing_the_columns_can_point_the_track_at_another_file(tmp_path: Pa
     revision = must(
         db.refresh_track_audio_properties(
             track.uuid_id,
-            codec="flac",
-            bitrate_kbps=900.0,
-            sample_rate_hz=48000,
-            channels=1,
-            duration=None,
+            AudioColumns("flac", 900.0, 48000, 1),
             file_path=str(new),
             owner_id=db.owner_id,
             file_size=None,
@@ -444,11 +441,7 @@ def test_unknown_columns_are_stored_as_unknown(tmp_path: Path) -> None:
 
     db.refresh_track_audio_properties(
         track.uuid_id,
-        codec=None,
-        bitrate_kbps=None,
-        sample_rate_hz=None,
-        channels=None,
-        duration=None,
+        AudioColumns(None, None, None, None),
         owner_id=db.owner_id,
         file_size=None,
     )

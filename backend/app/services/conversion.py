@@ -330,13 +330,11 @@ def _source_params_from_probe(
     return None
 
 
-def _probe_intrinsic_fields(
-    path: Path, target_codec: str
-) -> tuple[str, float | None, int | None, int | None]:
-    """Re-probe a converted file to get the codec/bitrate/sample_rate/channels
-    that actually landed, using the same builder as ingestion so stored
-    values match it exactly (including its format.bit_rate fallback for
-    FLAC, which has no stream-level bit_rate)."""
+def _probe_intrinsic_fields(path: Path, target_codec: str) -> AudioColumns:
+    """Re-probe a converted file to get the audio columns that actually landed,
+    using the same builder as ingestion so stored values match it exactly
+    (including its format.bit_rate fallback for FLAC, which has no stream-level
+    bit_rate). Without the duration: a conversion keeps the track's."""
     raw = ffprobe_for_metadata(path)
     if raw is None:
         logger.warning("post-conversion probe of %s failed", path.name)  # no folder
@@ -350,7 +348,7 @@ def _probe_intrinsic_fields(
             target_codec,
         )
         raise ConversionFailed(CONVERSION_FAILED_ERROR)
-    return target_codec, metadata.bitrate_kbps, metadata.sample_rate_hz, metadata.channels
+    return replace(AudioColumns.of(metadata), duration=None)
 
 
 def _cut_short(original: Path, converted: Path) -> bool | None:
@@ -1107,9 +1105,7 @@ class ConversionOrchestrator:
     ) -> _Converted:
         """Probe and hash the staged copy, check its audio against the source
         side, and flush it."""
-        codec, bitrate_kbps, sample_rate_hz, channels = _probe_intrinsic_fields(
-            run.tagged_temp, run.target_codec
-        )
+        audio = _probe_intrinsic_fields(run.tagged_temp, run.target_codec)
         # Never raises: a failure is a 'failed' value the writer stores as pending.
         identity = self.compute_identity(
             run.tagged_temp, run.target_codec, options=self._tool_options(run)
@@ -1124,7 +1120,6 @@ class ConversionOrchestrator:
         except OSError as e:
             text = CONVERSION_DISK_FULL_ERROR if is_disk_full(e) else WRITE_FAILED_ERROR
             raise ConversionFailed(text) from e
-        audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels)
         return _Converted(audio, identity, audio_unchanged, source_side)
 
     def _recheck(
@@ -1389,12 +1384,11 @@ class ConversionOrchestrator:
         until it is settled."""
         undone = None
         if original_in_place and is_regular_file(staged):
-            meta = before.metadata
             try:
                 undo = ConversionUndo(
                     entry,
                     error_text,
-                    AudioColumns(meta.codec, meta.bitrate_kbps, meta.sample_rate_hz, meta.channels),
+                    AudioColumns.of(before.metadata),
                     retryable=error_text != PERMISSION_REFUSED_MESSAGE,
                 )
                 undone = library.undo_inplace_conversion(
@@ -1667,7 +1661,7 @@ class ConversionOrchestrator:
     def _mark_identity_stale(self, library: Library, uuid_id: str, generation: int | None) -> None:
         if self._generation(library, uuid_id) != generation:
             raise ConversionFailed(TRACK_CHANGED_ERROR)
-        library.mark_audio_identity_stale(uuid_id, "settle")
+        library.mark_audio_identity_stale(uuid_id, audio_unchanged=False)
         self._notify_identity()
 
     def _notify_identity(self) -> None:

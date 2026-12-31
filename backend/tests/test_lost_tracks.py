@@ -138,6 +138,17 @@ def test_putting_the_file_back_keeps_what_is_known_about_its_audio(rig: LostRig)
     assert (sql(rig.db, *known), sql(rig.db, *pairs)) == before
 
 
+def test_a_song_put_back_with_the_same_audio_keeps_its_bit_depth(rig: LostRig) -> None:
+    lost = rig.lose("song.flac", b"one|tags")
+    assert lost.bits_per_sample == 16
+
+    assert rig.drop("song.flac", b"one|other tags") is ImportOutcome.IMPORTED
+
+    track = rig.track(lost.uuid_id)
+    assert track.revision > lost.revision
+    assert track.bits_per_sample == 16
+
+
 def test_a_lost_numbered_file_is_put_back_and_other_audio_goes_beside_it(rig: LostRig) -> None:
     rig.seed_track("song.flac", b"one|tags")
     lost = rig.lose("song (2).flac", b"two|tags")

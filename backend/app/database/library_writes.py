@@ -673,14 +673,14 @@ class LibraryWrites(IdentityWrites, Revisions):
         conn: Connection,
         uuid_id: str,
         audio: AudioColumns,
-        stale_reason: str,
         *,
+        audio_unchanged: bool,
         owner_id: int,
         file_path: str | None = None,
         file_size: int | None,
     ) -> int | None:
         """Transaction primitive: the fields and the revision of an owned track with
-        a new file, its identity marked stale for ``stale_reason``."""
+        a new file, its identity marked stale."""
         owned = conn.execute(
             "SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?", (uuid_id, owner_id)
         ).fetchone()
@@ -689,7 +689,7 @@ class LibraryWrites(IdentityWrites, Revisions):
         revision = self._apply_conversion_result(
             conn, uuid_id, audio, file_path=file_path, file_size=file_size
         )
-        self._mark_audio_identity_stale_in(conn, uuid_id, stale_reason)
+        self._mark_audio_identity_stale_in(conn, uuid_id, audio_unchanged=audio_unchanged)
         # The mark says the old file's art was unusable; the new file's is unread.
         conn.execute(
             "UPDATE trackmetadata SET cover_art_unusable = 0 "
