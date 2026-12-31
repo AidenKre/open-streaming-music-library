@@ -244,6 +244,8 @@ class BrowseHarness {
         conversionJobsProvider.overrideWith(EmptyConversionJobs.new),
         activitySourcesProvider.overrideWithValue(const []),
         queuePlayerProvider.overrideWith(() => audio),
+        // The real one makes an engine.
+        playingSoundProvider.overrideWithBuild((_, _) => null),
         playbackRequestsProvider.overrideWith(
           (ref) => RecordingRequests(ref, audio),
         ),

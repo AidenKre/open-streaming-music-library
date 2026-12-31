@@ -62,10 +62,21 @@ def mark_pending_deletion(database_path: Path | str, uuid_id: str) -> None:
 
 
 def clear_pending_deletion(database_path: Path | str, uuid_id: str) -> None:
-    """A rolled-back deletion: the journal row goes, the job rows stay."""
+    """A rolled-back deletion: the journal row goes, the item has failed and its job is over."""
     conn = _connect(database_path)
     try:
         conn.execute("DELETE FROM deletion_journal WHERE uuid_id = ?", (uuid_id,))
+        conn.execute(
+            "UPDATE deletion_job_items SET status = 'failed', error_code = 'rename' "
+            "WHERE uuid_id = ? AND status = 'running'",
+            (uuid_id,),
+        )
+        conn.execute(
+            "UPDATE deletion_jobs SET status = 'completed' WHERE NOT EXISTS ("
+            "SELECT 1 FROM deletion_job_items i WHERE i.owner_id = deletion_jobs.owner_id "
+            "AND i.operation_uuid = deletion_jobs.operation_uuid "
+            "AND i.status IN ('pending','running'))"
+        )
         conn.commit()
     finally:
         conn.close()

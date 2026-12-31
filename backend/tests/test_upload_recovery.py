@@ -104,9 +104,7 @@ def test_art_released_meanwhile_is_resolved_again_from_the_file(world: World, po
     assert art_ids(world.db) == [meta["cover_art_id"]]
 
 
-def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(world: World) -> None:
     """One unreadable row is logged and the rest still recover."""
     bad = world.crash_at("before_link")
     good = world.crash_at("before_link")

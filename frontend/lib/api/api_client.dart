@@ -524,7 +524,7 @@ class ApiClient {
     final uri = _buildUri(pathSegments);
     final aborted = Completer<void>();
     var wasAborted = false;
-    Object? bodyError;
+    ({Object error, StackTrace stack})? bodyFailure;
     StreamSubscription<List<int>>? inner;
     var sent = 0;
 
@@ -541,7 +541,7 @@ class ApiClient {
             wrapper.add(chunk);
           },
           onError: (Object error, StackTrace stackTrace) {
-            bodyError ??= error;
+            bodyFailure ??= (error: error, stack: stackTrace);
             unawaited(inner?.cancel());
             wrapper.addError(error, stackTrace);
             unawaited(wrapper.close());
@@ -590,9 +590,9 @@ class ApiClient {
         rethrow;
       } catch (_) {
         if (wasAborted) throw const UploadTransferAborted();
-        final failure = bodyError;
+        final failure = bodyFailure;
         if (failure != null) {
-          Error.throwWithStackTrace(failure, StackTrace.current);
+          Error.throwWithStackTrace(failure.error, failure.stack);
         }
         rethrow;
       }

@@ -2,14 +2,15 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:frontend/models/queue_repeat_mode.dart';
+import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 /// The stretch of the stored queue that the engine holds, brought up to date
-/// after the store has changed, where a move from it goes, and the seek that is
-/// on its way in it. Its steps run in the playback lane.
+/// after the store has changed, where a move from it goes, and the move of the
+/// engine that is still on its way. Its steps run in the playback lane.
 class LoadedQueue {
   LoadedQueue(this._queue, this._engine, this._window, this._targets);
 
@@ -28,22 +29,61 @@ class LoadedQueue {
   /// The entry the engine stands on, null once it is [stopped].
   int? get currentItemId => stopped == null ? _engine.currentItemId : null;
 
-  /// The newest seek, until the audio player has done it, it has failed or
-  /// another queue is loaded.
-  Future<bool>? _seek;
+  /// The newest seek, move to an entry, load or rebuild, until the audio
+  /// player has done it, it has failed or another queue is loaded.
+  Future<bool>? _move;
 
-  /// Whether a seek is on its way. The position that the engine reports is then
+  /// Whether a move is on its way. The position that the engine reports is then
   /// not yet the wanted one.
-  bool get isSeeking => _seek != null;
+  bool get isMoving => _move != null;
 
   /// Has the engine go to [position] in its entry, and does not wait until it
   /// is there.
   Future<void> seek(Duration position) async {
     await _engine.seek(position);
-    final applied = _seek = _engine.whenApplied();
+    _follow();
+  }
+
+  /// As [seek], to the start of the entry [itemId].
+  Future<void> seekToItem(
+    int itemId, {
+    PlaybackTransitionCause cause = PlaybackTransitionCause.userSkip,
+  }) async {
+    await _engine.seekToItem(itemId, cause: cause);
+    _follow();
+  }
+
+  /// The engine has been given a queue to load.
+  void seeded() {
+    stopped = null;
+    _follow();
+  }
+
+  /// Has the engine build its streams again at [quality], [all] of them or
+  /// the current one, and go on where it stands, or where it is still moving to
+  /// in the [shown] entry.
+  Future<void> rebuildSources(
+    String quality, {
+    required bool all,
+    required AudioState shown,
+  }) async {
+    final rebuild = all
+        ? _engine.rebuildAllSources
+        : _engine.rebuildCurrentSource;
+    final isMovingInShown =
+        isMoving && _engine.currentItemId == shown.queue.currentItemId;
+    await rebuild(
+      quality,
+      isMovingInShown ? shown.playback.position : _engine.position,
+    );
+    _follow();
+  }
+
+  void _follow() {
+    final applied = _move = _engine.whenApplied();
     unawaited(
       applied.whenComplete(() {
-        if (identical(_seek, applied)) _seek = null;
+        if (identical(_move, applied)) _move = null;
       }),
     );
   }

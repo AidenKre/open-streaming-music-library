@@ -19,6 +19,7 @@ const HistoryConflictPair _conflict = (
 
 void main() {
   _summaryTests();
+  _offlineTests();
 }
 
 void _summaryTests() {
@@ -71,7 +72,7 @@ void _summaryTests() {
       ),
     ),
     (
-      '3 events waiting to upload',
+      'Last sync failed',
       const HistoryDiagnostics(
         pending: 3,
         lastError: 'boom',
@@ -80,16 +81,16 @@ void _summaryTests() {
       ),
     ),
     (
-      'Last sync failed',
+      '4 listens waiting to be saved',
       const HistoryDiagnostics(
-        lastError: 'boom',
+        pending: 3,
         frozenListens: 4,
         listenError: 'disk full',
       ),
     ),
     (
-      '4 listens waiting to be saved',
-      const HistoryDiagnostics(frozenListens: 4, listenError: 'disk full'),
+      '3 events waiting to upload',
+      const HistoryDiagnostics(pending: 3, listenError: 'disk full'),
     ),
     (
       'A listen could not be saved',
@@ -98,7 +99,21 @@ void _summaryTests() {
     ('Up to date', const HistoryDiagnostics()),
   ]) {
     test('the line is "$summary" before all that is less serious', () {
-      expect(state.summary, summary);
+      expect(state.summary(isOffline: false), summary);
     });
   }
+}
+
+void _offlineTests() {
+  test('offline a failed sync is no news while something waits to be sent', () {
+    for (final (state, summary) in const [
+      (
+        HistoryDiagnostics(pending: 3, lastError: 'boom'),
+        '3 events waiting to upload',
+      ),
+      (HistoryDiagnostics(lastError: 'boom'), 'Last sync failed'),
+    ]) {
+      expect(state.summary(isOffline: true), summary);
+    }
+  });
 }
