@@ -70,21 +70,21 @@ class LostTracks:
         incoming: object,
         folder_tracks: Iterable[dict],
         *,
-        hashed_later: bool = False,
+        may_be_hashed_later: bool = False,
     ) -> LostTrack | None:
         """The lost track, of the destination folder's ``folder_tracks``, that a file with the
         exact hash ``incoming`` belongs to when it is imported as ``destination``. Raises
         ``LossUnknown`` while the library folder is not there, the track's path cannot be
         examined, or an edit of the track is not finished; also when the file's hash is
-        missing now (``hashed_later``) and a track of that name is lost."""
+        missing now (``may_be_hashed_later``) and a track of that name is lost."""
         for row in folder_tracks:
             path = Path(row["file_path"])
             if (
-                (hashed_later or exact_match(incoming, stored_hash(row)))
+                (may_be_hashed_later or exact_match(incoming, stored_hash(row)))
                 and family_number(destination.name, path.name) is not None
                 and self._is_lost(row)
             ):
-                if hashed_later:
+                if may_be_hashed_later:
                     raise LossUnknown(NEW_FILE_UNREAD)
                 return LostTrack(row["uuid_id"], path)
         return None

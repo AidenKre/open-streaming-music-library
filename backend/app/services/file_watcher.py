@@ -624,8 +624,8 @@ class FileWatcher(FileSystemEventHandler):
         """Modify events during the attempt were dropped while the path was in
         ``processed``; a file still there but changed is tried again."""
         after = file_signature(path)
-        # Only a deferral (a name taken by a file that could not be hashed now) goes on
-        # waiting, and only while the file is there (its delete event met it in flight).
+        # Only a deferred import (TOOL_UNAVAILABLE) goes on waiting, and only while the file
+        # is there (its delete event met it in flight).
         if outcome is not ImportOutcome.TOOL_UNAVAILABLE or after is None:
             self._end_wait(path)
         if after is not None and after == stable:

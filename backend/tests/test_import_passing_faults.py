@@ -87,7 +87,10 @@ def test_the_very_same_bytes_need_no_wait_for_the_sound(rig: ImportRig) -> None:
 
 @pytest.mark.parametrize("error", [errno.EACCES, errno.EIO])
 def test_a_song_waits_while_the_folder_it_goes_to_cannot_be_listed(
-    rig: ImportRig, monkeypatch: pytest.MonkeyPatch, error: int
+    rig: ImportRig,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: int,
 ) -> None:
     rig.seed_track("song.flac", b"two|tags")
     (rig.folder / "song (3).flac").write_bytes(b"one|a file without a track")
@@ -101,6 +104,9 @@ def test_a_song_waits_while_the_folder_it_goes_to_cannot_be_listed(
     with monkeypatch.context() as unlisted:
         unlisted.setattr(os, "listdir", listdir)
         assert rig.drop("song.flac", b"one|tags") is ImportOutcome.TOOL_UNAVAILABLE
+    assert _operator_lines(caplog) == [
+        f'import deferred: "Artist/Album" cannot be listed: {os.strerror(error)}'
+    ]
     assert rig.waiting() == ["song.flac"]
     assert rig.names() == ["song (3).flac", "song.flac"]
     assert rig.track_names() == ["song.flac"]

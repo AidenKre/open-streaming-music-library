@@ -17,7 +17,7 @@ from app.database.core import CoverArtGone, TrackPathTaken, _fold_path, effectiv
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable, exact_match
-from app.services.cover_art_manager import CoverArtAddResult, CoverArtTooManyPixels
+from app.services.cover_art_manager import CoverArtAddResult, unusable_picture
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 
 # The file helpers live in file_ops.py and are also importable from here
@@ -73,7 +73,7 @@ from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, needs_wide_decode
 
 logger = logging.getLogger(__name__)
 
-LIBRARY_FILE_UNREAD = "the file under this name cannot be checked now"
+_LIBRARY_FILE_UNREAD = "the file under this name cannot be checked now"
 
 type _Exact = ExactAudioHash | ExactUnavailable | None
 type _Source = OpenedSource | None
@@ -88,7 +88,7 @@ def name_attempts(hard_max: int) -> int:
     return 2 * max(8, hard_max)
 
 
-class _AudioNotReadableNow(Exception):
+class _DuplicateUnknownNow(Exception):
     """Whether the audio is in the library already cannot be told now, for the reason in
     the message: the import is a temporary failure with ``outcome``, retried later."""
 
@@ -348,7 +348,7 @@ class Organizer:
                 choice = self._choose_destination(base_path, file_path, incoming)
             except DatabaseError as e:
                 return self._tracks_not_read(e)
-            except _AudioNotReadableNow as e:
+            except _DuplicateUnknownNow as e:
                 logger.info("import deferred: %s", e)
                 return e.outcome
             except Exception:
@@ -555,12 +555,11 @@ class Organizer:
                     art.result = self.ctx.add_cover_art(art.image, self.ctx.owner_id)
                     metadata = metadata.model_copy(update={"cover_art_id": art.result.cover_art_id})
             except (CoverArtTooLarge, ValueError) as e:
-                too_large = isinstance(e, (CoverArtTooLarge, CoverArtTooManyPixels))
                 operator_logger.warning(
                     'Art of "%s" of user %s %s; the track is imported without it',
                     escape_unprintable(file_path.name),
                     self.ctx.owner_id,
-                    "is too large" if too_large else "is not an image this server can read",
+                    unusable_picture(e),
                 )
             except DatabaseError as e:
                 operator_logger.warning(
@@ -600,18 +599,19 @@ class Organizer:
     def _choose_destination(
         self, base: Path, source: Path, incoming: _Exact
     ) -> Path | Literal[ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN] | LostTrack:
-        """The track of that name or a numbered one that has lost its file with the same audio;
-        else ``base`` when the name is free; DUPLICATE when it or any of its numbered names holds
-        the same audio as ``source`` (ALREADY_IN when that file holds the very same bytes and a
-        live track names it; a read error answers DUPLICATE); otherwise the next numbered name,
-        one above the highest in use (the base counts as 1; gaps are not reused). The folder is
-        listed and its tracks read once."""
+        """The track of that name or a numbered one that has lost its file with the same audio; else
+        ``base`` when the name is free; DUPLICATE when it or any of its numbered names holds the
+        same audio as ``source`` (ALREADY_IN when that file holds the very same bytes and a live
+        track names it; a read error answers DUPLICATE); otherwise the next numbered name, one
+        above the highest in use (the base counts as 1; gaps are not reused)."""
         folder = base.parent
         try:
             names = os.listdir(folder)
         except (FileNotFoundError, NotADirectoryError):
             names = []  # a missing folder holds nothing
         except OSError as e:
+            shown = escape_unprintable(os.path.relpath(folder, self.ctx.music_library_dir))
+            tell_operator('import deferred: "%s" cannot be listed: %s', shown, e.strerror)
             raise self._not_now("the folder it goes to cannot be listed now") from e
         rows = self.ctx.folder_tracks(folder) if self.ctx.folder_tracks is not None else []
         taken = taken_names(folder, names, rows)
@@ -633,7 +633,7 @@ class Organizer:
                 family.extend(entries)
                 highest = max(highest, n)
         # A certain duplicate wins over a copy that cannot be read now.
-        not_now: _AudioNotReadableNow | None = None
+        not_now: _DuplicateUnknownNow | None = None
         for existing, row in family:
             try:
                 if self._same_audio(source, incoming, existing, row):
@@ -647,7 +647,7 @@ class Organizer:
                     return (
                         ImportOutcome.ALREADY_IN if identical and live else ImportOutcome.DUPLICATE
                     )
-            except _AudioNotReadableNow as e:
+            except _DuplicateUnknownNow as e:
                 not_now = not_now or e
         if not_now is not None:
             raise not_now
@@ -658,7 +658,7 @@ class Organizer:
             return None
         try:
             return self.ctx.lost_tracks.find(
-                base, incoming, rows, hashed_later=self._may_be_hashed_later(incoming)
+                base, incoming, rows, may_be_hashed_later=self._may_be_hashed_later(incoming)
             )
         except LossUnknown as e:
             tell_operator("import deferred: %s", e)
@@ -667,7 +667,7 @@ class Organizer:
     def _same_audio(self, source: Path, incoming: _Exact, existing: Path, row: dict | None) -> bool:
         """Does ``existing`` hold the same audio as ``source`` (exact hash ``incoming``)? Its
         stored hash answers when current; otherwise it is decoded once. A hash missing on either
-        side, or a file unreadable for good, compares the bytes. Raises ``_AudioNotReadableNow``
+        side, or a file unreadable for good, compares the bytes. Raises ``_DuplicateUnknownNow``
         when either file cannot be read now, unless their bytes are the same."""
         if isinstance(incoming, ExactAudioHash):
             theirs = stored_hash(row) or self._decode_existing(existing)
@@ -688,11 +688,11 @@ class Organizer:
         # None: the server is stopping, the compute raised, or no hash is ever taken.
         return exact is None and self.ctx.compute_identity is not None
 
-    def _not_now(self, reason: str = LIBRARY_FILE_UNREAD) -> _AudioNotReadableNow:
+    def _not_now(self, reason: str = _LIBRARY_FILE_UNREAD) -> _DuplicateUnknownNow:
         """The deferral of an import: STOPPED while stopping, else TOOL_UNAVAILABLE."""
         stopping = self.ctx.should_stop is not None and self.ctx.should_stop()
         outcome = ImportOutcome.STOPPED if stopping else ImportOutcome.TOOL_UNAVAILABLE
-        return _AudioNotReadableNow(outcome, reason)
+        return _DuplicateUnknownNow(outcome, reason)
 
     def _require_readable_now(self, path: Path) -> None:
         """Raise the deferral unless ``path`` can be opened and read now or is
@@ -711,9 +711,8 @@ class Organizer:
         """The exact hash of a library file without a stored one, or None when there is none for
         good (not configured, not a regular file, refused by ffprobe, unsupported, a content
         failure, each once the file is shown to be readable now): the bytes then decide. Raises
-        ``_AudioNotReadableNow`` when it cannot be read now: STOPPED while stopping, else
-        TOOL_UNAVAILABLE (a path that cannot be examined, a probe or decode that cannot run or
-        failed outside the file's content)."""
+        ``_DuplicateUnknownNow`` when it cannot be read now (a path that cannot be examined, a
+        probe or decode that cannot run or failed outside the file's content)."""
         if self.ctx.compute_identity is None:
             return None
         try:

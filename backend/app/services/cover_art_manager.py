@@ -94,6 +94,13 @@ class CoverArtTooManyPixels(ValueError):
     """A picture with more pixels than cover art may have."""
 
 
+def unusable_picture(error: CoverArtTooLarge | ValueError) -> str:
+    """What an operator line says of a picture that can never be used."""
+    if isinstance(error, (CoverArtTooLarge, CoverArtTooManyPixels)):
+        return "is too large"
+    return "is not an image this server can read"
+
+
 class _Stopped(Exception):
     """The stop was set before a track's write: the live pass ends, quietly."""
 
@@ -467,10 +474,11 @@ class CoverArtManager:
             ending = self._mark_unusable(track)
             if ending is not None:
                 operator_logger.warning(
-                    "  [%d/%d] Art of %s is too large; %s",
+                    "  [%d/%d] Art of %s %s; %s",
                     i,
                     total,
                     self._track_name(track),
+                    unusable_picture(e),
                     ending,
                 )
             return None
@@ -570,22 +578,14 @@ class CoverArtManager:
         except ValueError as e:
             ending = self._mark_unusable(track)
             if ending is not None:
-                if isinstance(e, CoverArtTooManyPixels):
-                    operator_logger.warning(
-                        "  [%d/%d] Art of %s is too large; %s",
-                        i,
-                        total,
-                        self._track_name(track),
-                        ending,
-                    )
-                else:
-                    operator_logger.warning(
-                        "  [%d/%d] Art of %s is not an image this server can read; %s",
-                        i,
-                        total,
-                        self._track_name(track),
-                        ending,
-                    )
+                operator_logger.warning(
+                    "  [%d/%d] Art of %s %s; %s",
+                    i,
+                    total,
+                    self._track_name(track),
+                    unusable_picture(e),
+                    ending,
+                )
             operator_logger.debug(
                 "  [%d/%d] Why the art of %s was not read as an image: %s",
                 i,
