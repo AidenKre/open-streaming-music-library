@@ -38,7 +38,7 @@ _Row _row(
 
 const _savedSessionButtons = {
   'Try again': #tryAgain,
-  'Log in again': #logInAgain,
+  'Sign in again': #logInAgain,
 };
 const _resetButton = {'Reset and disconnect': #reset};
 
@@ -60,7 +60,7 @@ final _rows = <_Row>[
     {'OK': #acknowledgeReset},
   ),
   _row(const AuthBlocked(ServerBlockedReason.signedOut), 'Signed out', {
-    'Log in': #logOutKeepingUnsent,
+    'Sign in': #logOutKeepingUnsent,
   }),
   _row(
     const AuthBlocked(ServerBlockedReason.differentServer),

@@ -1,5 +1,63 @@
 import 'package:flutter/widgets.dart';
+import 'package:frontend/features/auth/view/auth_card.dart';
+import 'package:frontend/features/auth/view/auth_text.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/button_lines.dart';
+import 'package:frontend/ui/design/display.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/tokens.dart';
+
+/// What a reset deletes from this device.
+const _deleted = [
+  'the local library database',
+  'downloaded tracks',
+  'caches, the queue and playback state',
+  'saved settings',
+];
+
+/// Where the card and what is on it stand, as drawn.
+typedef _Measures = ({
+  double top,
+  double height,
+  EdgeInsets inCard,
+  OsmlType titleStep,
+  OsmlType headingStep,
+  OsmlType itemStep,
+  double belowTitle,
+  double aboveItems,
+  double betweenItems,
+  double bulletColumn,
+  FontWeight bulletWeight,
+});
+
+const _Measures _onCompact = (
+  top: 150,
+  height: 520,
+  inCard: EdgeInsets.fromLTRB(18, 34, 18, 20),
+  titleStep: .displaySmall,
+  headingStep: .body,
+  itemStep: .detail,
+  belowTitle: 14,
+  aboveItems: 16,
+  betweenItems: 12,
+  bulletColumn: 24,
+  bulletWeight: FontWeight.w800,
+);
+
+const _Measures _onWide = (
+  top: 110,
+  height: 500,
+  inCard: EdgeInsets.fromLTRB(40, 40, 36, 40),
+  titleStep: .displayEmptyCompact,
+  headingStep: .title,
+  itemStep: .body,
+  belowTitle: 16,
+  aboveItems: 14,
+  betweenItems: 25,
+  bulletColumn: 32,
+  bulletWeight: FontWeight.w400,
+);
 
 /// A state around sign-in on its card: what it says, what a reset deletes where
 /// it offers one, and what can be done about it.
@@ -23,6 +81,111 @@ class AuthStatePage extends StatelessWidget {
   /// The main one last.
   final List<Button> buttons;
 
+  /// At each side of the card where the window is narrower than it is wide,
+  /// and below it.
+  static const _sides = 10.0;
+  static const _below = 16.0;
+  static const _wideCard = 540.0;
+  static const _aboveButtons = 24.0;
+
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => OsmlLayoutBuilder(
+    builder: (context, layout) {
+      final measures = layout.atLeast(.medium) ? _onWide : _onCompact;
+      return Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(_sides, measures.top, _sides, _below),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: _wideCard),
+            child: AuthCard.tapedAcross(
+              padding: measures.inCard,
+              minHeight: measures.height,
+              child: _content(context, layout, measures),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _content(
+    BuildContext context,
+    OsmlLayout layout,
+    _Measures measures,
+  ) => Column(
+    mainAxisSize: MainAxisSize.min,
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Display(title, step: measures.titleStep),
+          SizedBox(height: measures.belowTitle),
+          AuthText(message),
+          if (deletionLead case final lead?)
+            ..._deletion(context, measures, lead),
+          if (footnote case final footnote?) ...[
+            const SizedBox(height: 36),
+            AuthText.quiet(footnote, height: 1.5),
+          ],
+        ],
+      ),
+      if (buttons.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: _aboveButtons),
+          child: ButtonLines(
+            shareWidth: !layout.atLeast(.medium),
+            spacing: layout.responsive(compact: 10, medium: 14),
+            minHeight: 48,
+            children: buttons,
+          ),
+        ),
+    ],
+  );
+
+  List<Widget> _deletion(
+    BuildContext context,
+    _Measures measures,
+    String lead,
+  ) => [
+    const SizedBox(height: 16),
+    Text(
+      lead,
+      style: context.osml
+          .type(measures.headingStep)
+          .copyWith(
+            color: context.osml.color(.error),
+            fontWeight: OsmlWeight.strong,
+          ),
+    ),
+    SizedBox(height: measures.aboveItems),
+    for (final (index, item) in _deleted.indexed)
+      Padding(
+        padding: EdgeInsets.only(top: index == 0 ? 0 : measures.betweenItems),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: measures.bulletColumn,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: Text(
+                  '·',
+                  style: context.osml
+                      .type(measures.itemStep)
+                      .copyWith(
+                        color: context.osml.color(.text),
+                        fontWeight: measures.bulletWeight,
+                      ),
+                ),
+              ),
+            ),
+            Expanded(child: AuthText(item, step: measures.itemStep)),
+          ],
+        ),
+      ),
+  ];
 }

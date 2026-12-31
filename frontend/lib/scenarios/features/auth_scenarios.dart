@@ -17,11 +17,11 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// - `auth_sign_in`: a refused password, and the page for a new account.
 /// - `auth_create_account`: two passwords that differ.
 /// - `auth_closed`: a server that accepts no new accounts.
-/// - `auth_unreadable`: a stored sign-in that cannot be read, and Log in again.
+/// - `auth_unreadable`: a stored sign-in that cannot be read, and Sign in again.
 /// - `auth_old_data`: data from an older build, its reset, and a reset that was
 ///   only partly done.
 /// - `auth_new_data`: data from a newer build.
-/// - `auth_signed_out`: an open app that the server signed out, and Log in.
+/// - `auth_signed_out`: an open app that the server signed out, and Sign in.
 /// - `auth_other_server`: an open app in front of another server, and the
 ///   question before its reset.
 List<Scenario> authScenarios() => const [
@@ -167,7 +167,7 @@ ScenarioScreen _unreadable() => _screen(
     const ScenarioStep(label: 'Not read', action: 'open'),
     pages.step(
       'Sign in',
-      action: 'press Log in again',
+      action: 'press Sign in again',
       press: (commands) => commands.logInAgain(),
     ),
   ],
@@ -213,7 +213,7 @@ ScenarioScreen _signedOutWhileOpen() => _screen(
     const ScenarioStep(label: 'Signed out', action: 'open'),
     pages.step(
       'Sign in',
-      action: 'press Log in',
+      action: 'press Sign in',
       press: (commands) => commands.logOutKeepingUnsent(),
     ),
   ],
