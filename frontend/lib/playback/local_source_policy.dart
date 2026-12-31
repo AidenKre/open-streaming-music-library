@@ -32,7 +32,8 @@ class LocalSourcePolicy {
 
   final CodecSupport codecs;
 
-  /// The app's files folder; without it a stored path is read as written.
+  /// The app's files folder, set once at start by main.dart through
+  /// [filesDirectoryProvider]; without it the stored value is opened as is.
   final Directory? filesFolder;
 
   /// The file to open for [stored]. Every other method here, and every source

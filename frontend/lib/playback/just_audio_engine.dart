@@ -30,6 +30,7 @@ part 'refused_play.dart';
 /// updates its own state synchronously), never behind the chain.
 class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   final ja.AudioPlayer _player;
+  late final _releasing = _RefusalReleasingPlayer(_player);
 
   /// Base URL of the scope's server, used to build stream source URIs.
   final String _streamBaseUrl;
@@ -879,7 +880,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       if (!_wantPlaying || !_live(generation)) return;
       _playIssued = true;
       unawaited(
-        _playReleasingRefusal(_player).catchError((Object error) {
+        _releasing.play().catchError((Object error) {
           _logError('Failed to start playback', error);
           if (token != _playToken || !_live(generation)) return;
           _wantPlaying = false;
@@ -2042,6 +2043,7 @@ class JustAudioPreviewEngine implements PreviewEngine {
   }
 
   final ja.AudioPlayer _player;
+  late final _releasing = _RefusalReleasingPlayer(_player);
   final void Function(String message) _log;
   String? _token;
 
@@ -2061,13 +2063,11 @@ class JustAudioPreviewEngine implements PreviewEngine {
   }
 
   @override
-  Future<void> play() async {
-    unawaited(
-      _playReleasingRefusal(
-        _player,
-      ).catchError((Object error) => _logError('preview play failed', error)),
-    );
-  }
+  Future<void> play() async => unawaited(
+    _releasing.play().catchError(
+      (Object error) => _logError('preview play failed', error),
+    ),
+  );
 
   @override
   Future<void> pause() async {
