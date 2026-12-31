@@ -37,6 +37,7 @@ import 'package:frontend/services/uploads/announced_upload.dart';
 import 'package:frontend/services/uploads/throttled_rows.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
+import 'package:frontend/services/uploads/upload_types.dart';
 
 /// The refusal of a content request that leaves a file `failed` because the
 /// owner's limit is reached; its row is one of the run's not-sent files.
@@ -44,9 +45,6 @@ const storageLimitExceededCode = 'storage_limit_exceeded';
 
 /// The refusal of a file larger than its allocation.
 const uploadTooLargeCode = 'upload_too_large';
-
-/// The server refused to retry an archive while files of it are still held.
-const archiveChildrenHeldCode = 'upload_archive_children_held';
 
 /// The refusals the app ends a file with and cancels on the server itself.
 const appCancelledCodes = [
@@ -366,11 +364,11 @@ class UploadIntentStore {
   }
 
   /// Takes a fresh server read over into the rows it may overwrite. A row
-  /// waiting for another device or failed takes any state that does not wait
-  /// for bytes. A reviewable row takes only an ended state or `failed` (reads
-  /// are not ordered against local writes), an unpacked archive only an ended
-  /// one. A failed row also takes a newer reason or Retry flag, but keeps a
-  /// reason that the app or a refused Retry gave it.
+  /// waiting for another device or failed takes any state past the bytes. A
+  /// reviewable row takes only an ended state or `failed` (reads are not
+  /// ordered against local writes); an unpacked archive or a row to be picked
+  /// again only an ended one. A failed row also takes a newer reason or Retry
+  /// flag, but keeps one the app or a refused Retry gave it.
   Future<void> mirrorServerStates(
     String bindingToken,
     List<UploadItem> items,
@@ -383,7 +381,11 @@ class UploadIntentStore {
       );
       final overwritable = {
         if (ended || failedAgain) ...UploadStateGroup.reviewable.states,
-        if (ended) UploadItemState.expanded,
+        if (ended) ...{
+          UploadItemState.expanded,
+          UploadItemState.needsReselect,
+          UploadItemState.sourceChanged,
+        },
         if (!waitsForBytes) ...{
           UploadItemState.onOtherDevice,
           UploadItemState.failed,
@@ -414,6 +416,7 @@ class UploadIntentStore {
                       holds([
                         ...appCancelledCodes,
                         archiveChildrenHeldCode,
+                        retryRefusedCode,
                       ]).not() &
                       coalesce([agrees, const Constant(false)]).not();
             }
@@ -596,6 +599,21 @@ class UploadIntentStore {
       (batches[batch] ??= {}).add(UploadItemState.of(r.read(t.lastState)!));
     }
     return batches;
+  }
+
+  Future<Set<String>> topLevelBatches(
+    String bindingToken,
+    Set<UploadItemState> states,
+  ) async {
+    final t = _db.uploadIntents;
+    final query = _db.selectOnly(t, distinct: true)
+      ..addColumns([t.batchUuid])
+      ..where(
+        t.localBindingId.equals(bindingToken) &
+            t.parentItemUuid.isNull() &
+            t.lastState.isIn(states.wireNames),
+      );
+    return {for (final r in await query.get()) r.read(t.batchUuid)!};
   }
 
   /// The rows of this binding's run [runId], in the display order, read

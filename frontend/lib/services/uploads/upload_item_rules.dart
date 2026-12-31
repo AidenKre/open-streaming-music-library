@@ -1,7 +1,9 @@
 // The upload runs' states and the shared rules over an item's state: the
 // attention and review predicates. Pure model code: no I/O, nothing from ui/.
+import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/models/upload_item_state.dart';
+import 'package:frontend/services/uploads/upload_types.dart';
 
 /// The states of an upload run (`upload_runs.state`), exactly the schema's
 /// list.
@@ -89,6 +91,24 @@ bool offersServerRetry(
     // The server's Retry of a lost received file waits for the bytes again,
     // which this device can't send without them.
     (errorCode != 'upload_source_missing' || bytesHere);
+
+/// Whether a Retry answered with [refusal] happened all the same, its first
+/// answer lost: the server [now] checks the file or waits for its bytes. A
+/// version that moved since the item was read before the request ([asked])
+/// counts only when it moved by that one retry.
+bool retryAlreadyHappened(
+  RetryOutcome refusal, {
+  required UploadItem asked,
+  required UploadItem now,
+}) =>
+    const {
+      UploadItemState.allocated,
+      UploadItemState.receiving,
+      UploadItemState.validating,
+    }.contains(now.state) &&
+    (refusal == RetryOutcome.notRetryable ||
+        refusal == RetryOutcome.changed &&
+            now.reviewVersion == asked.reviewVersion + 1);
 
 /// Whether the file was left unsent because the library had it when it was
 /// picked, as `UploadIntentStore.skippedUnsentCounts` counts them.

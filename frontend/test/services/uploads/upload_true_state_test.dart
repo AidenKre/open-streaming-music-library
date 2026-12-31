@@ -290,11 +290,11 @@ void _retryTests() {
     expect(await h.states(), {'u-2': 'validating'});
   });
 
-  test('a refused Retry is not offered again, until the file fails for '
-      'another reason', () async {
+  test('a refused Retry is not offered again, whatever a later listing says '
+      'of the failed file', () async {
     final visible = ValueNotifier(false);
     final h = await failed(visible: visible);
-    var code = 'probe_timeout';
+    const code = 'probe_timeout';
     h.api.onGetItem = (item) async => _item(item, 'failed', code: code);
     h.api.onRetry = (_, _) async =>
         throw apiError(409, 'upload_item_not_retryable', retryable: false);
@@ -311,12 +311,7 @@ void _retryTests() {
     visible.value = true;
     await h.settlePass();
     expect(await offered(), isFalse);
-
-    code = 'probe_unavailable';
-    visible.value = false;
-    visible.value = true;
-    await h.settlePass();
-    expect(await offered(), isTrue);
+    expect((await h.overviewRow()).detailText, "This file can't be retried.");
   });
 }
 

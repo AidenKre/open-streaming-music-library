@@ -6,6 +6,16 @@ import 'package:frontend/api/api_client.dart' show ApiException;
 /// The server no longer knows an upload batch.
 const batchForgottenCode = 'upload_batch_not_found';
 
+/// The server refused to retry an archive while files of it are still held.
+const archiveChildrenHeldCode = 'upload_archive_children_held';
+
+/// The server refused to retry a failed file.
+const retryRefusedCode = 'upload_item_not_retryable';
+
+/// The server's codes for an upload it no longer has: the one file, or its
+/// batch.
+const forgottenUploadCodes = {'upload_item_not_found', batchForgottenCode};
+
 /// Whether [error] says the server forgot the upload batch: it kept the
 /// record for its retention time, then removed it.
 bool isBatchForgotten(Object error) =>

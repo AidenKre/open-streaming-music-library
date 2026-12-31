@@ -25,12 +25,16 @@ import 'package:frontend/services/operations/submission_failure_rules.dart'
     show valuesRefusedCode;
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show archivesNotIncludedText;
-import 'package:frontend/services/uploads/upload_intent_store.dart'
-    show archiveChildrenHeldCode;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show UploadRunState;
 import 'package:frontend/services/uploads/upload_types.dart'
-    show LeftOutReason, ReselectOutcome, RetryOutcome, batchForgottenCode;
+    show
+        LeftOutReason,
+        ReselectOutcome,
+        RetryOutcome,
+        archiveChildrenHeldCode,
+        batchForgottenCode,
+        retryRefusedCode;
 import 'package:frontend/services/uploads/uploads_overview.dart'
     show UploadRunSummary;
 
@@ -39,11 +43,13 @@ const archiveChildrenHeldText =
     'Some files from this archive are still held on the server. Cancel the '
     'archive, then add it again.';
 
+const _notRetryableText = "This file can't be retried.";
+
 /// What to tell the user about a retry's [outcome]; null when it was
 /// accepted (nothing to say).
 String? retryOutcomeText(RetryOutcome outcome) => switch (outcome) {
   RetryOutcome.accepted => null,
-  RetryOutcome.notRetryable => "This file can't be retried.",
+  RetryOutcome.notRetryable => _notRetryableText,
   RetryOutcome.archiveChildrenHeld => archiveChildrenHeldText,
   RetryOutcome.changed =>
     'This file changed on the server. Check its status and try again.',
@@ -248,6 +254,24 @@ String uploadStatusText(
   (UploadItemState.unknown, _) => 'Unknown status',
 };
 
+/// The sentence under a file that waits to be sent, by why it waits.
+String? _waitingText(String? errorCode) => switch (errorCode) {
+  'upload_slots_busy' =>
+    'The server is busy with other uploads. This one will start soon.',
+  'insufficient_storage' =>
+    "The server doesn't have enough free space right now. This file "
+        'will be sent when space is free.',
+  'free_space_unknown' =>
+    "The server can't check its free space right now. This file will "
+        'be sent when it can.',
+  'upload_write_failed' =>
+    "The server couldn't store the file. It will be sent again.",
+  'upload_interrupted' ||
+  'upload_idle_timeout' ||
+  'upload_incomplete' => 'The upload was interrupted. It will start again.',
+  _ => null,
+};
+
 /// A longer explanation for an item in [state], or null when the status
 /// says it all. [bytesHere]: this device holds the file's bytes (it was
 /// picked here); false for an adopted row. [fromArchive]: a file of an
@@ -264,22 +288,7 @@ String? uploadDetailText(
   bool retryOffered = true,
   String? displayName,
 }) => switch (state) {
-  UploadItemState.allocated => switch (errorCode) {
-    'upload_slots_busy' =>
-      'The server is busy with other uploads. This one will start soon.',
-    'insufficient_storage' =>
-      "The server doesn't have enough free space right now. This file "
-          'will be sent when space is free.',
-    'free_space_unknown' =>
-      "The server can't check its free space right now. This file will "
-          'be sent when it can.',
-    'upload_write_failed' =>
-      "The server couldn't store the file. It will be sent again.",
-    'upload_interrupted' ||
-    'upload_idle_timeout' ||
-    'upload_incomplete' => 'The upload was interrupted. It will start again.',
-    _ => null,
-  },
+  UploadItemState.allocated => _waitingText(errorCode),
   // Only a device that holds the bytes sends it. Shown only while no
   // other device is seen sending the upload (otherDeviceSendingText
   // then); also reached on the device that added it, after it lost its
@@ -295,6 +304,7 @@ String? uploadDetailText(
         'or cancel it and add it again.',
   UploadItemState.failed || UploadItemState.rejected => switch (errorCode) {
     archiveChildrenHeldCode => archiveChildrenHeldText,
+    retryRefusedCode => _notRetryableText,
     'upload_too_large' => 'This file is larger than the server accepts.',
     'upload_limit_exceeded' => 'This upload is over a limit set by the server.',
     'storage_limit_exceeded' =>

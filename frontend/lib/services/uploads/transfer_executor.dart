@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:frontend/api/api_client.dart';
@@ -50,6 +51,7 @@ class TransferExecutor {
     required bool Function() instanceChanged,
     required void Function() onInstanceChanged,
     required void Function() onAuthParked,
+    required void Function(String batchUuid) onSent,
     required void Function(String reason) requestPass,
     Timer Function(Duration, void Function()) timer = Timer.new,
   }) : _api = api,
@@ -67,6 +69,7 @@ class TransferExecutor {
        _instanceChanged = instanceChanged,
        _onInstanceChanged = onInstanceChanged,
        _onAuthParked = onAuthParked,
+       _onSent = onSent,
        _requestPass = requestPass,
        _timer = timer;
 
@@ -88,6 +91,9 @@ class TransferExecutor {
   final bool Function() _instanceChanged;
   final void Function() _onInstanceChanged;
   final void Function() _onAuthParked;
+
+  /// The server has a file's bytes: its batch changed there.
+  final void Function(String batchUuid) _onSent;
   final void Function(String reason) _requestPass;
   final Timer Function(Duration, void Function()) _timer;
 
@@ -133,11 +139,6 @@ class TransferExecutor {
   /// A refused file waits for the slot it was refused on, not for another.
   final _pinnedTo = <String, int>{};
 
-  /// When the last [dispatch] left a startable file unstarted for want of a
-  /// slot that may send now, the time (UTC ms) the earliest waiting slot may
-  /// send again; null when nothing is held back for a wait.
-  int? _heldUntilMs;
-
   /// The server still holds an earlier transfer of the file. Such a file
   /// gives its slot to the next file and waits on its own.
   static const _transferInProgressCode = 'upload_transfer_in_progress';
@@ -160,22 +161,17 @@ class TransferExecutor {
   /// asked again.
   final _heldNotBefore = <String, int>{};
 
-  /// Asks for a pass when the earliest held file may be asked again. Its
-  /// own timer, not the pass's wait: the passes and the poll go on.
-  Timer? _heldTimer;
+  /// Asks for a pass when the earliest wait, of a slot or of a held file,
+  /// is over. A timer of its own, not the pass's wait: the passes, their
+  /// retries and the poll go on.
+  Timer? _waitTimer;
 
-  /// The time (UTC ms) [_heldTimer] is armed for.
-  int? _heldTimerAt;
-
-  void _askHeldAt(int? at) {
-    if (at != null && at == _heldTimerAt && _heldTimer!.isActive) return;
-    _heldTimer?.cancel();
-    _heldTimer = null;
-    _heldTimerAt = null;
+  void _askAt(int? at) {
+    _waitTimer?.cancel();
+    _waitTimer = null;
     if (at == null || _isClosed()) return;
-    _heldTimerAt = at;
-    _heldTimer = _timer(Duration(milliseconds: at - _clock.nowUtcMs()), () {
-      if (!_isClosed()) _requestPass('heldAgain');
+    _waitTimer = _timer(Duration(milliseconds: at - _clock.nowUtcMs()), () {
+      if (!_isClosed()) _requestPass('waitOver');
     });
   }
 
@@ -194,23 +190,9 @@ class TransferExecutor {
 
   /// Ends every running PUT and waits until each transfer has finished.
   Future<void> close() async {
-    _askHeldAt(null);
+    _askAt(null);
     abortAll();
     await Future.wait(_transfers.values.toList());
-  }
-
-  /// The time left before a file that the last [dispatch] could not start
-  /// may start (the earliest waiting loop's), or null when none is held
-  /// back for a wait.
-  Duration? transferWait() {
-    final until = _heldUntilMs;
-    if (until == null) return null;
-    final remaining = until - _clock.nowUtcMs();
-    if (remaining <= 0) {
-      _heldUntilMs = null;
-      return null;
-    }
-    return Duration(milliseconds: remaining);
   }
 
   bool _slotWaits(int slot, int now) {
@@ -319,11 +301,9 @@ class TransferExecutor {
       _running[intent.itemUuid] = Completer<void>();
       _transfers[intent.itemUuid] = _runTransfer(bindingToken, intent);
     }
-    // A waiting slot is not forgotten while another is free: the pass asks
-    // again when the earliest one may send. A held file's wait is not the
-    // pass's: its own timer asks for a pass when its time arrives.
-    _heldUntilMs = unstarted ? _earliestSlotWait(slots) : null;
-    _askHeldAt(heldUntil);
+    // A waiting slot is not forgotten while another is free.
+    final slotWait = unstarted ? _earliestSlotWait(slots) : null;
+    _askAt([heldUntil, slotWait].nonNulls.minOrNull);
   }
 
   /// Whether [cause] says the server still holds an earlier transfer of
@@ -458,6 +438,19 @@ class TransferExecutor {
         : StatusAccepted(item.toReceipt());
     return (status, item);
   }
+
+  /// Whether [outcome] says the server no longer has the upload, from the
+  /// send or from the status asked about a send that was cut. Only the
+  /// server's own codes end it: a 404 from anything else (a proxy) stays an
+  /// unanswered status.
+  static bool _isForgotten(SubmissionOutcome outcome) => switch (outcome) {
+    SubmissionRejected(:final code) => forgottenUploadCodes.contains(code),
+    SubmissionAmbiguous(
+      cause: ApiException(statusCode: 404, :final errorCode),
+    ) =>
+      forgottenUploadCodes.contains(errorCode),
+    _ => false,
+  };
 
   Future<void> _transfer(String token, UploadIntentRecord intent) async {
     bool cancelled() => _cancelRequested(intent.itemUuid);
@@ -609,11 +602,18 @@ class TransferExecutor {
       _heldAnswers.remove(intent.itemUuid);
       _heldNotBefore.remove(intent.itemUuid);
     }
+    // The row ends as expired and is not asked about again.
+    if (_isForgotten(outcome)) {
+      return _intents.expireForgotten(token, [
+        intent.itemUuid,
+      ], onlyIfStateIn: startable);
+    }
     switch (outcome) {
       case SubmissionAccepted(:final receipt):
         final state = receipt['state'] as String;
         await _writeSent(token, intent.itemUuid, fetched, state: state);
         _transferBackoff.reset();
+        _onSent(intent.batchUuid);
       case SubmissionRejected(code: 'source_changed' || 'source_unavailable'):
         // Local and final for this operation; only a reselect resends.
         final changed = outcome.code == 'source_changed';
@@ -675,19 +675,6 @@ class TransferExecutor {
           }
         }
       case SubmissionAmbiguous(:final cause):
-        // The status of a send that was cut says the server forgot the
-        // upload: the row ends as expired, as a forgotten batch does, and
-        // is not asked about again. Only the server's own codes end it: a
-        // 404 from anything else (a proxy) stays an unanswered status.
-        if (cause is ApiException &&
-            cause.statusCode == 404 &&
-            (cause.errorCode == 'upload_item_not_found' ||
-                cause.errorCode == batchForgottenCode)) {
-          await _intents.expireForgotten(token, [
-            intent.itemUuid,
-          ], onlyIfStateIn: startable);
-          return;
-        }
         if (isUnauthorized(cause)) {
           // The send was cut by the expired session: no byte moves until the
           // sign-in is back, so the row says it was interrupted, as a cut
