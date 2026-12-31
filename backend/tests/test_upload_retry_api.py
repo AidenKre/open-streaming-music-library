@@ -11,6 +11,7 @@ unknown."""
 
 import json
 import os
+import shutil
 import sqlite3
 from collections.abc import Callable, Iterator
 from os import stat_result
@@ -202,6 +203,34 @@ def test_a_retryable_failure_whose_source_is_gone_returns_to_allocated(env: Env)
     assert (row["source_path"], row["received_sha256"]) == (None, None)
     assert source_rows(env.db, staged) == []
     assert env.wakes.count == 0
+
+
+def test_a_source_counts_as_gone_only_while_the_uploads_folder_is_there(env: Env) -> None:
+    kept = _failed(env, probe_timeout(), content=b"abc")
+    lost = _failed(env, probe_timeout(), content=b"defgh")
+    away = env.root.rename(env.root.with_name("away"))
+
+    response = env.retry(kept, 0)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["state"], body["review_version"], body["received_bytes"], body["error"]) == (
+        "validating",
+        1,
+        3,
+        None,
+    )
+    assert item_row(env.db, kept)["source_path"] == str(kept["source"])
+    assert source_rows(env.db, kept) == [{"purpose": UPLOAD_SOURCE, "bytes": 3}]
+    assert env.wakes.count == 1
+
+    # The folder is back, but the whole folder of the other item is not in it.
+    away.rename(env.root)
+    shutil.rmtree(lost["source"].parent)
+    assert env.retry(lost, 0).json()["state"] == "allocated"
+    assert source_rows(env.db, lost) == []
+    env.validate()
+    assert item_row(env.db, kept)["state"] == "review_ready"
 
 
 def test_a_duplicate_conflict_is_rechecked_from_the_stored_identity_without_rehashing(

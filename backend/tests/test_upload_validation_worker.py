@@ -30,6 +30,7 @@ from app.services.work_pool import Between, Slot, Stop, WorkLevel, WorkPool
 from tests.conftest import acquire_on_own_thread
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
 from tests.pool_rig import SourcePoolRig
 from tests.rows import must
@@ -134,6 +135,79 @@ def test_a_probe_stopped_by_a_signal_keeps_the_source_for_a_retry(
         1,
     )
     assert staged["source"].read_bytes() == b"audio-A"
+
+
+def _assert_kept_for_a_retry(db: OwnedTestDatabase, staged: dict) -> None:
+    row = item_row(db, staged)
+    assert (row["state"], row["error_code"], row["error_retryable"]) == (
+        "failed",
+        "upload_validation_failed",
+        1,
+    )
+    assert row["source_path"] == str(staged["source"])
+    assert source_rows(db, staged) == [{"purpose": UPLOAD_SOURCE, "bytes": 7}]
+
+
+def test_a_file_from_an_archive_checked_while_the_uploads_folder_is_away_keeps_its_source(
+    db: OwnedTestDatabase, root: Path
+) -> None:
+    archive = stage_item(db, root, state="review_ready")
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'expanded', kind = 'zip' WHERE item_uuid = ?",
+        (archive["item_uuid"],),
+    )
+    child = stage_item(db, root, content=b"audio-A", batch_uuid=archive["batch_uuid"])
+    sql(
+        db,
+        "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = 'a.flac' "
+        "WHERE item_uuid = ?",
+        (archive["item_uuid"], child["item_uuid"]),
+    )
+    root.rename(root.with_name("away"))
+    probe = FakeProbe()
+
+    make_worker(db, root, probe=probe).process_one()
+
+    assert probe.calls == []
+    _assert_kept_for_a_retry(db, child)
+
+
+def test_a_probe_that_loses_the_uploads_folder_does_not_judge_the_file(
+    db: OwnedTestDatabase, root: Path
+) -> None:
+    staged = stage_item(db, root, content=b"audio-A")
+    probe = FakeProbe(ValidationFailed(upload_errors.upload_invalid_audio()))
+    probe.mid = lambda: root.rename(root.with_name("away"))
+
+    make_worker(db, root, probe=probe).process_one()
+
+    _assert_kept_for_a_retry(db, staged)
+
+
+def test_a_long_check_never_moves_the_time_of_its_batch_back(
+    db: OwnedTestDatabase, root: Path
+) -> None:
+    long = stage_item(db, root, content=b"long", progress_at=1)
+    short = stage_item(db, root, content=b"short", progress_at=2, batch_uuid=long["batch_uuid"])
+    clock = ManualClock(1000)
+    probe = FakeProbe()
+
+    def finish_the_other_file() -> None:
+        clock.advance(40)
+        make_worker(db, root, clock=clock).process_one()
+        clock.advance(20)
+
+    probe.mid = finish_the_other_file
+
+    make_worker(db, root, probe=probe, clock=clock).process_one()
+
+    assert item_row(db, short)["updated_at"] == 1040
+    assert item_row(db, long)["updated_at"] == 1060
+    [batch] = sql(
+        db, "SELECT updated_at FROM upload_batches WHERE batch_uuid = ?", (long["batch_uuid"],)
+    )
+    assert batch["updated_at"] == 1060
 
 
 def test_the_identity_is_computed_from_the_staged_source_with_the_probed_codec_and_duration(
