@@ -3,8 +3,7 @@
 // reattaching to a waiting intent (step 4), asking the server up to
 // [knownFilesBatchSize] files at a time (step 5), and queueing the rest
 // (step 6): a batch is stored when full, its intents first and then its
-// frozen allocation, as `addFiles` stores them, so sending starts with the
-// first batch. Steps 1, 4 and 5 are seams: `uploadManagerProvider` wires the
+// frozen allocation, so sending starts with the first batch. Steps 1, 4 and 5 are seams: `uploadManagerProvider` wires the
 // real ones; [noShortcut], [noReattach] and [serverUnknown] are used by tests
 // only. Model code: imports nothing from `ui/`; a path is never sent or
 // logged.
@@ -206,8 +205,8 @@ const ReattachLookup noReattach = _NoReattach();
 /// Sends nothing: every file is unknown to the server.
 const ServerKnownFiles serverUnknown = _ServerUnknown();
 
-class _Prepared {
-  const _Prepared(this.source, this.key);
+class _HashedFile {
+  const _HashedFile(this.source, this.key);
   final FileUploadSource source;
   final ({String sha256, int length}) key;
 }
@@ -289,20 +288,18 @@ class UploadPreparation {
   int _storedPrepared = 0;
 
   /// The digests and lengths the run holds (step 3).
-  final _held = <({String sha256, int length})>{};
+  final _digestsOfRun = <({String sha256, int length})>{};
 
   /// Hashed, not yet asked about.
-  final _pending = <_Prepared>[];
+  final _pending = <_HashedFile>[];
 
-  /// Their call threw: asked again first, once [_askAgain] allows it.
-  final _unasked = <_Prepared>[];
-  bool _failureWasWithheld = false;
-  int _failedAtMs = 0;
-  Future<bool>? _askAgainWaiting;
-  bool _askAgainDone = false;
+  /// Their call threw: asked again first, once [_retryWait] has ended.
+  final _toAskAgain = <_HashedFile>[];
+  bool _mayAsk = true;
+  Future<void> _retryWait = Future.value();
 
   /// Unknown to the server, waiting for their batch to fill.
-  final _batch = <_Prepared>[];
+  final _batch = <_HashedFile>[];
   int _batchBytes = 0;
 
   /// Prepares [files] for [run] in order. Ends early after [stop]. [onLeftOut]
@@ -344,10 +341,10 @@ class UploadPreparation {
       if (_stopping) return;
       // While a failed call may not be repeated yet, the next files are
       // still hashed; they are asked about once it may.
-      if (_shouldAsk() && _mayAskAgain() && !await _ask()) return;
+      if (_mayAsk && _shouldAsk()) await _ask();
     }
-    while (_pending.isNotEmpty || _unasked.isNotEmpty) {
-      if (!await _ask()) return;
+    while (!_stopping && (_pending.isNotEmpty || _toAskAgain.isNotEmpty)) {
+      await _ask();
     }
     if (_batch.isNotEmpty && !_stopping) await _storeBatch();
     // The recount's own counts are final, even below the stored ones.
@@ -379,7 +376,7 @@ class UploadPreparation {
       SizeLimitBytes(:final bytes) => bytes,
       SizeLimitNone() || SizeLimitUnknown() => null,
     };
-    if (_resumed && await _heldBefore(source)) return;
+    if (_resumed && await _alreadyInRun(source)) return;
     if (source.length == 0) return _leaveOut(source, LeftOutReason.empty);
     if (maxFileBytes != null && source.length > maxFileBytes) {
       return _leaveOut(source, LeftOutReason.tooLarge);
@@ -424,10 +421,10 @@ class UploadPreparation {
         }
       }
     }
-    if (!_held.add(key)) return _leaveOut(source, null);
+    if (!_digestsOfRun.add(key)) return _leaveOut(source, null);
     final waiting = await _reattach.waitingIntentFor(key.sha256, key.length);
     if (waiting != null) return _joinEarlier(waiting, source, key);
-    _pending.add(_Prepared(source, key));
+    _pending.add(_HashedFile(source, key));
   }
 
   /// [source] is sent with the earlier upload that [itemUuid] belongs to: this
@@ -448,7 +445,7 @@ class UploadPreparation {
   /// time are unchanged; a changed file is left to its row, whose transfer
   /// verifies the content. A file that the server let expire is not held: its
   /// row leaves the list, and the file is prepared as a new one.
-  Future<bool> _heldBefore(FileUploadSource source) async {
+  Future<bool> _alreadyInRun(FileUploadSource source) async {
     var row = await _intents.findInRunByPath(_token, _runId, source.path);
     if (row != null && UploadStateGroup.waitingForBytes.contains(row.state)) {
       await _reattach.writeEnded(row);
@@ -463,7 +460,7 @@ class UploadPreparation {
     final length = row.expectedLength;
     if (sha256 != null && length != null) {
       final key = (sha256: sha256, length: length);
-      _held.add(key);
+      _digestsOfRun.add(key);
       final descriptor = row.descriptor;
       if (UploadStateGroup.waitingForBytes.contains(row.state) &&
           descriptor != null &&
@@ -526,29 +523,30 @@ class UploadPreparation {
     );
   }
 
-  /// Step 5 is due: a full call's worth is pending, or the pending files
-  /// could fill the current batch.
+  /// Step 5 is due: the files not asked about yet make a full call, or would
+  /// fill a batch by themselves.
   bool _shouldAsk() {
     if (_pending.isEmpty) return false;
     if (_pending.length >= knownFilesBatchSize) return true;
     final maxFiles = _limits.maxFilesPerBatch;
     final maxBytes = _limits.maxBatchBytes;
-    if (maxFiles != null && _batch.length + _pending.length >= maxFiles) {
+    if (maxFiles != null && _pending.length >= maxFiles) {
       return true;
     }
     if (maxBytes != null) {
       final pendingBytes = _pending.fold<int>(0, (n, p) => n + p.key.length);
-      if (_batchBytes + pendingBytes >= maxBytes) return true;
+      if (pendingBytes >= maxBytes) return true;
     }
     return false;
   }
 
-  /// Asks the server about the files held after a failed call first, then
-  /// the pending ones. False when stopped.
-  Future<bool> _ask() async {
-    if (_unasked.isNotEmpty && !await _askAgainWait()) return false;
-    final toAsk = [..._unasked, ..._pending];
-    _unasked.clear();
+  /// Asks the server about the files of a failed call first, then the
+  /// pending ones.
+  Future<void> _ask() async {
+    if (_toAskAgain.isNotEmpty) await _retryWait;
+    if (_stopping) return;
+    final toAsk = [..._toAskAgain, ..._pending];
+    _toAskAgain.clear();
     _pending.clear();
     for (var start = 0; start < toAsk.length; start += knownFilesBatchSize) {
       final call = toAsk.sublist(
@@ -565,21 +563,18 @@ class UploadPreparation {
               _known.lookup([for (final p in call) p.key]),
               _stopped.future.then((_) => null),
             ]);
-        if (answered == null || _stopping) return false;
+        if (answered == null || _stopping) return;
         answer = answered;
         _setWaitingForServer(false);
       } on TokenWithheldException {
-        _holdBack(toAsk.sublist(start), withheld: true);
-        return !_stopping;
+        return _askLater(toAsk.sublist(start), withheld: true);
       } on BindingNotVerified {
         // Nothing was sent: held as a withheld token is.
-        _holdBack(toAsk.sublist(start), withheld: true);
-        return !_stopping;
+        return _askLater(toAsk.sublist(start), withheld: true);
       } catch (_) {
-        _holdBack(toAsk.sublist(start), withheld: false);
-        return !_stopping;
+        return _askLater(toAsk.sublist(start), withheld: false);
       }
-      if (_stopping) return false;
+      if (_stopping) return;
       await _skip([
         ...call.where((p) => answer[p.key] == KnownFileStatus.inLibrary),
       ]);
@@ -601,19 +596,19 @@ class UploadPreparation {
             _prepared++;
             counted = true;
           case null:
-            if (!await _queue(p)) return false;
+            await _queue(p);
+            if (_stopping) return;
         }
       }
       if (counted) await _writeCounts();
     }
-    return true;
   }
 
   /// The library has [files]: each picked one gets a finished row, so that the
   /// person can act on it, and is counted by it; those of a folder are only
   /// counted. The counts are written at once: a stop never leaves a row that
   /// counts as not prepared.
-  Future<void> _skip(List<_Prepared> files) async {
+  Future<void> _skip(List<_HashedFile> files) async {
     if (files.isEmpty) return;
     if (_run.kind == UploadRunKind.folder) {
       _alreadyOnServer = (_alreadyOnServer ?? 0) + files.length;
@@ -628,70 +623,45 @@ class UploadPreparation {
     await _writeCounts();
   }
 
-  void _holdBack(List<_Prepared> files, {required bool withheld}) {
-    _unasked.addAll(files);
+  /// Keeps [files] for the next question and starts the wait before it.
+  void _askLater(List<_HashedFile> files, {required bool withheld}) {
+    _toAskAgain.addAll(files);
     _setWaitingForServer(true);
-    _failureWasWithheld = withheld;
-    _failedAtMs = _clock.nowUtcMs();
-    _askAgainWaiting = null;
-    _askAgainDone = false;
+    _mayAsk = false;
+    _retryWait = _waitToAskAgain(withheld: withheld);
   }
 
-  /// True when no call failed, or a failed call may be repeated now. Starts
-  /// the wait for that without awaiting it.
-  bool _mayAskAgain() {
-    if (_unasked.isEmpty) return true;
-    unawaited(_askAgainWait());
-    return _askAgainDone;
-  }
-
-  /// The one wait after the last failed call, started on first need.
-  Future<bool> _askAgainWait() {
-    final started = _askAgainWaiting;
-    if (started != null) return started;
-    final wait = _waitToAskAgain();
-    unawaited(
-      wait.then(
-        (_) => _askAgainDone = true,
-        onError: (Object _) => _askAgainDone = true,
-      ),
-    );
-    return _askAgainWaiting = wait;
-  }
-
-  /// Waits until a failed call may be repeated: the next [_askAgain], and
-  /// after a failure other than a withheld token not before
-  /// [knownFilesRetryDelay] has passed. False when stopped.
-  Future<bool> _waitToAskAgain() async {
+  /// Waits for the next [_askAgain], and after a failure other than a
+  /// withheld token until [knownFilesRetryDelay] has passed too. A stop ends
+  /// the wait.
+  Future<void> _waitToAskAgain({required bool withheld}) async {
+    final dueMs = _clock.nowUtcMs() + knownFilesRetryDelay.inMilliseconds;
     do {
       await Future.any([_askAgain(), _stopped.future]);
-      if (_stopping) return false;
-    } while (!_failureWasWithheld &&
-        _clock.nowUtcMs() < _failedAtMs + knownFilesRetryDelay.inMilliseconds);
-    return true;
+    } while (!_stopping && !withheld && _clock.nowUtcMs() < dueMs);
+    _mayAsk = true;
   }
 
   /// Step 6: adds [file] to the current batch, storing the batch first when
-  /// the file would not fit and afterwards when it is full. False when
-  /// stopped.
-  Future<bool> _queue(_Prepared file) async {
+  /// the file would not fit and afterwards when it is full. A stopped
+  /// preparation stores nothing.
+  Future<void> _queue(_HashedFile file) async {
     final maxFiles = _limits.maxFilesPerBatch;
     final maxBytes = _limits.maxBatchBytes;
     final length = file.key.length;
     if (_batch.isNotEmpty &&
         maxBytes != null &&
         _batchBytes + length > maxBytes) {
-      if (_stopping) return false;
+      if (_stopping) return;
       await _storeBatch();
     }
     _batch.add(file);
     _batchBytes += length;
     if ((maxFiles != null && _batch.length >= maxFiles) ||
         (maxBytes != null && _batchBytes >= maxBytes)) {
-      if (_stopping) return false;
+      if (_stopping) return;
       await _storeBatch();
     }
-    return true;
   }
 
   /// The creation time of the last row. It rises with each row, so that rows
@@ -699,7 +669,10 @@ class UploadPreparation {
   int _createdAtMs = 0;
 
   /// The rows of [files] as the batch [batchUuid] of the run.
-  List<NewUploadIntent> _intentsOf(String batchUuid, List<_Prepared> files) => [
+  List<NewUploadIntent> _intentsOf(
+    String batchUuid,
+    List<_HashedFile> files,
+  ) => [
     for (final (i, file) in files.indexed)
       NewUploadIntent(
         itemUuid: _newUuid(),

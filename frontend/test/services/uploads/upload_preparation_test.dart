@@ -534,8 +534,8 @@ void main() {
       limits: const UploadLimits(maxFilesPerBatch: 2),
     ).run(run, sources).then((_) => finished = true);
     await turnsUntil(
-      () => askAgain.waits.isNotEmpty,
-      reason: 'the preparation waits to ask again',
+      () => shortcut.asked.length == 4,
+      reason: 'every file is hashed while the server cannot be asked',
     );
 
     expect(known.calls, hasLength(1));
