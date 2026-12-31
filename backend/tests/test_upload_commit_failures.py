@@ -13,12 +13,12 @@ and a retryable error (or to ``failed upload_source_missing`` when the staged
 source itself is gone). A crash leaves a ``committing`` journal that the next
 boot claims again and re-runs from the start."""
 
+import contextlib
 import copy
 import errno
 import logging
 import os
 import re
-import sqlite3
 from collections.abc import Callable, Iterator
 from os import stat_result
 from pathlib import Path
@@ -34,9 +34,12 @@ from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
+from tests.chmod_denial import without_access
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.pool_rig import no_room_question
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.upload_commit_fixtures import (
     FakeArt,
@@ -638,14 +641,10 @@ def _full_database_at_the_failure(
             *args: object, _real: Callable[..., object] = real, **kwargs: object
         ) -> object:
             if full[0]:
-                raise sqlite3.OperationalError("database or disk is full")
+                raise sqlite_error("database or disk is full")
             return _real(*args, **kwargs)
 
         monkeypatch.setattr(db, name, refusing)
-
-
-def _no_room_question(path: object) -> NoReturn:
-    raise AssertionError("a refused bookkeeping write asks no room question")
 
 
 def test_full_database_defers_prepare_failure_without_rebuilding_work(
@@ -658,7 +657,7 @@ def test_full_database_defers_prepare_failure_without_rebuilding_work(
     writer = FakeTagWriter()
     writer.raises = OSError(errno.ENOSPC, "No space left on device")
     now = [0.0]
-    waiting = WaitingWork(clock=lambda: now[0], reader=_no_room_question)
+    waiting = WaitingWork(clock=lambda: now[0], reader=no_room_question)
     worker = make_commit_worker(db, music, tag_writer=writer, waiting_work=waiting)
     full = [True]
     _full_database_at_the_failure(db, monkeypatch, full)
@@ -721,7 +720,7 @@ def _scripted(
         ) -> object:
             step = _script.pop(0) if _script else None
             if step in errors:
-                raise sqlite3.OperationalError(errors[step])
+                raise sqlite_error(errors[step])
             if step is False:
                 return False
             return _real(*args, **kwargs)
@@ -741,7 +740,7 @@ def _waiting_failure(
     writer = FakeTagWriter()
     writer.raises = OSError(errno.ENOSPC, "No space left on device")
     clock = [0.0]
-    waiting = WaitingWork(clock=lambda: clock[0], reader=_no_room_question)
+    waiting = WaitingWork(clock=lambda: clock[0], reader=no_room_question)
     worker = make_commit_worker(db, music, tag_writer=writer, waiting_work=waiting)
     scripts.setdefault("fail_upload_commit", [])
     scripts["fail_upload_commit"].insert(0, "full")
@@ -882,7 +881,7 @@ def _unfinished_import(
         return "error" if len(calls) <= 2 else real(prepared)
 
     now = [0.0]
-    waiting = WaitingWork(clock=lambda: now[0], reader=_no_room_question)
+    waiting = WaitingWork(clock=lambda: now[0], reader=no_room_question)
     worker = make_commit_worker(db, music, waiting_work=waiting, after_prepared=publisher)
     return commit, waiting, worker
 
@@ -933,7 +932,7 @@ def test_a_stopped_importer_takes_no_unfinished_import_back(
 # ── a library folder the server cannot use: one operator line per owner ──────
 
 
-def _dangling_library(db: OwnedTestDatabase, music: Path, tmp_path: Path) -> Path:
+def _dangling_library(db: OwnedTestDatabase, music: Path) -> Path:
     """The owner's library folder is a link inside the music folder to nothing."""
     from tests.upload_commit_fixtures import library_root
 
@@ -999,7 +998,7 @@ def _assert_the_permission_sentence(
 def test_a_dangling_library_folder_is_named_once_per_owner_for_the_operator(
     db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    root = _dangling_library(db, music, tmp_path)
+    root = _dangling_library(db, music)
     first = accept(db, _ready(db, music))
     second = accept(db, _ready(db, music))
     worker = make_commit_worker(db, music)
@@ -1027,9 +1026,9 @@ def test_a_dangling_library_folder_is_named_once_per_owner_for_the_operator(
 
 
 def test_a_second_boot_names_the_folder_again(
-    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _dangling_library(db, music, tmp_path)
+    _dangling_library(db, music)
     accept(db, _ready(db, music))
     accept(db, _ready(db, music))
 
@@ -1180,11 +1179,11 @@ def test_a_library_folder_the_server_cannot_enter_gives_the_permission_sentence(
 
 
 def test_two_workers_name_an_unusable_folder_once_per_start(
-    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The upload workers share one record of the owners already named, so a
     start writes one line per owner however many workers meet the folder."""
-    _dangling_library(db, music, tmp_path)
+    _dangling_library(db, music)
     accept(db, _ready(db, music))
     accept(db, _ready(db, music))
     named: set[int] = set()
@@ -1203,8 +1202,6 @@ def closed_album_folder(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, P
     """The import's album folder exists at mode 000 when the destination is
     checked, under a library folder the server may enter; its mode is given
     back before the test ends. Answers the checked final path."""
-    if os.geteuid() == 0:
-        pytest.skip("root is not stopped by a folder's mode")
     from app.services import upload_placement
 
     real_check = upload_placement.assert_final_within
@@ -1213,14 +1210,13 @@ def closed_album_folder(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, P
     def close_then_check(final: Path, root: Path) -> None:
         folder = Path(final).parent
         folder.mkdir(parents=True, exist_ok=True)
-        folder.chmod(0)
-        seen.update(final=Path(final), folder=folder)
+        closed.enter_context(without_access(folder))
+        seen["final"] = Path(final)
         return real_check(final, root)
 
     monkeypatch.setattr(upload_placement, "assert_final_within", close_then_check)
-    yield seen
-    if "folder" in seen:
-        seen["folder"].chmod(0o755)
+    with contextlib.ExitStack() as closed:
+        yield seen
 
 
 def test_an_album_folder_the_server_cannot_enter_gives_the_permission_sentence(
@@ -1314,7 +1310,7 @@ def test_a_full_database_disk_reads_as_the_disk_full_error_like_a_full_file_disk
     from app.services.upload_commit import _failure_for
 
     for exc in (
-        sqlite3.OperationalError("database or disk is full"),
+        sqlite_error("database or disk is full"),
         OSError(errno.ENOSPC, "No space left on device"),
     ):
         error, item_state = _failure_for(exc)

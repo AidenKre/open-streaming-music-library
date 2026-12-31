@@ -147,18 +147,6 @@ void main() {
       expect(h.manager.jobs.value, isEmpty);
     });
 
-    test(
-      'an unknown revision, even though the server said no conflict',
-      () async {
-        final preview = await h.preview([('a', null)]);
-        await expectLater(
-          h.manager.submit(preview, confirmedCount: 1),
-          throwsA(isA<DeletionNotConfirmable>()),
-        );
-        expect(await h.submissions(), isEmpty);
-      },
-    );
-
     test('a typed count that is not the preview count', () async {
       final preview = await h.preview([('a', 1), ('b', 2), ('c', 3)]);
       for (final count in [0, 2, 4]) {

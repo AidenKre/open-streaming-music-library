@@ -24,7 +24,7 @@ _WRITTEN_CREDIT = (
 
 class StoragePart(DatabaseCore):
     """The ``storage_reservations`` rows behind ``StorageLedger``: admit and
-    reserve, totals, settle, release."""
+    reserve, totals, settle, lower, release."""
 
     def reserve_storage(
         self,
@@ -110,3 +110,7 @@ class StoragePart(DatabaseCore):
     def release_storage(self, reservation_id: int) -> bool:
         with self._connection(commit=True) as conn:
             return self._delete_reservations_in(conn, where="id = ?", args=(reservation_id,)) > 0
+
+    def lower_storage(self, reservation_id: int, nbytes: int) -> None:
+        with self._connection(commit=True) as conn:
+            self._lower_reservation_in(conn, reservation_id, nbytes)

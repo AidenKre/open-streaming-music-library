@@ -348,18 +348,17 @@ def range_not_satisfiable(headers: Mapping[str, str] | None = None) -> UploadErr
     )
 
 
-# The commit.
-def operation_conflict(
-    message: str = "This operation ID was already used for a different request.",
-) -> UploadError:
+# The picture inside a staged source.
+def upload_cover_unread() -> UploadError:
     return UploadError(
-        409,
-        "operation_conflict",
-        message,
-        retryable=False,
+        503,
+        "upload_cover_unread",
+        "The server could not read the picture in this file. Try again.",
+        retryable=True,
     )
 
 
+# The commit.
 def upload_item_not_committable(state: str) -> UploadError:
     return UploadError(
         409,

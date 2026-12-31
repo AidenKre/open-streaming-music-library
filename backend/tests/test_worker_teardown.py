@@ -12,16 +12,17 @@ anything that may still write is alive:
    folder look, sender, deletion, janitor, commit, validation, identity);
 4. the work pool is closed, so a worker waiting for a slot ends;
 5. the identity registry (shared with imports) is closed;
-6. the watchers are stopped and their running imports drained;
+6. the conversion orchestrator is shut down, and the watchers are stopped and their
+   running imports drained;
 7. every listed worker is joined, in list order (the settle check first: a
    refresh that still writes keeps the instance lock);
-8. the conversion orchestrator is shut down;
+8. the pool's running jobs get what is left of the joins' deadline;
 9. the Last.fm client is closed, or, while the sender still runs, when it ends;
 10. the database's held connection is closed (after
     everything that was asked to stop, so that its close is the last one and
     checkpoints; a worker that outlived its join only makes a later close the last);
 11. the history hook is removed;
-12. the instance lock is released, or kept until the last worker or import ends.
+12. the instance lock is released, or kept until the last worker, job or import ends.
 
 Every worker is a recording fake; everything else is the real object with a
 recording wrapper installed after start-up. Nothing contacts Last.fm: the
@@ -44,9 +45,11 @@ from fastapi.testclient import TestClient
 from starlette.datastructures import State
 
 from app.services import audio_identity
+from app.services import batch_edit_worker as batch_edit_worker_mod
 from app.services import deletion_worker as deletion_worker_mod
 from app.services import file_watcher as file_watcher_mod
 from app.services import identity_worker as identity_worker_mod
+from app.services import journal_finisher as journal_finisher_mod
 from app.services import lastfm_sender as lastfm_sender_mod
 from app.services import settle_check as settle_check_mod
 from app.services import size_pass as size_pass_mod
@@ -66,6 +69,7 @@ from tests.lastfm_secrets import valid_env
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.worker_app_fixtures import _lock_is_held
 
 ALL_ON = valid_env(
@@ -74,6 +78,7 @@ ALL_ON = valid_env(
     ENABLE_UPLOAD_COMMIT_WORKER="true",
     ENABLE_UPLOAD_JANITOR="true",
     ENABLE_DELETION_WORKER="true",
+    ENABLE_BATCH_EDIT_WORKER="true",
     ENABLE_IDENTITY_WORKER="true",
     ENABLE_LASTFM_SENDER="true",
     ENCODED_CACHE_PREFETCH_WORKERS="1",
@@ -85,6 +90,9 @@ WORKERS = (
     "import folder look",
     "sender",
     "deletion",
+    "batch edit",
+    "library edit",
+    "journal finisher",
     "janitor",
     "commit",
     "commit 2",
@@ -101,6 +109,9 @@ NORMAL_SHUTDOWN = [
     "import folder look request_stop",
     "sender request_stop",
     "deletion request_stop",
+    "batch edit request_stop",
+    "library edit request_stop",
+    "journal finisher request_stop",
     "janitor request_stop",
     "commit request_stop",
     "commit 2 request_stop",
@@ -112,11 +123,15 @@ NORMAL_SHUTDOWN = [
     "size pass request_stop",
     "work pool close",
     "identity registry close",
+    "conversion stop",
     "watchers stop",
     "settle check join",
     "import folder look join",
     "sender join",
     "deletion join",
+    "batch edit join",
+    "library edit join",
+    "journal finisher join",
     "janitor join",
     "commit join",
     "commit 2 join",
@@ -124,7 +139,6 @@ NORMAL_SHUTDOWN = [
     "validation 2 join",
     "identity join",
     "size pass join",
-    "conversion stop",
     "lastfm client close",
     "database connection close",
     "history hook removed",
@@ -205,6 +219,9 @@ def recorder(monkeypatch: pytest.MonkeyPatch, inert_observer: type[InertObserver
         (file_watcher_mod, "ImportFolderLook", "import folder look"),
         (lastfm_sender_mod, "ScrobbleSender", "sender"),
         (deletion_worker_mod, "DeletionWorker", "deletion"),
+        (batch_edit_worker_mod, "BatchEditWorker", "batch edit"),
+        (batch_edit_worker_mod, "LibraryEditWorker", "library edit"),
+        (journal_finisher_mod, "JournalFinisher", "journal finisher"),
         (upload_janitor_mod, "UploadJanitorThread", "janitor"),
         (upload_commit_mod, "UploadCommitWorker", "commit"),
         (upload_validation_mod, "UploadValidationWorker", "validation"),
@@ -1342,7 +1359,7 @@ def test_one_failing_requeue_at_the_stop_does_not_leave_the_next_job_running(
     assert library.mark_conversion_job_running(second)
     database = state.database
     real_requeue, real_close = database.requeue_conversion_job, database.close
-    error = sqlite3.OperationalError("database is locked")
+    error = sqlite_error("database is locked")
     seen = {}
 
     def requeue(job_id: int, *, owner_id: int) -> bool:
@@ -1411,16 +1428,12 @@ def test_the_instance_lock_is_kept_while_a_cover_art_pass_on_the_pool_still_runs
             state.waiting_work.pass_due(time.monotonic() + 10 * LOOK_INTERVAL_S)
             assert entered.wait(5), "the pass never reached the extraction"
             monkeypatch.setattr(main, "IDENTITY_JOIN_TIMEOUT_S", 0)
-        live_pass = must(getattr(state, "cover_art_pass", None))
         for worker, _ in main._background_workers(state):
-            if worker is not live_pass:
-                assert worker.join(timeout=5)
+            assert worker.join(timeout=5)
         assert _lock_is_held(data_dir), "released while the cover art pass still runs"
-        assert live_pass.is_alive()
         assert registries == [state.identity_registry]
 
         release.set()
-        assert live_pass.join(timeout=5)
         assert lock_released.wait(5), "the lock was never released"
         assert not _lock_is_held(data_dir)
     finally:
