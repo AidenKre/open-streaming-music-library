@@ -27,7 +27,7 @@ class FolderReadPanel extends ConsumerWidget {
     ),
     children: [
       SizedBox(height: isWide ? 16 : 8),
-      _LineBesideStop(readText, isWide: isWide),
+      PanelLine(readText, isWide: isWide, isBesideCorner: true),
       SizedBox(height: isWide ? 4 : 8),
       const ProgressBar(label: 'Reading the folder', value: null, look: .typed),
     ],
@@ -69,10 +69,7 @@ class UploadRunPanel extends ConsumerWidget {
           : null,
       children: [
         SizedBox(height: isWide ? 16 : 8),
-        if (run.offersCancel)
-          _LineBesideStop(_nameLine, isWide: isWide)
-        else
-          _line(context, _nameLine),
+        PanelLine(_nameLine, isWide: isWide, isBesideCorner: run.offersCancel),
         if (progress != null) ...[
           SizedBox(height: isWide ? 4 : 8),
           ProgressBar(
@@ -218,7 +215,7 @@ class OtherDevicePanel extends ConsumerWidget {
       seed: 55,
       children: [
         SizedBox(height: isWide ? 16 : 8),
-        _line(context, upload.name),
+        PanelLine(upload.name, isWide: isWide),
         if (upload.tallyText case final tally?) _small(context, tally),
         if (buttons.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -258,43 +255,6 @@ class _CornerStop extends StatelessWidget {
     child: Button(label: 'Stop', spokenLabel: spokenLabel, onTap: onTap),
   );
 }
-
-/// The first line of a panel with a [_CornerStop]. One that is too long to end
-/// before the button begins below it.
-class _LineBesideStop extends StatelessWidget {
-  const _LineBesideStop(this.text, {required this.isWide});
-
-  final String text;
-  final bool isWide;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: _lineStyle(context)),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout();
-      // The frame of the button stands a little inside its target.
-      final fits = painter.width <= constraints.maxWidth - (isWide ? 88 : 72);
-      painter.dispose();
-      return Padding(
-        padding: EdgeInsets.only(
-          top: fits ? 0 : context.osml.space(isWide ? .sm : .md),
-        ),
-        child: _line(context, text),
-      );
-    },
-  );
-}
-
-TextStyle _lineStyle(BuildContext context) {
-  final osml = context.osml;
-  return osml.type(.body).copyWith(color: osml.color(.text));
-}
-
-Widget _line(BuildContext context, String text) =>
-    Text(text, style: _lineStyle(context));
 
 Widget _small(BuildContext context, String text) {
   final osml = context.osml;

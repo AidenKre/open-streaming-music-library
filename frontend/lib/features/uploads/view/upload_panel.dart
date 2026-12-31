@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/box.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/spaced_capitals.dart';
 import 'package:frontend/ui/design/typed_frame.dart';
 
@@ -59,6 +60,47 @@ class UploadPanel extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The first line of an [UploadPanel]. Beside a corner button, one that is too
+/// long to end before the button begins below it.
+class PanelLine extends StatelessWidget {
+  const PanelLine(
+    this.text, {
+    super.key,
+    required this.isWide,
+    this.isBesideCorner = false,
+  });
+
+  final String text;
+  final bool isWide;
+  final bool isBesideCorner;
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    final style = osml.type(.body).copyWith(color: osml.color(.text));
+    final line = Text(text, style: style);
+    if (!isBesideCorner) return line;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        // The frame of the button stands a little inside its target.
+        final fits = painter.width <= constraints.maxWidth - (isWide ? 88 : 72);
+        painter.dispose();
+        return Padding(
+          padding: EdgeInsets.only(
+            top: fits ? 0 : osml.space(isWide ? .sm : .md),
+          ),
+          child: line,
+        );
+      },
     );
   }
 }
