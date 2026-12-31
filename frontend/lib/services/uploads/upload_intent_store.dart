@@ -264,10 +264,10 @@ class UploadIntentStore {
 
   /// Adopts every listed item this binding has no row for, when it is
   /// top-level or its parent is known (or adopted earlier in [listed]): work
-  /// staged on another device or before a reset. No source, so it
-  /// is never transferred from here. A
-  /// finished top-level item (imported, duplicate, cancelled, expired) is not
-  /// adopted; one still waiting for its bytes is stored `on_other_device`.
+  /// staged on another device or before a reset. No source, so it is never
+  /// transferred from here. A finished top-level item (imported, duplicate,
+  /// cancelled, expired) is not adopted; one still waiting for its bytes is
+  /// stored `on_other_device`.
   Future<void> adoptListedItems(
     String bindingToken,
     List<UploadItem> listed,
@@ -369,7 +369,8 @@ class UploadIntentStore {
   /// waiting for another device or failed takes any state that does not wait
   /// for bytes. A reviewable row takes only an ended state or `failed` (reads
   /// are not ordered against local writes), an unpacked archive only an ended
-  /// one. A failed row also takes a newer reason or Retry flag.
+  /// one. A failed row also takes a newer reason or Retry flag, but keeps a
+  /// reason that the app or a refused Retry gave it.
   Future<void> mirrorServerStates(
     String bindingToken,
     List<UploadItem> items,
