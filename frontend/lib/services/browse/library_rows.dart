@@ -62,6 +62,12 @@ Stream<List<LibraryItem>> _watchRows(
         .map((tracks) => [for (final t in tracks) TrackItem(t)]),
 };
 
+/// Whether the Downloaded filter leaves out rows that [query] would have without
+/// it. Null while that is read, and false when it cannot be. Has the caller of
+/// [ref] built again when it changes.
+bool? watchIsHiddenByFilter(Ref ref, ListQuery query) =>
+    throw UnimplementedError();
+
 /// The facts of the artists in [rows], those of the list of [query], by their
 /// id. While those of more artists are read, a provider of this has the ones
 /// from before.

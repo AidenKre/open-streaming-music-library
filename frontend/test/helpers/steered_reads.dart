@@ -85,6 +85,9 @@ class SteeredReads extends BrowseRepository {
   /// What every read of the number of rows of a library list waits for.
   Future<void>? countsGate;
 
+  /// Whether a read of a number waits for [countsGate].
+  bool Function(ListQuery query) isCountHeld = (_) => true;
+
   /// Whether the number of rows of a list cannot be read.
   bool Function(ListQuery query) isCountFailing = (_) => false;
 
@@ -239,7 +242,7 @@ class SteeredReads extends BrowseRepository {
 
   @override
   Stream<int> watchCount(ListQuery query) async* {
-    await countsGate;
+    if (isCountHeld(query)) await countsGate;
     if (isCountFailing(query)) throw _diskError();
     yield* super.watchCount(query);
   }

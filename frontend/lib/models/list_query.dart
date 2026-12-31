@@ -76,6 +76,10 @@ final class ListQuery extends ValueEqual {
   final LibraryFilter filter;
   final bool _downloadedOnly;
 
+  /// This list by title: the order changes neither how many rows a list has nor
+  /// whether it plays, so all its orders share one query for those.
+  ListQuery get unordered => throw UnimplementedError();
+
   /// This list narrowed to what is downloaded of it.
   ListQuery get onlyDownloaded => ListQuery._downloadsOf(this);
 
