@@ -93,7 +93,7 @@ _UPLOAD_TRANSITION_FIELDS = frozenset(
 )
 
 
-class _ItemError(NamedTuple):
+class _ErrorColumns(NamedTuple):
     """What an item's error columns say."""
 
     code: str
@@ -999,8 +999,8 @@ class UploadsPart(DatabaseCore):
     ) -> bool:
         """THE item compare-and-swap: move an owned item between states only if
         it is still in one of from_states. The caller holds the write
-        transaction. Does not touch progress_at; ``progress_at_most`` also requires the
-        item's progress to be no newer than that."""
+        transaction. progress_at changes only when ``fields`` names it;
+        ``progress_at_most`` also requires the item's progress to be no newer than that."""
         if to_state == "review_ready":
             raise ValueError("an item enters review_ready only through its own writers")
         owner = _require_owner(owner_id)
@@ -1671,7 +1671,7 @@ class UploadsPart(DatabaseCore):
                 " lease_boot_id = NULL, updated_at = ? WHERE owner_id = ? AND operation_uuid = ?",
                 (error_code, now, owner, key),
             )
-            error = _ItemError(error_code, error_message, retryable)
+            error = _ErrorColumns(error_code, error_message, retryable)
             self._return_committing_item_in(conn, owner, item, key, item_state, error, now)
             if reservation_id is not None and keep_reservation:
                 self._settle_reservation_in(conn, reservation_id, purpose=UPLOAD_WORK)
@@ -1688,7 +1688,7 @@ class UploadsPart(DatabaseCore):
         item_uuid: str,
         operation_uuid: str,
         state: Literal["review_ready", "failed"],
-        error: _ItemError,
+        error: _ErrorColumns,
         now: int,
     ) -> None:
         """THE way back of an item whose import failed, at whichever step: to ``state``
@@ -2036,7 +2036,7 @@ class UploadsPart(DatabaseCore):
                 + " WHERE owner_id = ? AND operation_uuid = ?",
                 (error_code, now, owner, key),
             )
-            error = _ItemError(error_code, error_message, retryable)
+            error = _ErrorColumns(error_code, error_message, retryable)
             self._return_committing_item_in(
                 conn, owner, row["item_uuid"], key, "review_ready", error, now
             )
