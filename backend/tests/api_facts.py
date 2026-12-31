@@ -100,7 +100,7 @@ def api_of(app: FastAPI) -> dict:
     bodies = api["components"].setdefault("bodies", {})
     for route in (r for r in app.routes if isinstance(r, APIRoute)):
         model = _body_model(route)
-        if model is None:
+        if model is None or "GET" in route.methods:
             continue
         schema = model.model_json_schema(ref_template="#/components/bodies/{model}")
         bodies.update(schema.pop("$defs", {}))

@@ -1,4 +1,4 @@
-breaking_change_count 1
+breaking_change_count 2
 DELETE /jobs/{job_id} answer | demands reads object
 DELETE /jobs/{job_id} answer.cancelled | demands reads boolean
 DELETE /jobs/{job_id} answer.cancelled | has
@@ -311,42 +311,6 @@ DELETE /tracks/uploads/items/{item_uuid} | has
 GET / answer | demands reads object
 GET / answer{} | demands reads string
 GET / | has
-GET /albums answer | demands reads object
-GET /albums answer.data | demands reads array
-GET /albums answer.data | has
-GET /albums answer.data | has always
-GET /albums answer.data[] | demands reads object
-GET /albums answer.data[].artist | demands reads null
-GET /albums answer.data[].artist | demands reads string
-GET /albums answer.data[].artist | has
-GET /albums answer.data[].artist_id | demands reads integer
-GET /albums answer.data[].artist_id | has
-GET /albums answer.data[].artist_id | has always
-GET /albums answer.data[].id | demands reads integer
-GET /albums answer.data[].id | has
-GET /albums answer.data[].id | has always
-GET /albums answer.data[].is_single_grouping | demands reads boolean
-GET /albums answer.data[].is_single_grouping | has
-GET /albums answer.data[].name | demands reads null
-GET /albums answer.data[].name | demands reads string
-GET /albums answer.data[].name | has
-GET /albums answer.data[].year | demands reads integer
-GET /albums answer.data[].year | demands reads null
-GET /albums answer.data[].year | has
-GET /albums answer.nextCursor | demands reads null
-GET /albums answer.nextCursor | demands reads string
-GET /albums answer.nextCursor | has
-GET /albums query.artist_id | has
-GET /albums query.artist_id | has accepts integer
-GET /albums query.artist_id | has accepts null
-GET /albums query.cursor | has
-GET /albums query.cursor | has accepts null
-GET /albums query.cursor | has accepts string
-GET /albums query.limit | has
-GET /albums query.limit | has accepts integer
-GET /albums query.offset | has
-GET /albums query.offset | has accepts integer
-GET /albums | has
 GET /app/info answer | demands reads object
 GET /app/info answer.auth | demands reads object
 GET /app/info answer.auth | has
@@ -461,28 +425,6 @@ GET /app/info answer.uploads.limits.receives_per_device | has always
 GET /app/info answer.uploads.version | demands reads integer
 GET /app/info answer.uploads.version | has
 GET /app/info | has
-GET /artists answer | demands reads object
-GET /artists answer.data | demands reads array
-GET /artists answer.data | has
-GET /artists answer.data | has always
-GET /artists answer.data[] | demands reads object
-GET /artists answer.data[].id | demands reads integer
-GET /artists answer.data[].id | has
-GET /artists answer.data[].id | has always
-GET /artists answer.data[].name | demands reads string
-GET /artists answer.data[].name | has
-GET /artists answer.data[].name | has always
-GET /artists answer.nextCursor | demands reads null
-GET /artists answer.nextCursor | demands reads string
-GET /artists answer.nextCursor | has
-GET /artists query.cursor | has
-GET /artists query.cursor | has accepts null
-GET /artists query.cursor | has accepts string
-GET /artists query.limit | has
-GET /artists query.limit | has accepts integer
-GET /artists query.offset | has
-GET /artists query.offset | has accepts integer
-GET /artists | has
 GET /auth/me answer | demands reads object
 GET /auth/me answer.server_instance_id | demands reads string
 GET /auth/me answer.server_instance_id | has
@@ -514,12 +456,23 @@ GET /changes answer.changes[].revision | has always
 GET /changes answer.changes[].track | demands reads null
 GET /changes answer.changes[].track | demands reads object
 GET /changes answer.changes[].track | has
+GET /changes answer.changes[].track.bits_per_sample | demands reads integer
+GET /changes answer.changes[].track.bits_per_sample | demands reads null
+GET /changes answer.changes[].track.bits_per_sample | has
+GET /changes answer.changes[].track.bits_per_sample | has always
 GET /changes answer.changes[].track.created_at | demands reads integer
 GET /changes answer.changes[].track.created_at | has
 GET /changes answer.changes[].track.created_at | has always
+GET /changes answer.changes[].track.file_version | demands reads integer
+GET /changes answer.changes[].track.file_version | has
+GET /changes answer.changes[].track.file_version | has always
 GET /changes answer.changes[].track.last_updated | demands reads integer
 GET /changes answer.changes[].track.last_updated | has
 GET /changes answer.changes[].track.last_updated | has always
+GET /changes answer.changes[].track.master_size | demands reads integer
+GET /changes answer.changes[].track.master_size | demands reads null
+GET /changes answer.changes[].track.master_size | has
+GET /changes answer.changes[].track.master_size | has always
 GET /changes answer.changes[].track.metadata | demands reads object
 GET /changes answer.changes[].track.metadata | has
 GET /changes answer.changes[].track.metadata | has always
@@ -596,10 +549,19 @@ GET /changes answer.latestRevision | has always
 GET /changes answer.nextCursor | demands reads integer
 GET /changes answer.nextCursor | demands reads null
 GET /changes answer.nextCursor | has
+GET /changes answer.restored | demands reads boolean
+GET /changes answer.restored | has
+GET /changes answer.restored | has always
+GET /changes answer.startMark | demands reads string
+GET /changes answer.startMark | has
+GET /changes answer.startMark | has always
 GET /changes query.after_revision | has
 GET /changes query.after_revision | has accepts integer
 GET /changes query.limit | has
 GET /changes query.limit | has accepts integer
+GET /changes query.start_mark | has
+GET /changes query.start_mark | has accepts null
+GET /changes query.start_mark | has accepts string
 GET /changes | has
 GET /cover_art/{cover_art_id} answer | demands reads array
 GET /cover_art/{cover_art_id} answer | demands reads boolean
@@ -611,6 +573,9 @@ GET /cover_art/{cover_art_id} answer | demands reads string
 GET /cover_art/{cover_art_id} path.cover_art_id | demands sending
 GET /cover_art/{cover_art_id} path.cover_art_id | has
 GET /cover_art/{cover_art_id} path.cover_art_id | has accepts integer
+GET /cover_art/{cover_art_id} query.size | has
+GET /cover_art/{cover_art_id} query.size | has accepts integer
+GET /cover_art/{cover_art_id} query.size | has accepts null
 GET /cover_art/{cover_art_id} | has
 GET /history/changes answer | demands reads object
 GET /history/changes answer.events | demands reads array
@@ -653,10 +618,19 @@ GET /history/changes answer.nextCursor | demands reads integer
 GET /history/changes answer.nextCursor | demands reads null
 GET /history/changes answer.nextCursor | has
 GET /history/changes answer.nextCursor | has always
+GET /history/changes answer.restored | demands reads boolean
+GET /history/changes answer.restored | has
+GET /history/changes answer.restored | has always
+GET /history/changes answer.startMark | demands reads string
+GET /history/changes answer.startMark | has
+GET /history/changes answer.startMark | has always
 GET /history/changes query.after | has
 GET /history/changes query.after | has accepts integer
 GET /history/changes query.limit | has
 GET /history/changes query.limit | has accepts integer
+GET /history/changes query.start_mark | has
+GET /history/changes query.start_mark | has accepts null
+GET /history/changes query.start_mark | has accepts string
 GET /history/changes | has
 GET /jobs answer | demands reads object
 GET /jobs answer.data | demands reads array
@@ -715,117 +689,6 @@ GET /jobs query.uuid_id | has
 GET /jobs query.uuid_id | has accepts null
 GET /jobs query.uuid_id | has accepts string
 GET /jobs | has
-GET /search answer | demands reads object
-GET /search answer.albums | demands reads array
-GET /search answer.albums | has
-GET /search answer.albums[] | demands reads object
-GET /search answer.albums[].artist | demands reads null
-GET /search answer.albums[].artist | demands reads string
-GET /search answer.albums[].artist | has
-GET /search answer.albums[].artist_id | demands reads integer
-GET /search answer.albums[].artist_id | has
-GET /search answer.albums[].artist_id | has always
-GET /search answer.albums[].id | demands reads integer
-GET /search answer.albums[].id | has
-GET /search answer.albums[].id | has always
-GET /search answer.albums[].is_single_grouping | demands reads boolean
-GET /search answer.albums[].is_single_grouping | has
-GET /search answer.albums[].name | demands reads null
-GET /search answer.albums[].name | demands reads string
-GET /search answer.albums[].name | has
-GET /search answer.albums[].year | demands reads integer
-GET /search answer.albums[].year | demands reads null
-GET /search answer.albums[].year | has
-GET /search answer.artists | demands reads array
-GET /search answer.artists | has
-GET /search answer.artists[] | demands reads object
-GET /search answer.artists[].id | demands reads integer
-GET /search answer.artists[].id | has
-GET /search answer.artists[].id | has always
-GET /search answer.artists[].name | demands reads string
-GET /search answer.artists[].name | has
-GET /search answer.artists[].name | has always
-GET /search answer.tracks | demands reads array
-GET /search answer.tracks | has
-GET /search answer.tracks[] | demands reads object
-GET /search answer.tracks[].created_at | demands reads integer
-GET /search answer.tracks[].created_at | has
-GET /search answer.tracks[].created_at | has always
-GET /search answer.tracks[].last_updated | demands reads integer
-GET /search answer.tracks[].last_updated | has
-GET /search answer.tracks[].last_updated | has always
-GET /search answer.tracks[].metadata | demands reads object
-GET /search answer.tracks[].metadata | has
-GET /search answer.tracks[].metadata | has always
-GET /search answer.tracks[].metadata.album | demands reads null
-GET /search answer.tracks[].metadata.album | demands reads string
-GET /search answer.tracks[].metadata.album | has
-GET /search answer.tracks[].metadata.album_artist | demands reads null
-GET /search answer.tracks[].metadata.album_artist | demands reads string
-GET /search answer.tracks[].metadata.album_artist | has
-GET /search answer.tracks[].metadata.album_id | demands reads integer
-GET /search answer.tracks[].metadata.album_id | demands reads null
-GET /search answer.tracks[].metadata.album_id | has
-GET /search answer.tracks[].metadata.artist | demands reads null
-GET /search answer.tracks[].metadata.artist | demands reads string
-GET /search answer.tracks[].metadata.artist | has
-GET /search answer.tracks[].metadata.artist_id | demands reads integer
-GET /search answer.tracks[].metadata.artist_id | demands reads null
-GET /search answer.tracks[].metadata.artist_id | has
-GET /search answer.tracks[].metadata.bitrate_kbps | demands reads integer
-GET /search answer.tracks[].metadata.bitrate_kbps | demands reads null
-GET /search answer.tracks[].metadata.bitrate_kbps | demands reads number
-GET /search answer.tracks[].metadata.bitrate_kbps | has
-GET /search answer.tracks[].metadata.channels | demands reads integer
-GET /search answer.tracks[].metadata.channels | demands reads null
-GET /search answer.tracks[].metadata.channels | has
-GET /search answer.tracks[].metadata.codec | demands reads null
-GET /search answer.tracks[].metadata.codec | demands reads string
-GET /search answer.tracks[].metadata.codec | has
-GET /search answer.tracks[].metadata.cover_art_id | demands reads integer
-GET /search answer.tracks[].metadata.cover_art_id | demands reads null
-GET /search answer.tracks[].metadata.cover_art_id | has
-GET /search answer.tracks[].metadata.date | demands reads null
-GET /search answer.tracks[].metadata.date | demands reads string
-GET /search answer.tracks[].metadata.date | has
-GET /search answer.tracks[].metadata.disc_number | demands reads integer
-GET /search answer.tracks[].metadata.disc_number | demands reads null
-GET /search answer.tracks[].metadata.disc_number | has
-GET /search answer.tracks[].metadata.duration | demands reads integer
-GET /search answer.tracks[].metadata.duration | demands reads null
-GET /search answer.tracks[].metadata.duration | demands reads number
-GET /search answer.tracks[].metadata.duration | has
-GET /search answer.tracks[].metadata.genre | demands reads null
-GET /search answer.tracks[].metadata.genre | demands reads string
-GET /search answer.tracks[].metadata.genre | has
-GET /search answer.tracks[].metadata.has_album_art | demands reads boolean
-GET /search answer.tracks[].metadata.has_album_art | has
-GET /search answer.tracks[].metadata.sample_rate_hz | demands reads integer
-GET /search answer.tracks[].metadata.sample_rate_hz | demands reads null
-GET /search answer.tracks[].metadata.sample_rate_hz | has
-GET /search answer.tracks[].metadata.title | demands reads null
-GET /search answer.tracks[].metadata.title | demands reads string
-GET /search answer.tracks[].metadata.title | has
-GET /search answer.tracks[].metadata.track_number | demands reads integer
-GET /search answer.tracks[].metadata.track_number | demands reads null
-GET /search answer.tracks[].metadata.track_number | has
-GET /search answer.tracks[].metadata.year | demands reads integer
-GET /search answer.tracks[].metadata.year | demands reads null
-GET /search answer.tracks[].metadata.year | has
-GET /search answer.tracks[].revision | demands reads integer
-GET /search answer.tracks[].revision | has
-GET /search answer.tracks[].revision | has always
-GET /search answer.tracks[].uuid_id | demands reads string
-GET /search answer.tracks[].uuid_id | has
-GET /search answer.tracks[].uuid_id | has always
-GET /search query.limit | has
-GET /search query.limit | has accepts integer
-GET /search query.q | demands sending
-GET /search query.q | has
-GET /search query.q | has accepts string
-GET /search query.types | has
-GET /search query.types | has accepts string
-GET /search | has
 GET /settings/integrations/lastfm answer | demands reads array
 GET /settings/integrations/lastfm answer | demands reads boolean
 GET /settings/integrations/lastfm answer | demands reads integer
@@ -839,98 +702,75 @@ GET /settings/quality answer.quality | demands reads string
 GET /settings/quality answer.quality | has
 GET /settings/quality answer.quality | has always
 GET /settings/quality | has
-GET /tracks answer | demands reads object
-GET /tracks answer.data | demands reads array
-GET /tracks answer.data | has
-GET /tracks answer.data | has always
-GET /tracks answer.data[] | demands reads object
-GET /tracks answer.data[].created_at | demands reads integer
-GET /tracks answer.data[].created_at | has
-GET /tracks answer.data[].created_at | has always
-GET /tracks answer.data[].last_updated | demands reads integer
-GET /tracks answer.data[].last_updated | has
-GET /tracks answer.data[].last_updated | has always
-GET /tracks answer.data[].metadata | demands reads object
-GET /tracks answer.data[].metadata | has
-GET /tracks answer.data[].metadata | has always
-GET /tracks answer.data[].metadata.album | demands reads null
-GET /tracks answer.data[].metadata.album | demands reads string
-GET /tracks answer.data[].metadata.album | has
-GET /tracks answer.data[].metadata.album_artist | demands reads null
-GET /tracks answer.data[].metadata.album_artist | demands reads string
-GET /tracks answer.data[].metadata.album_artist | has
-GET /tracks answer.data[].metadata.album_id | demands reads integer
-GET /tracks answer.data[].metadata.album_id | demands reads null
-GET /tracks answer.data[].metadata.album_id | has
-GET /tracks answer.data[].metadata.artist | demands reads null
-GET /tracks answer.data[].metadata.artist | demands reads string
-GET /tracks answer.data[].metadata.artist | has
-GET /tracks answer.data[].metadata.artist_id | demands reads integer
-GET /tracks answer.data[].metadata.artist_id | demands reads null
-GET /tracks answer.data[].metadata.artist_id | has
-GET /tracks answer.data[].metadata.bitrate_kbps | demands reads integer
-GET /tracks answer.data[].metadata.bitrate_kbps | demands reads null
-GET /tracks answer.data[].metadata.bitrate_kbps | demands reads number
-GET /tracks answer.data[].metadata.bitrate_kbps | has
-GET /tracks answer.data[].metadata.channels | demands reads integer
-GET /tracks answer.data[].metadata.channels | demands reads null
-GET /tracks answer.data[].metadata.channels | has
-GET /tracks answer.data[].metadata.codec | demands reads null
-GET /tracks answer.data[].metadata.codec | demands reads string
-GET /tracks answer.data[].metadata.codec | has
-GET /tracks answer.data[].metadata.cover_art_id | demands reads integer
-GET /tracks answer.data[].metadata.cover_art_id | demands reads null
-GET /tracks answer.data[].metadata.cover_art_id | has
-GET /tracks answer.data[].metadata.date | demands reads null
-GET /tracks answer.data[].metadata.date | demands reads string
-GET /tracks answer.data[].metadata.date | has
-GET /tracks answer.data[].metadata.disc_number | demands reads integer
-GET /tracks answer.data[].metadata.disc_number | demands reads null
-GET /tracks answer.data[].metadata.disc_number | has
-GET /tracks answer.data[].metadata.duration | demands reads integer
-GET /tracks answer.data[].metadata.duration | demands reads null
-GET /tracks answer.data[].metadata.duration | demands reads number
-GET /tracks answer.data[].metadata.duration | has
-GET /tracks answer.data[].metadata.genre | demands reads null
-GET /tracks answer.data[].metadata.genre | demands reads string
-GET /tracks answer.data[].metadata.genre | has
-GET /tracks answer.data[].metadata.has_album_art | demands reads boolean
-GET /tracks answer.data[].metadata.has_album_art | has
-GET /tracks answer.data[].metadata.sample_rate_hz | demands reads integer
-GET /tracks answer.data[].metadata.sample_rate_hz | demands reads null
-GET /tracks answer.data[].metadata.sample_rate_hz | has
-GET /tracks answer.data[].metadata.title | demands reads null
-GET /tracks answer.data[].metadata.title | demands reads string
-GET /tracks answer.data[].metadata.title | has
-GET /tracks answer.data[].metadata.track_number | demands reads integer
-GET /tracks answer.data[].metadata.track_number | demands reads null
-GET /tracks answer.data[].metadata.track_number | has
-GET /tracks answer.data[].metadata.year | demands reads integer
-GET /tracks answer.data[].metadata.year | demands reads null
-GET /tracks answer.data[].metadata.year | has
-GET /tracks answer.data[].revision | demands reads integer
-GET /tracks answer.data[].revision | has
-GET /tracks answer.data[].revision | has always
-GET /tracks answer.data[].uuid_id | demands reads string
-GET /tracks answer.data[].uuid_id | has
-GET /tracks answer.data[].uuid_id | has always
-GET /tracks answer.nextCursor | demands reads null
-GET /tracks answer.nextCursor | demands reads string
-GET /tracks answer.nextCursor | has
-GET /tracks query.album_id | has
-GET /tracks query.album_id | has accepts integer
-GET /tracks query.album_id | has accepts null
-GET /tracks query.artist_id | has
-GET /tracks query.artist_id | has accepts integer
-GET /tracks query.artist_id | has accepts null
-GET /tracks query.cursor | has
-GET /tracks query.cursor | has accepts null
-GET /tracks query.cursor | has accepts string
-GET /tracks query.limit | has
-GET /tracks query.limit | has accepts integer
-GET /tracks query.offset | has
-GET /tracks query.offset | has accepts integer
-GET /tracks | has
+GET /tracks/batch-edit/{batch_id} answer | demands reads object
+GET /tracks/batch-edit/{batch_id} answer.batch_id | demands reads string
+GET /tracks/batch-edit/{batch_id} answer.batch_id | has
+GET /tracks/batch-edit/{batch_id} answer.batch_id | has always
+GET /tracks/batch-edit/{batch_id} answer.detail | demands reads array
+GET /tracks/batch-edit/{batch_id} answer.detail | demands reads boolean
+GET /tracks/batch-edit/{batch_id} answer.detail | demands reads integer
+GET /tracks/batch-edit/{batch_id} answer.detail | demands reads null
+GET /tracks/batch-edit/{batch_id} answer.detail | demands reads number
+GET /tracks/batch-edit/{batch_id} answer.detail | demands reads object
+GET /tracks/batch-edit/{batch_id} answer.detail | demands reads string
+GET /tracks/batch-edit/{batch_id} answer.detail | has
+GET /tracks/batch-edit/{batch_id} answer.detail | has always
+GET /tracks/batch-edit/{batch_id} answer.files_pending | demands reads integer
+GET /tracks/batch-edit/{batch_id} answer.files_pending | demands reads null
+GET /tracks/batch-edit/{batch_id} answer.files_pending | has
+GET /tracks/batch-edit/{batch_id} answer.files_pending | has always
+GET /tracks/batch-edit/{batch_id} answer.result | demands reads null
+GET /tracks/batch-edit/{batch_id} answer.result | demands reads object
+GET /tracks/batch-edit/{batch_id} answer.result | has
+GET /tracks/batch-edit/{batch_id} answer.result | has always
+GET /tracks/batch-edit/{batch_id} answer.result.batch_id | demands reads string
+GET /tracks/batch-edit/{batch_id} answer.result.batch_id | has
+GET /tracks/batch-edit/{batch_id} answer.result.batch_id | has always
+GET /tracks/batch-edit/{batch_id} answer.result.changed_count | demands reads integer
+GET /tracks/batch-edit/{batch_id} answer.result.changed_count | has
+GET /tracks/batch-edit/{batch_id} answer.result.changed_count | has always
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums | demands reads array
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums | has
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums | has always
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums[] | demands reads object
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums[].album_id | demands reads integer
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums[].album_id | has
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums[].album_id | has always
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums[].new_name | demands reads string
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums[].new_name | has
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums[].new_name | has always
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums[].old_name | demands reads string
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums[].old_name | has
+GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums[].old_name | has always
+GET /tracks/batch-edit/{batch_id} answer.result.tracks | demands reads array
+GET /tracks/batch-edit/{batch_id} answer.result.tracks | has
+GET /tracks/batch-edit/{batch_id} answer.result.tracks | has always
+GET /tracks/batch-edit/{batch_id} answer.result.tracks[] | demands reads object
+GET /tracks/batch-edit/{batch_id} answer.result.tracks[].master_written | demands reads boolean
+GET /tracks/batch-edit/{batch_id} answer.result.tracks[].master_written | has
+GET /tracks/batch-edit/{batch_id} answer.result.tracks[].master_written | has always
+GET /tracks/batch-edit/{batch_id} answer.result.tracks[].revision | demands reads integer
+GET /tracks/batch-edit/{batch_id} answer.result.tracks[].revision | has
+GET /tracks/batch-edit/{batch_id} answer.result.tracks[].revision | has always
+GET /tracks/batch-edit/{batch_id} answer.result.tracks[].uuid_id | demands reads string
+GET /tracks/batch-edit/{batch_id} answer.result.tracks[].uuid_id | has
+GET /tracks/batch-edit/{batch_id} answer.result.tracks[].uuid_id | has always
+GET /tracks/batch-edit/{batch_id} answer.status | demands reads string
+GET /tracks/batch-edit/{batch_id} answer.status | has
+GET /tracks/batch-edit/{batch_id} answer.status | has always
+GET /tracks/batch-edit/{batch_id} answer.status_code | demands reads integer
+GET /tracks/batch-edit/{batch_id} answer.status_code | has
+GET /tracks/batch-edit/{batch_id} answer.status_code | has always
+GET /tracks/batch-edit/{batch_id} answer.track_count | demands reads integer
+GET /tracks/batch-edit/{batch_id} answer.track_count | has
+GET /tracks/batch-edit/{batch_id} answer.track_count | has always
+GET /tracks/batch-edit/{batch_id} answer.tracks_prepared | demands reads integer
+GET /tracks/batch-edit/{batch_id} answer.tracks_prepared | has
+GET /tracks/batch-edit/{batch_id} answer.tracks_prepared | has always
+GET /tracks/batch-edit/{batch_id} path.batch_id | demands sending
+GET /tracks/batch-edit/{batch_id} path.batch_id | has
+GET /tracks/batch-edit/{batch_id} path.batch_id | has accepts string
+GET /tracks/batch-edit/{batch_id} | has
 GET /tracks/deletions answer | demands reads object
 GET /tracks/deletions answer.jobs | demands reads array
 GET /tracks/deletions answer.jobs | has
@@ -1618,6 +1458,17 @@ GET /tracks/uploads/items/{item_uuid} path.item_uuid | demands sending
 GET /tracks/uploads/items/{item_uuid} path.item_uuid | has
 GET /tracks/uploads/items/{item_uuid} path.item_uuid | has accepts string
 GET /tracks/uploads/items/{item_uuid} | has
+GET /tracks/uploads/items/{item_uuid}/cover answer | demands reads array
+GET /tracks/uploads/items/{item_uuid}/cover answer | demands reads boolean
+GET /tracks/uploads/items/{item_uuid}/cover answer | demands reads integer
+GET /tracks/uploads/items/{item_uuid}/cover answer | demands reads null
+GET /tracks/uploads/items/{item_uuid}/cover answer | demands reads number
+GET /tracks/uploads/items/{item_uuid}/cover answer | demands reads object
+GET /tracks/uploads/items/{item_uuid}/cover answer | demands reads string
+GET /tracks/uploads/items/{item_uuid}/cover path.item_uuid | demands sending
+GET /tracks/uploads/items/{item_uuid}/cover path.item_uuid | has
+GET /tracks/uploads/items/{item_uuid}/cover path.item_uuid | has accepts string
+GET /tracks/uploads/items/{item_uuid}/cover | has
 GET /tracks/uploads/items/{item_uuid}/preview answer | demands reads array
 GET /tracks/uploads/items/{item_uuid}/preview answer | demands reads boolean
 GET /tracks/uploads/items/{item_uuid}/preview answer | demands reads integer
@@ -2034,12 +1885,23 @@ GET /tracks/uploads/{batch_uuid}/items query.limit | has
 GET /tracks/uploads/{batch_uuid}/items query.limit | has accepts integer
 GET /tracks/uploads/{batch_uuid}/items | has
 GET /tracks/{uuid_id} answer | demands reads object
+GET /tracks/{uuid_id} answer.bits_per_sample | demands reads integer
+GET /tracks/{uuid_id} answer.bits_per_sample | demands reads null
+GET /tracks/{uuid_id} answer.bits_per_sample | has
+GET /tracks/{uuid_id} answer.bits_per_sample | has always
 GET /tracks/{uuid_id} answer.created_at | demands reads integer
 GET /tracks/{uuid_id} answer.created_at | has
 GET /tracks/{uuid_id} answer.created_at | has always
+GET /tracks/{uuid_id} answer.file_version | demands reads integer
+GET /tracks/{uuid_id} answer.file_version | has
+GET /tracks/{uuid_id} answer.file_version | has always
 GET /tracks/{uuid_id} answer.last_updated | demands reads integer
 GET /tracks/{uuid_id} answer.last_updated | has
 GET /tracks/{uuid_id} answer.last_updated | has always
+GET /tracks/{uuid_id} answer.master_size | demands reads integer
+GET /tracks/{uuid_id} answer.master_size | demands reads null
+GET /tracks/{uuid_id} answer.master_size | has
+GET /tracks/{uuid_id} answer.master_size | has always
 GET /tracks/{uuid_id} answer.metadata | demands reads object
 GET /tracks/{uuid_id} answer.metadata | has
 GET /tracks/{uuid_id} answer.metadata | has always
@@ -2121,8 +1983,13 @@ GET /tracks/{uuid_id}/stream path.uuid_id | has accepts string
 GET /tracks/{uuid_id}/stream query.quality | has
 GET /tracks/{uuid_id}/stream query.quality | has accepts null
 GET /tracks/{uuid_id}/stream query.quality | has accepts string
+GET /tracks/{uuid_id}/stream query.v | has
+GET /tracks/{uuid_id}/stream query.v | has accepts integer
+GET /tracks/{uuid_id}/stream query.v | has accepts null
 GET /tracks/{uuid_id}/stream | has
 PATCH /tracks/{uuid_id} answer | demands reads object
+PATCH /tracks/{uuid_id} answer.master_pending | demands reads boolean
+PATCH /tracks/{uuid_id} answer.master_pending | has
 PATCH /tracks/{uuid_id} answer.master_written | demands reads boolean
 PATCH /tracks/{uuid_id} answer.master_written | has
 PATCH /tracks/{uuid_id} answer.revision | demands reads integer
@@ -2370,6 +2237,98 @@ POST /settings/integrations/lastfm/now-playing body.track_uuid | demands sending
 POST /settings/integrations/lastfm/now-playing body.track_uuid | has
 POST /settings/integrations/lastfm/now-playing body.track_uuid | has accepts string
 POST /settings/integrations/lastfm/now-playing | has
+POST /tracks/batch-edit answer | demands reads object
+POST /tracks/batch-edit answer.batch_id | demands reads string
+POST /tracks/batch-edit answer.batch_id | has
+POST /tracks/batch-edit answer.batch_id | has always
+POST /tracks/batch-edit answer.changed_count | demands reads integer
+POST /tracks/batch-edit answer.changed_count | has
+POST /tracks/batch-edit answer.changed_count | has always
+POST /tracks/batch-edit answer.renamed_albums | demands reads array
+POST /tracks/batch-edit answer.renamed_albums | has
+POST /tracks/batch-edit answer.renamed_albums | has always
+POST /tracks/batch-edit answer.renamed_albums[] | demands reads object
+POST /tracks/batch-edit answer.renamed_albums[].album_id | demands reads integer
+POST /tracks/batch-edit answer.renamed_albums[].album_id | has
+POST /tracks/batch-edit answer.renamed_albums[].album_id | has always
+POST /tracks/batch-edit answer.renamed_albums[].new_name | demands reads string
+POST /tracks/batch-edit answer.renamed_albums[].new_name | has
+POST /tracks/batch-edit answer.renamed_albums[].new_name | has always
+POST /tracks/batch-edit answer.renamed_albums[].old_name | demands reads string
+POST /tracks/batch-edit answer.renamed_albums[].old_name | has
+POST /tracks/batch-edit answer.renamed_albums[].old_name | has always
+POST /tracks/batch-edit answer.tracks | demands reads array
+POST /tracks/batch-edit answer.tracks | has
+POST /tracks/batch-edit answer.tracks | has always
+POST /tracks/batch-edit answer.tracks[] | demands reads object
+POST /tracks/batch-edit answer.tracks[].master_written | demands reads boolean
+POST /tracks/batch-edit answer.tracks[].master_written | has
+POST /tracks/batch-edit answer.tracks[].master_written | has always
+POST /tracks/batch-edit answer.tracks[].revision | demands reads integer
+POST /tracks/batch-edit answer.tracks[].revision | has
+POST /tracks/batch-edit answer.tracks[].revision | has always
+POST /tracks/batch-edit answer.tracks[].uuid_id | demands reads string
+POST /tracks/batch-edit answer.tracks[].uuid_id | has
+POST /tracks/batch-edit answer.tracks[].uuid_id | has always
+POST /tracks/batch-edit body | has accepts object
+POST /tracks/batch-edit body.album | has
+POST /tracks/batch-edit body.album | has accepts null
+POST /tracks/batch-edit body.album | has accepts string
+POST /tracks/batch-edit body.album_artist | has
+POST /tracks/batch-edit body.album_artist | has accepts null
+POST /tracks/batch-edit body.album_artist | has accepts string
+POST /tracks/batch-edit body.album_id | has
+POST /tracks/batch-edit body.album_id | has accepts integer
+POST /tracks/batch-edit body.album_id | has accepts null
+POST /tracks/batch-edit body.artist | has
+POST /tracks/batch-edit body.artist | has accepts null
+POST /tracks/batch-edit body.artist | has accepts string
+POST /tracks/batch-edit body.artist_id | has
+POST /tracks/batch-edit body.artist_id | has accepts integer
+POST /tracks/batch-edit body.artist_id | has accepts null
+POST /tracks/batch-edit body.batch_id | demands sending
+POST /tracks/batch-edit body.batch_id | has
+POST /tracks/batch-edit body.batch_id | has accepts string
+POST /tracks/batch-edit body.date | has
+POST /tracks/batch-edit body.date | has accepts null
+POST /tracks/batch-edit body.date | has accepts string
+POST /tracks/batch-edit body.disc_number | has
+POST /tracks/batch-edit body.disc_number | has accepts integer
+POST /tracks/batch-edit body.disc_number | has accepts null
+POST /tracks/batch-edit body.expected_merge_artist_id | has
+POST /tracks/batch-edit body.expected_merge_artist_id | has accepts integer
+POST /tracks/batch-edit body.expected_merge_artist_id | has accepts null
+POST /tracks/batch-edit body.genre | has
+POST /tracks/batch-edit body.genre | has accepts null
+POST /tracks/batch-edit body.genre | has accepts string
+POST /tracks/batch-edit body.new_artist_name | has
+POST /tracks/batch-edit body.new_artist_name | has accepts null
+POST /tracks/batch-edit body.new_artist_name | has accepts string
+POST /tracks/batch-edit body.title | has
+POST /tracks/batch-edit body.title | has accepts null
+POST /tracks/batch-edit body.title | has accepts string
+POST /tracks/batch-edit body.track_number | has
+POST /tracks/batch-edit body.track_number | has accepts integer
+POST /tracks/batch-edit body.track_number | has accepts null
+POST /tracks/batch-edit body.tracks | demands sending
+POST /tracks/batch-edit body.tracks | has
+POST /tracks/batch-edit body.tracks | has accepts array
+POST /tracks/batch-edit body.tracks[] | has accepts object
+POST /tracks/batch-edit body.tracks[].base_revision | demands sending
+POST /tracks/batch-edit body.tracks[].base_revision | has
+POST /tracks/batch-edit body.tracks[].base_revision | has accepts integer
+POST /tracks/batch-edit body.tracks[].base_revision | has accepts null
+POST /tracks/batch-edit body.tracks[].uuid_id | demands sending
+POST /tracks/batch-edit body.tracks[].uuid_id | has
+POST /tracks/batch-edit body.tracks[].uuid_id | has accepts string
+POST /tracks/batch-edit body.write_mode | has
+POST /tracks/batch-edit body.write_mode | has accepts string
+POST /tracks/batch-edit body.write_mode | has accepts the value db_and_master
+POST /tracks/batch-edit body.write_mode | has accepts the value db_only
+POST /tracks/batch-edit body.year | has
+POST /tracks/batch-edit body.year | has accepts integer
+POST /tracks/batch-edit body.year | has accepts null
+POST /tracks/batch-edit | has
 POST /tracks/deletions answer | demands reads array
 POST /tracks/deletions answer | demands reads boolean
 POST /tracks/deletions answer | demands reads integer
@@ -2509,6 +2468,8 @@ POST /tracks/uploads body.auto_import | has accepts boolean
 POST /tracks/uploads body.batch_uuid | demands sending
 POST /tracks/uploads body.batch_uuid | has
 POST /tracks/uploads body.batch_uuid | has accepts string
+POST /tracks/uploads body.import_duplicates | has
+POST /tracks/uploads body.import_duplicates | has accepts boolean
 POST /tracks/uploads body.items | demands sending
 POST /tracks/uploads body.items | has
 POST /tracks/uploads body.items | has accepts array
@@ -3256,15 +3217,9 @@ POST /tracks/warm body | has accepts object
 POST /tracks/warm body.count | has
 POST /tracks/warm body.count | has accepts integer
 POST /tracks/warm body.count | has accepts null
-POST /tracks/warm body.current_index | demands sending
-POST /tracks/warm body.current_index | has
-POST /tracks/warm body.current_index | has accepts integer
 POST /tracks/warm body.quality | demands sending
 POST /tracks/warm body.quality | has
 POST /tracks/warm body.quality | has accepts string
-POST /tracks/warm body.session_id | has
-POST /tracks/warm body.session_id | has accepts null
-POST /tracks/warm body.session_id | has accepts string
 POST /tracks/warm body.track_uuids | demands sending
 POST /tracks/warm body.track_uuids | has
 POST /tracks/warm body.track_uuids | has accepts array
