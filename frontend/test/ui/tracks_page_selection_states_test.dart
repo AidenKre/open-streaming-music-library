@@ -71,6 +71,20 @@ const _serverRestored =
 const _twinA = 'aaaa1111-0000-4000-8000-000000000001';
 const _twinB = 'bbbb2222-0000-4000-8000-000000000002';
 
+/// The page's first library sync ends well, and its time is kept.
+Future<void> _endFirstSync(WidgetTester tester) async {
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(TracksPage)),
+  );
+  await container
+      .read(lastSyncsProvider.notifier)
+      .start(SyncJob.library)
+      .endedWell();
+  container.read(trackSyncProvider.notifier).state = const AsyncData(
+    TrackSyncState(),
+  );
+}
+
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
@@ -318,17 +332,7 @@ void main() {
       expect(find.text('Syncing your library…'), findsOneWidget);
       expect(find.text('Your library is empty.'), findsNothing);
       expect(find.text(_notSynced), findsNothing);
-      // The sync ends well, and its time is kept.
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(TracksPage)),
-      );
-      await container
-          .read(lastSyncsProvider.notifier)
-          .start(SyncJob.library)
-          .endedWell();
-      container.read(trackSyncProvider.notifier).state = const AsyncData(
-        TrackSyncState(),
-      );
+      await _endFirstSync(tester);
       await tester.pumpAndSettle();
       expect(find.text('Your library is empty.'), findsOneWidget);
       expect(find.text(_notSynced), findsNothing);
