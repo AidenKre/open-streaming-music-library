@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
 
-TrackUI _track(String uuid, {int? revision}) => TrackUI(
+TrackUI _track(String uuid, {int revision = 1}) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
@@ -34,7 +34,7 @@ void main() {
     container.dispose();
   });
 
-  List<(String, int?)> pairs() => [
+  List<(String, int)> pairs() => [
     for (final e in controls.selection.entries) (e.uuid, e.baseRevision),
   ];
 
@@ -60,8 +60,8 @@ void main() {
   // Select by uuid and revision (a row that is not a TrackUI).
   test('select adds the uuid with its revision, in order, and notifies', () {
     controls.select('b', baseRevision: 4);
-    controls.select('a', baseRevision: null);
-    expect(pairs(), [('b', 4), ('a', null)]);
+    controls.select('a', baseRevision: 9);
+    expect(pairs(), [('b', 4), ('a', 9)]);
     expect(notified, 2);
   });
 
@@ -79,11 +79,6 @@ void main() {
     expect(controls.count, 0);
     expect(controls.isSelected('a'), isFalse);
     expect(notified, 2);
-  });
-
-  test('a row with an unknown revision is selected as unknown, not 0', () {
-    controls.toggle(_track('a'));
-    expect(pairs(), [('a', null)]);
   });
 
   test('clear empties the selection and notifies once', () {

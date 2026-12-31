@@ -42,9 +42,7 @@ class _SessionLaunch {
   /// Whether stored credentials may be used at launch: only with a binding
   /// row whose user is theirs. Never attach credentials to requests for a
   /// binding they don't match. Launch creates no row (login does), and a row
-  /// of another user is kept as is. (A row
-  /// without a user is never written: its one writer, the sign-in, stores
-  /// the user's id; it would count as another user's.)
+  /// of another user is kept as is.
   Future<_StoredSignIn> _storedSignInVerdict(Credentials credentials) async {
     final row = await _ref.read(serverBindingRepositoryProvider).current();
     if (row == null) return _StoredSignIn.noBinding;
@@ -81,7 +79,7 @@ class _SessionLaunch {
   /// usable, and the binding row is kept, so the next connection is verified
   /// against it).
   ///
-  /// A session URL always has a binding row (provisional until verified).
+  /// A session URL always has a binding row.
   /// Online, the connection is verified through the binding gate and the
   /// session becomes ready on its verdict; a different server leaves the app
   /// blocked: offline, with no health polling to flip it back.

@@ -82,7 +82,7 @@ Future<SessionService> _session(_Network network, {String? boundTo}) async {
   if (boundTo != null) {
     await ServerBindingRepository(
       db,
-    ).ensureProvisional('http://old', userId: 7, instanceId: boundTo);
+    ).ensureBinding('http://old', userId: 7, instanceId: boundTo);
   }
   final ProviderContainer scope = testContainer(
     db: db,

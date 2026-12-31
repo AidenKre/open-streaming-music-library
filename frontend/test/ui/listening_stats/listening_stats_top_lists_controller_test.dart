@@ -33,6 +33,7 @@ TrackUI track(String uuid, String title, {int artistId = 1}) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   title: title,
   artist: 'Ann',
   artistId: artistId,

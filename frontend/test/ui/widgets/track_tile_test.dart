@@ -23,6 +23,7 @@ TrackUI _track({bool hasAlbumArt = false, int? coverArtId, String? filePath}) {
     filePath: filePath,
     createdAt: 1,
     lastUpdated: 1,
+    revision: 1,
     title: 'Test Track',
     artist: 'Test Artist',
     duration: 180,

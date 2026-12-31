@@ -430,6 +430,7 @@ const _playing = AudioState(
       uuidId: 'u1',
       createdAt: 0,
       lastUpdated: 0,
+      revision: 1,
       title: 't',
       artist: 'a',
       duration: 120,

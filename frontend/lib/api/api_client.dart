@@ -148,8 +148,7 @@ class ApiClient {
   /// connection captured together with its token (`awaitVerified()` then
   /// `verifiedConnection` in the same synchronous segment).
   ///
-  /// No stamp (an older server) means no check; an unbound row or no row
-  /// means no check either.
+  /// No stamp (an older server) means no check; no row means no check either.
   ///
   /// Residual: the check runs on the RESPONSE, so a server that replaced the
   /// bound one between the connection check and the pass still receives the

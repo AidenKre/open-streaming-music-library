@@ -53,6 +53,7 @@ void main() {
     uuidId: uuid,
     createdAt: 0,
     lastUpdated: 0,
+    revision: 1,
     duration: 1,
     bitrateKbps: null,
     sampleRateHz: null,
