@@ -1,6 +1,6 @@
 import 'dart:math' show min;
-import 'package:frontend/features/stats/viewmodel/period_choosing.dart';
 
+import 'package:frontend/features/stats/viewmodel/period_choosing.dart';
 import 'package:frontend/features/stats/viewmodel/stats_picker_page.dart';
 import 'package:frontend/features/stats/viewmodel/stats_reading.dart';
 import 'package:frontend/features/stats/viewmodel/stats_state.dart';
