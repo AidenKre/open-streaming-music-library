@@ -44,8 +44,7 @@ class Albums extends Table {
 class Tracks extends Table {
   TextColumn get uuidId => text()();
 
-  /// The finished download's file name in the downloads folder. An older row
-  /// holds the full path; both are read through `download_paths.dart`.
+  /// The finished download's file name in the downloads folder.
   TextColumn get filePath => text().nullable()();
   IntColumn get createdAt => integer()();
   IntColumn get lastUpdated => integer()();
@@ -425,7 +424,7 @@ class OwnedFileCleanupEntries extends Table {
 
   IntColumn get id => integer().autoIncrement()();
 
-  /// The file's name in its root; an older row holds the full path.
+  /// The file's name in its root.
   TextColumn get path => text()();
 
   /// Which owned root the file lives under. Only downloads for now. Raw

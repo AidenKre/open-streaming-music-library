@@ -33,6 +33,14 @@ class Failed extends DownloadStatus {
   const Failed({required this.message, this.serverSentence});
 }
 
+/// The device had no room for the download.
+class FailedNoSpace extends Failed {
+  static const sentence =
+      'Not enough space on this device. Downloads are paused.';
+
+  const FailedNoSpace() : super(message: sentence, serverSentence: sentence);
+}
+
 /// Snapshot of one download as exposed to the UI. The job IS the track —
 /// users can have at most one in-flight download per uuid.
 @immutable

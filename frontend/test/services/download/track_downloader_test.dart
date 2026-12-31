@@ -993,10 +993,10 @@ void main() {
       await _insertTrack(db, u1);
       await _insertTrack(db, u2);
       await (db.update(db.tracks)..where((t) => t.uuidId.equals(u1))).write(
-        TracksCompanion(filePath: Value(named.path)),
+        TracksCompanion(filePath: Value(p.basename(named.path))),
       );
       await (db.update(db.tracks)..where((t) => t.uuidId.equals(u2))).write(
-        TracksCompanion(damagedFilePath: Value(damaged.path)),
+        TracksCompanion(damagedFilePath: Value(p.basename(damaged.path))),
       );
       await firstDownload();
       expect(named.existsSync(), isTrue, reason: 'a row\'s file_path');
@@ -1006,23 +1006,6 @@ void main() {
         reason: 'a row\'s damaged_file_path',
       );
     });
-
-    test(
-      'keeps a file whose name a track row gives in another folder',
-      () async {
-        // The app's files folder can move (a new app container); a row may
-        // still give the old absolute path of this very file.
-        final named = await put('$u1.new-5.m4a');
-        await _insertTrack(db, u1);
-        await (db.update(db.tracks)..where((t) => t.uuidId.equals(u1))).write(
-          TracksCompanion(
-            filePath: Value('/old/container/tracks/$u1.new-5.m4a'),
-          ),
-        );
-        await firstDownload();
-        expect(named.existsSync(), isTrue);
-      },
-    );
 
     test('looks only directly inside the downloads folder', () async {
       final outside = await put('$u1.m4a.partial', into: tempDir);
@@ -1243,7 +1226,7 @@ void main() {
       final dest = File(p.join(tracks.path, 'abc.m4a'));
       await dest.writeAsBytes([9]);
       await (db.update(db.tracks)..where((t) => t.uuidId.equals('abc'))).write(
-        TracksCompanion(damagedFilePath: Value(dest.path)),
+        const TracksCompanion(damagedFilePath: Value('abc.m4a')),
       );
       final downloader = buildDownloader(
         MockClient(
@@ -1671,7 +1654,7 @@ void main() {
         final drive = Directory(p.join(elsewhere.path, 'drive'))..createSync();
         Link(tracks.path).createSync(drive.path);
         final recorded = fileIn(drive, 'u1.m4a', [1, 1]);
-        await setPaths('u1', file: p.join(tracks.path, 'u1.m4a'));
+        await setPaths('u1', file: 'u1.m4a');
 
         final error = await reset(flakyFolder(failures: 1000));
 

@@ -90,8 +90,12 @@ void main() {
   setUp(() async {
     db = testDatabase(closeAtEnd: false);
     reader = DownloadStatusReader();
-    service = DownloadReconciliationService(db: db, statusReader: reader);
     tmp = await Directory.systemTemp.createTemp('reconcile_test_');
+    service = DownloadReconciliationService(
+      db: db,
+      statusReader: reader,
+      filesFolder: () async => tmp,
+    );
   });
 
   tearDown(() async {
@@ -234,6 +238,7 @@ void main() {
     );
     final fresh = p.join(tmp.path, 'new-a.m4a');
     final racing = DownloadReconciliationService(
+      filesFolder: () async => tmp,
       db: db,
       statusReader: reader,
       fileExists: (path) async {
@@ -339,6 +344,7 @@ void main() {
     final gate = Completer<void>();
     final held = Completer<void>();
     final svc = DownloadReconciliationService(
+      filesFolder: () async => tmp,
       db: db,
       statusReader: reader,
       fileExists: (path) async {
@@ -378,6 +384,7 @@ void main() {
         await _insertTrack(db, 'a', filePath: old, downloadedQuality: '320');
         final fresh = p.join(tmp.path, 'new-a.m4a');
         final racing = DownloadReconciliationService(
+          filesFolder: () async => tmp,
           db: db,
           statusReader: reader,
           locks: OwnedPathLocks(),
@@ -407,6 +414,7 @@ void main() {
           final locks = _ObservedLocks();
           final scanned = Completer<void>();
           final svc = DownloadReconciliationService(
+            filesFolder: () async => tmp,
             db: db,
             statusReader: reader,
             locks: locks,
@@ -450,6 +458,7 @@ void main() {
       final path = p.join(tmp.path, 'gone.m4a');
       await _insertTrack(db, 'a', filePath: path, downloadedQuality: '320');
       final svc = DownloadReconciliationService(
+        filesFolder: () async => tmp,
         db: db,
         statusReader: reader,
         locks: OwnedPathLocks(),
@@ -468,6 +477,7 @@ void main() {
     await _insertTrack(db, 'b', filePath: b);
     final seen = <String, int>{};
     final svc = DownloadReconciliationService(
+      filesFolder: () async => tmp,
       db: db,
       statusReader: reader,
       locks: OwnedPathLocks(),
