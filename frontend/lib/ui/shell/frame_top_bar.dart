@@ -80,7 +80,6 @@ class WideTopBar extends ConsumerWidget {
   static const height = 64.0;
 
   static const _settings = OpenSettings();
-  static const _settingsName = 'Settings';
 
   final ShellTab tab;
   final ValueChanged<ShellTab> onPressTab;
@@ -114,11 +113,8 @@ class WideTopBar extends ConsumerWidget {
                 ),
                 ..._links(
                   ref,
-                  marked: switch (tab) {
-                    _ when isPlayerOnTop => null,
-                    _ when isInSettings => _settingsName,
-                    _ => tab.label,
-                  },
+                  markedTab: isPlayerOnTop || isInSettings ? null : tab,
+                  isSettingsMarked: isInSettings && !isPlayerOnTop,
                 ),
                 if (isPlayerOnTop)
                   const BarLinePart(_NowPlaying(), gap: 24, leastGap: 8),
@@ -146,20 +142,23 @@ class WideTopBar extends ConsumerWidget {
     );
   }
 
-  /// With the name of the link that is [marked].
-  List<BarLinePart> _links(WidgetRef ref, {required String? marked}) {
+  List<BarLinePart> _links(
+    WidgetRef ref, {
+    required ShellTab? markedTab,
+    required bool isSettingsMarked,
+  }) {
     final links = [
       for (final linked in ShellTab.values)
         if (linked != .queue)
           NameLink(
             name: linked.label,
-            isMarked: linked.label == marked,
+            isMarked: linked == markedTab,
             isQuiet: true,
             onPress: () => onPressTab(linked),
           ),
       NameLink(
-        name: _settingsName,
-        isMarked: marked == _settingsName,
+        name: 'Settings',
+        isMarked: isSettingsMarked,
         isQuiet: true,
         onPress: () => _openSettings(ref),
       ),

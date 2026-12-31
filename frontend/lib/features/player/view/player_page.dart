@@ -59,7 +59,7 @@ class PlayerPage extends ConsumerWidget {
     final menu = [if (track != null) MoreButton(onTap: commands.pressMore)];
     return PageSpec(
       exit: .close,
-      tonerPatch: const TonerPatch(),
+      tonerPatch: const TonerPatch.overTop(),
       headerButtons: menu,
       showsBell: false,
       firstLineStays: true,

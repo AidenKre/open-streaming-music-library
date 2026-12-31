@@ -65,7 +65,7 @@ class PlayerWidePage extends StatelessWidget {
                     ),
                     const SizedBox(width: _between),
                     Expanded(
-                      child: PlayerQueueColumn(
+                      child: PlayerControlsColumn(
                         track: track,
                         isLoading: isLoading,
                         hint: hint,

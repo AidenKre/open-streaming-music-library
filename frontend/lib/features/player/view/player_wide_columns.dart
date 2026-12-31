@@ -132,8 +132,8 @@ class _Facts extends ConsumerWidget {
 
 /// Where the music comes from, the title and the artist of the [track] with its
 /// transport, and in the rest of the height the queue, which scrolls by itself.
-class PlayerQueueColumn extends StatelessWidget {
-  const PlayerQueueColumn({
+class PlayerControlsColumn extends StatelessWidget {
+  const PlayerControlsColumn({
     super.key,
     required this.track,
     required this.isLoading,
