@@ -1,6 +1,5 @@
 import 'dart:developer' as developer;
 
-import 'package:drift/drift.dart' show Value;
 import 'package:frontend/api/gated_send.dart' show BindingWait;
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
@@ -40,6 +39,12 @@ class ServerCheckedReattach implements ReattachLookup {
 
   final _askedBatches = <String>{};
 
+  /// Asks once for each batch.
+  @override
+  Future<void> writeEnded(UploadIntentRecord intent) async {
+    if (_askedBatches.add(intent.batchUuid)) await _askBatch(intent.batchUuid);
+  }
+
   @override
   Future<String?> waitingIntentFor(String sha256, int length) async {
     while (true) {
@@ -48,14 +53,14 @@ class ServerCheckedReattach implements ReattachLookup {
       final intent = await _intents.find(_token, itemUuid);
       if (intent == null ||
           intent.state == UploadItemState.allocating ||
-          !_askedBatches.add(intent.batchUuid)) {
+          _askedBatches.contains(intent.batchUuid)) {
         return itemUuid;
       }
-      await _writeEnded(intent.batchUuid);
+      await writeEnded(intent);
     }
   }
 
-  Future<void> _writeEnded(String batch) async {
+  Future<void> _askBatch(String batch) async {
     final List<UploadItem> ended;
     try {
       ended = await _endedItems(batch);
@@ -65,11 +70,9 @@ class ServerCheckedReattach implements ReattachLookup {
       return;
     }
     for (final item in ended) {
-      await _intents.update(
+      await _intents.takeServerState(
         _token,
-        [item.itemUuid],
-        lastState: Value(item.state.wireName),
-        lastErrorCode: Value(item.error?.code),
+        item,
         onlyIfStateIn: UploadStateGroup.waitingForBytes.states,
       );
     }

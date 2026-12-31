@@ -38,11 +38,10 @@ abstract interface class Quiescable {
   Future<void> quiesce();
 }
 
-/// Contributes a line to the Disconnect confirmation's "will be lost" copy,
-/// or null when it has nothing pending. Registered in
-/// `lossReportersProvider`.
+/// Contributes lines to the Disconnect confirmation's "will be lost" copy, none
+/// when it has nothing pending. Registered in `lossReportersProvider`.
 abstract interface class LossReporter {
-  Future<String?> pendingLossSummary();
+  Future<List<String>> pendingLosses();
 }
 
 /// Thrown by a [LossReporter] that could not count all it has: [known] is the

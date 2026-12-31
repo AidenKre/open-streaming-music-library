@@ -1,10 +1,8 @@
 // Retry on the Uploads page. The model says which items offer Retry: a
-// `failed` item whose code the server marks retryable (`probe_timeout`,
-// `probe_unavailable`,
-// `upload_source_missing`, `upload_validation_failed`); a final failure
-// offers none. Retry is a network action (disabled offline, like Cancel).
-// The controller forwards it to the manager and words the outcome; the page
-// shows the button and sends the tap to the controller.
+// `failed` item the server flags retryable; one it does not flag, or whose
+// flag is unknown, offers none. Retry is a network action (disabled offline,
+// like Cancel). The controller forwards it to the manager and words the
+// outcome; the page shows the button and sends the tap to the controller.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -74,30 +72,25 @@ class _Manager implements UploadManager {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-void main() {
+void _offeredRows() {
   group('which items offer Retry (model)', () {
-    for (final code in [
-      'probe_timeout',
-      'probe_unavailable',
-      'upload_source_missing',
-      'upload_validation_failed',
-    ]) {
-      test('a failed item with the retryable code $code offers Retry', () {
-        final row = _row('failed', code: code);
-        expect(row.offersRetry, isTrue);
-        expect(row.canRetry, isTrue);
-      });
-    }
+    test('a failed item the server flags retryable offers Retry', () {
+      final row = _row('failed', code: 'probe_timeout', retryable: true);
+      expect(row.offersRetry, isTrue);
+      expect(row.canRetry, isTrue);
+    });
 
-    for (final code in [
-      'upload_invalid_audio',
-      'upload_unsupported_audio',
-      'upload_archive_corrupt',
-      'upload_archive_children_held',
-      null,
+    for (final (code, retryable) in <(String?, bool?)>[
+      ('upload_invalid_audio', false),
+      ('probe_timeout', null),
+      ('upload_source_missing', null),
+      (null, null),
     ]) {
-      test('a final failure ($code) offers no Retry', () {
-        expect(_row('failed', code: code).offersRetry, isFalse);
+      test('a failed item ($code, flag $retryable) offers no Retry', () {
+        expect(
+          _row('failed', code: code, retryable: retryable).offersRetry,
+          isFalse,
+        );
       });
     }
 
@@ -112,7 +105,7 @@ void main() {
       expect(refused.offersRetry, isFalse);
       expect(refused.canRetry, isFalse);
       expect(refused.canCancel, isTrue);
-      // The server's flag wins over the code: left at true it keeps Retry.
+      // Only the flag decides: left at true it keeps Retry.
       expect(
         _row(
           'failed',
@@ -132,16 +125,29 @@ void main() {
         'rejected',
         'needs_reselect',
       ]) {
-        expect(_row(s, code: 'probe_timeout').offersRetry, isFalse, reason: s);
+        expect(
+          _row(s, code: 'probe_timeout', retryable: true).offersRetry,
+          isFalse,
+          reason: s,
+        );
       }
     });
 
     test('offline, Retry is shown but off', () {
-      final row = _row('failed', code: 'probe_timeout', online: false);
+      final row = _row(
+        'failed',
+        code: 'probe_timeout',
+        retryable: true,
+        online: false,
+      );
       expect(row.offersRetry, isTrue);
       expect(row.canRetry, isFalse);
     });
   });
+}
+
+void main() {
+  _offeredRows();
 
   group('the controller forwards Retry and words the outcome', () {
     late _Manager manager;
