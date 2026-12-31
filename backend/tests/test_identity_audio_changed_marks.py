@@ -15,11 +15,15 @@ Possible duplicates still list the pair as exact?
 
 from collections.abc import Callable
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
+from app.database.batch_edits import PreparedCopy
 from app.database.database import Database
 from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
+from app.database.tracks import SIZE_UNCHANGED
+from app.models.batch_edit import BatchEditTrack, TrackBatchEditRequest
 from app.models.track_meta_data import TrackMetaData
 from app.services.audio_identity import AudioIdentity, ExactAudioHash
 from app.services.duplicate_detection import TrackRef, find_duplicates
@@ -118,6 +122,22 @@ def _write_tags(db: OwnedTestDatabase, uuid_id: str) -> None:
     )
 
 
+def _write_tags_of_a_batch(db: OwnedTestDatabase, uuid_id: str) -> None:
+    """A batch of the one track, whose copy with the new tags is at its new path."""
+    [row] = sql(db, "SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,))
+    named = db.apply_track_metadata_edit(
+        uuid_id, {"artist": "Artist"}, row["revision"], file_size=SIZE_UNCHANGED
+    )
+    request = TrackBatchEditRequest(
+        batch_id=UUID(int=1),
+        artist_id=must(db.get_track_by_uuid(uuid_id)).metadata.artist_id,
+        tracks=[BatchEditTrack(uuid_id=UUID(uuid_id), base_revision=named.revision)],
+        genre="Rock",
+    )
+    copies = {uuid_id: PreparedCopy("/moved.flac", file_size=7, staged=None)}
+    db.apply_batch_metadata_edit(request, owner_id=db.owner_id, now=1, copies=copies)
+
+
 def _recover(db: OwnedTestDatabase, uuid_id: str, intent: str) -> None:
     mark_identity_stale(db, {"intent": intent, "uuid_id": uuid_id, "owner_id": db.owner_id}, None)
 
@@ -149,6 +169,7 @@ def _convert_and_take_it_back(db: OwnedTestDatabase, uuid_id: str) -> None:
 
 WAYS_A_FILE_CHANGES: dict[str, Callable[[OwnedTestDatabase, str], object]] = {
     "tags written": _write_tags,
+    "tags written in a batch": _write_tags_of_a_batch,
     "tags written, recovered": lambda db, uuid_id: _recover(db, uuid_id, "inplace"),
     "moved, recovered": lambda db, uuid_id: _recover(db, uuid_id, "relocate"),
     "put back": _put_back,
@@ -193,6 +214,7 @@ def test_what_is_known_of_the_audio_goes_only_where_the_audio_may_have_changed(
     gone = (None, "pending", None, ["fingerprint"])
     assert known == {
         "tags written": kept,
+        "tags written in a batch": kept,
         "tags written, recovered": kept,
         "moved, recovered": kept,
         "put back": kept,
