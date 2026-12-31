@@ -61,7 +61,7 @@ Future<EditOutboxHarness> _started(AppDatabase db, EditServer server) async {
 extension on EditOutboxHarness {
   /// An edit of [uuid] as this device has it now.
   Future<void> edit(String uuid, Map<String, Object?> values) async =>
-      editTrack(uuid, values, baseRevision: (await track(uuid)).revision);
+      editTrack(uuid, values, baseRevision: (await track(uuid)).revision!);
 
   Future<Map<String, _Tags>> tagsOf(Iterable<String> uuids) async => {
     for (final uuid in uuids)
@@ -90,7 +90,7 @@ void _refusedMoveTests(_App app, _Server server) {
       () async {
         final h = app();
         await h.edit('q', move);
-        final id = await h.rename(_quintet, 'Combo');
+        await h.rename(_quintet, 'Combo');
         server()
           ..patches.answerOnce(_locked)
           ..answerOnce(diskFull);
@@ -396,7 +396,7 @@ void _oneTagTests(_App app, _Server server) {
     await h.sync();
     await h.outbox.sendBatches();
     await h.edit('a', {'artist': 'Quintet'});
-    final id = await h.rename(_quintet, 'Combo');
+    await h.rename(_quintet, 'Combo');
     await h.edit('a', {'title': 'Mine'});
     server()
       ..patches.answerOnce(_locked)

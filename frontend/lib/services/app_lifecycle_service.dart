@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show AppLifecycleState;
 
 import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
@@ -13,7 +14,8 @@ import 'package:riverpod/riverpod.dart';
 /// backgrounding never pauses or stops playback.
 ///
 /// * The history poll runs only in the foreground ([_isInFront]).
-/// * Resuming runs app-resume recovery.
+/// * Resuming runs app-resume recovery, which also sends the edits the server
+///   refused with a sentence again.
 /// * A started listen recorder checkpoints when the app leaves the
 ///   foreground; none is built from here.
 class AppLifecycleService {
@@ -25,6 +27,10 @@ class AppLifecycleService {
     _ref.read(historySyncTriggersProvider).setForeground(isInFront);
     _ref.read(appIsInFrontProvider.notifier).changed(isInFront);
     if (state == AppLifecycleState.resumed) {
+      // Before the recovery, whose sync sends the edits.
+      if (_ref.exists(editOutboxProvider)) {
+        _ref.read(editOutboxProvider).releaseHeld();
+      }
       unawaited(
         _ref.read(recoveryServiceProvider).runFor(RecoveryTrigger.appResume),
       );

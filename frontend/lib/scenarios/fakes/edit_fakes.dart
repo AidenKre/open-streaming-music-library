@@ -52,7 +52,7 @@ class ScenarioEdits implements EditOutbox {
     required String uuidId,
     required MetadataEdit edit,
     required EditWriteMode writeMode,
-    required int? baseRevision,
+    required int baseRevision,
   }) async {}
 
   @override

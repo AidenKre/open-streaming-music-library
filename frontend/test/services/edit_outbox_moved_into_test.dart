@@ -145,12 +145,7 @@ void _laterMoveTests(_App app, _Server server) {
       server().add(placedTrack('q', (4, 'Quintet'), (1, 'Dawn')));
       await h.sync();
       await h.outbox.sendBatches(); // the sync leaves its own running
-      final id = await h.editAll(
-        target,
-        [listed],
-        {'genre': 'Jazz'},
-        revisions: {'q': 2},
-      );
+      await h.editAll(target, [listed], {'genre': 'Jazz'}, revisions: {'q': 2});
       await h.editTrack('a', move);
       await h.editTrack('b', {'album': 'Elsewhere'});
       server().answerOnce(diskFull);

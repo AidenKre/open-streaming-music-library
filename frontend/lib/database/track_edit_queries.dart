@@ -63,7 +63,7 @@ mixin _TrackEditQueries
     String uuid,
     MetadataEdit edit, {
     required EditWriteMode writeMode,
-    required int? baseRevision,
+    required int baseRevision,
     required int now,
   }) => transaction(() async {
     final taken = await _takenInBy(uuid, edit);
@@ -175,21 +175,19 @@ mixin _TrackEditQueries
         return next;
       });
 
-  /// The server saved [entry], which made [revision] of the track (null: not
-  /// told). It held exactly the version the edit was sent on until then, so a
-  /// download that was current stays so ([recordOwnEditRevision]).
-  Future<void> settleTrackEdit(PendingEdit entry, {required int? revision}) =>
+  /// The server saved [entry], which made [revision] of the track. It held
+  /// exactly the version the edit was sent on until then, so a download that
+  /// was current stays so ([recordOwnEditRevision]).
+  Future<void> settleTrackEdit(PendingEdit entry, {required int revision}) =>
       transaction(() async {
         final uuid = entry.uuidId!;
-        if (revision != null) {
-          await recordOwnEditRevision(
-            uuid,
-            revision,
-            currentAsOf: entry.baseRevision,
-          );
-          await _buildLaterEditsOn({uuid: revision}, after: entry.id);
-          await _noteOwnMove(entry, [revision]);
-        }
+        await recordOwnEditRevision(
+          uuid,
+          revision,
+          currentAsOf: entry.baseRevision,
+        );
+        await _buildLaterEditsOn({uuid: revision}, after: entry.id);
+        await _noteOwnMove(entry, [revision]);
         await deleteEdit(entry.id);
       });
 
@@ -251,8 +249,8 @@ mixin _TrackEditQueries
       pendingEdits.status.equals(PendingEditStatus.pending);
 
   /// The server has a newer version of the track of entry [entryId]:
-  /// [serverRevision], or null when it did not say which.
-  Future<void> setTrackEditInConflict(int entryId, int? serverRevision) =>
+  /// [serverRevision].
+  Future<void> setTrackEditInConflict(int entryId, int serverRevision) =>
       _writeEntry(
         entryId,
         PendingEditsCompanion(

@@ -75,10 +75,7 @@ class BatchEditSender {
   Future<void>? _nextPass;
   late String _token;
 
-  /// The person asked for entry [entryId] again.
-  void release(int entryId) => _held.remove(entryId);
-
-  /// The person edited again.
+  /// The person edited again, or asked for what waits.
   void releaseAll() => _held.clear();
 
   /// Sends every batch that may go, each once; one that lost deleted tracks

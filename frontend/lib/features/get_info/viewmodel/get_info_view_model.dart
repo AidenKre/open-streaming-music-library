@@ -22,7 +22,7 @@ class GetInfoViewModel extends GetInfoEditor<GetInfoState> {
   GetInfoReading? _lastReading;
 
   /// The revision of the track when Edit was pressed.
-  int? _editedRevision;
+  late int _editedRevision;
 
   GetInfoReading get _reading => _lastReading!;
 

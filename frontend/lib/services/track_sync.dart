@@ -113,14 +113,17 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   }
 
   /// A user's own action (Convert) waits out a pending binding verdict, up to
-  /// [ServerBindingGate.tokenWaitBound], instead of failing at once.
-  /// Background callers use [syncFresh] and keep failing fast.
+  /// [ServerBindingGate.tokenWaitBound], instead of failing at once, and sends
+  /// the edits the server refused with a sentence again. Background callers use
+  /// [syncFresh], which does neither.
   ///
   /// How the sync ended, [NoSyncLine] when it went well. Null when no library
   /// sync ended: not verified, offline or signed out.
   Future<SyncLine?> syncFreshForUserAction() async {
     await ref.read(serverBindingGateProvider).verdictSettled();
-    return ref.mounted ? _syncFresh(sendsBatches: true) : null;
+    if (!ref.mounted) return null;
+    ref.read(editOutboxProvider).releaseHeld();
+    return _syncFresh(sendsBatches: true);
   }
 
   Future<SyncLine?> _syncOnce({bool sendsBatches = true}) async {

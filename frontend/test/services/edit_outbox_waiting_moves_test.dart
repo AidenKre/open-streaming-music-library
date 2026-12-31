@@ -130,9 +130,7 @@ void _movedTogetherTests(_App app, _Server server) {
     server().http.changesStatus = 403;
     await h.outbox.flush();
     server().http.changesStatus = 200;
-    final id = await h.editAll(theBand, band, {
-      'genre': 'Jazz',
-    }, revisions: _revisions);
+    await h.editAll(theBand, band, {'genre': 'Jazz'}, revisions: _revisions);
     server().answerOnce(diskFull);
     await h.outbox.flush();
     expect(await h.entries(), hasLength(1));
