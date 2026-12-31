@@ -225,9 +225,11 @@ class RankingRowView extends StatelessWidget {
               children: [
                 SizedBox(
                   height: _titleHeight * scale,
-                  child: _text(
+                  child: Text(
                     _name,
-                    osml
+                    maxLines: 1,
+                    overflow: .ellipsis,
+                    style: osml
                         .type(.body)
                         .copyWith(
                           color: osml.color(.text),
@@ -237,10 +239,7 @@ class RankingRowView extends StatelessWidget {
                 ),
                 SizedBox(
                   height: _subHeight * scale,
-                  child: _subLine(
-                    osml.type(.detail).copyWith(color: osml.color(.textMuted)),
-                    isWide: places == _Places.wide,
-                  ),
+                  child: _subLine(context, isWide: places == _Places.wide),
                 ),
               ],
             ),
@@ -254,25 +253,26 @@ class RankingRowView extends StatelessWidget {
   Widget _part(Widget child) =>
       RowPart(canPlay: row.canPlay, tickBox: null, child: child);
 
-  static Widget _text(String text, TextStyle style) =>
-      Text(text, maxLines: 1, overflow: .ellipsis, style: style);
-
   /// Where the plays stand in it, a long name is cut and not they, but that the
   /// item has left the library is said whole.
-  Widget _subLine(TextStyle style, {required bool isWide}) {
+  Widget _subLine(BuildContext context, {required bool isWide}) {
+    final osml = context.osml;
+    final style = osml.type(.detail).copyWith(color: osml.color(.textMuted));
+    Widget line(String text) =>
+        Text(text, maxLines: 1, overflow: .ellipsis, style: style);
     final sub = _sub(isWide: isWide);
     final plays = isWide ? null : row.plays;
-    if (plays == null) return _text(sub, style);
+    if (plays == null) return line(sub);
     final after = sub.isEmpty ? plays : '${RowWords.betweenFacts}$plays';
-    if (row.isGone) return _text('$sub$after', style);
+    if (row.isGone) return line('$sub$after');
     return LayoutBuilder(
       builder: (_, room) => Row(
         crossAxisAlignment: .start,
         children: [
-          Flexible(child: _text(sub, style)),
+          Flexible(child: line(sub)),
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: room.maxWidth),
-            child: _text(after, style),
+            child: line(after),
           ),
         ],
       ),
