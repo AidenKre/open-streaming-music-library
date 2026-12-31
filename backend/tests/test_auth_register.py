@@ -17,9 +17,11 @@ import pytest
 from argon2 import PasswordHasher
 from fastapi.routing import APIRoute
 
+from app.auth.login_limit import LoginLimit
 from app.auth.sessions import lookup_session
 from tests.auth_helpers import sha256_hex
 from tests.conftest import AppClient, OpenAppClient
+from tests.manual_clock import ManualClock
 from tests.rows import must
 from tests.sqlite_helpers import sql_dicts
 
@@ -28,6 +30,14 @@ PASSWORD = "a long enough password"
 
 class _PostOptions(TypedDict, total=False):
     headers: dict[str, str]
+
+
+@pytest.fixture
+def module_app_client(module_app_client: AppClient, monkeypatch: pytest.MonkeyPatch) -> AppClient:
+    """The shared app with no sign-in attempt counted yet, as each test finds it."""
+    limit = LoginLimit(ManualClock())
+    monkeypatch.setattr(module_app_client.app.state, "login_limit", limit, raising=False)
+    return module_app_client
 
 
 def _users(client: AppClient) -> list[dict]:

@@ -63,6 +63,11 @@ def _sam(world: World) -> dict:
     return must(world.db.get_user(world.sam))
 
 
+def _import_folder_note(world: World) -> tuple[str, str]:
+    """The one setting step 2 writes: this user's import folder is done."""
+    return (f"import_folder_removed:{world.sam}", "1")
+
+
 def _sam_files(world: World) -> list[Path]:
     return [p for k, p in world.files.items() if k.startswith("sam_")]
 
@@ -125,14 +130,14 @@ def test_guards_pass_for_an_ordinary_user(bare_user: BareUser) -> None:
     (settings.user_import_dir / "Sam").mkdir(parents=True)
     (settings.music_library_dir / ".import-unpack" / f"u{bare_user.sam}").mkdir(parents=True)
 
-    check_delete_guards(_bare_sam(bare_user), bare_user.paths)
+    check_delete_guards(bare_user.db, _bare_sam(bare_user), bare_user.paths)
 
 
 def test_guards_pass_when_the_user_has_no_folders_yet(bare_user: BareUser) -> None:
     assert not (bare_user.settings.music_library_dir / "Sam").exists()
     assert not (bare_user.settings.user_import_dir / "Sam").exists()
 
-    check_delete_guards(_bare_sam(bare_user), bare_user.paths)
+    check_delete_guards(bare_user.db, _bare_sam(bare_user), bare_user.paths)
 
 
 @pytest.mark.parametrize("folder", ["", ".", "..", "a/b", "..\\x", ".staging", "/tmp"])
@@ -142,7 +147,15 @@ def test_guards_refuse_a_folder_that_is_not_one_plain_component(
     sql(bare_user.db, "UPDATE users SET library_folder = ? WHERE id = ?", (folder, bare_user.sam))
 
     with pytest.raises(DeleteRefused):
-        check_delete_guards(_bare_sam(bare_user), bare_user.paths)
+        check_delete_guards(bare_user.db, _bare_sam(bare_user), bare_user.paths)
+
+
+def test_guards_refuse_a_folder_that_holds_another_users(bare_user: BareUser) -> None:
+    alex = add_user(bare_user.db, "alex")
+    sql(bare_user.db, "UPDATE users SET library_folder = 'Sam/inside' WHERE id = ?", (alex,))
+
+    with pytest.raises(DeleteRefused, match="refusing to delete it"):
+        check_delete_guards(bare_user.db, _bare_sam(bare_user), bare_user.paths)
 
 
 def _replace_with_symlink(path: Path, target: Path) -> None:
@@ -165,7 +178,7 @@ def test_guards_refuse_a_symlinked_user_root(
     before = dump(user_delete_world.db)
 
     with pytest.raises(DeleteRefused):
-        check_delete_guards(_sam(user_delete_world), paths)
+        check_delete_guards(user_delete_world.db, _sam(user_delete_world), paths)
     with pytest.raises(DeleteRefused):
         run_user_delete(user_delete_world.db, user_delete_world.sam, paths)
 
@@ -260,8 +273,9 @@ def test_step_2_removes_only_the_users_files_and_follows_no_symlink(
     assert (user_delete_world.settings.music_library_dir / ".staging").is_dir()
     assert user_delete_world.files["orphan_art"].exists()  # step 4's job
     after = dump(user_delete_world.db)
-    for table in set(rows) - {"users", "auth_sessions", "user_delete_art_capture"}:
-        assert after[table] == rows[table], table  # step 2 touches no row
+    for table in set(rows) - {"users", "auth_sessions", "user_delete_art_capture", "app_settings"}:
+        assert after[table] == rows[table], table  # step 2 touches no other row
+    assert after["app_settings"] == rows["app_settings"] | {_import_folder_note(user_delete_world)}
 
 
 # --- step 3: rows ---------------------------------------------------------------------
@@ -293,7 +307,9 @@ def test_step_3_deletes_every_row_of_the_user_and_nothing_else(
     }
     assert art_b not in {r[0] for r in after["cover_arts"]}
     assert after["revision_counter"] == before["revision_counter"]
-    assert after["app_settings"] == before["app_settings"]
+    assert after["app_settings"] == before["app_settings"] | {
+        _import_folder_note(user_delete_world)
+    }
     assert user_delete_world.art["b"][1].exists()  # files go in step 4
 
 
@@ -354,6 +370,7 @@ def _assert_fully_deleted(
     }
     assert world.db.get_user(world.sam) is None
     assert world.db.get_user(world.alex) is not None
+    assert after["app_settings"] == before["app_settings"]  # the note went with the row
     assert not world.art["b"][1].exists()
     assert not world.files["orphan_art"].exists()
     for name in ("a", "c", "d"):
