@@ -16,8 +16,8 @@ from tests.conftest import AppOverrides, OpenAppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
-from tests.sqlite_helpers import sql_exec
-from tests.test_query_plans import _real_connect, _traced, _vm_steps
+from tests.sqlite_helpers import count_steps, sql_exec
+from tests.test_query_plans import _real_connect, _traced
 
 SEVEN_FIELDS = {
     "library_bytes",
@@ -194,7 +194,7 @@ def _plans_and_steps(db: OwnedTestDatabase, owner_id: int) -> tuple[list[list[st
         plans = [[row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + s)] for s in reads]
     finally:
         conn.close()
-    steps, _ = _vm_steps(db, lambda: library.upload_usage_figures(default_limit_bytes=None))
+    steps, _ = count_steps(lambda: library.upload_usage_figures(default_limit_bytes=None))
     return plans, steps
 
 

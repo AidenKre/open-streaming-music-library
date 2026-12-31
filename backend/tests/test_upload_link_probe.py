@@ -25,7 +25,7 @@ def _roots(db: OwnedTestDatabase, music: Path) -> dict[int, Path]:
     return {u["id"]: library_root(music, u) for u in db.list_users()}
 
 
-def _files(root: Path) -> set:
+def _files(root: Path) -> set[Path]:
     return set(root.rglob("*")) if root.exists() else set()
 
 

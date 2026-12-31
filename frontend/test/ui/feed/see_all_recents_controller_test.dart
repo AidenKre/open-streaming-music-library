@@ -25,12 +25,13 @@ import 'package:frontend/models/history_event.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/browse_filter_controller.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/see_all_recents_controller.dart';
 import 'package:frontend/ui/home/home_controller.dart';
-import 'package:frontend/ui/library_actions.dart';
 
+import '../../helpers/fake_library_actions.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
@@ -38,7 +39,6 @@ import '../../helpers/test_offline.dart';
 import '../../repositories/catalog_seed.dart';
 import '../../repositories/history_snapshot_fixtures.dart'
     show pulledPage, serverEvent;
-import '../fake_library_actions.dart';
 
 String keyOf(FeedEntity e) => (e.key as ValueKey<String>).value;
 
@@ -217,7 +217,7 @@ void main() {
             : clearedDownloadColumns,
       );
 
-  group('chip (SC-09 manual, seeded from Home)', () {
+  group('chip (manual policy, seeded from Home)', () {
     test('starts from the given value as a manual chip, even offline, and '
         'never follows connectivity', () async {
       await start(isOffline: true);
