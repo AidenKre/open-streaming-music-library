@@ -88,6 +88,16 @@ class _SessionLaunch {
   /// the offline health poll.
   static const _probeLimit = Duration(seconds: 2);
 
+  /// One health request, unreachable when nothing answers within
+  /// [_probeLimit].
+  Future<HealthResult> _probeSavedServer() => _ref
+      .read(publicApiClientProvider)
+      .healthCheck(retry: false)
+      .timeout(
+        _probeLimit,
+        onTimeout: () => const HealthResult(HealthStatus.unreachable),
+      );
+
   /// Launch: resume the saved server, if any. A single health probe: a
   /// healthy answer opens online; any other answer, and none within
   /// [_probeLimit], opens offline with the address and the sign-in kept
@@ -155,13 +165,7 @@ class _SessionLaunch {
     }
     // A login closed before its take-over.
     await _signInFlow.takeOverKeptRecords(row.localBindingId);
-    final result = await _ref
-        .read(publicApiClientProvider)
-        .healthCheck(retry: false)
-        .timeout(
-          _probeLimit,
-          onTimeout: () => const HealthResult(HealthStatus.unreachable),
-        );
+    final result = await _probeSavedServer();
     switch (result.status) {
       case HealthStatus.ok:
         _block.watchServerBlock();
