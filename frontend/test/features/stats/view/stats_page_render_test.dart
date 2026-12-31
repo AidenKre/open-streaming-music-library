@@ -383,9 +383,6 @@ void _pickerTests() {
           expect(sheet, findsOne);
           final paper = tester.getRect(sheet);
           final isWide = window == wideWindow;
-          for (final line in linesOf(tester, find.byType(StatsPage))) {
-            print('PL ${line.text} ${line.rect.left} ${line.rect.top}');
-          }
           expect(paper.left, closeTo(isWide ? 816 : 10, 0.1));
           expect(paper.top, closeTo(246, 0.1));
           expect(paper.width, closeTo(isWide ? 400 : 370, 0.1));

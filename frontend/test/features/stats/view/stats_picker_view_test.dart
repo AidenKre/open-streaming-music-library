@@ -1,5 +1,4 @@
 // The period picker as the page draws it over itself.
-import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/stats/stats.dart';
