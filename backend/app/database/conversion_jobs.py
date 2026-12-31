@@ -196,7 +196,7 @@ class ConversionJobsPart(DatabaseCore):
     ) -> int | None:
         """One transaction that takes back an in-place ``complete_conversion_job``
         whose final file swap was refused (the original is still the track's
-        file): the four intrinsic fields are written back as ``undo.audio`` gives
+        file): the audio columns are written back as ``undo.audio`` gives
         them (what they were before that commit; ``file_path`` never changed),
         ``file_size`` is the original's size (None when it could not be read), the
         revision is bumped (a client that read the committed row reads the track
@@ -220,7 +220,7 @@ class ConversionJobsPart(DatabaseCore):
             ).fetchone()
             if pending is None:
                 return None
-            revision = self._apply_conversion_result(conn, uuid_id, undo.audio, file_size=file_size)
+            revision = self._write_audio_columns_in(conn, uuid_id, undo.audio, file_size=file_size)
             conn.execute("DELETE FROM edit_journal WHERE id = ?", (undo.journal_id,))
             conn.execute(
                 "UPDATE conversion_jobs SET status = 'failed', error_text = ?, "
@@ -314,13 +314,12 @@ class ConversionJobsPart(DatabaseCore):
             )
             if cursor.rowcount == 0:
                 raise ConversionJobNotRunning(job_id)
-            revision = self._apply_conversion_result(
-                conn,
-                uuid_id,
-                result.audio,
-                file_path=result.file_path,
-                file_size=file_size,
-                bits_per_sample=self._bit_depth(result.identity),
+            # Ahead of the track's new revision, which then covers this too.
+            self._record_file_facts_in(
+                conn, uuid_id, {"bits_per_sample": self._bit_depth(result.identity)}
+            )
+            revision = self._write_audio_columns_in(
+                conn, uuid_id, result.audio, file_path=result.file_path, file_size=file_size
             )
             # The original's bytes are no longer stored: adding that file again uploads it.
             conn.execute(

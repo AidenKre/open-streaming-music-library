@@ -627,7 +627,7 @@ class LibraryWrites(IdentityWrites, Revisions):
                 raise TrackPathTaken(uuid_id) from e
             raise
 
-    def _apply_conversion_result(
+    def _write_audio_columns_in(
         self,
         conn: Connection,
         uuid_id: str,
@@ -635,17 +635,14 @@ class LibraryWrites(IdentityWrites, Revisions):
         *,
         file_path: str | None = None,
         file_size: "int | _SizeUnchanged | None",
-        bits_per_sample: int | None = None,
     ) -> int:
-        """Pure-DB sibling of ``_update_track_metadata``: writes only the
-        intrinsic audio fields a conversion (re)probed (the duration only when
-        ``audio`` has one), plus ``file_path`` if the extension changed, and
-        ``bits_per_sample`` (None until the new file is analysed). Shares
+        """Pure-DB sibling of ``_update_track_metadata`` for a track with a new file:
+        writes only what a probe reads of its audio (the duration only when
+        ``audio`` has one), plus ``file_path`` if it changed. Shares
         ``_bump_track_revision`` but does no artist/album reconciliation and no
-        FTS update (codec/bitrate aren't FTS-indexed) -- those columns are
-        untouched by a conversion. These columns are deliberately NOT part of
-        ``EDITABLE_METADATA_COLUMNS``; only ingestion or conversion may (re)write
-        them."""
+        FTS update (codec/bitrate aren't FTS-indexed). These columns are
+        deliberately NOT part of ``EDITABLE_METADATA_COLUMNS``: they describe the
+        file, so only a new file (re)writes them."""
         row = conn.execute(
             "SELECT track_id FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
         ).fetchone()
@@ -663,9 +660,6 @@ class LibraryWrites(IdentityWrites, Revisions):
                 (audio.duration, uuid_id),
             )
         self._record_new_file_in(conn, uuid_id, file_path, file_size=file_size)
-        conn.execute(
-            "UPDATE tracks SET bits_per_sample = ? WHERE uuid_id = ?", (bits_per_sample, uuid_id)
-        )
         return self._bump_track_revision(conn, uuid_id)
 
     def _refresh_file_in(
@@ -686,10 +680,11 @@ class LibraryWrites(IdentityWrites, Revisions):
         ).fetchone()
         if owned is None:
             return None
-        revision = self._apply_conversion_result(
+        # Ahead of the track's new revision, which then covers this too.
+        self._mark_audio_identity_stale_in(conn, uuid_id, audio_unchanged=audio_unchanged)
+        revision = self._write_audio_columns_in(
             conn, uuid_id, audio, file_path=file_path, file_size=file_size
         )
-        self._mark_audio_identity_stale_in(conn, uuid_id, audio_unchanged=audio_unchanged)
         # The mark says the old file's art was unusable; the new file's is unread.
         conn.execute(
             "UPDATE trackmetadata SET cover_art_unusable = 0 "

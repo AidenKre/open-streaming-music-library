@@ -2078,12 +2078,12 @@ class TestConversionJobs:
         assert database.list_conversion_jobs_with_status("done") == []
         assert "base_revision" in database.list_conversion_jobs_with_status("queued")[0]
 
-    def test_apply_conversion_result__unknown_uuid__raises_track_not_found(
+    def test_write_audio_columns__unknown_uuid__raises_track_not_found(
         self, tmp_path: Path
     ) -> None:
         database = self._db(tmp_path)
         with pytest.raises(TrackNotFound), database._connection(commit=True) as conn:
-            database._apply_conversion_result(conn, "no-such-uuid", AAC_192, file_size=None)
+            database._write_audio_columns_in(conn, "no-such-uuid", AAC_192, file_size=None)
 
     def test_conversion_jobs_table__is_created_at_latest_schema_version(
         self, tmp_path: Path

@@ -43,7 +43,13 @@ class AudioColumns:
 
     @classmethod
     def of(cls, metadata: "TrackMetaData") -> Self:
-        raise NotImplementedError
+        return cls(
+            codec=metadata.codec,
+            bitrate_kbps=metadata.bitrate_kbps,
+            sample_rate_hz=metadata.sample_rate_hz,
+            channels=metadata.channels,
+            duration=metadata.duration,
+        )
 
 
 @dataclass(frozen=True)

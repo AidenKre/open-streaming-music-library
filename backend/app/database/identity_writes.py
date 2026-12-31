@@ -117,7 +117,30 @@ class IdentityWrites:
     def _mark_audio_identity_stale_in(
         conn: Connection, uuid_id: str, *, audio_unchanged: bool
     ) -> bool:
-        raise NotImplementedError
+        """Transaction primitive: the track has a new file, so bump ``generation`` and
+        send the exact layer and the match back to pending. What is known of the
+        audio is kept only when it is ``audio_unchanged``. Otherwise the digest is
+        cleared (unknown until recomputed, never a wrong exact match), open exact
+        pairs are dropped, the bit depth is unknown again, and the fingerprint is
+        re-pended unless it is 'unavailable' (a mark never claims a fingerprinter
+        exists). Returns whether a row existed; never inserts one."""
+        forget_audio = (
+            ""
+            if audio_unchanged
+            else "exact_kind = NULL, exact_digest = NULL, "
+            "fp_state = CASE WHEN fp_state = 'unavailable' THEN fp_state ELSE 'pending' END, "
+        )
+        cursor = conn.execute(
+            # Reason: The fragment is one of two literals.
+            f"UPDATE track_audio_identity SET {forget_audio}generation = generation + 1, "  # noqa: S608
+            "exact_state = 'pending', match_state = 'pending', priority = 0, "
+            "attempts = 0, next_attempt_at = NULL, failure_reason = NULL WHERE uuid_id = ?",
+            (uuid_id,),
+        )
+        if not audio_unchanged:
+            IdentityWrites._drop_open_pairs_in(conn, uuid_id, "exact")
+            Revisions._record_file_facts_in(conn, uuid_id, {"bits_per_sample": None})
+        return cursor.rowcount > 0
 
     @staticmethod
     def _write_conversion_identity_in(
