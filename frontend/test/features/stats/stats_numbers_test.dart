@@ -35,7 +35,7 @@ void _dayTests() {
       expect(state.title, 'Thu 3 Dec 2026');
       expect(state.numbers!.totals, const [
         StatsTotal('Listening time', '0 h 37 m'),
-        StatsTotal('Qualified plays', '3'),
+        StatsTotal('Plays', '3'),
         StatsTotal('Unique tracks', '2'),
         StatsTotal('Active hours', '2'),
       ]);

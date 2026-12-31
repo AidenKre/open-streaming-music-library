@@ -153,6 +153,15 @@ enum OsmlType {
   /// the playing track on compact.
   display(OsmlTypeface.headline, 38, FontWeight.w700),
 
+  /// The title of the sign-in page on compact.
+  displaySignIn(OsmlTypeface.headline, 40, FontWeight.w700),
+
+  /// The title of the connect and the new-account page below a wide layout.
+  displayConnect(OsmlTypeface.headline, 44, FontWeight.w700),
+
+  /// The title of the sign-in page on its card, on medium and wide.
+  displaySignInCard(OsmlTypeface.headline, 46, FontWeight.w700),
+
   /// The headline of an empty page on medium and wide.
   displayEmpty(OsmlTypeface.headline, 50, FontWeight.w700),
 

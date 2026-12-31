@@ -7,12 +7,13 @@ import 'package:drift/drift.dart'
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
+import 'package:frontend/api/server_answer.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/download/download_body.dart';
 import 'package:frontend/services/download/download_queue.dart';
+import 'package:frontend/services/download/track_request.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
@@ -158,9 +159,9 @@ class TrackDownloader {
   ///
   /// [onProgress] receives fractions in [0.0, 1.0] as bytes stream in.
   ///
-  /// [registerCanceller] is invoked once with a future-producing function
-  /// that, when called, cancels the HTTP stream cleanly. [unregisterCanceller]
-  /// is invoked once the stream has finished (regardless of outcome).
+  /// [registerCanceller] is invoked with a future-producing function that
+  /// cancels cleanly: once for the request and once for the body of its
+  /// answer. [unregisterCanceller] drops each when its part is over.
   ///
   /// [isCancelled] is the person's cancel of this job: it stops the work at
   /// every check up to the row swap; after the swap the download wins.
@@ -183,9 +184,7 @@ class TrackDownloader {
     } catch (e) {
       return DownloadOutcome.otherFailure(e.toString());
     }
-    if (!live()) {
-      return DownloadOutcome.cancelled;
-    }
+    if (!live()) return DownloadOutcome.cancelled;
 
     // Snapshot the track's local revision + source codec BEFORE the request
     // is sent. These are the fallbacks for servers that don't send
@@ -200,35 +199,21 @@ class TrackDownloader {
       return DownloadOutcome.otherFailure(e.toString());
     }
 
+    if (!live()) return DownloadOutcome.cancelled;
+
     http.StreamedResponse response;
     try {
-      response = await _apiClient.send(
-        () => http.Request(
-          'GET',
-          buildTrackStreamUri(
-            _apiClient.baseUrl,
-            job.uuidId,
-            quality: job.quality,
-          ),
-        ),
+      response = await askForTrack(
+        _apiClient,
+        job,
+        registerCanceller: registerCanceller,
+        unregisterCanceller: unregisterCanceller,
       );
-    } on ApiException catch (e) {
-      if (e.statusCode == 401) return DownloadOutcome.authRequired;
-      return DownloadOutcome.refused(e);
-    } on NetworkException {
-      // ApiClient already fired its onNetworkFailure hook for the exhausted
-      // handshake; report defensively too in case it wasn't wired.
-      _onNetworkFailure?.call();
-      return DownloadOutcome.networkFailure;
-    } on TokenWithheldException {
-      return DownloadOutcome.notVerified;
     } catch (e) {
-      // Defensive fallback for unexpected exceptions that escape ApiClient's
-      // typed exceptions — without this, the worker pool never marks the job
-      // failed and it stays stuck in `active`.
-      return DownloadOutcome.otherFailure(e.toString());
+      return _outcomeWithoutAnswer(e);
     }
     if (!live()) {
+      closeAnswer(response);
       return DownloadOutcome.cancelled;
     }
 
@@ -350,6 +335,21 @@ class TrackDownloader {
       }
       return DownloadOutcome.otherFailure(e.toString());
     }
+  }
+
+  /// The outcome of a request that ended with [error] instead of an answer.
+  DownloadOutcome _outcomeWithoutAnswer(Object error) {
+    // Reported here too in case ApiClient's own hook was not wired.
+    if (error is NetworkException) _onNetworkFailure?.call();
+    return switch (error) {
+      ApiException(statusCode: 401) => DownloadOutcome.authRequired,
+      ApiException() => DownloadOutcome.refused(error),
+      NetworkException() => DownloadOutcome.networkFailure,
+      TokenWithheldException() => DownloadOutcome.notVerified,
+      http.RequestAbortedException() => DownloadOutcome.cancelled,
+      // Any other must end the job too, or it stays stuck in `active`.
+      _ => DownloadOutcome.otherFailure(error.toString()),
+    };
   }
 
   /// Performs the partial→destination rename and the DB row update under a

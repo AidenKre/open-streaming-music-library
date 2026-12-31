@@ -1,17 +1,20 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
+import 'package:frontend/features/stats/view/stats_picker.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/scenarios/all_scenarios.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../scenarios/scenario_harness.dart';
+import '../../ui/design/print_piece.dart' show linesOf;
 import 'view/stats_page_stage.dart';
 
 void main() {
   setUpAll(loadAppFonts);
 
   _runTests();
+  _pickerTests();
 }
 
 /// Which of [texts] are on the page at each shot of the scenario [name].
@@ -28,7 +31,12 @@ Future<List<List<String>>> _shots(
   final probe = ScenarioProbe(tester);
   probe.onLine = (line) {
     if (!line.startsWith('SCENARIO_SHOT ')) return;
-    final words = wordsOnPage(tester).join(' ');
+    final picker = find.byType(StatsPickerSheet);
+    final words = [
+      ...wordsOnPage(tester),
+      if (picker.evaluate().isNotEmpty)
+        for (final line in linesOf(tester, picker)) line.text,
+    ].join(' ');
     shots.add([
       for (final text in texts)
         if (words.contains(text)) text,
@@ -111,4 +119,29 @@ void _runTests() {
       expect(await _shots(tester, name, texts), shown);
     });
   }
+}
+
+void _pickerTests() {
+  testWidgets('the scripted run "stats_picker" turns the picker, picks from it '
+      'and closes it', (tester) async {
+    expect(
+      await _shots(tester, 'stats_picker', const [
+        'Jan Feb',
+        // The weekdays of the picker, and the day its first week begins with.
+        'Sat 31 1',
+        '2021 - 2026',
+      ]),
+      const [
+        <String>[],
+        ['Jan Feb'],
+        ['Jan Feb'],
+        <String>[],
+        <String>[],
+        ['Sat 31 1'],
+        <String>[],
+        ['2021 - 2026'],
+        <String>[],
+      ],
+    );
+  });
 }

@@ -44,7 +44,7 @@ final _questions = [
     cancelled: ['cancelPendingSignIn'],
   ),
   _Question(
-    'Log in as bob?',
+    'Sign in as bob?',
     () async {
       final auth = await AuthHarness.signedOut();
       auth.service

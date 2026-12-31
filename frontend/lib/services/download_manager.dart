@@ -621,6 +621,9 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     return kept > 0;
   }
 
+  /// The app went offline ([WorkerPool.endUnansweredRequests]).
+  void endUnansweredRequests() => _pool.endUnansweredRequests();
+
   /// Called by recovery after the binding gate verified the server (and by
   /// the download provider on every verification). Re-dispatches jobs left
   /// queued while offline or withheld because the server was not verified;

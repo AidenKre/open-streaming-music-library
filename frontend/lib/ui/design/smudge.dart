@@ -24,7 +24,13 @@ enum SmudgeShape {
   errorPageTop(.slanted, Offset(200, 240), seed: 52),
 
   /// At the foot of a page that failed.
-  errorPageFoot(.level, Offset(1040, 560), seed: 51);
+  errorPageFoot(.level, Offset(1040, 560), seed: 51),
+
+  /// The patch at the top of the pages before the app is open.
+  signInTop(.slanted, Offset(60, 150), seed: 52),
+
+  /// The patch at the foot of those pages.
+  signInFoot(.level, Offset(330, 760), seed: 53);
 
   const SmudgeShape(this._characters, this._middle, {required int seed})
     : _seed = seed;

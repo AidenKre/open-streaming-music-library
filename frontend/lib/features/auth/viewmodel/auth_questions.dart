@@ -48,13 +48,13 @@ ConfirmPrompt userSwitchQuestion(
   List<String> losses,
   PromptAnswer onAnswer,
 ) => _question(
-  title: 'Log in as $username?',
+  title: 'Sign in as $username?',
   body: _beforeReset(
     "This device holds another account's data. "
     'Signing in as $username $_resetsThisDevice',
     losses,
   ),
-  confirmLabel: 'Remove and log in',
+  confirmLabel: 'Remove and sign in',
   onAnswer: onAnswer,
 );
 

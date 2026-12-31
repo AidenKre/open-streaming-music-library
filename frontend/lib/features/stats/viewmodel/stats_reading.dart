@@ -23,6 +23,7 @@ typedef StatsPageKey = ({StatsSnapshot? snapshot, StatsRange? pickerRange});
 typedef StatsItem = ({
   /// As the library has it now, or had it last.
   LibraryItem item,
+  double seconds,
   int plays,
   bool isGone,
   bool canTap,
@@ -98,12 +99,14 @@ Map<ItemKind, List<StatsItem>> _watchItems(Ref ref, StatsSnapshot snapshot) {
     LibraryItem Function(T entity) itemOf, {
     bool Function(T entity)? canPlay,
   }) => [
-    for (final RankedEntry<T>(:entity, :qualifiedPlays) in _shown(entries))
+    for (final RankedEntry<T>(:entity, :listeningSeconds, :qualifiedPlays)
+        in _shown(entries))
       () {
         // Until the library has been asked, the item is the one just ranked.
         final now = current == null ? entity : current.currentOf(entity) as T?;
         return (
           item: itemOf(now ?? entity),
+          seconds: listeningSeconds,
           plays: qualifiedPlays,
           isGone: now == null,
           canTap: now != null && (canPlay?.call(now) ?? true),
