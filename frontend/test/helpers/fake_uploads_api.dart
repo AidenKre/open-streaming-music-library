@@ -343,7 +343,9 @@ class FakeUploadsApi implements UploadsApi {
   final listBatchesLimits = <int?>[];
 
   /// How each `listItems` call asked to wait for the server check, in
-  /// order (the fake itself never waits or refuses).
+  /// order. While [gate] is set and not verified now, a `failFast` call
+  /// throws [BindingNotVerified] and a `forPendingVerdict` one is answered
+  /// after the verdict, as the real call does; the others never wait.
   final listItemsWaits = <BindingWait>[];
 
   /// The `limit` each `listItems` call asked for, in order.
@@ -360,8 +362,17 @@ class FakeUploadsApi implements UploadsApi {
     listItemsWaits.add(wait);
     listItemsLimits.add(limit);
     _record('listItems $batchUuid');
+    Future<UploadItemPage> answer() =>
+        Future.sync(() => onListItems(batchUuid, after));
+    final g = gate;
+    if (g == null || g.isVerifiedNow || wait == BindingWait.untilVerified) {
+      return _abortable(answer(), abortTrigger);
+    }
+    if (wait == BindingWait.failFast) {
+      return Future.error(BindingNotVerified(BindingRefusal.notYet));
+    }
     return _abortable(
-      Future.sync(() => onListItems(batchUuid, after)),
+      g.waitWithinBound((_) => g.isVerifiedNow).then((_) => answer()),
       abortTrigger,
     );
   }
