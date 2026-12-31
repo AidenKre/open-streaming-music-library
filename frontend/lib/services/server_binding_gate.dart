@@ -10,6 +10,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
+import 'package:frontend/services/session/app_update_check.dart';
 
 /// Where the current connection's binding verification stands.
 sealed class BindingGateState {
@@ -559,9 +560,11 @@ final Provider<ServerBindingGate> serverBindingGateProvider =
         // reaches its offline listener. Any other URL (a
         // connect attempt) goes through an unhooked pre-session client.
         probe: ({required String baseUrl, required bool reportOffline}) =>
-            ServerIdentityApi(
-              api: baseUrl == api.baseUrl ? api : preSession(baseUrl),
-            ).fetch(reportOffline: reportOffline),
+            readServerIdentity(
+              ref,
+              baseUrl == api.baseUrl ? api : preSession(baseUrl),
+              reportOffline: reportOffline,
+            ),
         backoff: BackoffSchedule(),
         isOffline: () => ref.read(offlineModeProvider),
       );

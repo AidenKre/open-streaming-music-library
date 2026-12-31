@@ -116,6 +116,7 @@ class ConversionCapabilities(BaseModel):
 
 class ServerInfo(BaseModel):
     instance_id: str
+    breaking_change_count: int
 
 
 class HistoryCapabilities(BaseModel):

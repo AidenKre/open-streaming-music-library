@@ -54,7 +54,7 @@ class _ManualConnect {
     }
     final ServerIdentity identity;
     try {
-      identity = await ServerIdentityApi(api: api).fetch(reportOffline: false);
+      identity = await readServerIdentity(_ref, api, reportOffline: false);
     } catch (e) {
       _log('Connect failed: reason=identity_unreadable error=${e.runtimeType}');
       return const ConnectFailed(_identityUnreadable);
