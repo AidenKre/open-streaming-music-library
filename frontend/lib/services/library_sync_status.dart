@@ -34,15 +34,18 @@ final libraryCatalogSyncedProvider = FutureProvider<bool>((ref) async {
 
 /// What stands in place of a list while this device has no tracks. [hasSynced]
 /// is what [libraryCatalogSyncedProvider] gives, null while that is not known;
-/// [actions] are those of a library that is known to be empty.
+/// [actions] are those of a library that is known to be empty,
+/// [notSyncedActions] those of one that has not synced and is not syncing.
 LoadStatus statusOfEmptyLibrary({
   required bool? hasSynced,
   required SyncLine syncLine,
   List<PageAction> actions = const [],
+  List<PageAction> notSyncedActions = const [],
 }) => switch (hasSynced) {
   true => EmptyStatus(actions: actions),
-  false when syncLine is! SyncingLine => const EmptyStatus(
+  false when syncLine is! SyncingLine => EmptyStatus(
     message: libraryNotSyncedMessage,
+    actions: notSyncedActions,
   ),
   _ => const LoadingStatus(),
 };

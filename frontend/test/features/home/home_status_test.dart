@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
@@ -5,6 +7,7 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/services/library_shuffle.dart';
 import 'package:frontend/services/track_sync.dart';
 
+import '../../helpers/run_async_until.dart';
 import '../../helpers/short_timers.dart';
 import 'home_harness.dart';
 
@@ -123,13 +126,19 @@ void _unreachableTests() {
           canRetry: false,
           actions: _downloadActions,
         );
-        await h.shows((state) => state.status == card);
+        await h.shows(
+          (state) => state.status == card && state.shuffleLibrary != null,
+        );
         h.commands.pressAction(PageAction.playOffline);
         expect(h.destinations, const [OpenLibrary(downloadedOnly: true)]);
+        final start = Completer<void>();
+        h.actions.startGate = start.future;
         h.commands.pressAction(PageAction.shuffleDownloaded);
         await h.reaches(h.actions.calls, 1);
         expect(h.actions.calls, ['shuffleList']);
         expect(h.actions.lists, [downloadedLibrary]);
+        expect(h.state.shuffleLibrary!.isBusy, isFalse);
+        start.complete();
       }),
     );
 
@@ -153,6 +162,18 @@ void _unreachableTests() {
                 canRetry: false,
                 actions: _downloadActions,
               ),
+        );
+        h.goOnline();
+        await h.shows((state) => state.status == online);
+        // Past the reads that Riverpod repeats at once; its next one is more
+        // than a second away.
+        await pumpEventQueue(times: 50);
+        h.reads.isCountFailing = (_) => false;
+        h.commands.pressRefresh();
+        await turnsUntil(
+          () => h.state.status == const ReadyStatus(),
+          reason: 'Try again to read the library, not ${h.state.status}',
+          limit: const Duration(milliseconds: 500),
         );
       }),
     );

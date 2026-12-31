@@ -27,10 +27,26 @@ typedef HomeReading = ({
   SyncLine syncLine,
 });
 
+final _albumCountProvider = listCountProvider(
+  ListQuery(kind: MediaKind.albums),
+);
+
+/// Reads again the numbers of [HomeReading] that could not be read. A sync that
+/// changes nothing brings no new ones.
+void readFailedCountsAgain(Ref ref) {
+  for (final count in [
+    libraryTrackCountProvider,
+    _albumCountProvider,
+    downloadedTrackCountProvider,
+  ]) {
+    if (ref.read(count).hasError) ref.invalidate(count);
+  }
+}
+
 final homeReadingProvider = Provider.autoDispose<HomeReading>(
   (ref) => (
     tracks: ref.watch(libraryTrackCountProvider),
-    albums: ref.watch(listCountProvider(ListQuery(kind: MediaKind.albums))),
+    albums: ref.watch(_albumCountProvider),
     downloads: ref.watch(downloadedTrackCountProvider),
     hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
     isOffline: ref.watch(offlineModeProvider),

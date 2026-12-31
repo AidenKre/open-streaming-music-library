@@ -49,15 +49,14 @@ LoadStatus _status(HomeReading reading, {required bool isDownloadedOnly}) {
         canRetry: false,
       );
     }
-    if (count == 0) {
-      return const EmptyStatus(
-        message: libraryNotSyncedMessage,
-        actions: [PageAction.retrySync],
-      );
-    }
   }
   if (count == 0) {
-    return const EmptyStatus(actions: [PageAction.uploadFiles]);
+    return statusOfEmptyLibrary(
+      hasSynced: hasSynced,
+      syncLine: reading.syncLine,
+      actions: const [PageAction.uploadFiles],
+      notSyncedActions: const [PageAction.retrySync],
+    );
   }
   return isDownloadedOnly ? _downloadedStatus(downloads) : const ReadyStatus();
 }

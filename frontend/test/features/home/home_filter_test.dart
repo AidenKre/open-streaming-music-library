@@ -21,6 +21,8 @@ void _connectionTests() {
         h.goOffline();
         await h.shows((state) => state.isDownloadedOnly);
         await h.reaches(h.added.calls, 1);
+        h.commands.pressRecentlyAdded();
+        expect(h.destinations, const [OpenRecentlyAdded(downloadedOnly: true)]);
         h.goOnline();
         await h.shows((state) => !state.isDownloadedOnly);
         await h.reaches(h.added.calls, 2);

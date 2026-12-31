@@ -32,7 +32,7 @@ class HomeViewModel extends ViewModel<HomeState> implements HomeCommands {
 
   /// The filter the sections have; theirs starts off.
   bool _handedOn = false;
-  bool _isShufflingLibrary = false;
+  late final _libraryShuffle = LibraryShuffleStart(_runner);
 
   /// Null until it is first said.
   bool? _isVisible;
@@ -58,7 +58,7 @@ class HomeViewModel extends ViewModel<HomeState> implements HomeCommands {
   HomeState _currentState() => buildHomeState(
     _reading,
     isDownloadedOnly: _filters.downloaded,
-    isShufflingLibrary: _isShufflingLibrary && _runner.busy,
+    isShufflingLibrary: _libraryShuffle.isBusy,
   );
 
   void _handOn() {
@@ -94,20 +94,13 @@ class HomeViewModel extends ViewModel<HomeState> implements HomeCommands {
       _goTo(OpenRecentlyAdded(downloadedOnly: _filters.downloaded));
 
   @override
-  void pressShuffleLibrary() {
-    final shuffle = state.shuffleLibrary;
-    if (shuffle == null || shuffle.offReason != null || _runner.busy) return;
-    _isShufflingLibrary = true;
-    unawaited(
-      _runner
-          .run((actions) => actions.shuffleList(wholeLibrary))
-          .whenComplete(() => _isShufflingLibrary = false),
-    );
-  }
+  void pressShuffleLibrary() => _libraryShuffle.press(state.shuffleLibrary);
 
   @override
   void pressRefresh() {
-    if (state.canRefresh) unawaited(_refresh.press());
+    if (!state.canRefresh) return;
+    readFailedCountsAgain(ref);
+    unawaited(_refresh.press());
   }
 
   /// Has the sections read what a sync does not bring by itself.
