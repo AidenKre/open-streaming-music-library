@@ -1,10 +1,12 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/providers/whole_library_provider.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
 import 'package:frontend/scenarios/fakes/queue_fakes.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/services/library_shuffle.dart';
 import 'package:frontend/services/library_sync_status.dart';
 
 /// The page of the player with its real view models, over a queue in memory.
@@ -28,7 +30,9 @@ List<Override> _library() {
       (_, album) => Stream.value(items.summaryOf(album)),
     ),
     libraryCatalogSyncedProvider.overrideWith((_) => true),
-    hasWholeLibraryProvider.overrideWithValue(false),
+    libraryTrackCountProvider.overrideWithValue(
+      AsyncData(sampleLibrary.tracks.length),
+    ),
   ];
 }
 

@@ -133,6 +133,8 @@ TrackUI playerTrack(
   int? sampleRateHz,
   double? bitrateKbps,
   String? downloadedQuality,
+  String? filePath,
+  String? downloadedCodec,
 }) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
@@ -150,6 +152,8 @@ TrackUI playerTrack(
   trackNumber: number,
   discNumber: disc,
   downloadedQuality: downloadedQuality,
+  filePath: filePath,
+  downloadedCodec: downloadedCodec,
   channels: null,
   hasAlbumArt: coverArtId != null,
   coverArtId: coverArtId,

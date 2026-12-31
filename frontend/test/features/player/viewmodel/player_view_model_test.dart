@@ -180,7 +180,12 @@ void _codecTests() {
     await harness.report(
       playingAt(
         Duration.zero,
-        track: playerTrack('second', codec: 'flac', downloadedQuality: 'x'),
+        track: playerTrack(
+          'second',
+          codec: 'mp3',
+          filePath: 'second.flac',
+          downloadedCodec: 'flac',
+        ),
         itemId: 2,
       ),
     );
