@@ -365,7 +365,9 @@ void _dialogTests() {
             ),
           ),
         );
-        // In the second window the question opens one frame later.
+        // In the second window the question opens one frame later, and its
+        // motion starts with the frame after that.
+        await tester.pump(const Duration(milliseconds: 1));
         await tester.pump(const Duration(milliseconds: 1));
         await tester.pump(const Duration(seconds: 1));
       },
