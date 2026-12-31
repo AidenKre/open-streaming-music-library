@@ -6,8 +6,11 @@ import 'package:frontend/scenarios/features/get_info_scenarios.dart';
 import 'package:frontend/scenarios/features/integrations_scenarios.dart';
 import 'package:frontend/scenarios/features/item_menu_scenarios.dart';
 import 'package:frontend/scenarios/features/library_scenarios.dart';
+import 'package:frontend/scenarios/features/player_scenarios.dart';
 import 'package:frontend/scenarios/features/queue_scenarios.dart';
 import 'package:frontend/scenarios/features/settings_scenarios.dart';
+import 'package:frontend/scenarios/features/stats_scenarios.dart';
+import 'package:frontend/scenarios/features/uploads_scenarios.dart';
 import 'package:frontend/scenarios/scenario.dart';
 
 /// One line per `features/<feature>_scenarios.dart` file.
@@ -20,6 +23,9 @@ List<Scenario> allScenarios() => [
   ...integrationsScenarios(),
   ...itemMenuScenarios(),
   ...libraryScenarios(),
+  ...playerScenarios(),
   ...queueScenarios(),
   ...settingsScenarios(),
+  ...statsScenarios(),
+  ...uploadsScenarios(),
 ];

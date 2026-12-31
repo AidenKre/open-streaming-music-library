@@ -119,7 +119,7 @@ class DeletionExecutor:
         self._lock_timeout_s = lock_timeout_s
         self._clock = clock
         self._seam = seam
-        # The server's one registry of old files kept after a failed flush (shared
+        # The server's one registry of old files still to be deleted (shared
         # with the tag editor and the conversion) and the identity worker's
         # wake-up; without the registry a kept row whose old file is still there
         # waits.
@@ -290,7 +290,7 @@ class DeletionExecutor:
     def _read_target(self, uuid_id: str, owner: int) -> dict:
         """The target's facts, read under its lock. A finished edit or
         conversion can have left its journal row behind (its old file waits for
-        a database flush): such rows are finished first, as an edit and a
+        a database flush or the right to delete it): such rows are finished first, as an edit and a
         conversion do under this lock, so they do not make the track read busy.
         A row that cannot be finished stays, and the track stays busy."""
         facts = self._database.read_deletion_target(uuid_id, owner_id=owner)
@@ -425,10 +425,9 @@ class DeletionExecutor:
                 self._at("after_rename")
                 try:
                     self._database.mark_deletion_moved(**key, now=int(self._clock()))
-                # Reason: The stage update is advisory: recovery reads the files, so any failure is
-                # logged.
+                # Reason: The stage update is advisory: recovery mostly reads the files, so a failed
+                # update is only logged.
                 except Exception as exc:  # noqa: BLE001
-                    # The stage update is advisory: recovery reads the files.
                     logger.warning("deletion stage update failed: %s", type(exc).__name__)
                 self._at("after_moved")
             try:

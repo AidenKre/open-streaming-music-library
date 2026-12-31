@@ -1,13 +1,12 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 
 import 'package:collection/collection.dart';
 import 'package:frontend/features/settings/viewmodel/settings_row.dart';
 import 'package:frontend/features/settings/viewmodel/settings_rows.dart';
 import 'package:frontend/features/settings/viewmodel/settings_state.dart';
 import 'package:frontend/models/app/effects_queue.dart';
-import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/services/run_or_tell.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -43,8 +42,8 @@ class SettingsViewModel extends ViewModel<SettingsState>
       searchText: _searchText,
       sections: [
         for (final MapEntry(key: section, value: rows) in rows.entries)
-          if (rows.where(_isShown).toList() case final shown
-              when shown.isNotEmpty)
+          if (rows.where((row) => _isShown(section, row)).toList()
+              case final shown when shown.isNotEmpty)
             SettingsSectionState(section, [
               for (final row in shown) _stateOf(row, settings),
             ]),
@@ -57,11 +56,15 @@ class SettingsViewModel extends ViewModel<SettingsState>
     );
   }
 
-  bool _isShown(SettingsRow row) {
+  bool _isShown(SettingsSection section, SettingsRow row) {
     final wanted = _searchText.trim().toLowerCase();
     return [
-      for (final SettingsRow(:title, :keywords) in _withLink(row)) ...[
+      section.title,
+      for (final SettingsRow(:title, :subtitle, :compactSubtitle, :keywords)
+          in _withLink(row)) ...[
         title,
+        ?subtitle,
+        ?compactSubtitle,
         ...keywords,
       ],
     ].any((text) => text.toLowerCase().contains(wanted));
@@ -190,19 +193,13 @@ class SettingsViewModel extends ViewModel<SettingsState>
   }
 
   Future<void> _store(Setting<Object> setting, Object value) async {
-    // Also told when the page is closed by then.
-    final effects = ref.read(effectsCommandsProvider);
     _beingStored[setting] = value;
     ref.invalidateSelf();
-    try {
-      await ref.read(settingsProvider.notifier).set(setting, value);
-    } catch (error) {
-      developer.log(
-        '${setting.name} not saved: ${error.runtimeType}',
-        name: 'SettingsViewModel',
-      );
-      effects.showToast(const ToastMessage(settingNotSavedMessage));
-    }
+    // Also told when the page is closed by then.
+    await ref.read(runOrTellProvider)(
+      () => ref.read(settingsProvider.notifier).set(setting, value),
+      failure: settingNotSavedMessage,
+    );
     _beingStored.remove(setting);
     if (ref.mounted) ref.invalidateSelf();
   }
