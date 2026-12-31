@@ -34,7 +34,7 @@ from app.services.ffmpeg_runner import (
     run_capture,
 )
 from tests.tool_call_capture import bound_to, tool_call
-from tests.tool_stand_ins import CaptureRunner
+from tests.tool_stand_ins import CaptureRunner, hash_ended_with, reads_break_off
 
 DIGEST = "ab" * 32
 Install = Callable[..., CaptureRunner]
@@ -255,6 +255,35 @@ def test_lossy_with_unknown_rate_still_hashes_with_none(runner: Install, audio_f
 
 
 # --- failures are values with fixed, path-free reasons -----------------------
+
+
+def test_only_an_exit_of_ffmpeg_that_comes_from_the_file_is_a_decode_error(
+    audio_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1 any error of an old version, 69 too many errors in the input, 183 invalid
+    # data, 187 the file ended too early, 234 invalid argument.
+    blame_the_file = (1, 69, 183, 187, 234)
+    # 244 no memory, 251 read error, 254 no such file, 255 told to stop, -11 crashed.
+    say_nothing = (244, 251, 254, 255, -11)
+    reasons = {
+        code: hash_ended_with(monkeypatch, audio_file, code)
+        for code in (*blame_the_file, *say_nothing)
+    }
+
+    assert reasons == {
+        **dict.fromkeys(blame_the_file, ExactUnavailable("failed", "decode_error")),
+        **dict.fromkeys(say_nothing, ExactUnavailable("failed", "run_failed")),
+    }
+
+
+@pytest.mark.parametrize("returncode", [0, 183], ids=["hashed", "refused"])
+def test_the_answer_about_a_file_that_cannot_be_read_to_its_end_does_not_count(
+    runner: Install, audio_file: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
+) -> None:
+    runner(hash_result=CaptureResult(returncode, DEFAULT_HASH.stdout, ""))
+    reads_break_off(monkeypatch, audio_file)
+
+    assert compute_exact(audio_file, "flac") == ExactUnavailable("failed", "run_failed")
 
 
 def test_missing_master_is_master_missing_without_running_anything(

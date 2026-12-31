@@ -99,6 +99,18 @@ class TestRunFfmpeg:
         assert "boom" in exc_info.value.stderr
         assert not output.exists()
 
+    @pytest.mark.parametrize("code", [0, 251])
+    def test_run_ffmpeg__failure__carries_the_exit_of_the_tool(
+        self, tmp_path: Path, code: int
+    ) -> None:
+        fake = _fake_popen_factory(returncode=code)
+        with (
+            patch("app.services.ffmpeg_runner.subprocess.Popen", fake),
+            pytest.raises(FfmpegError) as failure,
+        ):
+            run_ffmpeg(["ffmpeg", "-i", "src"], tmp_path / "out.m4a", timeout=5)
+        assert failure.value.returncode == code
+
     def test_run_ffmpeg__missing_binary__raises_ffmpeg_error(self, tmp_path: Path) -> None:
         output = tmp_path / "out.m4a"
         with (

@@ -20,6 +20,7 @@ from app.services.audio_identity import ExactUnavailable
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
+from tests.tool_stand_ins import hash_ended_with
 from tests.upload_commit_fixtures import FakeExact, journal, reservations
 from tests.upload_publish_fixtures import track_row
 from tests.upload_recovery_fixtures import World
@@ -246,6 +247,22 @@ def test_a_digest_the_tool_could_not_give_leaves_everything_for_the_next_start(
     assert published is not None and os.path.isfile(published["file_path"])
     assert sql(world.db, "SELECT count(*) AS n FROM tracks")[0]["n"] == 1
     assert not commit["source"].exists()
+
+
+def test_a_read_error_leaves_the_commit_for_the_next_start_and_broken_audio_ends_it(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit = world.crash_at("before_link")
+    version, before = _version(world, commit), _snapshot(world, commit)
+    exact = FakeExact()
+
+    exact.result = hash_ended_with(monkeypatch, commit["work"], 251)
+    world.recover(compute_exact=exact)
+    assert (journal(world.db, commit)["state"], _snapshot(world, commit)) == ("prepared", before)
+
+    exact.result = hash_ended_with(monkeypatch, commit["work"], 183)
+    world.recover(compute_exact=exact)
+    assert_safe_failure(world, commit, version_before=version, final_kept=False)
 
 
 def test_an_unverified_digest_is_not_rechecked_and_the_commit_resumes(world: World) -> None:

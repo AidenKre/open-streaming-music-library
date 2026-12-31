@@ -300,6 +300,12 @@ FALLBACK_ERRNOS = (errno.EXDEV, errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, er
 COPY_BLOCK_BYTES = 1024 * 1024
 
 
+def read_to_end(path: Path, *, opener: Callable[[str, int], int] | None = None) -> None:
+    """Read the whole file and keep nothing. Raises ``OSError`` where the reading breaks off:
+    a media tool takes such a place for the end of the file, and ends well."""
+    raise NotImplementedError
+
+
 def same_bytes(a: Path, b: Path) -> bool:
     """True when both files hold the same bytes (size first, then SHA-256);
     False when either is gone. Any other read error (``OSError``) propagates."""

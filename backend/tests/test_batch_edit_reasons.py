@@ -22,6 +22,7 @@ from tests.sqlite_helpers import sqlite_error
 from tests.test_batch_edit_jobs import WAIT_S
 from tests.test_batch_edit_turns import NOTHING, ONE_SLOT
 from tests.test_batch_edit_waits import WaitRig
+from tests.tool_stand_ins import reads_break_off
 
 
 @pytest.fixture
@@ -43,19 +44,23 @@ def _refused(jobs: WaitRig, tracks: list[Track], **fields: object) -> tuple[int,
 # --- a file that cannot be written --------------------------------------------------------
 
 
-type Write = Callable[[str], TagWriteError]
+type Write = Callable[[FfmpegError], TagWriteError]
+
+
+def _exited(code: int, category: str | None = None) -> FfmpegError:
+    return FfmpegError("ffmpeg failed", category=category, returncode=code)
 
 
 @pytest.fixture
 def write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Write:
     """Writes the tags of ``tmp_path / "in.flac"`` into ``tmp_path / "staging"`` with a tool
-    that fails with the category it is given."""
+    that fails with the error it is given."""
     (tmp_path / "in.flac").write_bytes(b"audio")
     (tmp_path / "staging").mkdir()
 
-    def write(category: str) -> TagWriteError:
+    def write(error: FfmpegError) -> TagWriteError:
         def fail(*args: object, **kwargs: object) -> None:
-            raise FfmpegError("ffmpeg failed", category=category)
+            raise error
 
         monkeypatch.setattr(metadata, "run_ffmpeg", fail)
         with pytest.raises(TagWriteError) as failed:
@@ -68,24 +73,28 @@ def write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Write:
 
 
 def test_only_a_failure_that_comes_from_the_file_is_final(write: Write) -> None:
-    # 243 no access, 244 no memory, 251 read error, 254 no such file, 255 told to stop.
-    exits = (1, 126, 127, 183, 234, 243, 244, 251, 254, 255)
-    others = ("no output", "timed out", "killed", "not found", "could not start", "disk full")
-    categories = [*(f"exit {code}" for code in exits), *others]
+    # 0 no output, 187 the file ended too early, 243 no access, 244 no memory, 251 read error,
+    # 254 no such file, 255 told to stop, -9 killed.
+    exits = (0, 1, 126, 127, 183, 187, 234, 243, 244, 251, 254, 255, -9)
 
-    assert [category for category in categories if write(category).is_final] == [
-        "exit 1",
-        "exit 183",
-        "exit 234",
-        "no output",
-    ]
+    assert [code for code in exits if write(_exited(code)).is_final] == [0, 1, 183, 187, 234]
+    assert not write(FfmpegError("ffmpeg failed", category="timed out")).is_final
+    assert not write(_exited(1, "disk full")).is_final
     assert not TagWriteError("tag write failed").is_final
+
+
+def test_a_failure_is_not_final_when_the_file_cannot_be_read_to_its_end(
+    write: Write, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads_break_off(monkeypatch, tmp_path / "in.flac")
+
+    assert not write(_exited(183)).is_final
 
 
 def test_a_failure_is_not_final_once_the_file_has_gone(write: Write, tmp_path: Path) -> None:
     (tmp_path / "in.flac").unlink()
 
-    assert not write("exit 1").is_final
+    assert not write(_exited(1)).is_final
 
 
 def test_a_failure_is_not_final_once_the_staging_folder_has_gone(
@@ -93,7 +102,7 @@ def test_a_failure_is_not_final_once_the_staging_folder_has_gone(
 ) -> None:
     (tmp_path / "staging").rmdir()
 
-    assert not write("exit 1").is_final
+    assert not write(_exited(1)).is_final
 
 
 def test_a_copy_the_probe_refuses_is_final_and_one_it_had_no_time_for_is_not(

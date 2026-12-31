@@ -153,6 +153,7 @@ class SourceAudio(NamedTuple):
 
     codec: str | None
     bitrate_kbps: int | None
+    duration_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -468,10 +469,7 @@ class EncoderCoordinator:
         the source; without it the library is asked. A bitrate unknown there is
         looked for in the file.
 
-        ``source_path`` lets callers that already hold the source path (e.g. the
-        streaming endpoint, which just queried the track row) skip the redundant
-        ``source_lookup`` DB query. Background workers pass None and fall back to
-        ``source_lookup``.
+        ``source_path`` None: ``source_lookup`` is asked for it.
 
         ``owner_id`` (required) is the track row's owner; it only decides the
         write tier (:meth:`_write_cache`).
@@ -567,7 +565,7 @@ class EncoderCoordinator:
         preset would gain nothing. Any other is converted, however low its bitrate:
         not every device plays its codec. Runs under the key's lock: one probe at
         most. Raises :class:`SourceRefused` before a tool would start on it."""
-        codec, source_kbps = audio
+        codec, source_kbps = audio.codec, audio.bitrate_kbps
         may_pass = codec is None or is_lossy(codec)
         # Known to pass: no tool starts, so there is no look at the file.
         if may_pass and source_kbps and source_kbps <= preset_kbps:

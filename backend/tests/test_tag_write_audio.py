@@ -14,6 +14,7 @@ from app.services.metadata import TagWriteError
 from app.services.track_editor import TrackEditor
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
+from tests.tool_stand_ins import reads_break_off
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
 AUDIO = b"0123456789"
@@ -64,8 +65,7 @@ class _Edit:
             return answer
         if cmd[cmd.index("-c:a") + 1] != "copy":
             return _exited(183)
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        return CaptureResult(returncode=0, stdout=f"SHA256={digest}\n".encode(), stderr="")
+        return _hash_of(path.read_bytes())
 
     def apply(self) -> None:
         TrackEditor(self.music, self.staging).apply_edit(
@@ -144,6 +144,24 @@ def test_a_hash_that_exited_calls_the_file_broken_only_for_its_content(
     edit.unanswered["original"] = _exited(code)
 
     assert edit.refused().is_final is final
+
+
+def _hash_of(audio: bytes) -> CaptureResult:
+    digest = hashlib.sha256(audio).hexdigest()
+    return CaptureResult(returncode=0, stdout=f"SHA256={digest}\n".encode(), stderr="")
+
+
+def test_a_copy_of_the_half_that_can_be_read_never_replaces_the_file(
+    edit: _Edit, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    half = AUDIO[:5]
+    edit.written, edit.unanswered["original"] = half, _hash_of(half)
+    reads_break_off(monkeypatch, edit.master)
+
+    failure = edit.refused()
+
+    assert not failure.is_final
+    assert str(failure) == "the written copy's audio could not be checked"
 
 
 # The stand-in decodes nothing: asked for anything but the packets, ffmpeg fails.

@@ -26,6 +26,8 @@ REASON_KILLED = "killed"
 REASON_PROBE_ERROR = "probe_error"
 REASON_OUTPUT_ERROR = "output_error"
 REASON_INTERNAL_ERROR = "internal_error"
+# The run broke off for a cause outside the file (a read error of the disk, no memory).
+REASON_RUN_FAILED = "run_failed"
 # "decoded but too short to print"; compute_fingerprint maps it to too_short.
 REASON_EMPTY_FINGERPRINT = "empty_fingerprint"
 # No duration from the tool, the track's known duration, nor the decoded
@@ -53,6 +55,12 @@ def reason_for_exit(returncode: int) -> str:
     if returncode in TOOL_CANNOT_RUN_EXITS:
         return REASON_TOOL_MISSING
     return REASON_DECODE_ERROR
+
+
+def reason_for_ffmpeg_exit(returncode: int) -> str:
+    """As :func:`reason_for_exit`, for ffmpeg, whose exits tell a fault of the file from one of
+    the run: only one of ``CONTENT_EXITS`` is a decode error, any other is ``run_failed``."""
+    raise NotImplementedError
 
 
 def reason_for_capture_exception(e: Exception) -> tuple[str, str | None, int | None]:

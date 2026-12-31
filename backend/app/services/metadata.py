@@ -418,6 +418,18 @@ def get_audio_bitrate_kbps(
         return None
 
 
+def lacks_its_end(length_s: float | None, whole_s: float) -> bool:
+    """Whether a copy of ``length_s`` is clearly shorter than the ``whole_s`` it was made of: by
+    more than a second, as an encoder pads and trims. An unknown length is not short."""
+    raise NotImplementedError
+
+
+def is_cut_short(copy: Path, whole_s: float | None, *, options: ToolOptions = NO_OPTIONS) -> bool:
+    """Whether the file ``copy`` states a length that lacks the end of ``whole_s``; False when
+    either is unknown."""
+    raise NotImplementedError
+
+
 def ffprobe_for_metadata(
     file_path: Path, input_format: str | None = None, timeout: float | None = None
 ) -> dict | None:

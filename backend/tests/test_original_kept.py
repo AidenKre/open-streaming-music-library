@@ -3,6 +3,7 @@ and only while the original is still the file they read."""
 
 import os
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
@@ -11,6 +12,7 @@ import pytest
 from app.database.tracks import SIZE_UNCHANGED
 from app.models.track import Track
 from app.services import conversion, track_editor
+from app.services.audio_identity import AudioIdentity
 from app.services.track_editor import TrackEditor, reconcile_journal
 from tests.batch_edit_rig import FileRig, written
 from tests.conftest import AppClient
@@ -25,6 +27,7 @@ from tests.conversion_fixtures import (
 )
 from tests.conversion_stand_ins import install_conversion_tools, probe_master, write_master
 from tests.rows import must
+from tests.tool_stand_ins import hash_ended_with, reads_break_off
 
 CUT_SHORT = (
     "Conversion stopped: the converted file was shorter than the original, "
@@ -32,6 +35,9 @@ CUT_SHORT = (
 )
 FILE_CHANGED = (
     "The track's file changed on the server during the conversion, so it was not converted."
+)
+UNREADABLE = (
+    "Conversion stopped: the converted audio could not be read back, so the original was kept."
 )
 UNCHECKED = "Conversion stopped before its audio check finished, so the original was kept."
 TRACK_CHANGED = "The track changed after the conversion was asked for. The original was kept."
@@ -98,6 +104,18 @@ class _Conversions:
         )
         _run_submitted(self.coordinator)
         return must(self.db.get_conversion_job(job_id))
+
+    def hash_ends_with(self, which: str, returncode: int) -> None:
+        """ffmpeg ends with ``returncode`` when it hashes the "original" or the "converted" file."""
+        real = self.orch.compute_identity
+
+        def compute(path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
+            identity = real(path, codec_hint, **kwargs)
+            if (path == self.source) is not (which == "original"):
+                return identity
+            return replace(identity, exact=hash_ended_with(self.patch, path, returncode))
+
+        self.patch.setattr(self.orch, "compute_identity", compute)
 
     def once_during(self, name: str, action: Callable[[], object]) -> None:
         """``action`` runs once, after the next call of ``conversion``'s ``name``."""
@@ -189,6 +207,39 @@ def test_a_length_check_ended_by_a_stop_of_the_server_leaves_the_job_queued(
 
     assert (job["status"], job["error_text"]) == ("queued", None)
     _assert_track_untouched(rig.db, rig.track, rig.source, original)
+
+
+@pytest.mark.parametrize(("target", "bitrate"), [("mp3", 192), ("alac", None)])
+def test_a_converted_file_that_was_not_read_is_never_accepted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, bitrate: int | None
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, "flac_24_96", "flac")
+    original = rig.source.read_bytes()
+
+    # 251 a read error, 244 no memory, 183 invalid data.
+    for returncode, error in [(251, UNCHECKED), (244, UNCHECKED), (183, UNREADABLE)]:
+        rig.hash_ends_with("converted", returncode)
+        rig.assert_nothing_done(rig.run(target, bitrate), error, original)
+
+
+def test_an_original_with_a_read_error_is_not_converted_unchecked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, "flac_24_96", "flac")
+    original = rig.source.read_bytes()
+    rig.hash_ends_with("original", 251)
+
+    rig.assert_nothing_done(rig.run("alac", None), UNCHECKED, original)
+
+
+def test_a_lossy_original_that_cannot_be_read_to_its_end_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, "mp3_192", "mp3")
+    original = rig.source.read_bytes()
+    reads_break_off(monkeypatch, rig.source)
+
+    rig.assert_nothing_done(rig.run("mp3", 128), UNCHECKED, original)
 
 
 def test_an_original_replaced_between_the_save_and_the_swap_is_kept(

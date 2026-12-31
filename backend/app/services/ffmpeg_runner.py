@@ -45,12 +45,21 @@ class FfmpegError(Exception):
     and ``stderr`` can name files and tags: they are for the caller, never
     for a log line. ``category`` says what happened without either, for logs:
     "not found", "could not start", "timed out", "killed", "exit <code>",
-    "no output", "too much output", "disk full" (None when the raiser gave none)."""
+    "no output", "too much output", "disk full" (None when the raiser gave none).
+    ``returncode`` is the exit of a tool that ended, None when it did not."""
 
     category: str | None = None
 
-    def __init__(self, message: str, stderr: str = "", *, category: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        stderr: str = "",
+        *,
+        category: str | None = None,
+        returncode: int | None = None,
+    ) -> None:
         self.stderr = stderr
+        self.returncode = returncode
         if category is not None:
             self.category = category
         super().__init__(message)
@@ -68,10 +77,12 @@ def exit_category(returncode: int) -> str:
     return KILLED if returncode < 0 else f"exit {returncode}"
 
 
-# The failures that can come from the content of the file given to ffmpeg: 183 is "invalid
-# data", 234 "invalid argument" (the format takes no such header). Older versions exit 1 for
-# every error, so 1 says it only when the files are in reach. A drive that has gone and a
-# stopped server have exits of their own.
+# The exits of a failed ffmpeg run that blame the file it read: 0 is a run that ended well and
+# put out nothing, 69 "too many errors in the input", 183 "invalid data", 187 "end of file"
+# (before any audio), 234 "invalid argument" (the format takes no such header). Older versions
+# exit 1 for every error, so 1 says it only when the files are in reach. A read error (251), a
+# drive that has gone and a stopped server have exits of their own.
+CONTENT_EXITS = frozenset({0, 1, 69, 183, 187, 234})
 CONTENT_FAILURES = frozenset({"exit 1", "exit 183", "exit 234", NO_OUTPUT})
 
 
