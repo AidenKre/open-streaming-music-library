@@ -114,7 +114,24 @@ void _progressTests() {
   });
 }
 
+void _countingTests() {
+  group('upload items before the files are counted', () {
+    test('an upload that is sending its prepared files has not ended', () {
+      final item = _single(
+        uploadRun(
+          'run',
+          label: 'Selected files',
+          filesFound: 3,
+          filesPrepared: 3,
+        ),
+      );
+      expect(item.title, 'Uploading Selected files');
+    });
+  });
+}
+
 void main() {
   _itemTests();
   _progressTests();
+  _countingTests();
 }
