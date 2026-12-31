@@ -12,7 +12,8 @@ List<String> addressesToAsk(String typed) {
       : ['https://$text', 'http://$text'];
   return [
     for (final candidate in candidates)
-      if (Uri.tryParse(candidate) case final uri?) serverAddressOf(uri),
+      if (Uri.tryParse(candidate) case final uri? when uri.host.isNotEmpty)
+        serverAddressOf(uri),
   ];
 }
 

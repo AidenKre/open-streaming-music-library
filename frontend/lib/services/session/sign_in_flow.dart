@@ -170,7 +170,9 @@ class _SignInFlow {
   /// it) and the binding row with both IDs.
   /// Credentials go first; if a later step fails they are deleted (best
   /// effort) so a half-persisted sign-in never stays, and the error rethrows.
+  /// A stored sign-in puts its server on top of [KnownServers].
   Future<void> persistSignIn(_HeldSignIn h) async {
+    final knownServers = _ref.read(knownServersProvider);
     final store = _ref.read(credentialStoreProvider);
     await store.save(h.session.credentials);
     try {
@@ -190,6 +192,7 @@ class _SignInFlow {
       } catch (_) {}
       rethrow;
     }
+    await knownServers.record(h.url);
   }
 
   /// The one revoke path, also used at dispose (so it never reads `_ref`):

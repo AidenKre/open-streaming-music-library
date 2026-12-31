@@ -142,32 +142,40 @@ class QueueStage {
     playerPositionProvider.overrideWithBuild((ref, _) => ref.watch(_position)),
   ];
 
-  /// Shows the queue in [window]: the page in the tab, else the section in the
-  /// middle of a scroll view, below [above] pixels of something else. The frame
-  /// has kept [startOffset] for the page.
+  /// Shows the queue in [window]: the page in the tab, the docked panel at its
+  /// right, and for the player the section in the middle of a scroll view,
+  /// below [above] pixels of something else. The frame has kept [startOffset]
+  /// for the page.
   Future<void> show({
     Size window = compactWindow,
     double above = 0,
     double? startOffset,
   }) async {
-    final child = placement == .tab
-        ? ValueListenableBuilder(
-            valueListenable: _toTopCount,
-            builder: (_, count, page) => PageFrameScope(
-              startOffset: startOffset,
-              toTopCount: count,
-              child: page!,
-            ),
-            child: const QueuePage(),
-          )
-        : OsmlLayoutBuilder(
-            builder: (_, _) => CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(child: SizedBox(height: above)),
-                QueueSection(placement: placement),
-              ],
-            ),
-          );
+    final child = switch (placement) {
+      .tab => ValueListenableBuilder(
+        valueListenable: _toTopCount,
+        builder: (_, count, page) => PageFrameScope(
+          startOffset: startOffset,
+          toTopCount: count,
+          child: page!,
+        ),
+        child: const QueuePage(),
+      ),
+      .docked => OsmlLayoutBuilder(
+        builder: (_, _) => const Align(
+          alignment: .topRight,
+          child: SizedBox(width: 414, child: QueueDockedPanel()),
+        ),
+      ),
+      .player => OsmlLayoutBuilder(
+        builder: (_, _) => CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(child: SizedBox(height: above)),
+            const QueueSection(placement: .player),
+          ],
+        ),
+      ),
+    };
     await pumpApp(
       tester,
       child,
