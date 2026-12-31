@@ -92,6 +92,7 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
   static UploadChildEntry _entryOf(UploadChildRow file) => UploadChildEntry(
     id: file.itemUuid,
     name: file.displayName,
+    state: file.state,
     statusText: file.statusText,
     detailText: file.detailText,
     needsAttention: file.needsAttention,
@@ -174,6 +175,11 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
     } else if (state.nextPage is ErrorStatus) {
       unawaited(_readNext());
     }
+  }
+
+  @override
+  void onShownAgain() {
+    if (_listing == _Listing.listed) unawaited(_read());
   }
 
   @override

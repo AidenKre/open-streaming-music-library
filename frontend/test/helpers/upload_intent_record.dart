@@ -4,6 +4,7 @@
 // code); a test passes whatever it asserts on.
 import 'package:drift/drift.dart' show Value;
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_zip_children.dart';
@@ -119,6 +120,7 @@ Future<void> seedUploadRun(
 UploadChildRow uploadChildRow(
   String uuid, {
   String? displayName,
+  UploadItemState state = UploadItemState.validating,
   String statusText = 'Checking',
   String? detailText,
   bool needsAttention = false,
@@ -126,6 +128,7 @@ UploadChildRow uploadChildRow(
 }) => UploadChildRow(
   itemUuid: uuid,
   displayName: displayName ?? '$uuid.flac',
+  state: state,
   statusText: statusText,
   detailText: detailText,
   needsAttention: needsAttention,

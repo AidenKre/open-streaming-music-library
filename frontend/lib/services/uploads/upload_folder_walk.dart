@@ -46,6 +46,13 @@ enum FolderLeftOut {
   archives,
   otherFiles;
 
+  /// Whether it says that something could not be read, and not that it was
+  /// left out on purpose.
+  bool get isProblem => switch (this) {
+    unreadableFolders || unreadableAudioFiles => true,
+    links || archives || otherFiles => false,
+  };
+
   /// The line for those of [walk]; null when there are none.
   String? textOf(FolderWalkResult walk) {
     final n = switch (this) {
@@ -107,6 +114,21 @@ class FolderWalkResult {
     this.archivesSkipped = 0,
     this.audioFileStats = const {},
   });
+
+  /// What a walk of the folder at [folder] that found the audio files [names]
+  /// gives.
+  factory FolderWalkResult.named(
+    String folder,
+    List<String> names, {
+    required int bytesFound,
+    required int otherFiles,
+    int unreadableFolders = 0,
+  }) => FolderWalkResult(
+    audioFiles: [for (final name in names) File(p.join(folder, name))],
+    bytesFound: bytesFound,
+    otherFiles: otherFiles,
+    unreadableFolders: unreadableFolders,
+  );
 
   final List<File> audioFiles;
 

@@ -161,12 +161,19 @@ void _questionTests() {
       FolderQuestion(
         foundText: '1 audio file (3.0 MB) in Jazz',
         leftOutLines: [
-          "1 folder couldn't be read in full, "
-              'so not all of its files are included.',
-          "2 audio files couldn't be read and are not included.",
-          '1 linked folder or file is not included.',
-          '1 archive is not included.',
-          '1,200 other files ignored',
+          (
+            text:
+                "1 folder couldn't be read in full, "
+                'so not all of its files are included.',
+            isProblem: true,
+          ),
+          (
+            text: "2 audio files couldn't be read and are not included.",
+            isProblem: true,
+          ),
+          (text: '1 linked folder or file is not included.', isProblem: false),
+          (text: '1 archive is not included.', isProblem: false),
+          (text: '1,200 other files ignored', isProblem: false),
         ],
         anotherFolderText: null,
       ),

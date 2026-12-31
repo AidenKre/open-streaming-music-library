@@ -1,11 +1,18 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/features/uploads/uploads_viewmodel.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/scenarios/fakes/uploads_fakes.dart';
 import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_source_picker.dart';
@@ -26,6 +33,10 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// - `uploads_elsewhere`: files that another device sends.
 /// - `uploads_empty`: without any upload.
 /// - `uploads_unreadable`: a list that cannot be read, and then can.
+/// - `uploads_folder`: a folder that is added: while it is read, the question
+///   what to upload, and the upload after the answer.
+/// - `uploads_zip`: the files of an unpacked ZIP, which cannot be read at
+///   first and then can.
 List<Scenario> uploadsScenarios() => const [
   Scenario(name: 'uploads', open: _run),
   Scenario(name: 'uploads_states', open: _states),
@@ -35,6 +46,8 @@ List<Scenario> uploadsScenarios() => const [
   Scenario(name: 'uploads_elsewhere', open: _elsewhere),
   Scenario(name: 'uploads_empty', open: _empty),
   Scenario(name: 'uploads_unreadable', open: _unreadable),
+  Scenario(name: 'uploads_folder', open: _folder),
+  Scenario(name: 'uploads_zip', open: _zip),
 ];
 
 /// The files of the approved pages.
@@ -58,12 +71,14 @@ const _sent = {'Still Air.flac': 5.3, 'Open Light.flac': 19.0};
 ScenarioScreen _screen(
   ScenarioUploads uploads, {
   required String label,
+  Widget home = const UploadsPage(),
+  List<Override> overrides = const [],
   List<ScenarioStep> Function(WidgetRef Function() ref)? then,
 }) {
   late WidgetRef ref;
   return ScenarioScreen(
-    home: const UploadsPage(),
-    overrides: uploads.overrides,
+    home: home,
+    overrides: [...uploads.overrides, ...overrides],
     opener: (context, openerRef) {
       ref = openerRef;
       return SwitchOpener(context, ref);
@@ -239,6 +254,97 @@ ScenarioScreen _unreadable() {
           uploads.isUnreadable = false;
           ref().read(uploadsCommandsProvider).pressTryAgain();
         },
+      ),
+    ],
+  );
+}
+
+ScenarioScreen _folder() {
+  final uploads = ScenarioUploads(
+    folder: '/music/New Music',
+    walk: FolderWalkResult.named(
+      '/music/New Music',
+      const ['Still Air.flac', 'Open Light.flac'],
+      bytesFound: 42000000,
+      otherFiles: 3,
+      unreadableFolders: 1,
+    ),
+  );
+  return _screen(
+    uploads,
+    label: 'No uploads',
+    // A phone picks no folder.
+    overrides: [
+      capabilitiesProvider.overrideWithValue(
+        const Capabilities(platform: .macOS),
+      ),
+    ],
+    then: (ref) {
+      UploadAddingCommands commands() =>
+          ref().read(uploadAddingCommandsProvider);
+      return [
+        ScenarioStep(
+          label: 'Reading',
+          action: 'add a folder',
+          run: () async {
+            uploads.reading = Completer();
+            commands().pressAddFolder();
+          },
+        ),
+        ScenarioStep(
+          label: 'Asked',
+          action: 'end the read',
+          run: () async => uploads.reading!.complete(),
+        ),
+        ScenarioStep(
+          label: 'Uploading',
+          action: 'upload the folder',
+          run: () async => commands().confirmFolder(),
+        ),
+      ];
+    },
+  );
+}
+
+const _archive = OpenUploadChildren(
+  batchUuid: 'batch of Jazz.zip',
+  itemUuid: 'Jazz.zip',
+);
+
+UploadItem _member(String name, UploadItemState state) => UploadItem(
+  itemUuid: name,
+  batchUuid: _archive.batchUuid,
+  parentItemUuid: _archive.itemUuid,
+  filename: name,
+  selectionIndex: 0,
+  rawState: state.wireName,
+  expectedBytes: null,
+  reviewVersion: 0,
+  error: null,
+  duplicateCheck: null,
+);
+
+ScenarioScreen _zip() {
+  final uploads = ScenarioUploads(
+    files: [uploadedFile('Jazz.zip', .expanded, megabytes: 90)],
+    archive: [
+      _member('Late Rain.mp3', .reviewReady),
+      _member('Low Hour.flac', .imported),
+      _member('Copper Sky.flac', .duplicate),
+    ],
+    isArchiveUnreadable: true,
+  );
+  return _screen(
+    uploads,
+    label: 'Not read',
+    home: const UploadChildrenPage(_archive),
+    then: (ref) => [
+      ScenarioStep(
+        label: 'Files',
+        action: 'try again',
+        run: () async => ref()
+            .read(uploadChildrenCommandsProvider(_archive))
+            .pressTryAgain(),
       ),
     ],
   );

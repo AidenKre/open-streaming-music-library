@@ -10,6 +10,7 @@ import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
+import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -34,7 +35,6 @@ import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
-import 'package:frontend/ui/uploads/uploads_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 
@@ -73,7 +73,8 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenSyncDiagnostics() => const OpensPage(SyncStoragePage()),
   OpenLicences() => const OpensAboveFrame(LicensePage()),
   OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),
-  OpenUploads() || OpenUploadChildren() => const OpensAboveFrame(UploadsPage()),
+  OpenUploads() => const OpensPage(UploadsPage()),
+  OpenUploadChildren() => OpensPage(UploadChildrenPage(destination)),
   OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),
   OpenManageLibrary() ||
   OpenDeletionJobs() => const OpensAboveFrame(ManageLibraryPage()),

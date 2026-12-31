@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/uploads/uploads_viewmodel.dart';
+import 'package:frontend/features/uploads/view/upload_job_status.dart';
 import 'package:frontend/features/uploads/view/uploads_measures.dart';
 import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/models/upload_list_text.dart';
@@ -135,7 +136,7 @@ class _FileRow extends ConsumerWidget {
         ?(sent?.sizeText ?? row.sizeText),
         ?row.detailText,
       ],
-      status: _statusOf(row),
+      status: uploadJobStatus(row.state, needsAttention: row.needsAttention),
       // One that waits for the review is drawn as done and is not.
       speaksStatus: row.state != .reviewReady || row.needsAttention,
       progress: sent == null ? null : (part: sent.fraction),
@@ -175,27 +176,4 @@ class _FileRow extends ConsumerWidget {
       onTap: onTap,
     );
   }
-
-  /// Null while nothing is decided about the file, and once it is cancelled.
-  static JobStatus? _statusOf(UploadRowReady row) => switch (row.state) {
-    .imported || .expanded => .done,
-    .reviewReady => row.needsAttention ? .incomplete : .done,
-    .duplicate => .skipped,
-    .failed || .rejected => .failed,
-    .duplicateConflict => .incomplete,
-    .sourceChanged => .incomplete,
-    .needsReselect => .incomplete,
-    .expired => .incomplete,
-    .onOtherDevice => row.needsAttention ? .incomplete : null,
-    .allocating ||
-    .allocated ||
-    .transferring ||
-    .receiving ||
-    .validating ||
-    .reviewSubmitted ||
-    .committing ||
-    .cancelled ||
-    .cancelling ||
-    .unknown => null,
-  };
 }
