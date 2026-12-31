@@ -36,10 +36,11 @@ import os
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Self, TypedDict, Unpack
+from typing import Self, TypedDict, Unpack, cast
 
 import pytest
 
+from app.core.journaled_file import JournaledFile
 from app.database.database import Database
 from app.services import deletion_recovery, deletion_worker
 from app.services.cover_art_manager import CoverArtManager
@@ -134,12 +135,17 @@ class _RecordingLock:
         return self._real.release()
 
 
-class _RecordingLocks:
+class _RecordingLocks(TrackLocks):
+    """The world's track locks, every one taken and given back written down. The clock
+    stands still, so a wait is written as it was asked for."""
+
     def __init__(self, real: TrackLocks, rig: "DeletionRig") -> None:
+        super().__init__(clock=lambda: 0.0)
         self._real, self._rig = real, rig
 
-    def lock_for(self, uuid_id: str) -> _RecordingLock:
-        return _RecordingLock(self._real.lock_for(uuid_id), self._rig, uuid_id)
+    def lock_for(self, key: str) -> threading.Lock:
+        # The two methods of a lock its callers use.
+        return cast("threading.Lock", _RecordingLock(self._real.lock_for(key), self._rig, key))
 
 
 class _RecordingCache(SpyCache):
@@ -201,7 +207,7 @@ class DeletionRig:
         self.lines: list[str] = []
         self.faults: dict[tuple[str, str], list[_Fault]] = {}
         self._names: dict[str, str] = {}
-        self._identities: dict[tuple[int, int, int], str] = {}
+        self._identities: dict[JournaledFile, str] = {}
         self._seams: dict[str, list[Callable[[], object]]] = {}
         self._fds: dict[int, str] = {}
         self._tracks: list[tuple[str, str, int, str]] = []  # uuid, rel, owner, operation
@@ -243,9 +249,9 @@ class DeletionRig:
             added.append((uuid_id, rel, owner))
             master = path_of(self.world, uuid_id)
             if os.path.lexists(master):
-                st = os.lstat(master)
+                os.utime(master, ns=(n, n))  # no two tracks are alike in size and time
                 label = "identity" if n == 1 else f"identity{n}"
-                self._identities[(st.st_dev, st.st_ino, st.st_size)] = f"<{label}>"
+                self._identities[JournaledFile.of(os.lstat(master))] = f"<{label}>"
             targets.append((uuid_id, must(revision(self.world, uuid_id)) + delta))
         op = accept_job(self.world, *targets, owner=owner)
         ops = sum(1 for placeholder in self._names.values() if placeholder.startswith("<op"))
@@ -270,7 +276,7 @@ class DeletionRig:
 
     # ── recording ─────────────────────────────────────────────────────────
 
-    def start(self, **executor_overrides: object) -> Self:
+    def start(self) -> Self:
         """Install the recording and build the executor and its worker."""
         assert not self._started
         self._started = True
@@ -307,7 +313,6 @@ class DeletionRig:
             "clock": lambda: NOW + 5,
             "seam": self._seam,
         }
-        kwargs.update(executor_overrides)
         self.executor = DeletionExecutor(self.database, **kwargs)
         self.worker = DeletionWorker(self.executor, idle_poll_s=0)
         return self
@@ -470,9 +475,9 @@ class DeletionRig:
             return f"({value.state}, {self.show(value.st)})"
         if isinstance(value, (str, os.PathLike)):
             return self.text(os.fspath(value))
+        if isinstance(value, JournaledFile):
+            return self._identities.get(value, repr(value))
         if isinstance(value, tuple):
-            if value in self._identities:
-                return self._identities[value]
             return "(" + ", ".join(self.show(v) for v in value) + ")"
         if isinstance(value, list):
             return "[" + ", ".join(self.show(v) for v in value) + "]"
@@ -560,7 +565,7 @@ class DeletionRig:
         def call(*args: object, **kwargs: object) -> object:
             for fault in self.faults.get(("os", name), ()):
                 if fault.hits(args, kwargs):
-                    raise fault.error
+                    raise must(fault.error)
             return real(*args, **kwargs)
 
         return call
@@ -591,7 +596,7 @@ class DeletionRig:
             )
             try:
                 if fault is not None:
-                    raise fault.error
+                    raise must(fault.error)
                 return real_fsync(fd)
             except BaseException as exc:
                 self.failed(line, exc)

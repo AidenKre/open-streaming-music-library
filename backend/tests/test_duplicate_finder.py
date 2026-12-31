@@ -85,7 +85,7 @@ def track(
     return add_track(db, f"/music/{name}.flac", owner_id=owner_id, identity=row(**identity))
 
 
-def matched(report: DuplicateReport) -> list:
+def matched(report: DuplicateReport) -> list[TrackRef | StagedRef]:
     return [m.subject for m in report.matches]
 
 

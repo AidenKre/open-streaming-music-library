@@ -6,7 +6,7 @@ const cancelRunKeepLabel = 'Keep uploading';
 const cancelRunConfirmLabel = 'Cancel upload';
 const cancelRunCloseLabel = 'Close';
 const cancelRunNothingLeftText =
-    'Every file of this upload has finished uploading. '
+    'No file of this upload is queued or uploading. '
     'Nothing is left to cancel.';
 const cancelRunUnknownText =
     'Files that are queued or still uploading are cancelled. '
@@ -25,9 +25,6 @@ String cancelRunBoxText({required int? toCancel, required int? kept}) {
           : '${formatCount(toCancel)} files that are queued or uploading '
                 'will be cancelled.',
     if (kept > 0)
-      kept == 1
-          ? '1 file that already finished uploading is kept.'
-          : '${formatCount(kept)} files that already finished uploading '
-                'are kept.',
+      kept == 1 ? '1 file is kept.' : '${formatCount(kept)} files are kept.',
   ].join(' ');
 }

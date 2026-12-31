@@ -32,7 +32,7 @@ class FakeTrackSelectionControls extends ChangeNotifier
   }
 
   @override
-  void select(String uuid, {required int? baseRevision}) {
+  void select(String uuid, {required int baseRevision}) {
     calls.add('select $uuid $baseRevision');
     if (_selection.contains(uuid)) return;
     _selection = _selection.toggled(uuid: uuid, baseRevision: baseRevision);
