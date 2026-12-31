@@ -122,6 +122,7 @@ class AuthStage {
         .answerOf(address)
         .complete(ServerAnswered(answerTime, signupEnabled: signupEnabled));
     await tester.pump();
+    await tester.pump();
   }
 }
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/auth/auth.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
+import 'package:frontend/features/auth/viewmodel/auth_view_model.dart';
 import 'package:frontend/models/app/known_server.dart';
 import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/services/clock.dart';

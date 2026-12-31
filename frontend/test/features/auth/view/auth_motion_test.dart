@@ -1,4 +1,3 @@
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/auth/auth.dart';
@@ -72,6 +71,7 @@ void _repaintTests() {
 
     final painted = await partsPaintedDuring(
       () => tester.pump(const Duration(milliseconds: 40)),
+      holdersToo: true,
     );
 
     final patches = tester.renderObject(_patch(SmudgeShape.signInFoot));
@@ -86,7 +86,7 @@ void _repaintTests() {
     );
     expect(
       tester.renderObject<RenderBox>(loop.first),
-      isNot(paints..saveLayer()),
+      paintsExactlyCountTimes(#saveLayer, 0),
     );
     expect(find.byType(AuthPages), findsOneWidget);
   });

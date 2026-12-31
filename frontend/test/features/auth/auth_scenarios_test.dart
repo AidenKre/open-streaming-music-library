@@ -59,7 +59,8 @@ void _connectTests() {
     expect(shots, [
       'Last signed in 3 Dec; Last signed in 12 Oct',
       'Last signed in 3 Dec; Last signed in 12 Oct; '
-          'Use an https:// address.',
+          'Use an https:// address. http:// works only for a server on this '
+          'computer.',
       'Reachable; Last signed in 3 Dec; Last signed in 12 Oct; '
           'This device could not save the server address.',
       'This server stores your music and records what you play.',

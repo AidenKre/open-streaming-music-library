@@ -43,6 +43,7 @@ void _factTests() {
 
     expect(find.text('Reachable'), findsNothing);
     expect(find.text('THIS SERVER'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('a server that does not say whether accounts can be created has '
@@ -90,6 +91,7 @@ void _serverTests() {
       'home.example.org',
     );
     stage.service.connectGate!.complete();
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('a server used before says when it was signed in to, in the '
@@ -131,5 +133,7 @@ void _errorTests() {
       tester.getTopLeft(find.text(sentence)).dy,
       greaterThan(tester.getBottomLeft(editableOf('Server address')).dy),
     );
+    // The question about the typed address is still waiting to be asked.
+    await tester.pump(const Duration(seconds: 1));
   });
 }
