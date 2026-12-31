@@ -4,7 +4,6 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 
@@ -255,17 +254,9 @@ void _reviewTests() => group('in the review', () {
     'a track that is refreshed is not reported as changed in the next one',
     withoutShortWaits(() async {
       final h = await ManageLibraryHarness.create();
-      h.deletions.api.onPreview = (targets) async =>
-          DeletionPreviewDto.fromJson({
-            'targets': [
-              for (final DeletionTargetDto(:uuidId, :baseRevision) in targets)
-                previewTargetJson(
-                  uuidId,
-                  baseRevision,
-                  revision: uuidId == 'c' ? 8 : null,
-                ),
-            ],
-          });
+      h.deletions.api.onPreview = (targets) async => previewReply(targets, {
+        'c': (sent) => previewTargetJson('c', sent, revision: 8),
+      });
       await h.open();
       h.pick(['d', 'c']);
       List<bool> changed() => [

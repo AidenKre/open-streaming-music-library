@@ -72,6 +72,19 @@ Map<String, dynamic> previewTargetJson(
   'busy': busy,
 };
 
+/// What the server says of each track of a preview, from the revision that was
+/// sent; a live track at that revision where [byUuid] has none.
+DeletionPreviewDto previewReply(
+  List<DeletionTargetDto> targets, [
+  Map<String, Map<String, dynamic> Function(int sent)> byUuid = const {},
+]) => DeletionPreviewDto.fromJson({
+  'targets': [
+    for (final DeletionTargetDto(:uuidId, :baseRevision) in targets)
+      byUuid[uuidId]?.call(baseRevision) ??
+          previewTargetJson(uuidId, baseRevision),
+  ],
+});
+
 /// A scriptable [LibraryToolsApi] with a small server-side job store.
 /// Every call is recorded in [calls] as `'<method> <id>'` (preview: the
 /// UUIDs joined by `,`), with [callsBeforeVerified] counting calls made
@@ -131,11 +144,7 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
 
   /// Default: every target is a live track at the base revision sent.
   Future<DeletionPreviewDto> Function(List<DeletionTargetDto> targets)
-  onPreview = (targets) async => DeletionPreviewDto.fromJson({
-    'targets': [
-      for (final t in targets) previewTargetJson(t.uuidId, t.baseRevision),
-    ],
-  });
+  onPreview = (targets) async => previewReply(targets);
 
   /// Default: the job is accepted with every target pending (stored in
   /// [serverJobs]); an exact replay answers the stored job.

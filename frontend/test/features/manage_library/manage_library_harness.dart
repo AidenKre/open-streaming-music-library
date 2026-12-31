@@ -28,7 +28,7 @@ import '../../repositories/catalog_seed.dart';
 export 'package:frontend/features/manage_library/manage_library_viewmodel.dart';
 
 export '../../helpers/delete_jobs_harness.dart'
-    show deletionItemJson, deletionJobJson, previewTargetJson;
+    show deletionItemJson, deletionJobJson, previewReply, previewTargetJson;
 
 /// What a server says of itself that lets people delete tracks, or not.
 AppInfo serverInfo({bool serverDelete = true}) => AppInfo(

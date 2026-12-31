@@ -91,7 +91,7 @@ class ManageLibraryViewModel extends ViewModel<ManageLibraryState>
   }
 
   void _takeOver(TrackSelection reviewed) {
-    // The review can outlast the page while it is sending.
+    // The review can still be open when the page has closed.
     if (ref.mounted) _picks.takeOver(reviewed);
   }
 

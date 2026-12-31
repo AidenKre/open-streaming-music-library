@@ -5,7 +5,6 @@ import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/toast_message.dart';
-import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
@@ -91,22 +90,9 @@ class DeletionReviewHarness extends LibraryHarness {
     ..set(const TrackSyncState(isSyncing: true))
     ..set(TrackSyncState(deletedTrackUuids: deleted));
 
-  /// What the server says of each track of a preview, from the revision that
-  /// was sent; a live track at that revision where [byUuid] has none.
   void serverSays(Map<String, Map<String, dynamic> Function(int sent)> byUuid) {
-    deletions.api.onPreview = (targets) async => previewOf(targets, byUuid);
+    deletions.api.onPreview = (targets) async => previewReply(targets, byUuid);
   }
-
-  static DeletionPreviewDto previewOf(
-    List<DeletionTargetDto> targets, [
-    Map<String, Map<String, dynamic> Function(int sent)> byUuid = const {},
-  ]) => DeletionPreviewDto.fromJson({
-    'targets': [
-      for (final DeletionTargetDto(:uuidId, :baseRevision) in targets)
-        byUuid[uuidId]?.call(baseRevision) ??
-            previewTargetJson(uuidId, baseRevision),
-    ],
-  });
 
   /// Opens the review of [request], and keeps it open.
   Review open(DeletionRequest request) => Review._(this, request);

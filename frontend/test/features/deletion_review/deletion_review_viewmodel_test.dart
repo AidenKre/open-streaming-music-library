@@ -261,12 +261,12 @@ void _previewTests() {
       review.commands.pressRemove('b');
       await untilAsked(2);
 
-      answers.first.complete(DeletionReviewHarness.previewOf(asked.first));
+      answers.first.complete(previewReply(asked.first));
       await h.deletions.pump();
       expect(review.state.status, isA<LoadingStatus>());
       expect(review.state.canDelete, isFalse);
 
-      answers.last.complete(DeletionReviewHarness.previewOf(asked.last));
+      answers.last.complete(previewReply(asked.last));
       await review.shows((it) => it.canDelete);
       review.commands.pressDelete();
       await review.shows((it) => !it.isOpen);
