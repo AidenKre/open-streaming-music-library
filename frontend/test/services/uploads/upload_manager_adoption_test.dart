@@ -41,6 +41,14 @@ Map<String, dynamic> _remote(
   reviewVersion: version,
 );
 
+/// Gives the failed row `u-2` a reason the server flags retryable.
+Future<void> _retryableFailure(UploadHarness h) => h.store.update(
+  h.token,
+  ['u-2'],
+  lastErrorCode: const Value('probe_timeout'),
+  lastErrorRetryable: const Value(true),
+);
+
 void main() {
   late UploadHarness h;
   late ValueNotifier<bool> visible;
@@ -556,12 +564,7 @@ void main() {
       h.api.openPuts.single.complete(state: localState, batchUuid: 'u-1');
       await h.pump();
       if (localState == 'failed') {
-        await h.store.update(
-          h.token,
-          ['u-2'],
-          lastErrorCode: const Value('probe_timeout'),
-          lastErrorRetryable: const Value(true),
-        );
+        await _retryableFailure(h);
       }
       expect((await row('u-2'))!['last_state'], localState);
     }

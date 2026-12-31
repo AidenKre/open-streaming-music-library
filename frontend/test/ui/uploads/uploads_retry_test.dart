@@ -1,8 +1,8 @@
 // Retry on the Uploads page. The model says which items offer Retry: a
 // `failed` item the server flags retryable; one it does not flag, or whose
-// flag is unknown, offers none. Retry is a network action (disabled offline, like Cancel).
-// The controller forwards it to the manager and words the outcome; the page
-// shows the button and sends the tap to the controller.
+// flag is unknown, offers none. Retry is a network action (disabled offline,
+// like Cancel). The controller forwards it to the manager and words the
+// outcome; the page shows the button and sends the tap to the controller.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -72,7 +72,7 @@ class _Manager implements UploadManager {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-void main() {
+void _offeredRows() {
   group('which items offer Retry (model)', () {
     test('a failed item the server flags retryable offers Retry', () {
       final row = _row('failed', code: 'probe_timeout', retryable: true);
@@ -144,6 +144,10 @@ void main() {
       expect(row.canRetry, isFalse);
     });
   });
+}
+
+void main() {
+  _offeredRows();
 
   group('the controller forwards Retry and words the outcome', () {
     late _Manager manager;

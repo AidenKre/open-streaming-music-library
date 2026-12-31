@@ -571,7 +571,6 @@ void main() {
           lastErrorCode: 'upload_source_missing',
           lastErrorRetryable: true,
           localBindingId: 'bind-1',
-          expectedLength: 3,
           expectedSha256: 'ab' * 32,
         ),
       ],
