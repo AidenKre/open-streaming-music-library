@@ -1,7 +1,8 @@
 // The session model (SessionService):
-//  * a session URL always has a binding row;
+//  * launch creates no binding row;
 //  * every connection is verified through the gate; playback readiness
-//    (restore) waits for the verdict on an online start;
+//    (restore) waits for the verdict on an online start, a failed check
+//    included;
 //  * a different server found at the saved URL leaves the app BLOCKED: it
 //    behaves as offline (no network runner proceeds, no health polling flips
 //    it back), local playback/browse keep working;
@@ -154,9 +155,8 @@ void main() {
       },
     );
 
-    // An online start whose probe fails is ready once the session went offline
-    // (offline restore needs no binding); a server that answers but can't be
-    // verified keeps network playback waiting.
+    // An online start whose probe fails is ready: offline, or with a server
+    // that answers but can't be verified.
     test(
       'a probe failure that takes the session offline makes it ready',
       () async {
@@ -172,7 +172,7 @@ void main() {
       },
     );
 
-    test('an online, unverifiable server keeps readiness waiting', () async {
+    test('an online, unverifiable server ends the wait', () async {
       await seedTestBinding(db, baseUrl: 'http://s');
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       useClient(_health(200));
@@ -181,7 +181,7 @@ void main() {
       controlled.fail(ApiException(500, 'app/info broke'));
       await pumpEventQueue();
       expect(c.read(offlineModeProvider), isFalse);
-      expect(ready(), isFalse);
+      expect(ready(), isTrue);
     });
 
     test('a launch probe may report the outage (offline hook on)', () async {
