@@ -11,8 +11,7 @@ class TrackMetadataDto {
   final int? trackNumber;
   final int? discNumber;
   final String? codec;
-  // Audio properties: null when the server doesn't know them; 0 is a real
-  // reading.
+  // Audio properties: null when the server doesn't know them.
   final double? duration;
   final double? bitrateKbps;
   final int? sampleRateHz;
@@ -57,10 +56,10 @@ class TrackMetadataDto {
       trackNumber: jsonWholeIntOrNull(json, 'track_number'),
       discNumber: jsonWholeIntOrNull(json, 'disc_number'),
       codec: jsonStringOrNull(json, 'codec'),
-      duration: _positiveOrUnknown(json['duration'])?.toDouble(),
+      duration: jsonDoubleOrNull(json, 'duration'),
       bitrateKbps: jsonDoubleOrNull(json, 'bitrate_kbps'),
-      sampleRateHz: _positiveOrUnknown(json['sample_rate_hz'])?.toInt(),
-      channels: _positiveOrUnknown(json['channels'])?.toInt(),
+      sampleRateHz: jsonWholeIntOrNull(json, 'sample_rate_hz'),
+      channels: jsonWholeIntOrNull(json, 'channels'),
       hasAlbumArt: jsonBoolOrNull(json, 'has_album_art') ?? false,
       coverArtId: jsonWholeIntOrNull(json, 'cover_art_id'),
       artistId: jsonWholeIntOrNull(json, 'artist_id'),
@@ -82,11 +81,4 @@ class TrackMetadataDto {
     'disc_number' => discNumber,
     _ => null,
   };
-
-  /// Duration, sample rate and channels are never really 0: a pre-v10
-  /// server sends 0 as its "unknown" stand-in, and its later
-  /// upgrade bumps no revision, so the value would stay forever. Unknown is
-  /// null (the unknown-vs-zero rule).
-  static num? _positiveOrUnknown(Object? value) =>
-      value is num && value > 0 ? value : null;
 }

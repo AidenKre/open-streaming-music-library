@@ -59,7 +59,6 @@ from app.services.metadata import (
     confirmed_probe,
     extract_cover_art_bytes,
     get_track_metadata,
-    nfc_text,
     probe_registration,
     probe_unavailable_raises,
     tool_options,
@@ -113,16 +112,6 @@ class _Prepared:
     metadata: TrackMetaData
     destination: Path
     art: _Art
-
-
-# The text tags an import stores, NFC-normalised once so an NFD spelling (as
-# macOS tools often write) lands in the same row and folder as the NFC one.
-NFC_TEXT_FIELDS = ("title", "artist", "album", "album_artist", "genre", "date")
-
-
-def nfc_track_metadata(meta: TrackMetaData) -> TrackMetaData:
-    """A copy of ``meta`` with its text tags NFC-normalised (codec and numbers untouched)."""
-    return meta.model_copy(update={f: nfc_text(getattr(meta, f)) for f in NFC_TEXT_FIELDS})
 
 
 # For now, organization is as follows:
@@ -297,9 +286,6 @@ class Organizer:
         # A wide codec's decode (the hash below) runs on as many slots as it uses.
         if not self._held_wide_enough(trackmetadata.codec):
             return ImportOutcome.STOPPED
-        # Before the destination is computed, so the folders and the database agree.
-        trackmetadata = nfc_track_metadata(trackmetadata)
-
         try:
             safe_name = sanitize_file_name(file_path.name)
         except UnsafePathComponent:
@@ -516,7 +502,7 @@ class Organizer:
             return None
         if self.ctx.path_in_use is not None and self.ctx.path_in_use(file_path):
             return None
-        metadata, art = self._register_cover_art(file_path, nfc_track_metadata(metadata))
+        metadata, art = self._register_cover_art(file_path, metadata)
         track = Track(file_path=file_path, metadata=metadata, audio_identity=identity)
         try:
             was_added = self._add_track(track, art)

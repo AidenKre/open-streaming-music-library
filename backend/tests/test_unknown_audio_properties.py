@@ -68,7 +68,7 @@ def test_is_empty_does_not_rely_on_zero_sentinels() -> None:
     assert TrackMetaData().is_empty() is True
     assert TrackMetaData(codec="flac").is_empty() is False
     assert TrackMetaData(duration=12.0).is_empty() is False
-    # A real reading of 0 channels is still a reading, not "nothing known".
+    # Only None is unknown to is_empty.
     assert TrackMetaData(channels=0).is_empty() is False
 
 

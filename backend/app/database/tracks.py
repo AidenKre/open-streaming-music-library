@@ -255,16 +255,11 @@ class TracksPart(DatabaseCore):
         old_artist_id = cur["artist_id"]
         old_album_id = cur["album_id"]
 
-        # Merge present edits over current values, then NFC-normalize the
-        # identity strings before they reach the LOWER()-keyed upsert
-        # (otherwise canonically-equivalent spellings won't dedup).
+        # Merge present edits over current values.
         def pick(col: str) -> object:
             return fields[col] if col in fields else cur[col]
 
         new: dict[str, Any] = {col: pick(col) for col in EDITABLE_METADATA_COLUMNS}
-        for col in ("artist", "album", "album_artist"):
-            if isinstance(new[col], str):
-                new[col] = unicodedata.normalize("NFC", new[col])
 
         # Don't let an edit blank the whole track — checked on the *merged*
         # post-edit state so a partial clear (e.g. just the title) is fine as

@@ -130,13 +130,8 @@ def _tags_to_write(
     return {
         tag: _with_total(value, in_file.get(tag)) if value and tag in _NUMBER_TAGS else value
         for tag, value in tags.items()
-        if tag not in unedited or nfc_text(value) != nfc_text(as_read.get(tag))
+        if tag not in unedited or value != as_read.get(tag)
     }
-
-
-def nfc_text[T](value: T) -> T | str:
-    """``value`` NFC-normalised when it is a string; anything else unchanged."""
-    return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
 
 
 def _blames_the_file(returncode: int | None) -> bool:
@@ -505,7 +500,7 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
         codec = str(codec)
 
     metadata.codec = codec
-    metadata.duration = _parse_float(audio_stream.get("duration"))
+    metadata.duration = _positive(_parse_float(audio_stream.get("duration")))
     # FLAC (and some other containers) carry no stream-level bit_rate; fall
     # back to format.bit_rate, which ffprobe derives from file size/duration
     # (so it includes embedded art -- a small overstatement beats not
@@ -516,8 +511,8 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
         if stream_bitrate is not None
         else _bitrate_kbps(json_data.get("format", {}).get("bit_rate"))
     )
-    metadata.sample_rate_hz = _parse_int(audio_stream.get("sample_rate"))
-    metadata.channels = _parse_int(audio_stream.get("channels"))
+    metadata.sample_rate_hz = _positive(_parse_int(audio_stream.get("sample_rate")))
+    metadata.channels = _positive(_parse_int(audio_stream.get("channels")))
 
     metadata.has_album_art = has_album_art
 
@@ -531,7 +526,7 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
         elif spec.value_type == "int":
             value = _parse_track_number(value)
         elif isinstance(value, str):
-            value = value[:TAG_TEXT_MAX_CHARS]
+            value = unicodedata.normalize("NFC", value)[:TAG_TEXT_MAX_CHARS]
         setattr(metadata, spec.key, value)
 
     return metadata
@@ -601,11 +596,16 @@ def _parse_int(value: object) -> int | None:
         return None
 
 
+def _positive[N: (int, float)](value: N | None) -> N | None:
+    """``value``, or None for a figure no audio has: zero or less."""
+    return value if value is not None and value > 0 else None
+
+
 def _bitrate_kbps(bit_rate: object) -> float | None:
     """ffprobe's bit_rate (bits/s, usually a string; may be missing or "N/A")
     in kbps, or None when it isn't reported or can't be parsed."""
-    value = _parse_float(bit_rate)
-    return value / 1000.0 if value is not None and value >= 0 else None
+    value = _positive(_parse_float(bit_rate))
+    return None if value is None else value / 1000.0
 
 
 def _parse_track_number(track_val: object) -> int | None:

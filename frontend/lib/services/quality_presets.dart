@@ -48,8 +48,7 @@ bool sendsMasterFile({
   }
   final preset = int.tryParse(quality);
   final kbps = masterBitrateKbps?.truncate();
-  // The server takes a bitrate of 0 for not known.
-  return preset != null && kbps != null && kbps > 0 && kbps <= preset;
+  return preset != null && kbps != null && kbps <= preset;
 }
 
 /// Whether the downloaded file of [track] has the codec and bitrate of one that

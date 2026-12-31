@@ -968,7 +968,6 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
 
     @staticmethod
     def _final_metadata(probed: dict, cover_art_id: int | None, edits: dict) -> dict:
-        """Text in NFC before the path is built, so the folder and the published row agree."""
         tags = probed["tags"]
         final = {
             "v": 1,
@@ -982,9 +981,6 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             "cover_art_id": cover_art_id,
         }
         final.update(edits)
-        for key in organizer.NFC_TEXT_FIELDS:
-            if key in final:
-                final[key] = metadata.nfc_text(final[key])
         return final
 
     def _make_work_copy(
