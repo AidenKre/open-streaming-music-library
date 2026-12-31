@@ -691,8 +691,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         }
       }
       if (rescueTarget != null) {
-        final entry = rescueTarget.replacement.entry;
-        _reportUnavailable(entry, from: entry.itemId);
+        _reportUnavailable(rescueTarget.replacement.entry, from: currentItemId);
       }
     });
   }
