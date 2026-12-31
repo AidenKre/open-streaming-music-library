@@ -218,8 +218,7 @@ def _check_and_close(
     paths = DeletePaths.from_settings(settings)
     try:
         require_disk_marks(database, paths)
-        others = [u for u in database.list_user_folders() if u["id"] != user["id"]]
-        check_delete_guards(user, paths, others=others)
+        check_delete_guards(database, user, paths)
     except DeleteRefused as exc:
         raise _refuse_deletion(user, exc) from None
     # A folder that cannot be examined (RuntimeError: a link loop) is not proven safe.

@@ -158,9 +158,7 @@ class AccountRemovalWorker(WorkerThread):
         if user is None or user["deleting_at"] is None:
             return 0
         self._check_disk()
-        others = [u for u in database.list_user_folders() if u["id"] != user_id]
-        in_use = not database.import_folder_removed(user_id)
-        check_delete_guards(user, paths, others=others, import_folder=in_use)
+        check_delete_guards(database, user, paths)
         found = remove_files(database, user, paths, caches=self._caches)
         with self._cover_lock():
             if database.user_rows_remain(user_id, delete_order()):
