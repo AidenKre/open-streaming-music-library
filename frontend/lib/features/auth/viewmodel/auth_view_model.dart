@@ -107,6 +107,9 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
   }
 
   @override
+  void typeAddress(String address) => throw UnimplementedError();
+
+  @override
   Future<void> connect(String address) => _oneAtATime(() async {
     if (state is! AuthConnect || address.trim().isEmpty) return;
     state = _connectState(address: address, isConnecting: true);

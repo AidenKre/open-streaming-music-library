@@ -1,4 +1,5 @@
 import 'package:frontend/models/app/known_server.dart';
+import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 
@@ -22,6 +23,7 @@ final class AuthConnect extends AuthState {
     this.address,
     this.error,
     this.isConnecting = false,
+    this.server,
   }) : knownServers = List.unmodifiable(knownServers);
 
   /// The servers signed in to before, newest first.
@@ -35,8 +37,20 @@ final class AuthConnect extends AuthState {
   final String? error;
   final bool isConnecting;
 
+  /// What the server at the address in the field answered; null while that is
+  /// not known, also when it did not answer.
+  final ServerAnswered? server;
+
+  AuthConnect withServer(ServerAnswered? server) => throw UnimplementedError();
+
   @override
-  List<Object?> get fields => [knownServers, address, error, isConnecting];
+  List<Object?> get fields => [
+    knownServers,
+    address,
+    error,
+    isConnecting,
+    server,
+  ];
 }
 
 /// Signing in to the chosen server, or creating an account on it.
@@ -47,6 +61,7 @@ final class AuthSignIn extends AuthState {
     this.error,
     this.isCreatingAccount = false,
     this.isSending = false,
+    this.server,
   });
 
   /// Null when not known here.
@@ -58,6 +73,14 @@ final class AuthSignIn extends AuthState {
   final bool isCreatingAccount;
   final bool isSending;
 
+  /// What the server answered about itself; null while that is not known.
+  final ServerAnswered? server;
+
+  /// What Create account says in place of its form; null where it keeps it.
+  String? get closedNotice => throw UnimplementedError();
+
+  AuthSignIn withServer(ServerAnswered? server) => throw UnimplementedError();
+
   @override
   List<Object?> get fields => [
     serverUrl,
@@ -65,6 +88,7 @@ final class AuthSignIn extends AuthState {
     error,
     isCreatingAccount,
     isSending,
+    server,
   ];
 }
 

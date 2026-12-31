@@ -2,6 +2,10 @@
 /// session. A command that does not fit the state does nothing, and so does
 /// one pressed while another one, or its question, is still out.
 abstract interface class AuthCommands {
+  /// The address field now holds [address]. Not a press: it counts while
+  /// another command is out.
+  void typeAddress(String address);
+
   /// Connects to the server at [address].
   Future<void> connect(String address);
 
