@@ -164,11 +164,12 @@ def login(database: Database, settings: Settings, username: str, password: str) 
     user = None
     if is_valid_username(username):
         user = database.get_user_by_username_key(username_key(username))
-    if user is None or not user["password_hash"]:  # empty: the account was closed
+    # An account being deleted answers like an unknown one; a closed one has no hash left.
+    if user is None or user["deleting_at"] is not None:
         verify_against_dummy(settings, password)
         raise InvalidCredentials("invalid credentials")
     ok = verify_password(settings, user["password_hash"], password)
-    if not ok or user["disabled_at"] is not None or user["deleting_at"] is not None:
+    if not ok or user["disabled_at"] is not None:
         raise InvalidCredentials("invalid credentials")
     new_hash = None
     if needs_rehash(settings, user["password_hash"]):
