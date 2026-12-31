@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
-import 'package:frontend/scenarios/fakes/sample_library.dart';
 
 import '../../../helpers/app_fonts.dart';
+import '../../../helpers/download_job.dart';
 import '../../../helpers/typed_parts.dart';
 import '../../../ui/design/buttons.dart' show buttonNamed;
 import 'changed_downloads_samples.dart';
@@ -155,14 +155,14 @@ void _offTests() {
 void _doubleTapTests() {
   testWidgets('on a phone a second tap where Re-download was pressed leaves '
       'the damaged file, and its new download waits once', (tester) async {
-    final track = sampleLibrary.withDownload(
-      sampleLibrary.tracks.firstWhere((track) => track.title == 'Slow Light'),
-      isDownloaded: false,
-      isDamaged: true,
-    );
+    // With larger text Delete file alone has no room beside the texts, so it
+    // stands under them, where the two buttons start.
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final track = trackJob('d7', title: 'Slow Light').track;
     final downloads = ScenarioDownloads(damaged: [track]);
     await pumpDownloads(tester, width: 390, overrides: downloads.overrides);
-    await tester.pump();
+    await tester.pumpAndSettle();
     final place = tester.getCenter(downloadButton('Slow Light', 'Re-download'));
 
     for (var tap = 0; tap < 2; tap++) {
