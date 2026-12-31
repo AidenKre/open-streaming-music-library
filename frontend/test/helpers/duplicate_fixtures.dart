@@ -45,7 +45,6 @@ DuplicatePairDto dupPair(
   band: band,
   score: band == 'exact' ? null : (score ?? 0.9),
   status: status,
-  detectedAt: 1,
   trackA: trackA ?? dupTrack(a),
   trackB: trackB ?? dupTrack(b),
 );
@@ -56,16 +55,20 @@ DuplicatePairPageDto dupPage(List<DuplicatePairDto> pairs, {String? next}) =>
 DuplicatePairStatusDto dupStatus(String a, String b, String status) =>
     DuplicatePairStatusDto(uuidA: a, uuidB: b, status: status);
 
-/// A summary: everything checked, tool present, [open] exact pairs open.
+/// A summary: everything checked, tool present, [open] exact pairs open and
+/// [dismissed] ones dismissed.
 DuplicateSummaryDto dupSummary({
   int total = 10,
-  int open = 0,
+  int? open = 0,
+  int? strongOpen = 0,
+  int? possibleOpen = 0,
+  int dismissed = 0,
   int exactPending = 0,
   String? fingerprinter = 'fpcalc',
 }) => DuplicateSummaryDto(
-  exact: DuplicateBandCountsDto(open: open, dismissed: 0),
-  strong: const DuplicateBandCountsDto(open: 0, dismissed: 0),
-  possible: const DuplicateBandCountsDto(open: 0, dismissed: 0),
+  exact: DuplicateBandCountsDto(open: open, dismissed: dismissed),
+  strong: DuplicateBandCountsDto(open: strongOpen, dismissed: 0),
+  possible: DuplicateBandCountsDto(open: possibleOpen, dismissed: 0),
   exactCoverage: ExactCoverageDto(
     pending: exactPending,
     current: total - exactPending,

@@ -8,7 +8,9 @@ from typing import NoReturn
 import httpx
 import pytest
 
+from app.database import TrackNotFound
 from app.library import Library
+from app.routers import request_slot
 from app.routers import tracks as tracks_router
 from app.services.work_pool import WorkSource
 from tests.auth_helpers import create_session
@@ -44,7 +46,7 @@ def rig(open_app_client: OpenAppClient, monkeypatch: pytest.MonkeyPatch) -> Iter
         asked.append(source)
         return _Slot()
 
-    monkeypatch.setattr(tracks_router, "acquire_for", acquire_for)
+    monkeypatch.setattr(request_slot, "acquire_for", acquire_for)
     with open_app_client() as client:
         monkeypatch.setattr(client.app.state.track_editor, "apply_edit", lambda *a, **k: (8, True))
         db = client.app.state.database
@@ -123,16 +125,16 @@ def test_every_way_out_of_an_edit_gives_its_count_back(
     editor = client.app.state.track_editor
 
     def raising(*args: object, **kwargs: object) -> NoReturn:
-        raise tracks_router.TrackNotFound(SOME_UUID)
+        raise TrackNotFound(SOME_UUID)
 
     real_apply = editor.apply_edit
     monkeypatch.setattr(editor, "apply_edit", raising)
     assert _master_edit(client).status_code == 404  # an edit that fails
     monkeypatch.setattr(editor, "apply_edit", real_apply)
     assert _master_edit(client).status_code == 200  # one that succeeds
-    monkeypatch.setattr(tracks_router, "acquire_for", lambda *a, **k: None)
+    monkeypatch.setattr(request_slot, "acquire_for", lambda *a, **k: None)
     assert _master_edit(client).json() == BUSY  # the pool had no slot
-    monkeypatch.setattr(tracks_router, "acquire_for", lambda *a, **k: _Slot())
+    monkeypatch.setattr(request_slot, "acquire_for", lambda *a, **k: _Slot())
 
     assert _master_edit(client).status_code == 200  # the place is still free
 

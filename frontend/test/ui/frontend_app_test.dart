@@ -18,28 +18,34 @@ import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/credential_store.dart';
-import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/startup_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/no_recovery.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart' show teardownTree;
-import 'fake_player_controls.dart';
 import 'fake_session_controls.dart';
 
-class _NoRecovery extends RecoveryService {
-  _NoRecovery(super.ref);
-  @override
-  Future<void> runFor(RecoveryTrigger trigger) async {}
-}
+const alice = Credentials(
+  token: 'api-token-A',
+  mediaToken: 'media-token-A',
+  userId: 7,
+  username: 'alice',
+);
+const bob = Credentials(
+  token: 'api-token-B',
+  mediaToken: 'media-token-B',
+  userId: 8,
+  username: 'bob',
+);
 
 void main() {
   late AppDatabase db;
@@ -55,7 +61,7 @@ void main() {
     dir = await Directory.systemTemp.createTemp('frontend_app_test_');
     loads = [];
     secure = FakeSecureBackend();
-    store = CredentialStore(secure: secure, directory: dir);
+    store = FakeKeychainStore(secure, dir);
     credentialGate = null;
   });
 
@@ -90,10 +96,10 @@ void main() {
       sessionControlsProvider.overrideWith(
         (ref) => FakeSessionControls(phase: SessionPhase.starting),
       ),
-      recoveryServiceProvider.overrideWith(_NoRecovery.new),
-      playerControlsProvider.overrideWithValue(FakePlayerControls()),
+      recoveryServiceProvider.overrideWith(NoRecovery.new),
       ...extraOverrides,
     ],
+    capabilities: macDevice,
   );
 
   ProviderContainer scopeOf(WidgetTester tester) =>
@@ -170,19 +176,6 @@ void main() {
     expect(second.read(sessionEventLogFileProvider), same(log));
     await teardownTree(tester);
   });
-
-  const alice = Credentials(
-    token: 'api-token-A',
-    mediaToken: 'media-token-A',
-    userId: 7,
-    username: 'alice',
-  );
-  const bob = Credentials(
-    token: 'api-token-B',
-    mediaToken: 'media-token-B',
-    userId: 8,
-    username: 'bob',
-  );
 
   testWidgets('the scope gets the stored credentials and the store', (
     tester,

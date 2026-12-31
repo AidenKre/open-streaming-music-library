@@ -8,7 +8,6 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 
@@ -120,9 +119,7 @@ void main() {
         addTearDown(() => dir.deleteSync(recursive: true));
         final file = File('${dir.path}/app.db');
         final db = AppDatabase(
-          background
-              ? NativeDatabase.createInBackground(file)
-              : NativeDatabase(file),
+          background ? backgroundExecutor(file) : fileExecutor(file),
         );
         Object? caught;
         late List<int> keptInside;
@@ -158,7 +155,7 @@ void main() {
         // batch's first delete stays. The savepoint undoes the whole update.
         expect(keptInside, savepoint ? [5] : <int>[]);
 
-        final reopened = AppDatabase(NativeDatabase(file));
+        final reopened = AppDatabase(fileExecutor(file));
         addTearDown(reopened.close);
         final probe = [
           for (final r

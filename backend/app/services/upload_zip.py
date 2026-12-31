@@ -3,7 +3,6 @@ member reads, never ``extractall``/``extract``. ``inspect_archive`` vets every
 member before anything is extracted; ``copy_member`` streams one member with
 actual byte counters."""
 
-import errno
 import functools
 import hashlib
 import logging
@@ -33,6 +32,7 @@ from app.core.sqlite_busy import is_sqlite_busy
 from app.database.database import Database
 from app.services import upload_errors as errors
 from app.services.path_sanitize import assert_within
+from app.services.read_errors import is_retryable_read_error
 from app.services.storage_ledger import (
     IMPORT_UNPACK,
     UPLOAD_EXPAND,
@@ -157,22 +157,6 @@ class UnpackSlots:
 
 unpack_slots = UnpackSlots()
 
-# Read errors that can pass (an I/O error, no free file descriptor, no memory):
-# they say nothing about the archive, so they are a retryable failure, never a refusal.
-_TRANSIENT_READ_ERRNOS = frozenset(
-    {errno.EIO, errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN}
-)
-
-
-def is_transient_read_error(exc: BaseException) -> bool:
-    """True for an error carrying one of those errnos: an OSError, libarchive's
-    ArchiveError (it carries errno too), or a BadZipFile zipfile raised over one."""
-    return any(
-        getattr(e, "errno", None) in _TRANSIENT_READ_ERRNOS
-        for e in (exc, getattr(exc, "__context__", None))
-        if e is not None
-    )
-
 
 @dataclass(frozen=True)
 class ArchiveLimits:
@@ -242,7 +226,7 @@ def _bounded_zip(fp: BinaryIO, limits: ArchiveLimits) -> zipfile.ZipFile:
 
 @contextmanager
 def _zip_read_errors() -> Iterator[None]:
-    """A ZIP that cannot be read is a refusal; an error that can pass is a retryable failure."""
+    """A broken ZIP is a refusal; a read the system failed is a retryable failure."""
     try:
         yield
     except (
@@ -254,7 +238,7 @@ def _zip_read_errors() -> Iterator[None]:
         struct.error,
         UnicodeDecodeError,
     ) as exc:
-        if is_transient_read_error(exc):
+        if is_retryable_read_error(exc):
             raise ValidationFailed(errors.upload_validation_failed()) from None
         raise ValidationFailed(errors.upload_archive_invalid()) from None
 
@@ -494,7 +478,7 @@ class KeptMembers:
     def keep(
         self,
         key: _KeptKey,
-        staged: list[_StagedMember],
+        staged: dict[str, _StagedMember],
         *,
         uploads_root: Path,
         batch_uuid: str,
@@ -516,10 +500,7 @@ class KeptMembers:
                         {"batch_uuid": dropped.batch_uuid, "item_uuid": child},
                     )
             self._archives[key] = _KeptArchive(
-                {member.item_uuid: member for member in staged},
-                uploads_root=uploads_root,
-                batch_uuid=batch_uuid,
-                files=files,
+                staged, uploads_root=uploads_root, batch_uuid=batch_uuid, files=files
             )
 
     def release(
@@ -795,19 +776,23 @@ class ZipExpander:
                 raise  # noqa: PLE0704
             raise ValidationInterrupted() from exc
         if is_sqlite_busy(exc):
-            # The run is given back and tried again: what
-            # it staged and did not publish waits for it.
-            kept_members.keep(
-                run.kept_key,
-                [
-                    member
-                    for member in (run.staged or run.kept.values())
-                    if member.item_uuid not in run.published
-                ],
-                uploads_root=self._root,
-                batch_uuid=run.claimed["batch_uuid"],
-                files=self._files,
-            )
+            unpublished = {
+                member.item_uuid: member
+                for member in (run.staged or run.kept.values())
+                if member.item_uuid not in run.published
+            }
+            if not token.cancelled:  # given back and tried again: the retry copies nothing twice
+                kept_members.keep(
+                    run.kept_key,
+                    unpublished,
+                    uploads_root=self._root,
+                    batch_uuid=run.claimed["batch_uuid"],
+                    files=self._files,
+                )
+            if token.cancelled:  # asked again: a cancel sets it before it releases what is kept
+                kept_members.release(
+                    self._root, run.owner, run.claimed, files=self._files, taken=unpublished
+                )
             # Reason: Only called from an except block, so this re-raises the step's exception.
             raise  # noqa: PLE0704
         try:
@@ -837,8 +822,7 @@ class ZipExpander:
             self._ledger.release(reservation_id)
         # Reason: Never replaces the step's outcome or skips the other reservation.
         except Exception as e:  # noqa: BLE001
-            # Never replaces the step's outcome or skips the other reservation; the
-            # next start's reconcile releases the lease of this server run.
+            # The next start's reconcile releases the lease of this server run.
             log.warning("expanded archive reservation not released: %s", type(e).__name__)
 
     def _discard_children(self, owner: int, children: list[dict]) -> None:

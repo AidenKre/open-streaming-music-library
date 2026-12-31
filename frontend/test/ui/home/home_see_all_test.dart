@@ -19,6 +19,7 @@ TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   title: 'Song $uuid',
   artist: 'Ann',
   duration: 1,
@@ -52,7 +53,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      harness.wrap(
+      harness.wrapSignedIn(
         const HomePage(),
         overrides: [
           homeControlsProvider.overrideWithValue(fake),
