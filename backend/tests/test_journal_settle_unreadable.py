@@ -92,6 +92,23 @@ def test_a_row_waits_while_the_file_a_track_is_a_link_to_cannot_be_examined(
     check(w, expect, files, state[1], state[2])
 
 
+def test_a_row_waits_while_the_copy_an_earlier_start_placed_cannot_be_examined(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path, intent="relocate", db_at="X", t=1, x=0)
+    w.paths["R"].parent.mkdir(parents=True)
+    w.paths["T"].rename(w.paths["R"])
+    files, state = _regular_files(tmp_path), _state(w)
+
+    with pytest.MonkeyPatch.context() as patch:
+        refuse_looks_at(patch, w.paths["R"], errno.EIO)
+        run(w)
+    assert (_regular_files(tmp_path), _state(w)) == (files, state)
+
+    run(w)
+    check(w, Expect(db="R", present={"R": A_TEMP}, columns="A"), files, state[1], state[2])
+
+
 def test_a_staged_copy_is_not_put_in_place_while_the_library_folder_is_away(
     tmp_path: Path,
 ) -> None:

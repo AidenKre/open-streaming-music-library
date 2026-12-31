@@ -167,12 +167,12 @@ class _Row:
         self.N = Path(new) if self.relocating and new else None
         self.T = Path(entry["temp_path"]) if entry["temp_path"] else None
         self.D = database.get_track_file_path(self.uuid, owner_id=self.owner)
-        self.in_place = self._track_in_place()
+        self.R = self._recovered_name()
+        self.in_place = self._examine_files()
         self.final: str | None = self.D  # the track's file once settled
         # Anything at the staged name (a dangling link too) means no move consumed it.
         self.t_lex = self.T is not None and os.path.lexists(self.T)
         self.t_reg = is_regular_file(self.T)
-        self.R = self._recovered_name()
         # The staged copy: at its staged name, or where an earlier run placed it.
         self.S: Path | None = None
         if self.t_reg:
@@ -204,10 +204,10 @@ class _Row:
         self._left = 0  # left-in-place lines, written once the row is settled
         self.swap_outcome: str | None = None  # SWAP_DONE or a final job text
 
-    def _track_in_place(self) -> bool:
-        """The row is kept while one of its files cannot be examined: it is not missing."""
+    def _examine_files(self) -> bool:
+        """Whether the track's file is in place; keeps the row if any file cannot be examined."""
         try:
-            for path in filter(None, (self.D, self.O, self.N, self.T)):
+            for path in filter(None, (self.D, self.O, self.N, self.T, self.R)):
                 master_is_gone(path, self.root)
             return self.D is not None and Path(self.D).is_file()
         except LibraryFolderAway as e:

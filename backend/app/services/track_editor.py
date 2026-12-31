@@ -540,10 +540,8 @@ class TrackEditor:
             raise MasterFileRefused() from refused
         try:
             size = source.stat().st_size
-        except FileNotFoundError:
-            # It went after the look above: the same edit a moment later would
-            # find it missing.
-            return None
+        except OSError as e:
+            raise MasterWriteError("the server can't read this track's file") from e
         # A case-only rename on a case-insensitive disk builds another spelling of the
         # same file: edit in place, keeping the on-disk spelling (both disks resolve it).
         if _another_spelling_of(dest, source):
