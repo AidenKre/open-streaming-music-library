@@ -204,7 +204,6 @@ class BatchEditSender {
 
   Future<BatchSendResult> _sendAndRecord(ReadyBatch next, String token) async {
     final batch = next.batch;
-    // Its row goes with the save.
     final name = await nameOf(next.entryId);
     try {
       switch (await api.batchEdit(batch)) {
@@ -247,7 +246,8 @@ class BatchEditSender {
   Future<void> _record(String token, Future<void> Function() write) =>
       mutex.run(() => binding.runFenced(token, write));
 
-  /// [batchName] of the entry [entryId], which is in the queue.
+  /// [batchName] of the entry [entryId]. A save removes the entry, so this is
+  /// read before the server is asked.
   Future<String> nameOf(int entryId) async => batchName(
     await (db.select(
       db.pendingEdits,

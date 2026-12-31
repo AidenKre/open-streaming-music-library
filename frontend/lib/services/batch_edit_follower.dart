@@ -213,7 +213,6 @@ class BatchEditFollower {
   /// Whether [batch] has ended.
   Future<bool> _askAbout(SentBatch batch, String token) async {
     final batchId = batch.batchId;
-    // Its row goes with the save.
     final name = await sender.nameOf(batch.entryId);
     final BatchEditStatus answer;
     try {

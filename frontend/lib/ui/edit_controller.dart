@@ -3,6 +3,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/batch_edit_sender.dart';
 import 'package:frontend/services/edit_outbox.dart';
 
 /// The conflict/rejection actions of the pending-edits banner
@@ -47,7 +48,7 @@ class EditIssue {
   /// The outbox entry, for the sheet's actions only; never shown to a person.
   final int entryId;
 
-  /// The name a person reads ([editTrackName], [editCollectionName]).
+  /// The name a person reads ([editTrackName], [batchName]).
   final String name;
 
   final String? rejectionReason;
@@ -85,10 +86,7 @@ Future<List<EditIssue>> _issuesFor(Ref ref, List<PendingEdit> rows) async {
                 track: byUuid[row.uuidId],
                 originalValuesJson: row.originalValuesJson,
               )
-            : editCollectionName(
-                isAlbum: row.albumId != null,
-                originalValuesJson: row.originalValuesJson,
-              ),
+            : batchName(row),
         rejectionReason: row.rejectionReason,
       ),
   ];
