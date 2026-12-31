@@ -873,13 +873,9 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             assert_within(source, owner_dir(self._uploads_root, claimed["owner_id"]))
             path = source
             if is_file_missing(path, self._uploads_root):
-                return self._safe_fail(
-                    claimed,
-                    upload_errors.upload_source_missing(
-                        from_archive=claimed["parent_item_uuid"] is not None
-                    ),
-                    path=path,
-                )
+                from_archive = claimed["parent_item_uuid"] is not None
+                missing = upload_errors.upload_source_missing(from_archive=from_archive)
+                return self._safe_fail(claimed, missing, path)
             if claimed["detected_metadata"] is not None and claimed["has_identity"]:
                 detected_json, columns = claimed["detected_metadata"], None
             else:

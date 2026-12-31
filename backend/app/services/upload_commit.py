@@ -599,9 +599,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         except Exception as e:
             if self._interrupted():
                 outcome = "interrupted"
-                operator_logger.info(
-                    "upload commit step stopped by the shutdown: %s", type(e).__name__
-                )
+                operator_logger.info("upload commit step stopped by shutdown: %s", error_name(e))
             elif is_sqlite_busy(e):
                 raise  # the base gives the claim back and tries again later
             else:
