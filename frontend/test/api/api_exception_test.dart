@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/services/operations/submission_failure_rules.dart';
 
 ApiException _ex(int status, Object? body) =>
     ApiException(status, body is String ? body : jsonEncode(body));
@@ -181,6 +182,11 @@ void _signedOutTests() {
       expect(
         isUnauthorized(NetworkException('lost', attemptsMade: 1)),
         isFalse,
+      );
+      expect(
+        isUnauthorized(StatusQueryFailed(ApiException(401, ''))),
+        isFalse,
+        reason: 'the caller unwraps a failed status query first',
       );
     });
   });
