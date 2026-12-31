@@ -65,6 +65,7 @@ import '../helpers/fake_playback_engine.dart';
 import '../helpers/fake_preview_engine.dart' show FakePreviewEngine;
 import '../helpers/first_pick_random.dart';
 import '../helpers/library_fixture.dart';
+import '../helpers/listed_files_reconciliation.dart';
 import '../helpers/no_server_api.dart';
 import '../helpers/playback_submit.dart';
 import '../helpers/queue_fixtures.dart';
@@ -185,11 +186,7 @@ void main() {
         downloadReconciliationServiceProvider.overrideWith(
           (ref) => failingReconcile
               ? _FailingReconcile(db)
-              : DownloadReconciliationService(
-                  db: db,
-                  statusReader: DownloadStatusReader(),
-                  fileExists: (path) async => existingFiles.contains(path),
-                ),
+              : listedFilesReconciliation(db, existingFiles),
         ),
         sourceFailureClassifierProvider.overrideWith(
           (ref) => SourceFailureClassifier(

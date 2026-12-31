@@ -2,15 +2,19 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/models/byte_text.dart';
+import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/track_downloader.dart';
+import 'package:frontend/services/download/worker_pool.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mocktail/mocktail.dart';
 
 import '../../helpers/download_freeze_world.dart';
+
+class _Downloader extends Mock implements TrackDownloader {}
 
 bool _noneActive(DownloadQueueState s) => s.active.isEmpty;
 
@@ -44,8 +48,43 @@ void _folderTest(DownloadFreezeWorld Function() world) {
     expect(noRoom.pausedForSpace, isTrue);
     expect(
       (noRoom.state.jobs.single.status as Failed).message,
-      notEnoughSpaceMessage,
+      FailedNoSpace.sentence,
     );
+  });
+}
+
+void _resumeKindTest() {
+  test('only a failure for lack of room is queued again on resume, not '
+      'another one with the same sentence', () {
+    final queue = DownloadQueue();
+    addTearDown(queue.dispose);
+    DownloadJob job(String uuid, DownloadStatus status) => DownloadJob(
+      uuidId: uuid,
+      title: null,
+      artist: null,
+      quality: originalQuality,
+      status: status,
+    );
+    queue.addAll([
+      job('full', const FailedNoSpace()),
+      job(
+        'other',
+        const Failed(
+          message: FailedNoSpace.sentence,
+          serverSentence: FailedNoSpace.sentence,
+        ),
+      ),
+    ]);
+
+    WorkerPool(
+      queue: queue,
+      downloader: _Downloader(),
+      isOffline: () => true,
+      onCompleted: () {},
+    ).resumeAfterNoSpace();
+
+    expect(queue.jobAt(0).status, isA<Queued>());
+    expect(queue.jobAt(1).status, isA<Failed>());
   });
 }
 
@@ -75,11 +114,11 @@ void main() {
     expect(failed, hasLength(4));
     for (final job in failed) {
       final status = job.status as Failed;
-      expect(status.message, notEnoughSpaceMessage);
-      expect(status.serverSentence, notEnoughSpaceMessage);
+      expect(status.message, FailedNoSpace.sentence);
+      expect(status.serverSentence, FailedNoSpace.sentence);
     }
     expect(
-      notEnoughSpaceMessage,
+      FailedNoSpace.sentence,
       'Not enough space on this device. Downloads are paused.',
     );
     expect(manager.pausedForSpace, isTrue);
@@ -122,6 +161,7 @@ void main() {
   });
 
   _folderTest(() => world);
+  _resumeKindTest();
 
   test('a manager built at the next app start is not paused', () async {
     await fillDevice();

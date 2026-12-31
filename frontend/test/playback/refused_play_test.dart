@@ -7,11 +7,13 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
 import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/playback/preview_engine.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:mocktail/mocktail.dart';
 
 import '../helpers/fake_audio_focus.dart' show FakeAudioSessionPort, FakeTimers;
+import '../helpers/fake_preview_engine.dart';
 import '../helpers/test_container.dart';
 
 class _MockPlayer extends Mock implements ja.AudioPlayer {}
@@ -198,9 +200,32 @@ void _previewTests() {
   );
 }
 
+/// A preview player over [engine] that may always send its token.
+ProviderContainer _previewContainer(
+  AudioFocus focus,
+  PreviewEngine Function() engine,
+) {
+  final container = testContainer(
+    overrides: [
+      audioFocusProvider.overrideWithValue(focus),
+      previewSourceUrisProvider.overrideWithValue(
+        PreviewSourceUris(
+          baseUrl: 'http://srv:1',
+          mediaToken: 'mt',
+          mayAttachToken: () async => true,
+          isOffline: () => false,
+        ),
+      ),
+      previewEngineFactoryProvider.overrideWithValue(engine),
+    ],
+  );
+  container.listen(previewPlayerProvider, (_, _) {});
+  return container;
+}
+
 void _previewStateTests() {
   late _SessionPlayer session;
-  late FakeAudioSessionPort port;
+  late AudioFocus focus;
   late ProviderContainer container;
 
   PreviewState shown() => container.read(previewPlayerProvider);
@@ -216,27 +241,14 @@ void _previewStateTests() {
 
   setUp(() {
     session = _SessionPlayer();
-    port = FakeAudioSessionPort();
-    final focus = AudioFocus(port, timer: FakeTimers().create);
+    final port = FakeAudioSessionPort();
+    focus = AudioFocus(port, timer: FakeTimers().create);
     addTearDown(port.controller.close);
     addTearDown(focus.dispose);
-    container = testContainer(
-      overrides: [
-        audioFocusProvider.overrideWithValue(focus),
-        previewSourceUrisProvider.overrideWithValue(
-          PreviewSourceUris(
-            baseUrl: 'http://srv:1',
-            mediaToken: 'mt',
-            mayAttachToken: () async => true,
-            isOffline: () => false,
-          ),
-        ),
-        previewEngineFactoryProvider.overrideWithValue(
-          () => JustAudioPreviewEngine(session.player, log: (_) {}),
-        ),
-      ],
+    container = _previewContainer(
+      focus,
+      () => JustAudioPreviewEngine(session.player, log: (_) {}),
     );
-    container.listen(previewPlayerProvider, (_, _) {});
   });
 
   for (final (name, refuse) in [
@@ -259,17 +271,27 @@ void _previewStateTests() {
     });
   }
 
-  test('an interruption that ends with resume still ends playing when the '
-      'player reports its pause', () async {
+  test('another preview started over a playing one plays', () async {
     await play();
-    port.emit(const AudioInterruptionBegan(AudioInterruptionKind.pause));
-    await pumpEventQueue();
-    expect(shown().status, PreviewStatus.paused);
+    await run(() => preview().play(const StagedUploadPreview('i2')));
 
-    port.emit(const AudioInterruptionEnded(AudioInterruptionKind.pause));
+    expect(shown().source, const StagedUploadPreview('i2'));
+    expect(shown().status, PreviewStatus.playing);
+    expect(session.playing, isTrue);
+    expect(session.started, 2);
+  });
+
+  test('a not-playing report that arrives after the load, before any playing '
+      'one, leaves it shown as playing', () async {
+    final engine = FakePreviewEngine();
+    container = _previewContainer(focus, () => engine);
+    await play();
+    engine.finishLoad(const Duration(seconds: 30));
+    await pumpEventQueue();
+
+    engine.emit(_paused);
     await pumpEventQueue();
 
     expect(shown().status, PreviewStatus.playing);
-    expect(session.playing, isTrue);
   });
 }
