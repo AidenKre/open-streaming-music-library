@@ -5,11 +5,11 @@ import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/library_permission_text.dart';
 
 /// A selected track as the caller holds it: the UUID and the revision the
-/// app last saw (null: unknown; never 0).
+/// app last saw.
 class DeletionCandidate extends ValueEqual {
   const DeletionCandidate(this.uuid, this.baseRevision);
   final String uuid;
-  final int? baseRevision;
+  final int baseRevision;
 
   @override
   List<Object?> get fields => [uuid, baseRevision];
@@ -25,9 +25,6 @@ enum PreviewVerdict {
 
   /// Already deleted on the server: nothing to do.
   alreadyDeleted,
-
-  /// The app does not know the revision it selected: refresh first.
-  revisionUnknown,
 
   /// The track changed since it was selected: refresh or remove.
   conflict,
@@ -68,8 +65,8 @@ class PreviewedTarget {
 
   final String uuid;
 
-  /// The revision the selection carried (null: unknown).
-  final int? baseRevision;
+  /// The revision the selection carried.
+  final int baseRevision;
 
   /// The server's current revision (tombstone revision when already
   /// deleted); null when unknown.
@@ -88,13 +85,10 @@ class PreviewedTarget {
       verdict == PreviewVerdict.filePermissionDenied;
 
   /// The candidate an explicit refresh would select instead (the server's
-  /// revision), for a conflict or an unknown revision; null otherwise.
+  /// revision), for a conflict; null otherwise.
   DeletionCandidate? get refreshed {
     final server = serverRevision;
-    final refreshable =
-        verdict == PreviewVerdict.conflict ||
-        verdict == PreviewVerdict.revisionUnknown;
-    return refreshable && server != null
+    return verdict == PreviewVerdict.conflict && server != null
         ? DeletionCandidate(uuid, server)
         : null;
   }
@@ -161,9 +155,6 @@ PreviewedTarget _previewed(DeletionCandidate c, DeletionPreviewTargetDto t) {
     verdict = PreviewVerdict.unknownTrack;
   } else if (t.alreadyDeleted) {
     verdict = PreviewVerdict.alreadyDeleted;
-  } else if (base == null) {
-    // The server's conflict flag is not trusted for an unknown revision.
-    verdict = PreviewVerdict.revisionUnknown;
   } else if (t.conflict || t.revision == null || t.revision != base) {
     verdict = PreviewVerdict.conflict;
   } else if (t.busy) {

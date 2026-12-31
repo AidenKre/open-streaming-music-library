@@ -145,33 +145,23 @@ class PlaybackObservation {
       '$source ${uncertain ? 'uncertain ' : ''}$transitionCause)';
 }
 
-/// How an issued load ended. [superseded]: a later seed replaced it.
-/// [interrupted]: a stop cut it short; the playlist stays seeded.
-enum EngineLoadOutcome { loaded, failed, superseded, interrupted }
-
-/// Completion of a load the engine issued for playlist [playlistRevision].
-/// Loads are never awaited by the playback lane.
-class EngineLoadEvent {
-  const EngineLoadEvent({
-    required this.playlistRevision,
-    required this.outcome,
-    this.duration,
+/// The load of a seed failed. A load that a newer seed replaced, or that a stop
+/// ended, is no failure. Loads are never awaited by the playback lane.
+class EngineLoadFailure {
+  const EngineLoadFailure({
+    required this.seedRevision,
+    required this.source,
     this.errorCode,
-    this.errorMessage,
-    this.source,
   });
-  final int playlistRevision;
-  final EngineLoadOutcome outcome;
 
-  /// The seed's current source: what the load was about.
-  final EngineSourceIdentity? source;
+  /// The playlist revision of the seed.
+  final int seedRevision;
 
-  /// Engine-measured duration of the current source; null = unknown.
-  final Duration? duration;
+  /// The current source of the seed.
+  final EngineSourceIdentity source;
 
-  /// Raw plugin error (no HTTP status; classification is the core's job).
+  /// The plugin's own code (no HTTP status: classification is the core's job).
   final int? errorCode;
-  final String? errorMessage;
 }
 
 /// A raw plugin failure for one source (no HTTP status: classification is
@@ -181,17 +171,13 @@ class EngineLoadEvent {
 /// source.
 class EngineSourceFailure {
   const EngineSourceFailure({
-    required this.playlistRevision,
     required this.source,
     required this.uncertain,
     this.errorCode,
-    this.errorMessage,
   });
-  final int playlistRevision;
   final EngineSourceIdentity? source;
   final bool uncertain;
   final int? errorCode;
-  final String? errorMessage;
 }
 
 /// A native command the engine issues to the plugin.
@@ -247,9 +233,7 @@ class EngineCommandTarget extends ValueEqual {
 /// can quote a stream URL or a file path).
 class EngineCommandFailure {
   const EngineCommandFailure({
-    required this.runtimeId,
     required this.seedRevision,
-    required this.playlistRevision,
     required this.command,
     required this.reason,
     required this.diverged,
@@ -258,11 +242,9 @@ class EngineCommandFailure {
     this.cause,
     this.errorCode,
   });
-  final int runtimeId;
 
   /// The playlist revision of the seed whose playlist the command acted on.
   final int seedRevision;
-  final int playlistRevision;
 
   /// Null only for an [EngineCommandFailureReason.unexplainedIndex] outside
   /// any command.
@@ -288,9 +270,9 @@ class EngineCommandFailure {
 /// cross this boundary; `JustAudioEngine` is the only adapter.
 ///
 /// Commands return once issued: the engine orders native work itself and
-/// reports slow completion (loads) as events, so a stalled load never blocks
-/// the caller. Pause, stop and volume reach the plugin immediately, never
-/// behind queued native work.
+/// reports a failed load later, so a stalled load never blocks the caller.
+/// Pause, stop and volume reach the plugin immediately, never behind queued
+/// native work.
 abstract interface class PlaybackEngine {
   /// Replaces the loaded window with [entries], current item first to play.
   /// Sources built from now on belong to [sessionId]. [currentSourceKind] is
@@ -303,7 +285,6 @@ abstract interface class PlaybackEngine {
     PlaybackTransitionCause cause = PlaybackTransitionCause.queueReplacement,
     Duration initialPosition = Duration.zero,
     bool autoPlay = false,
-    bool shuffleEnabled = false,
     PlaybackSourceKind? currentSourceKind,
   });
 
@@ -373,7 +354,7 @@ abstract interface class PlaybackEngine {
   Stream<Duration> get positionStream;
   Stream<int?> get currentItemIdStream;
   Stream<UnavailableAdvance> get unavailableAdvanceStream;
-  Stream<EngineLoadEvent> get loadEvents;
+  Stream<EngineLoadFailure> get loadFailures;
   Stream<EngineSourceFailure> get sourceFailures;
 
   /// Typed native command failures.

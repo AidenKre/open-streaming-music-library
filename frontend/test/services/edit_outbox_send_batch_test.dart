@@ -60,6 +60,7 @@ void _orderTests(_App app, _Server server) {
         'PATCH /tracks/a',
         'POST /tracks/batch-edit',
         'PATCH /tracks/b',
+        'GET /changes',
       ]);
       expect(server().conflicts, 0);
       expect(server().saved, [album, artist]);
