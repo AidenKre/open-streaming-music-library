@@ -163,7 +163,7 @@ class UploadRow {
     required this.canRetry,
   });
 
-  /// A failed item the server will retry (see [serverRetryableCodes]).
+  /// A failed item the server will retry.
   final bool offersRetry;
   final bool canRetry;
 

@@ -60,8 +60,7 @@ void main() {
 
 void _answerWell() => _api
   ..onPost = ((batch) async => batch.eventUuids)
-  ..onChanges = (_, _) async =>
-      const HistoryPage(events: [], nextCursor: null, latestRevision: 100);
+  ..onChanges = _api.readBack;
 
 HistoryEventPayload _event(String uuid, {String kind = HistoryKind.play}) =>
     HistoryEventPayload(

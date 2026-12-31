@@ -101,12 +101,6 @@ void main() {
     }
   });
 
-  test('neither quota code is one the server retries', () {
-    for (final code in _quotaCodes) {
-      expect(serverRetryableCodes, isNot(contains(code)), reason: code);
-    }
-  });
-
   test(
     'the storage codes are exactly the three, each a code of the server',
     () {

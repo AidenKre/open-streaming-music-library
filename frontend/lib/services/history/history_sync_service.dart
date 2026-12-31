@@ -57,9 +57,11 @@ class HistorySyncStatus {
 /// reset) ends the pass quietly. A page or an upload response stamped by
 /// another server instance is not applied: the pass reports it through
 /// `onServerInstanceChanged`, sends nothing further (no next batch, no pull)
-/// and fails with the offline wait. A server that was restored from an older
-/// backup gets every event of this device again; when the newer database is put
-/// back, it gets those that only the older one took.
+/// and fails with the offline wait. A server that says it was restored from an
+/// older backup, or whose history ends before the place this device read to,
+/// gets every event again; when the newer database is put back, it gets those
+/// that only the older one took. Any other server gets again the events that it
+/// acknowledged and, by its last page, does not hold.
 class HistorySyncService {
   HistorySyncService({
     required HistoryRepository repository,
