@@ -66,67 +66,76 @@ Future<PlayerPageStage> _show(
 const _compactLine = '$_longerArtist  ·  Salt and Signal';
 
 void _scrollingTests() {
-  for (final (window, below) in [
-    (compactWindow, _compactLine),
-    (wideWindow, _longerArtist),
-  ]) {
-    testWidgets('at ${window.width.round()} px a long title and the line under '
-        'it scroll, and nothing else of the head does', (tester) async {
-      await _show(tester, window, motion: true);
+  group('scrolling', () {
+    for (final (window, below) in [
+      (compactWindow, _compactLine),
+      (wideWindow, _longerArtist),
+    ]) {
+      testWidgets(
+        'at ${window.width.round()} px a long title and the line under '
+        'it scroll, and nothing else of the head does',
+        (tester) async {
+          await _show(tester, window, motion: true);
 
-      final marquees = _ofTheHead(tester);
-      expect(
-        [for (final marquee in marquees) marquee.lines.single.text],
-        [longTitle.toUpperCase(), below],
+          final marquees = _ofTheHead(tester);
+          expect(
+            [for (final marquee in marquees) marquee.lines.single.text],
+            [longTitle.toUpperCase(), below],
+          );
+          expect(_titlePrints(tester), [
+            longTitle.toUpperCase(),
+            longTitle.toUpperCase(),
+          ]);
+          expect(find.bySemanticsLabel(longTitle), findsOneWidget);
+        },
       );
-      expect(_titlePrints(tester), [
-        longTitle.toUpperCase(),
-        longTitle.toUpperCase(),
-      ]);
-      expect(find.bySemanticsLabel(longTitle), findsOneWidget);
-    });
-  }
+    }
+  });
 }
 
 void _cutTests() {
-  for (final window in [compactWindow, wideWindow]) {
-    testWidgets('at ${window.width.round()} px under reduce motion both are '
-        "cut with '…' on one line", (tester) async {
-      await _show(tester, window, motion: false);
+  group('cut', () {
+    for (final window in [compactWindow, wideWindow]) {
+      testWidgets('at ${window.width.round()} px under reduce motion both are '
+          "cut with '…' on one line", (tester) async {
+        await _show(tester, window, motion: false);
 
-      final title = _titlePrints(tester).single;
-      expect(title, endsWith('…'));
-      expect(
-        longTitle.toUpperCase(),
-        startsWith(title.substring(0, title.length - 1)),
-      );
-      expect(
-        find.textContaining(RegExp(r'^The Philharmonic.*…$')),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
-  }
+        final title = _titlePrints(tester).single;
+        expect(title, endsWith('…'));
+        expect(
+          longTitle.toUpperCase(),
+          startsWith(title.substring(0, title.length - 1)),
+        );
+        expect(
+          find.textContaining(RegExp(r'^The Philharmonic.*…$')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
 }
 
 void _fittingTests() {
-  testWidgets('a title and a line that fit stand whole in the middle of a '
-      'phone, and a long one begins at its left', (tester) async {
-    await _show(
-      tester,
-      compactWindow,
-      motion: true,
-      title: 'Night Drive',
-      artist: 'Mira Velde',
-    );
-    expect(_titlePrints(tester), ['NIGHT DRIVE']);
-    final marquees = find.byType(Marquee);
-    for (var line = 0; line < 2; line++) {
-      expect(tester.getCenter(marquees.at(line)).dx, closeTo(195, 0.6));
-    }
+  group('fitting', () {
+    testWidgets('a title and a line that fit stand whole in the middle of a '
+        'phone, and a long one begins at its left', (tester) async {
+      await _show(
+        tester,
+        compactWindow,
+        motion: true,
+        title: 'Night Drive',
+        artist: 'Mira Velde',
+      );
+      expect(_titlePrints(tester), ['NIGHT DRIVE']);
+      final marquees = find.byType(Marquee);
+      for (var line = 0; line < 2; line++) {
+        expect(tester.getCenter(marquees.at(line)).dx, closeTo(195, 0.6));
+      }
 
-    await _show(tester, compactWindow, motion: true);
-    expect(tester.getTopLeft(marquees.first).dx, closeTo(18, 0.1));
-    expect(tester.getSize(marquees.first).width, closeTo(354, 0.1));
+      await _show(tester, compactWindow, motion: true);
+      expect(tester.getTopLeft(marquees.first).dx, closeTo(18, 0.1));
+      expect(tester.getSize(marquees.first).width, closeTo(354, 0.1));
+    });
   });
 }

@@ -158,97 +158,106 @@ void _expectWithPicture(WidgetTester tester, Size window) => expectTextsAt(
 );
 
 void _levelsTests() {
-  testWidgets('the picture of the sound stands where the approved page has it, '
-      'at each of its times', (tester) async {
-    for (final MapEntry(key: frame, value: time)
-        in approvedFrameTimes.entries) {
+  group('with levels', () {
+    testWidgets(
+      'the picture of the sound stands where the approved page has it, '
+      'at each of its times',
+      (tester) async {
+        for (final MapEntry(key: frame, value: time)
+            in approvedFrameTimes.entries) {
+          await _draw(
+            tester,
+            name: 'visualizer_levels_$frame',
+            time: time,
+            expectDrawn: (window) => _expectWithPicture(tester, window),
+          );
+        }
+      },
+    );
+
+    testWidgets('the picture in the light theme', (tester) async {
       await _draw(
         tester,
-        name: 'visualizer_levels_$frame',
-        time: time,
+        name: 'visualizer_light',
+        theme: 'light',
         expectDrawn: (window) => _expectWithPicture(tester, window),
       );
-    }
-  });
-
-  testWidgets('the picture in the light theme', (tester) async {
-    await _draw(
-      tester,
-      name: 'visualizer_light',
-      theme: 'light',
-      expectDrawn: (window) => _expectWithPicture(tester, window),
-    );
+    });
   });
 }
 
 void _flatAndOffTests() {
-  testWidgets('with unknown levels the ground is flat in the same room', (
-    tester,
-  ) async {
-    await _draw(
+  group('flat and off', () {
+    testWidgets('with unknown levels the ground is flat in the same room', (
       tester,
-      name: 'visualizer_flat',
-      isKnown: false,
-      expectDrawn: (window) => _expectWithPicture(tester, window),
-    );
-  });
+    ) async {
+      await _draw(
+        tester,
+        name: 'visualizer_flat',
+        isKnown: false,
+        expectDrawn: (window) => _expectWithPicture(tester, window),
+      );
+    });
 
-  testWidgets('switched off the page closes up', (tester) async {
-    await _draw(
-      tester,
-      name: 'visualizer_off',
-      runs: false,
-      expectDrawn: (window) {
-        expect(find.text('60 Hz'), findsNothing);
-        expectTextsAt(tester, {
-          '1:48': window == compactWindow
-              ? const Offset(22, 376)
-              : const Offset(542, 238),
-          'QUEUE': window == compactWindow
-              ? const Offset(18, 526)
-              : const Offset(542, 407),
-        });
-      },
-    );
+    testWidgets('switched off the page closes up', (tester) async {
+      await _draw(
+        tester,
+        name: 'visualizer_off',
+        runs: false,
+        expectDrawn: (window) {
+          expect(find.text('60 Hz'), findsNothing);
+          expectTextsAt(tester, {
+            '1:48': window == compactWindow
+                ? const Offset(22, 376)
+                : const Offset(542, 238),
+            'QUEUE': window == compactWindow
+                ? const Offset(18, 526)
+                : const Offset(542, 407),
+          });
+        },
+      );
+    });
   });
 }
 
 void _marqueeTests() {
-  testWidgets('long names scroll, at each of the approved times', (
-    tester,
-  ) async {
-    for (final MapEntry(key: frame, value: time)
-        in approvedFrameTimes.entries) {
-      await _draw(
-        tester,
-        name: 'marquee_$frame',
-        title: longTitle,
-        artist: longArtist,
-        time: time,
-        expectDrawn: (window) => _expectWithPicture(tester, window),
-      );
-    }
-  });
+  group('long names', () {
+    testWidgets('long names scroll, at each of the approved times', (
+      tester,
+    ) async {
+      for (final MapEntry(key: frame, value: time)
+          in approvedFrameTimes.entries) {
+        await _draw(
+          tester,
+          name: 'marquee_$frame',
+          title: longTitle,
+          artist: longArtist,
+          time: time,
+          expectDrawn: (window) => _expectWithPicture(tester, window),
+        );
+      }
+    });
 
-  testWidgets(
-    'under reduce motion long names are cut and there is no picture',
-    (tester) async {
-      await _draw(
-        tester,
-        name: 'reduce_motion',
-        title: longTitle,
-        artist: longArtist,
-        runs: false,
-        motion: false,
-        expectDrawn: (window) {
-          expect(find.byType(PlayerVisualizer), findsOneWidget);
-          expect(find.text('60 Hz'), findsNothing);
-          final titles = tester
-              .widgetList<Display>(find.byType(Display))
-              .map((display) => display.text);
-          expect(titles.single, endsWith('…'));
-        },
-      );
-    },
-  );
+    testWidgets(
+      'under reduce motion long names are cut and there is no picture',
+      (tester) async {
+        await _draw(
+          tester,
+          name: 'reduce_motion',
+          title: longTitle,
+          artist: longArtist,
+          runs: false,
+          motion: false,
+          expectDrawn: (window) {
+            expect(find.byType(PlayerVisualizer), findsOneWidget);
+            expect(find.text('60 Hz'), findsNothing);
+            final titles = tester
+                .widgetList<Display>(find.byType(Display))
+                .map((display) => display.text);
+            expect(titles.single, endsWith('…'));
+          },
+        );
+      },
+    );
+  });
 }

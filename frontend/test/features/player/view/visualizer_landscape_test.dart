@@ -34,51 +34,55 @@ double _top(LandscapeCut cut) => cut.heights.reduce(max);
 const _ground = 0.06;
 
 void _historyTests() {
-  test('without levels every line lies flat', () {
-    final cuts = _cuts(const LevelBuffer.empty());
+  group('lines back in time', () {
+    test('without levels every line lies flat', () {
+      final cuts = _cuts(const LevelBuffer.empty());
 
-    expect(cuts, hasLength(_lines + 1));
-    for (final cut in cuts) {
-      expect(cut.heights, everyElement(lessThan(_ground)));
-    }
-  });
+      expect(cuts, hasLength(_lines + 1));
+      for (final cut in cuts) {
+        expect(cut.heights, everyElement(lessThan(_ground)));
+      }
+    });
 
-  test('each line is the sound a step earlier than the one in front', () {
-    final cuts = _cuts(_levelsAt(_now - const Duration(seconds: 1), _bands(1)));
+    test('each line is the sound a step earlier than the one in front', () {
+      final cuts = _cuts(
+        _levelsAt(_now - const Duration(seconds: 1), _bands(1)),
+      );
 
-    // One second is eight steps: the line eight behind the first of them.
-    expect(
-      [
-        for (final (place, cut) in cuts.indexed)
-          if (_top(cut) > _ground) place,
-      ],
-      [9],
-    );
-    expect(cuts[9].age, 8);
-    expect(cuts.first.isFront, isTrue);
-  });
+      // One second is eight steps: the line eight behind the first of them.
+      expect(
+        [
+          for (final (place, cut) in cuts.indexed)
+            if (_top(cut) > _ground) place,
+        ],
+        [9],
+      );
+      expect(cuts[9].age, 8);
+      expect(cuts.first.isFront, isTrue);
+    });
 
-  test('the levels that come first raise the front line alone', () {
-    final cuts = _cuts(_levelsAt(_now, _bands(1)));
+    test('the levels that come first raise the front line alone', () {
+      final cuts = _cuts(_levelsAt(_now, _bands(1)));
 
-    expect(_top(cuts.first), greaterThan(0.5));
-    expect(cuts.skip(2).map(_top), everyElement(lessThan(_ground)));
-  });
+      expect(_top(cuts.first), greaterThan(0.5));
+      expect(cuts.skip(2).map(_top), everyElement(lessThan(_ground)));
+    });
 
-  test('between two steps the lines behind the front have moved on', () {
-    final half = _now + const Duration(microseconds: 62500);
-    final cuts = _cuts(const LevelBuffer.empty(), half);
+    test('between two steps the lines behind the front have moved on', () {
+      final half = _now + const Duration(microseconds: 62500);
+      final cuts = _cuts(const LevelBuffer.empty(), half);
 
-    expect([for (final cut in cuts.take(3)) cut.age], [0, 0.5, 1.5]);
-    expect(cuts[1].step, _cuts(const LevelBuffer.empty()).elementAt(1).step);
-    expect(cuts.every((cut) => cut.age < _lines), isTrue);
-  });
+      expect([for (final cut in cuts.take(3)) cut.age], [0, 0.5, 1.5]);
+      expect(cuts[1].step, _cuts(const LevelBuffer.empty()).elementAt(1).step);
+      expect(cuts.every((cut) => cut.age < _lines), isTrue);
+    });
 
-  test('a louder sound stands higher', () {
-    double heightAt(double level) =>
-        _top(_cuts(_levelsAt(_now, _bands(level))).first);
+    test('a louder sound stands higher', () {
+      double heightAt(double level) =>
+          _top(_cuts(_levelsAt(_now, _bands(level))).first);
 
-    expect(heightAt(1), greaterThan(heightAt(0.5) + 0.3));
+      expect(heightAt(1), greaterThan(heightAt(0.5) + 0.3));
+    });
   });
 }
 
@@ -89,17 +93,19 @@ double _peakOfBand(int band) {
 }
 
 void _pitchTests() {
-  test('the bands stand from low at the left to high at the right, each at its '
-      'place among the labels', () {
-    final peaks = [for (var band = 0; band < 16; band++) _peakOfBand(band)];
+  group('pitches', () {
+    test('the bands stand from low at the left to high at the right, '
+        'each at its place among the labels', () {
+      final peaks = [for (var band = 0; band < 16; band++) _peakOfBand(band)];
 
-    expect(peaks, orderedEquals([...peaks]..sort()));
-    expect(peaks.toSet(), hasLength(16));
-    expect(peaks.first, lessThan(0.1));
-    expect(peaks.last, greaterThan(0.85));
-    // 378 to 550 Hz stands between '250' and '1k', which are at these places.
-    expect(peaks[6], inExclusiveRange(0.29, 0.52));
-    // 3578 to 5203 Hz stands at '4k'.
-    expect(peaks[12], closeTo(0.74, 0.04));
+      expect(peaks, orderedEquals([...peaks]..sort()));
+      expect(peaks.toSet(), hasLength(16));
+      expect(peaks.first, lessThan(0.1));
+      expect(peaks.last, greaterThan(0.85));
+      // 378 to 550 Hz stands between '250' and '1k', which are at these places.
+      expect(peaks[6], inExclusiveRange(0.29, 0.52));
+      // 3578 to 5203 Hz stands at '4k'.
+      expect(peaks[12], closeTo(0.74, 0.04));
+    });
   });
 }

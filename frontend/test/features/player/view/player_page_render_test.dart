@@ -412,6 +412,10 @@ void _wideTitleTests() {
             .text;
         expect(title, startsWith('SYMPHONY NO. 5 IN C'));
         expect(title, endsWith('…'));
+        expect(
+          tester.getTopLeft(find.byType(NowPlayingTitle)).dx,
+          closeTo(540, 3),
+        );
         expectTextsAt(tester, const {'Mira Velde': Offset(542, 196)});
         expect(buttonNamed('More actions').hitTestable(), findsOneWidget);
       },
