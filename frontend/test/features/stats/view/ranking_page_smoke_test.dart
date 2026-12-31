@@ -14,7 +14,10 @@ void main() {
       page: RankingPage(samplePage),
       statusOf: (state) => state.status,
       states: {
-        'loading': rankingState(status: const LoadingStatus(), summary: null),
+        'loading': rankingState(
+          status: const LoadingStatus(),
+          summary: 'Tracks played in November 2026',
+        ),
         'empty': rankingState(
           status: const EmptyStatus(message: noListensInPeriodMessage),
           canPlay: false,
@@ -24,7 +27,7 @@ void main() {
             message: statsLoadFailedMessage,
             canRetry: true,
           ),
-          summary: null,
+          summary: 'Tracks played in November 2026',
           canPlay: false,
         ),
         'ready': rankingState(),

@@ -16,7 +16,11 @@ import 'stats_page_stage.dart' show novemberPeriod;
 /// The ranking that the samples are of.
 final samplePage = OpenRanking(ItemKind.track, LocalMonthRange(2026, 11));
 
-LibraryTrackRow _track(String title, {bool canPlay = true}) {
+LibraryTrackRow _track(
+  String title, {
+  required String? artist,
+  required bool canPlay,
+}) {
   final track = sampleLibrary.tracks.firstWhere((it) => it.title == title);
   return LibraryTrackRow(
     id: title,
@@ -24,7 +28,7 @@ LibraryTrackRow _track(String title, {bool canPlay = true}) {
     canPlay: canPlay,
     isPlaying: false,
     title: title,
-    artist: track.artist,
+    artist: artist ?? track.artist,
     album: track.album,
     year: track.year,
     length: null,
@@ -38,12 +42,13 @@ LibraryTrackRow _track(String title, {bool canPlay = true}) {
 RankingRow rankingRow(
   int rank,
   String title, {
+  String? artist,
   required int plays,
   double share = 1,
   bool isGone = false,
   bool canPlay = true,
 }) => RankingRow(
-  _track(title, canPlay: canPlay),
+  _track(title, artist: artist, canPlay: canPlay),
   rank: rank,
   plays: plays == 1 ? '1 play' : '$plays plays',
   share: share,
@@ -66,7 +71,7 @@ final sampleRanking = [
 
 RankingState rankingState({
   String title = 'Top tracks',
-  String? summary = '84 tracks played in November 2026',
+  String summary = '84 tracks played in November 2026',
   LoadStatus status = const ReadyStatus(),
   SyncLine syncLine = const NoSyncLine(),
   StatsFrame frame = StatsFrame.month,

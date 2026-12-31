@@ -10,11 +10,11 @@ import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/row_parts.dart';
 import 'package:frontend/ui/common/row_press.dart';
+import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
-import 'package:frontend/ui/design/tokens.dart';
 
 /// Where the parts of a row of a ranking stand.
 enum _Places {
@@ -24,6 +24,7 @@ enum _Places {
     rankWidth: 20,
     rankTop: 3,
     right: 14,
+    playsWidth: null,
     playGap: 14,
     playWidth: 64,
   ),
@@ -33,6 +34,7 @@ enum _Places {
     rankWidth: 38,
     rankTop: 13,
     right: 64,
+    playsWidth: 92,
     playGap: 8,
     playWidth: null,
   );
@@ -43,6 +45,7 @@ enum _Places {
     required this.rankWidth,
     required this.rankTop,
     required this.right,
+    required this.playsWidth,
     required this.playGap,
     required this.playWidth,
   });
@@ -53,6 +56,10 @@ enum _Places {
   final double rankWidth;
   final double rankTop;
   final double right;
+
+  /// The room of the plays at the right, the same in every row, so that the
+  /// bars can be compared. Null where they stand below the name.
+  final double? playsWidth;
   final double playGap;
 
   /// Null for a button as wide as its label.
@@ -95,24 +102,14 @@ class RankingRowView extends StatelessWidget {
     LibraryArtistRow() => null,
   };
 
-  /// What stands below the name. A wide row has the plays at its right.
+  /// What stands below the name, without the plays.
   String _sub({required bool isWide}) {
     final gone = row.isGone ? rowGoneMessage : null;
     final album = switch (row.item) {
       LibraryTrackRow(:final album) => album,
       LibraryAlbumRow() || LibraryArtistRow() => null,
     };
-    return [
-      if (isWide) ...[
-        if (gone == null) ?_artist,
-        if (gone == null) ?album,
-        ?gone,
-      ] else ...[
-        if (gone == null) ?_artist,
-        ?gone,
-        ?row.plays,
-      ],
-    ].join('  ·  ');
+    return gone ?? [?_artist, if (isWide) ?album].join(RowWords.betweenFacts);
   }
 
   @override
@@ -155,7 +152,6 @@ class RankingRowView extends StatelessWidget {
     final scale = math.max(1.0, textScaleOf(context));
     final osml = context.osml;
     final muted = osml.color(.textMuted);
-    final isWide = places == _Places.wide;
     return Padding(
       padding: EdgeInsets.only(left: places.left, right: places.right),
       child: Row(
@@ -190,15 +186,20 @@ class RankingRowView extends StatelessWidget {
           ),
           const SizedBox(width: _coverGap),
           Expanded(child: _lines(context, places, scale)),
-          if (isWide)
-            RowPart(
-              canPlay: row.canPlay,
-              tickBox: null,
-              child: Padding(
-                padding: EdgeInsets.only(left: osml.space(.sm), top: _playsTop),
-                child: Text(
-                  row.plays ?? '',
-                  style: osml.type(.body).copyWith(color: muted),
+          if (places.playsWidth case final width?)
+            Container(
+              width: width * scale,
+              padding: const EdgeInsets.only(top: _playsTop),
+              alignment: Alignment.topRight,
+              child: RowPart(
+                canPlay: row.canPlay,
+                tickBox: null,
+                child: FittedBox(
+                  fit: .scaleDown,
+                  child: Text(
+                    row.plays ?? '',
+                    style: osml.type(.body).copyWith(color: muted),
+                  ),
                 ),
               ),
             ),
@@ -218,23 +219,6 @@ class RankingRowView extends StatelessWidget {
 
   Widget _lines(BuildContext context, _Places places, double scale) {
     final osml = context.osml;
-    Widget line(
-      String text,
-      double height,
-      OsmlType type,
-      OsmlColor color, [
-      FontWeight? weight,
-    ]) => SizedBox(
-      height: height * scale,
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: .ellipsis,
-        style: osml
-            .type(type)
-            .copyWith(color: osml.color(color), fontWeight: weight),
-      ),
-    );
     return Padding(
       padding: const EdgeInsets.only(top: _aboveTitle),
       child: Column(
@@ -247,17 +231,54 @@ class RankingRowView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: .stretch,
               children: [
-                line(_name, _titleHeight, .body, .text, FontWeight.w500),
-                line(
-                  _sub(isWide: places == _Places.wide),
-                  _subHeight,
-                  .detail,
-                  .textMuted,
+                SizedBox(
+                  height: _titleHeight * scale,
+                  child: _text(
+                    _name,
+                    osml
+                        .type(.body)
+                        .copyWith(
+                          color: osml.color(.text),
+                          fontWeight: FontWeight.w500,
+                        ),
+                  ),
+                ),
+                SizedBox(
+                  height: _subHeight * scale,
+                  child: _subLine(
+                    osml.type(.detail).copyWith(color: osml.color(.textMuted)),
+                    isWide: places == _Places.wide,
+                  ),
                 ),
               ],
             ),
           ),
           ProgressBar(label: 'Listening time of $_name', value: row.share),
+        ],
+      ),
+    );
+  }
+
+  static Widget _text(String text, TextStyle style) =>
+      Text(text, maxLines: 1, overflow: .ellipsis, style: style);
+
+  /// Where the plays stand in it, a long name is cut and not they, but that the
+  /// item has left the library is said whole.
+  Widget _subLine(TextStyle style, {required bool isWide}) {
+    final sub = _sub(isWide: isWide);
+    final plays = isWide ? null : row.plays;
+    if (plays == null) return _text(sub, style);
+    final after = sub.isEmpty ? plays : '${RowWords.betweenFacts}$plays';
+    if (row.isGone) return _text('$sub$after', style);
+    return LayoutBuilder(
+      builder: (_, room) => Row(
+        crossAxisAlignment: .start,
+        children: [
+          Flexible(child: _text(sub, style)),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: room.maxWidth),
+            child: _text(after, style),
+          ),
         ],
       ),
     );

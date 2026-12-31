@@ -96,7 +96,10 @@ void _failureTests() {
       failed.status,
       const ErrorStatus(message: statsLoadFailedMessage, canRetry: true),
     );
-    expect((failed.canPlay, failed.summary), (false, null));
+    expect(
+      (failed.canPlay, failed.summary),
+      (false, 'Tracks played in November 2026'),
+    );
 
     h.rankings.fails = false;
     h.rankingCommands.retry();
@@ -126,6 +129,7 @@ void _periodTests() {
     await turnsUntil(() => h.rankings.gates.length == 1, reason: 'a read');
     final reading = h.ranking;
     expect((reading.status, reading.rows.length), (const LoadingStatus(), 0));
+    expect(reading.summary, 'Tracks played in November 2026');
     h.rankings.holdsUp = false;
     h.rankings.gates.single.complete();
     final next = await h.showsRanking((state) => state.rows.length == 2);

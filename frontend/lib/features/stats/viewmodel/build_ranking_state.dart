@@ -72,20 +72,20 @@ RankingState buildRankingState(
   );
 }
 
-/// '84 tracks played in November 2026'.
-String? _summaryOf(
+/// '84 tracks played in November 2026', without the number while [size] is not
+/// known.
+String _summaryOf(
   ItemKind kind,
   StatsFrame frame,
   StatsPeriod? period,
   int? size,
 ) {
-  if (size == null) return null;
-  final (one, many) = switch (kind) {
-    ItemKind.track => ('1 track', 'tracks'),
-    ItemKind.artist => ('1 artist', 'artists'),
-    ItemKind.album => ('1 album', 'albums'),
+  final (one, many, unknown) = switch (kind) {
+    ItemKind.track => ('1 track', 'tracks', 'Tracks'),
+    ItemKind.artist => ('1 artist', 'artists', 'Artists'),
+    ItemKind.album => ('1 album', 'albums', 'Albums'),
   };
-  final count = countText(size, one, many);
+  final count = size == null ? unknown : countText(size, one, many);
   if (period == null) return '$count played';
   final preposition = frame == StatsFrame.day ? 'on' : 'in';
   return '$count played $preposition ${period.title}';

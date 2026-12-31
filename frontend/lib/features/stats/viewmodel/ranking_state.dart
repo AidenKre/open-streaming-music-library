@@ -36,8 +36,9 @@ final class RankingState extends ValueEqual implements PeriodState {
   final String title;
 
   /// How many rows the whole ranking has: '84 tracks played in November 2026'.
-  /// Null while that is not known.
-  final String? summary;
+  /// 'Tracks played in November 2026' while that is not known, so that nothing
+  /// below it moves.
+  final String summary;
 
   /// Ready once rows are there, and it stays so while they are read again.
   final LoadStatus status;

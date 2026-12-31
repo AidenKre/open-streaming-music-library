@@ -166,7 +166,7 @@ void _otherRenderTests() {
           message: statsLoadFailedMessage,
           canRetry: true,
         ),
-        summary: null,
+        summary: 'Tracks played in November 2026',
         canPlay: false,
       ),
     ),

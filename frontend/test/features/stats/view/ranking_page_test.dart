@@ -1,15 +1,18 @@
 // The ranking page is connected to its state and its commands.
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/ui/design/progress_bar.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../ui/design/print_piece.dart' show linesOf, targetsOf;
 import '../fake_ranking_commands.dart';
 import 'ranking_samples.dart';
-import 'stats_page_stage.dart' show showOnStatsStage, compactWindow;
+import 'stats_page_stage.dart' show compactWindow, showOnStatsStage, wideWindow;
 
 void main() {
   setUpAll(loadAppFonts);
@@ -23,13 +26,14 @@ final _page = find.byType(RankingPage);
 
 Future<FakeRankingCommands> _show(
   WidgetTester tester,
-  RankingState state,
-) async {
+  RankingState state, {
+  Size window = compactWindow,
+}) async {
   final commands = FakeRankingCommands();
   await showOnStatsStage(
     tester,
     RankingPage(samplePage),
-    window: compactWindow,
+    window: window,
     overrides: rankingFakes(state, commands: commands),
   );
   return commands;
@@ -56,6 +60,49 @@ void _contentTests() {
     expect(_words(tester), containsAll(['TOP TRACKS', '7', 'Salt Line']));
     expect(_words(tester), contains('84 tracks played in November 2026'));
     expect(_words(tester).join(' '), contains('18 plays'));
+    await teardownTree(tester);
+  });
+
+  testWidgets('on a phone a long name is cut and not the plays', (
+    tester,
+  ) async {
+    await _show(
+      tester,
+      rankingState(
+        rows: [
+          rankingRow(
+            1,
+            'Salt Line',
+            artist: 'The Philharmonic Orchestra of the North',
+            plays: 1234,
+          ),
+        ],
+      ),
+    );
+
+    final plays = find.textContaining('1234 plays');
+    final drawn = tester.renderObject<RenderParagraph>(
+      find.descendant(of: plays, matching: find.byType(RichText)),
+    );
+    expect(drawn.didExceedMaxLines, isFalse);
+    await teardownTree(tester);
+  });
+
+  testWidgets('on a wide page the bars have the same room, however many plays '
+      'stand beside them', (tester) async {
+    await _show(
+      tester,
+      rankingState(
+        rows: [
+          rankingRow(1, 'Salt Line', plays: 12345),
+          rankingRow(2, 'Night Drive', plays: 1),
+        ],
+      ),
+      window: wideWindow,
+    );
+
+    final bars = find.descendant(of: _page, matching: find.byType(ProgressBar));
+    expect(tester.getSize(bars.at(0)).width, tester.getSize(bars.at(1)).width);
     await teardownTree(tester);
   });
 
