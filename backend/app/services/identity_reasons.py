@@ -6,6 +6,7 @@ one of those reasons, so every layer reports the same failure the same way.
 """
 
 import signal
+from typing import TYPE_CHECKING
 
 from app.services.ffmpeg_runner import (
     TOOL_CANNOT_RUN_EXITS,
@@ -14,6 +15,9 @@ from app.services.ffmpeg_runner import (
     FfmpegError,
     describe_tool_error,
 )
+
+if TYPE_CHECKING:
+    from app.services.audio_identity import ExactUnavailable
 
 REASON_MASTER_MISSING = "master_missing"
 REASON_TOOL_MISSING = "tool_missing"
@@ -91,3 +95,9 @@ def is_content_failure(reason: str | None) -> bool:
     """True when the reason says the file's own content is at fault; False for a
     failure of the tool or the run, and for None or any unknown reason."""
     return reason in _CONTENT_FAILURES
+
+
+def may_be_hashed_later(missing: "ExactUnavailable") -> bool:
+    """Whether the hash was not finished for a reason of the tool or the run (a timeout,
+    a kill, a missing tool): it says nothing about the file's content."""
+    return missing.state != "unsupported" and not is_content_failure(missing.reason)

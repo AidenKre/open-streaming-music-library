@@ -16,7 +16,7 @@ from app.core.owner import ANY_OWNER
 from app.database import Database
 from app.services import audio_identity, metadata, organizer, upload_placement
 from app.services.ffmpeg_runner import ToolLane, ToolOptions
-from app.services.identity_reasons import is_content_failure, is_stored_data_failure
+from app.services.identity_reasons import is_stored_data_failure, may_be_hashed_later
 from app.services.media_input import item_demuxer
 from app.services.path_sanitize import PathEscapesRoot, assert_within
 from app.services.upload_receipt import (
@@ -352,7 +352,7 @@ def _digest_verdict(
         ),
     )
     if isinstance(computed, audio_identity.ExactUnavailable):
-        if computed.state == "unsupported" or is_content_failure(computed.reason):
+        if not may_be_hashed_later(computed):
             return False, None
         return None, computed.reason or "unknown"
     return audio_identity.exact_match(computed, expected), None

@@ -81,7 +81,7 @@ logger = logging.getLogger(__name__)
 
 
 class JournalRowKept(Exception):
-    """Startup keeps the row; the message is a fixed, path-free reason."""
+    """Startup keeps the row; the message is a path-free reason."""
 
 
 def reconcile_journal(
@@ -96,9 +96,8 @@ def reconcile_journal(
     ``edit_journal`` row, closing the move↔commit window. Safe to run on every
     boot; a clean shutdown leaves no rows. A recovered master write marks the track's
     audio identity stale and then wakes ``identity_signal`` (anything with notify()).
-    Every row is settled (``journal_settle``); ``read_audio`` reads a file
-    (default ``recovery_audio.read_audio``), ``cover_art`` (a CoverArtManager or
-    None) serves a leftover that becomes a track."""
+    ``read_audio`` reads a file (default ``recovery_audio.read_audio``), ``cover_art``
+    serves a leftover that becomes a track."""
     entries = database.list_journal_entries(owner_id=ANY_OWNER)
     # One durable point before any file moves (each row was flushed when saved).
     if entries and not reached_durable_point(database):
@@ -708,8 +707,10 @@ class _Row:
             self.deletes.append((path, rule))
 
     def _move(self, source: Path, dest: Path) -> None:
-        if not move_file(file_path=source, destination_path=dest).moved:
-            raise JournalRowKept("the staged copy could not be placed")
+        answer = move_file(file_path=source, destination_path=dest)
+        if not answer.moved:
+            why = f": {answer.refusal.strerror}" if answer.refusal is not None else ""
+            raise JournalRowKept(f"the staged copy could not be placed{why}")
         self._moved.append((dest, source))
         flush_move(dest, source, self.root)
 

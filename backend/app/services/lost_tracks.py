@@ -27,6 +27,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+# Why an import waits whose own file could not be hashed for a cause that may pass.
+NEW_FILE_UNREAD = "the audio of the new file cannot be read now"
+
+
 class LostTrack(NamedTuple):
     uuid_id: str
     path: Path
@@ -60,19 +64,27 @@ class LostTracks:
         self._identity_signal = identity_signal
 
     def find(
-        self, destination: Path, incoming: object, folder_tracks: Iterable[dict]
+        self,
+        destination: Path,
+        incoming: object,
+        folder_tracks: Iterable[dict],
+        *,
+        hashed_later: bool = False,
     ) -> LostTrack | None:
         """The lost track, of the destination folder's ``folder_tracks``, that a file with the
         exact hash ``incoming`` belongs to when it is imported as ``destination``. Raises
         ``LossUnknown`` while the library folder is not there, the track's path cannot be
-        examined, or an edit of the track is not finished."""
+        examined, or an edit of the track is not finished; also when the file's hash is
+        missing now (``hashed_later``) and a track of that name is lost."""
         for row in folder_tracks:
             path = Path(row["file_path"])
             if (
-                exact_match(incoming, stored_hash(row))
+                (hashed_later or exact_match(incoming, stored_hash(row)))
                 and family_number(destination.name, path.name) is not None
                 and self._is_lost(row)
             ):
+                if hashed_later:
+                    raise LossUnknown(NEW_FILE_UNREAD)
                 return LostTrack(row["uuid_id"], path)
         return None
 

@@ -9,7 +9,7 @@ from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
 from app.services.audio_identity import ExactAudioHash, ExactUnavailable
 from app.services.ffmpeg_runner import ToolLane, ToolOptions
-from app.services.identity_reasons import is_content_failure
+from app.services.identity_reasons import may_be_hashed_later
 from app.services.metadata import (
     ProbeUnavailable,
     confirmed_probe,
@@ -64,17 +64,6 @@ def read_audio(path: Path) -> AudioReading:
         return AudioReading(PROBE_UNKNOWN, None, None)
 
 
-def _hash_unknown(reading: AudioReading) -> bool:
-    """The hash was not finished for a reason of the tool or the run (a timeout,
-    a kill, a missing tool): it says nothing about the file's content."""
-    exact = reading.exact
-    return (
-        isinstance(exact, ExactUnavailable)
-        and exact.state != "unsupported"
-        and not is_content_failure(exact.reason)
-    )
-
-
 def _hashed(reading: AudioReading) -> bool:
     return reading.probe == PROBE_OK and isinstance(reading.exact, ExactAudioHash)
 
@@ -86,7 +75,7 @@ def leftover_verdict(leftover: AudioReading, track: AudioReading) -> str:
     leftover's reading is unknown, it is left alone. A leftover whose
     hash did not finish is unknown too, never "other audio"."""
     if leftover.probe == PROBE_OK:
-        if _hash_unknown(leftover):
+        if isinstance(leftover.exact, ExactUnavailable) and may_be_hashed_later(leftover.exact):
             return LEAVE
         if (
             _hashed(leftover)

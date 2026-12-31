@@ -1315,10 +1315,10 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
         # Order matters: set the import stop flag, ask every worker to stop (each
         # closes its own registry), then close the identity registry. Closing the
         # registry kills every running hash (one that starts later is killed on
-        # arrival), so shutdown never waits out a long hash; an import's killed
-        # hash is stored pending and the import still lands. A worker is told to
-        # stop before the kill so its killed hash reads as a stop, not as a
-        # failed attempt.
+        # arrival), so shutdown never waits out a long hash; an import whose hash
+        # was killed lands with the hash pending, or waits for the next start when
+        # its name is taken. A worker is told to stop before the kill so its killed
+        # hash reads as a stop, not as a failed attempt.
         import_stop = getattr(state, "import_stop", None)
         if import_stop is not None:
             step(import_stop.set)

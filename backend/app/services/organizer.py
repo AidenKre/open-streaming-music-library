@@ -42,7 +42,7 @@ from app.services.file_ops import (  # noqa: F401
     temp_name_for,
 )
 from app.services.folder_tracks import family_number, numbered_name, stored_hash
-from app.services.identity_reasons import is_content_failure
+from app.services.identity_reasons import may_be_hashed_later
 from app.services.import_outcome import (
     FileSignature,
     ImportOutcome,
@@ -51,7 +51,7 @@ from app.services.import_outcome import (
     importing_archive_members,
     tell_operator,
 )
-from app.services.lost_tracks import LossUnknown, LostTrack, LostTracks
+from app.services.lost_tracks import NEW_FILE_UNREAD, LossUnknown, LostTrack, LostTracks
 from app.services.metadata import (
     CoverArtTooLarge,
     ProbeUnavailable,
@@ -88,11 +88,11 @@ def name_attempts(hard_max: int) -> int:
 
 
 class _AudioNotReadableNow(Exception):
-    """The audio of the file already under a taken name cannot be read now: the
-    import is a temporary failure with ``outcome``, retried later."""
+    """Whether the audio is in the library already cannot be told now, for the reason in
+    the message: the import is a temporary failure with ``outcome``, retried later."""
 
-    def __init__(self, outcome: ImportOutcome) -> None:
-        super().__init__(outcome.value)
+    def __init__(self, outcome: ImportOutcome, reason: str) -> None:
+        super().__init__(reason)
         self.outcome = outcome
 
 
@@ -163,8 +163,8 @@ class OrganizerContext:
     # Computes the exact audio identity of a file (path, codec hint); run on the
     # source just before the move and carried into add_track. None = not computed.
     compute_identity: Callable[[Path, str | None], Any] | None = None
-    # True while the app is shutting down: the organizer then skips the hash and
-    # leaves the identity pending for the worker.
+    # True while the app is shutting down: the organizer then skips the hash and leaves the
+    # identity pending for the worker, or the file for the next start if its name is taken.
     should_stop: Callable[[], bool] | None = None
     # Whether a track already uses a path (any owner); register_in_place refuses
     # such a path. organize() does not use it.
@@ -217,14 +217,13 @@ class Organizer:
 
     def _compute_identity(self, file_path: Path, codec: str | None) -> AudioIdentity | None:
         """The exact layer of the source file, or None (left pending for the worker) when not
-        configured, stopping, or the compute fails. For the incoming file it never changes the
-        import outcome (for a library file under a taken name, see ``_decode_existing``)."""
+        configured, stopping, or the compute fails."""
         ctx = self.ctx
         if ctx.compute_identity is None or (ctx.should_stop is not None and ctx.should_stop()):
             return None
         try:
             return ctx.compute_identity(file_path, codec)
-        # Reason: The identity never changes the import outcome; a failure leaves it pending.
+        # Reason: Any failure leaves the identity pending; the caller decides if the import waits.
         except Exception as e:  # noqa: BLE001
             logger.warning("audio identity compute failed at ingest: %s", type(e).__name__)
             return None
@@ -278,9 +277,9 @@ class Organizer:
                 trackmetadata = confirmed_probe(
                     lambda: get_track_metadata(file_path=file_path), file_path, source
                 )
-        except ProbeUnavailable:
+        except ProbeUnavailable as e:
             tell_operator(
-                "ffprobe unavailable for %s of user %s", file_path.name, self.ctx.owner_id
+                "%s of user %s was not imported now: %s", file_path.name, self.ctx.owner_id, e
             )
             return ImportOutcome.TOOL_UNAVAILABLE
 
@@ -349,7 +348,7 @@ class Organizer:
             except DatabaseError as e:
                 return self._tracks_not_read(e)
             except _AudioNotReadableNow as e:
-                logger.info("import deferred: the file under this name cannot be checked now")
+                logger.info("import deferred: %s", e)
                 return e.outcome
             except Exception:
                 self._cleanup_cover_art(art)
@@ -446,12 +445,7 @@ class Organizer:
             except DatabaseError as e:
                 logger.warning("import failed: the move was not noted: %s", type(e).__name__)
                 return ImportOutcome.DATABASE_ERROR
-        moved = (
-            move_file(file_path=file_path, destination_path=destination_path)
-            if source is None
-            else move_file(file_path=file_path, destination_path=destination_path, source=source)
-        ).moved
-        if not moved:
+        if not self._move(file_path, destination_path, source):
             _take_back(forget)
             if not file_path.is_file() or not os.path.lexists(destination_path):
                 return ImportOutcome.MOVE_FAILED
@@ -482,6 +476,24 @@ class Organizer:
             os.path.relpath(destination_path, self.ctx.music_library_dir),
         )
         return ImportOutcome.DATABASE_ERROR
+
+    def _move(self, file_path: Path, destination_path: Path, source: _Source) -> bool:
+        """Whether the file was moved. A refusal by permission is told to the operator with
+        both names: the import folder may be the refused one."""
+        answer = (
+            move_file(file_path=file_path, destination_path=destination_path)
+            if source is None
+            else move_file(file_path=file_path, destination_path=destination_path, source=source)
+        )
+        if answer.refusal is not None:
+            tell_operator(
+                '"%s" of user %s could not be moved to "%s": %s',
+                escape_unprintable(file_path.name),
+                self.ctx.owner_id,
+                escape_unprintable(os.path.relpath(destination_path, self.ctx.music_library_dir)),
+                answer.refusal.strerror,
+            )
+        return answer.moved
 
     def _write_through(self, file_path: Path, source: _Source) -> ImportOutcome | None:
         """Force a loose file's bytes to the disk; the outcome when that failed. An
@@ -539,30 +551,26 @@ class Organizer:
             try:
                 with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
                     art.image = extract_cover_art_bytes(file_path)
-            except CoverArtTooLarge:
-                art.image = None
-            if art.image:
-                try:
+                if art.image:
                     art.result = self.ctx.add_cover_art(art.image, self.ctx.owner_id)
                     metadata = metadata.model_copy(update={"cover_art_id": art.result.cover_art_id})
-                except ValueError as e:
-                    operator_logger.warning(
-                        'Art of "%s" of user %s %s; the track is imported without it and '
-                        "its art is read again at the next start",
-                        escape_unprintable(file_path.name),
-                        self.ctx.owner_id,
-                        "is too large"
-                        if isinstance(e, CoverArtTooManyPixels)
-                        else "is not an image this server can read",
-                    )
-                except DatabaseError as e:
-                    operator_logger.warning(
-                        'Cover art of "%s" of user %s was not stored (%s); the track is '
-                        "imported without it and its art is read again at the next start",
-                        escape_unprintable(file_path.name),
-                        self.ctx.owner_id,
-                        type(e).__name__,
-                    )
+            except (CoverArtTooLarge, ValueError) as e:
+                operator_logger.warning(
+                    'Art of "%s" of user %s %s; the track is imported without it',
+                    escape_unprintable(file_path.name),
+                    self.ctx.owner_id,
+                    "is too large"
+                    if isinstance(e, (CoverArtTooLarge, CoverArtTooManyPixels))
+                    else "is not an image this server can read",
+                )
+            except DatabaseError as e:
+                operator_logger.warning(
+                    'Cover art of "%s" of user %s was not stored (%s); the track is '
+                    "imported without it and its art is read again at the next start",
+                    escape_unprintable(file_path.name),
+                    self.ctx.owner_id,
+                    type(e).__name__,
+                )
         return metadata, art
 
     def _add_track(self, track: Track, art: _Art) -> bool:
@@ -603,8 +611,10 @@ class Organizer:
         folder = base.parent
         try:
             names = os.listdir(folder)
-        except OSError:
+        except (FileNotFoundError, NotADirectoryError):
             names = []  # a missing folder holds nothing
+        except OSError as e:
+            raise self._not_now("the folder it goes to cannot be listed now") from e
         # Folded name -> every [existing path, its track row or None] under it:
         # each file on disk, a track row joining the file it names.
         taken: dict[str, list[list]] = {}
@@ -661,30 +671,44 @@ class Organizer:
         if self.ctx.lost_tracks is None:
             return None
         try:
-            return self.ctx.lost_tracks.find(base, incoming, rows)
+            return self.ctx.lost_tracks.find(
+                base, incoming, rows, hashed_later=self._may_be_hashed_later(incoming)
+            )
         except LossUnknown as e:
             tell_operator("import deferred: %s", e)
-            raise self._not_now() from e
+            raise self._not_now(str(e)) from e
 
     def _same_audio(self, source: Path, incoming: _Exact, existing: Path, row: dict | None) -> bool:
         """Does ``existing`` hold the same audio as ``source`` (exact hash ``incoming``)? Its
         stored hash answers when current; otherwise it is decoded once. A hash missing on either
         side, or a file unreadable for good, compares the bytes. Raises ``_AudioNotReadableNow``
-        when ``existing`` (or, for the bytes, either file) cannot be read now."""
+        when either file cannot be read now, unless their bytes are the same."""
         if isinstance(incoming, ExactAudioHash):
             theirs = stored_hash(row) or self._decode_existing(existing)
             if isinstance(theirs, ExactAudioHash):
                 return exact_match(incoming, theirs)
         try:
-            return same_bytes(source, existing)
+            same = same_bytes(source, existing)
         except OSError as e:
             raise self._not_now() from e
+        if not same and self._may_be_hashed_later(incoming):
+            raise self._not_now(NEW_FILE_UNREAD)
+        return same
 
-    def _not_now(self) -> _AudioNotReadableNow:
+    def _may_be_hashed_later(self, exact: _Exact) -> bool:
+        """Whether a file has no hash for a cause that may pass."""
+        if isinstance(exact, ExactUnavailable):
+            return may_be_hashed_later(exact)
+        # None: the server is stopping, the compute raised, or no hash is ever taken.
+        return exact is None and self.ctx.compute_identity is not None
+
+    def _not_now(
+        self, reason: str = "the file under this name cannot be checked now"
+    ) -> _AudioNotReadableNow:
         """The deferral of an import: STOPPED while stopping, else TOOL_UNAVAILABLE."""
         stopping = self.ctx.should_stop is not None and self.ctx.should_stop()
         return _AudioNotReadableNow(
-            ImportOutcome.STOPPED if stopping else ImportOutcome.TOOL_UNAVAILABLE
+            ImportOutcome.STOPPED if stopping else ImportOutcome.TOOL_UNAVAILABLE, reason
         )
 
     def _require_readable_now(self, path: Path) -> None:
@@ -725,13 +749,10 @@ class Organizer:
         if meta is None:
             self._require_readable_now(path)
             return None
-        identity = self._compute_identity(path, meta.codec)
-        if identity is None:  # stopping, or the compute raised
+        exact = getattr(self._compute_identity(path, meta.codec), "exact", None)
+        if self._may_be_hashed_later(exact):
             raise self._not_now()
-        exact = getattr(identity, "exact", None)
         if isinstance(exact, ExactUnavailable):
-            if exact.state != "unsupported" and not is_content_failure(exact.reason):
-                raise self._not_now()
             self._require_readable_now(path)
         return exact
 
