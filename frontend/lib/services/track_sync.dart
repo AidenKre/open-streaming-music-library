@@ -350,3 +350,12 @@ final trackSyncProvider =
     AsyncNotifierProvider<TrackSyncNotifier, TrackSyncState>(
       TrackSyncNotifier.new,
     );
+
+/// Calls [onEnd] once when a run of the sync has ended, with the state as the
+/// run had it while it went ([running]) and as it left it ([end]).
+void listenForSyncEnd(
+  Ref ref,
+  void Function(TrackSyncState running, TrackSyncState end) onEnd,
+) {
+  throw UnimplementedError();
+}
