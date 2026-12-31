@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:frontend/api/authenticated_client.dart';
+import 'package:frontend/api/server_answer.dart';
 import 'package:http/http.dart' as http;
 import 'package:riverpod/riverpod.dart';
 
@@ -42,21 +43,14 @@ class _RouteClient extends http.BaseClient {
     if (current == null) throw const TokenWithheldException();
     final givenUp = Completer<void>();
     // The cache only sends requests without a body.
-    final response = await current
-        .send(
-          http.AbortableRequest(
-            request.method,
-            request.url,
-            abortTrigger: givenUp.future,
-          )..headers.addAll(request.headers),
-        )
-        .timeout(
-          ScopeTokenRoute._silenceLimit,
-          onTimeout: () {
-            givenUp.complete();
-            throw _silence;
-          },
-        );
+    final response = await openAnswer(
+      current,
+      request.method,
+      request.url,
+      headers: request.headers,
+      silenceLimit: ScopeTokenRoute._silenceLimit,
+      abortTrigger: givenUp.future,
+    );
     return http.StreamedResponse(
       response.stream.timeout(
         ScopeTokenRoute._silenceLimit,

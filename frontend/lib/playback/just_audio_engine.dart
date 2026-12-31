@@ -97,7 +97,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// that play is still the latest.
   int _playToken = 0;
 
-  /// Bumped by each [seek]: an older one that still waits is left out.
+  /// Bumped by each [seek] and [seekToItem]: a seek that still waits is then
+  /// left out.
   int _seekToken = 0;
 
   /// Set when the plugin took its playing flag back by itself while a play
@@ -770,6 +771,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     // The position moved: a later end is not the one a play taken back by
     // the plugin was running into.
     _playTakenBack = null;
+    _seekToken++;
     // A failure held for the item being left is not the target's: the core
     // has moved on, and at the seek's settle it would be blamed on the wrong
     // source.
@@ -859,8 +861,17 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     _playTakenBack = null;
     final token = ++_seekToken;
     _enqueue((_) async {
-      if (token == _seekToken) await _nativeSeek(position, _currentTarget());
+      if (token != _seekToken || _hasPlayedOn) return;
+      await _nativeSeek(position, _currentTarget());
     }, transitionCause: PlaybackTransitionCause.userSeek);
+  }
+
+  /// Whether the plugin is proven to have gone on from the committed item:
+  /// a seek that has waited is not made in the track that followed.
+  bool get _hasPlayedOn {
+    if (_reportsPending) return false;
+    final item = _itemIdForIndex(_player.currentIndex);
+    return item != null && item != _committedCurrentItemId;
   }
 
   @override
@@ -1313,11 +1324,6 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   }
 
   void _onDiscontinuity(ja.PositionDiscontinuity discontinuity) {
-    if (discontinuity.reason == ja.PositionDiscontinuityReason.autoAdvance &&
-        discontinuity.previousEvent.currentIndex ==
-            discontinuity.event.currentIndex) {
-      _sound.jumped();
-    }
     if (_isDisposed ||
         _pendingTransitions > 0 ||
         _diverged ||
@@ -1467,7 +1473,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     if (settled == null) return _sound.settledOnNothing();
     final source = _applied.where((s) => s.identity == settled).firstOrNull;
     // Stopped in the middle of an edit: its replacement is on the way.
-    if (source != null) _sound.settledOn(settled, source.audio.uri);
+    if (source != null) {
+      _sound.settledOn(settled, source.audio.uri, _player.position);
+    }
   }
 
   EngineSourceIdentity? _identityAt(int? index) {

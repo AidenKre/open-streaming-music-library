@@ -3,14 +3,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/player/player.dart';
+import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/queue/queue.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/tab_navigators.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/pump_app.dart';
@@ -35,7 +37,10 @@ void main() {
 }
 
 final _panel = find.byType(QueueDockedPanel);
-final _player = find.byType(FullPlayer);
+final _player = find.byType(PlayerPage);
+final _nothingPlaying = find.byWidgetPredicate(
+  (widget) => widget is Display && widget.text == nothingPlayingTitle,
+);
 
 double _pageWidth(WidgetTester tester) =>
     tester.getSize(find.byType(TabNavigators)).width;
@@ -57,7 +62,7 @@ Future<void> _openQueue(WidgetTester tester) async {
   await drawMotion(tester);
 }
 
-/// Closes the old player that covers the frame.
+/// Leaves the page of the player.
 Future<void> _closePlayer(WidgetTester tester) async {
   await tester.binding.handlePopRoute();
   await drawMotion(tester);
@@ -181,7 +186,7 @@ void _widthTests() {
 
     await _resize(tester, _narrowWideWindow);
     await _press(tester, 'Queue');
-    expect(find.text('Nothing playing').hitTestable(), findsOneWidget);
+    expect(_nothingPlaying.hitTestable(), findsOneWidget);
     expect(tester.getSize(_player).height, greaterThan(0));
     await _closePlayer(tester);
     for (final name in ['Home', 'Library', 'Search']) {
@@ -207,8 +212,10 @@ void _widthTests() {
 
 /// A resize asks for nothing above the frame to be closed.
 void _coveredTests() {
-  testWidgets('a window that grows wide on the Queue tab under the player '
-      'leaves it there, and opens the panel beneath it', (tester) async {
+  testWidgets('a window that grows wide with the player open on the Queue tab '
+      'has it on Home, as any page there, with the panel closed as it was', (
+    tester,
+  ) async {
     await _stage.show(tester);
     await _stage.play(tester);
     await tapFrameTab(tester, 'Queue');
@@ -221,7 +228,8 @@ void _coveredTests() {
     expect(_player, findsOneWidget);
     expect(navigationStateOf(tester).tab, ShellTab.home);
     await _closePlayer(tester);
-    expect(_panel.hitTestable(), findsOneWidget);
+    expect(_panel, findsNothing);
+    expect(scopeOf(tester).read(queueDockedProvider), isFalse);
     await teardownTree(tester);
   });
 

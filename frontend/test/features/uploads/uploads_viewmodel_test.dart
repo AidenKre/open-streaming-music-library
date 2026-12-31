@@ -10,7 +10,9 @@ import 'package:frontend/providers/providers.dart'
     show serverBindingRepositoryProvider;
 import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
+import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
@@ -28,6 +30,7 @@ void main() {
   _rowTests();
   _visibilityTests();
   _signInTests();
+  _runTests();
 }
 
 List<(UploadFilter, int, bool)> _chips(UploadsState state) => [
@@ -416,4 +419,64 @@ void _signInTests() {
       expect(h.manager.calls.where((c) => c.startsWith('reselect')), isEmpty);
     }),
   );
+}
+
+void _runTests() {
+  test('No uploads yet is not said while an upload, or one of another device, '
+      'has no rows', () async {
+    final h = await UploadsHarness.create();
+    const other = UploadBatchSummary(
+      batchUuid: 'b',
+      title: 'Other upload',
+      tallyLine: '2 files',
+      importFailed: null,
+    );
+    const counts = UploadCounts(
+      total: 0,
+      inProgress: 0,
+      readyForReview: 0,
+      needsAttention: 0,
+      done: 0,
+      cancelled: 0,
+      expired: 0,
+    );
+    h.openPage();
+    await h.showsList((s) => s.status is EmptyStatus);
+
+    for (final overview in [
+      uploadsOverview([uploadRun('r', state: UploadRunState.preparing)]),
+      const UploadsOverview(
+        availability: UploadsAvailability.available,
+        counts: counts,
+        otherBatches: [other],
+      ),
+    ]) {
+      h.overview = overview;
+      final listed = await h.showsList((s) => s.status is ReadyStatus);
+      expect(listed.rowCount, 0);
+      h.overview = uploadsOverview(const []);
+      await h.showsList((s) => s.status is EmptyStatus);
+    }
+  });
+
+  test('expired files are counted and listed under Failed', () async {
+    final h = await UploadsHarness.create();
+    for (var i = 0; i < 12; i++) {
+      await h.store('x$i', 'expired', index: i);
+    }
+    await h.store('done', 'imported', index: 12);
+    h.openPage();
+    await h.showsList((s) => s.rowCount == 13);
+
+    h.commands.chooseFilter(UploadFilter.failed);
+
+    final failed = await h.showsList((s) => s.rowCount == 12);
+    expect(_chips(failed), [
+      (UploadFilter.all, 13, false),
+      (UploadFilter.failed, 12, true),
+      (UploadFilter.done, 1, false),
+    ]);
+    final last = await h.row(11, filter: UploadFilter.failed);
+    expect(last.name, 'x11.flac');
+  });
 }

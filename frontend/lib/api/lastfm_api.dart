@@ -45,7 +45,7 @@ class LastfmApi {
   /// device being offline.
   static const _slowOnce = RetryPolicy(
     maxAttempts: 1,
-    perAttemptTimeout: Duration(seconds: 45),
+    silenceLimit: Duration(seconds: 45),
     triggerOfflineHook: false,
   );
 

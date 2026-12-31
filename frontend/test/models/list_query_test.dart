@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -6,6 +7,7 @@ import 'package:frontend/models/media_kind.dart';
 void main() {
   _equalityTests();
   _orderTests();
+  _unorderedTests();
 }
 
 ListQuery _query({
@@ -65,5 +67,29 @@ void _orderTests() {
       );
     }
     expect(_query(sort: LibrarySort.bestMatch).sort, LibrarySort.bestMatch);
+  });
+}
+
+void _unorderedTests() {
+  test('without its order a list keeps everything that says which rows it has, '
+      'and is the same from every order', () {
+    expect(
+      _query(sort: LibrarySort.bestMatch).unordered,
+      _query(sort: LibrarySort.title),
+    );
+    final album = ListQuery.album(
+      const AlbumScope(artistId: 4, albumId: 9),
+      filter: LibraryFilter.flacOnly,
+    ).onlyDownloaded;
+    final unordered = album.unordered;
+
+    expect(
+      (unordered.kind, unordered.artistId, unordered.albumId, unordered.sort),
+      (MediaKind.tracks, 4, 9, LibrarySort.title),
+    );
+    expect(unordered.filters, {
+      LibraryFilter.flacOnly,
+      LibraryFilter.downloaded,
+    });
   });
 }

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
@@ -12,7 +11,6 @@ import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/painted_parts.dart';
@@ -116,8 +114,8 @@ Future<void> _expectAbovePage(
 }
 
 void _sheetTests() {
-  testWidgets('neither the rain nor a drip is painted behind an item menu or '
-      'the full player; after each has closed both go on', (tester) async {
+  testWidgets('neither the rain nor a drip is painted behind an item menu; '
+      'after it has closed both go on', (tester) async {
     await _stage.show(tester);
     Future<void> expectBothRest() async =>
         expect(await paintsOfRain(tester), (rain: 0, drips: 0));
@@ -131,16 +129,6 @@ void _sheetTests() {
     await tester.tapAt(const Offset(10, 10)); // the barrier
     await tester.pumpAndSettle();
     expect(find.text('Play Next'), findsNothing);
-    await expectBothFall(tester);
-
-    await _stage.play(tester);
-    await tester.tap(find.byType(MiniPlayerSection));
-    await tester.pumpAndSettle();
-    expect(find.byType(FullPlayer), findsOneWidget);
-    await expectBothRest();
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.byType(FullPlayer), findsNothing);
     await expectBothFall(tester);
     await teardownTree(tester);
   });

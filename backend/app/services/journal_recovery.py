@@ -1,7 +1,8 @@
 """Recovery of the edit journal while the server runs, and the facts both recoveries read.
 
 An ``edit_journal`` row records a change of a track's master file that a writer
-(a tag edit, a conversion; ``master_replace``) may not have finished. Two
+(a tag edit, a conversion; ``master_replace``) may not have finished. A
+"relocate" row with only ``new_path`` is instead the note of an import. Two
 recoveries settle such rows, with different rules:
 
 - **Runtime recovery, here** (``reconcile_one``): before the same track's next
@@ -36,6 +37,11 @@ from typing import Optional, TypeGuard
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import STAGING
 from app.core.operator_log import operator_logger
+from app.core.permission_refusal import (
+    OPEN_FOR_WRITING,
+    permission_refusal,
+    report_permission_refusal,
+)
 from app.database import ANY_OWNER
 from app.database.database import Database
 from app.library import Library, library_root
@@ -55,9 +61,11 @@ def finish_track_journal_rows(
     music_library_dir: Path,
     identity_signal: Notifier | None,
     pending_old_masters: "PendingOldMasters | None",
-) -> None:
+) -> PermissionError | None:
     """Finish this track's kept journal rows at runtime (``reconcile_one``).
-    The caller holds the track lock; a row that cannot finish stays."""
+    The caller holds the track lock; a row that cannot finish stays. Returns the
+    first refusal of access that kept one."""
+    refusal = None
     for entry in library.list_journal_entries():
         if entry["uuid_id"] != uuid_id:
             continue
@@ -76,6 +84,20 @@ def finish_track_journal_rows(
                 entry["id"],
                 type(e).__name__,
             )
+            refused = permission_refusal(e)
+            if refused is not None:
+                refusal = refusal or refused
+                # Named once per start. The refused file is the old one, whether
+                # it was to be replaced or deleted.
+                database = library.unbound_database
+                report_permission_refusal(
+                    user_id=entry["owner_id"],
+                    root=library_root(music_library_dir, database.get_user(entry["owner_id"])),
+                    path=entry["old_path"],
+                    attempt=OPEN_FOR_WRITING,
+                    exc=refused,
+                )
+    return refusal
 
 
 def reached_durable_point(database: Database, *, wait: bool = True) -> bool:
@@ -165,8 +187,9 @@ def mark_identity_stale(database: Database, entry: dict, identity_signal: Notifi
 
 class PendingOldMasters:
     """Old masters this process kept because the commit that replaced them was not
-    yet durable, keyed by journal row. Runtime recovery deletes one only while the
-    file at its path is still that same file object."""
+    yet durable or their deletion was refused, keyed by journal row. Runtime
+    recovery deletes one only while the file at its path is still that same file
+    object. After a refused deletion its ctime does not count."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -178,6 +201,14 @@ class PendingOldMasters:
             with self._lock:
                 self._files[_row_key(entry)] = identity
 
+    def deletion_refused(self, entry: dict) -> None:
+        """Leave ctime out of this file's identity: the repair of the rights that
+        allows the deletion (chown, chmod) changes it."""
+        with self._lock:
+            identity = self._files.get(_row_key(entry))
+            if identity is not None:
+                self._files[_row_key(entry)] = identity[:4]  # all but ctime
+
     def holds(self, entry: dict) -> bool:
         with self._lock:
             return _row_key(entry) in self._files
@@ -185,7 +216,8 @@ class PendingOldMasters:
     def is_same_file(self, entry: dict, path: str | Path) -> bool:
         with self._lock:
             identity = self._files.get(_row_key(entry))
-        return identity is not None and file_identity(path) == identity
+        found = file_identity(path)
+        return identity is not None and found is not None and found[: len(identity)] == identity
 
     def forget(self, entry: dict) -> None:
         with self._lock:
@@ -212,6 +244,11 @@ class JournalOwnershipUnproven(Exception):
 
 class JournalRecoveryDeferred(Exception):
     """A journal row that only startup recovery may finish; it is kept."""
+
+
+class EarlierChangeRefused(Exception):
+    """An earlier file operation on the track could not be finished because
+    permission is still refused: the edit was not made."""
 
 
 class _ConversionFileUnproven(JournalRecoveryDeferred):
@@ -248,7 +285,11 @@ def _finish_old_master_at_runtime(
                 )
             # Again after the point: an outside change during the checkpoint.
             if pending_old_masters.is_same_file(entry, old_path):
-                Path(old_path).unlink(missing_ok=True)  # a link: only its name
+                try:
+                    Path(old_path).unlink(missing_ok=True)  # a link: only its name
+                except PermissionError:
+                    pending_old_masters.deletion_refused(entry)
+                    raise
                 prune_empty_dirs(Path(old_path).parent, root)
                 return
         pending_old_masters.forget(entry)
@@ -446,13 +487,17 @@ def finish_kept_journal_rows(
     startup. ``reported`` (a set the caller keeps across passes) logs a row that
     keeps failing once, not on every pass; it is keyed by (id, uuid, created_at),
     and forgets rows that are gone, so it holds only rows still in the journal.
-    A row whose track is pending deletion is left for later.
+    A row whose track is pending deletion is left for later, and so is the note of
+    an import.
     Returns the number of rows finished."""
     finished = 0
     entries = database.list_journal_entries(owner_id=ANY_OWNER)
     if reported is not None:
         reported.intersection_update(_row_key(e) for e in entries)
     for entry in entries:
+        # The note of an import: under way, or the next start finishes it.
+        if entry["intent"] == "relocate" and entry["old_path"] is None:
+            continue
         if _temp_present(entry) and entry["intent"] != "inplace":
             continue
         try:

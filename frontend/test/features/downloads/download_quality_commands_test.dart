@@ -7,6 +7,7 @@ import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/settings_service.dart';
 
 import '../../helpers/fake_library_actions.dart';
+import '../../helpers/logged_failures.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/test_container.dart';
 import '../settings/settings_harness.dart' show HeldSettings;
@@ -31,10 +32,12 @@ class _Questions {
     const AppSettings().withValue(Setting.downloadQuality, '192'),
   );
   final actions = FakeLibraryActions();
+  final failures = LoggedFailures();
   late final container = testContainer(
     overrides: [
       settingsProvider.overrideWith(() => settings),
       libraryActionsProvider.overrideWithValue(actions),
+      failures.override,
     ],
   );
 
@@ -142,6 +145,7 @@ void _defaultTests() {
     expect(await answer, QualityAnswer.done);
     expect(q.actions.calls, isEmpty);
     expect(q.toasts, isEmpty);
+    expect(q.failures.lines, isEmpty);
   });
 
   test('a default that could not be stored fails with one toast', () async {
@@ -151,6 +155,7 @@ void _defaultTests() {
     q.settings.writes.single.refuse();
     expect(await answer, QualityAnswer.failed);
     expect(q.toasts, ["Couldn't save this setting."]);
+    expect(q.failures.lines, ["Couldn't save this setting. StateError"]);
   });
 }
 
@@ -182,6 +187,7 @@ void _onceTests() {
     q.commands.chooseQuality('128');
     expect(await answer, QualityAnswer.failed);
     expect(q.toasts, ["Couldn't queue the downloads."]);
+    expect(q.failures.lines, hasLength(1));
   });
 
   test(

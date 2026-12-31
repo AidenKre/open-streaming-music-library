@@ -1,7 +1,6 @@
 import 'package:frontend/models/app/value_equal.dart';
 
-/// What a server at a typed address said when asked for its public
-/// information.
+/// What a server said when asked for its public information.
 sealed class ServerAnswer extends ValueEqual {
   const ServerAnswer();
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
@@ -18,14 +19,17 @@ import 'package:frontend/services/file_location.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/uploads/dismissed_uploads.dart';
+import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_source_picker.dart';
+import 'package:frontend/services/uploads/upload_zip_children.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
+import 'package:path/path.dart' as p;
 
 /// A file that was added, called [name], which is its id too. One that was not
 /// picked here was added on another device.
@@ -109,8 +113,12 @@ class ScenarioUploads implements UploadManager {
     this.isUnreadable = false,
     this.usage = const UploadUsage(limit: SizeLimitUnknown()),
     Set<String> sendingElsewhere = const {},
+    this.folder,
+    this.walk,
+    this.archive = const [],
+    this.isArchiveUnreadable = false,
   }) : _files = WatchedValue(files),
-       _runs = runs,
+       _runs = WatchedValue(runs),
        otherDeviceSending = ValueNotifier({
          for (final name in sendingElsewhere) 'batch of $name',
        }) {
@@ -118,7 +126,20 @@ class ScenarioUploads implements UploadManager {
   }
 
   final WatchedValue<List<UploadIntentRecord>> _files;
-  final List<UploadRun> _runs;
+  final WatchedValue<List<UploadRun>> _runs;
+
+  /// The folder the person picks, which holds what [walk] says.
+  final String? folder;
+  final FolderWalkResult? walk;
+
+  /// Ends the read of the folder; null reads it at once.
+  Completer<void>? reading;
+
+  /// The files of the unpacked archive, in its order.
+  final List<UploadItem> archive;
+
+  /// Whether the files of the archive cannot be read, until the next try.
+  bool isArchiveUnreadable;
   final _sent = <String, ValueNotifier<int?>>{};
 
   final bool isOffline;
@@ -146,7 +167,7 @@ class ScenarioUploads implements UploadManager {
     uploadRunCountsProvider.overrideWith(
       (_) => _files.watch().map(
         (files) => {
-          for (final run in _runs)
+          for (final run in _runs.value)
             run.runId: _counted(
               files.where((file) => file.runId == run.runId),
               (file) => file.state,
@@ -154,12 +175,15 @@ class ScenarioUploads implements UploadManager {
         },
       ),
     ),
-    uploadRunsProvider.overrideWith((_) => Stream.value(_runs)),
+    uploadRunsProvider.overrideWith((_) => _runs.watch()),
+    newUploadZipChildrenProvider.overrideWithValue(
+      () => UploadZipChildren(_Api(this)),
+    ),
     dismissedUploadsProvider.overrideWithBuild((_, _) => const {}),
     uploadTallyReadsProvider.overrideWith(
       (_) async => UploadTallyReads(
         batchRuns: {
-          for (final run in _runs) 'batch of ${run.runId}': run.runId,
+          for (final run in _runs.value) 'batch of ${run.runId}': run.runId,
         },
         selfCancelled: const {},
         batchesRead: batches.value.keys.toSet(),
@@ -245,7 +269,7 @@ class ScenarioUploads implements UploadManager {
   );
 
   Map<String, UploadBatch> get _batchesNow => {
-    for (final run in _runs) 'batch of ${run.runId}': _batchOf(run),
+    for (final run in _runs.value) 'batch of ${run.runId}': _batchOf(run),
   };
 
   UploadBatch _batchOf(UploadRun run) {
@@ -286,6 +310,51 @@ class ScenarioUploads implements UploadManager {
 
   @override
   void pollNow() {}
+
+  @override
+  Future<FolderWalkResult> walkFolder(
+    String path, {
+    bool Function()? stopped,
+    void Function(int audioFound)? onProgress,
+  }) async {
+    final found = walk!;
+    onProgress?.call(found.audioFiles.length);
+    await reading?.future;
+    return found;
+  }
+
+  @override
+  Future<AddFilesResult> addFolder(
+    String rootPath,
+    FolderWalkResult walk, {
+    required bool autoImport,
+    void Function(String runId)? onRunStored,
+  }) async {
+    final names = [
+      for (final file in walk.audioFiles) file.uri.pathSegments.last,
+    ];
+    _runs.value = [
+      uploadedFolder(
+        'folder',
+        label: p.basename(rootPath),
+        count: names.length,
+      ),
+      ..._runs.value,
+    ];
+    _setFiles([
+      for (final name in names)
+        _file(
+          name,
+          .allocated,
+          bytes: null,
+          isPickedHere: true,
+          runId: 'folder',
+        ),
+      ..._files.value,
+    ]);
+    onRunStored?.call('folder');
+    return const AddFilesResult(batchUuids: [], leftOut: []);
+  }
 
   @override
   Future<AddFilesResult> addFiles(
@@ -386,6 +455,21 @@ class _Api implements UploadsApi {
       _uploads.usage;
 
   @override
+  Future<UploadItemPage> listItems(
+    String batchUuid, {
+    String? after,
+    int? limit,
+    Future<void>? abortTrigger,
+    BindingWait wait = BindingWait.untilVerified,
+  }) async {
+    if (_uploads.isArchiveUnreadable) {
+      _uploads.isArchiveUnreadable = false;
+      throw StateError('no list');
+    }
+    return UploadItemPage(items: _uploads.archive, nextAfter: null);
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -401,7 +485,7 @@ class _Picker implements UploadSourcePicker {
   Future<UploadSelection> pickOne() async => _uploads.picked;
 
   @override
-  Future<String?> pickFolder() async => null;
+  Future<String?> pickFolder() async => _uploads.folder;
 }
 
 class _FileLocation implements FileLocation {

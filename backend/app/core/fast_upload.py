@@ -1,7 +1,7 @@
 """The two types the database and the checker share for an upload that is
 imported without review. A leaf: imports only ``HoldReason`` from
 ``app/core/upload_states.py``, so that ``database/uploads.py`` and
-``services/upload_validation.py`` can both name them (a database module may not
+``services/fast_upload.py`` can both name them (a database module may not
 import ``app.services``)."""
 
 from dataclasses import dataclass

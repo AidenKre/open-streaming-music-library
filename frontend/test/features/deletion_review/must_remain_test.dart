@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/track_selection.dart';
+import 'package:frontend/services/deletion/deletion_preview.dart';
 
 import '../../helpers/delete_jobs_harness.dart';
 import 'deletion_review_harness.dart';
@@ -13,6 +14,7 @@ void main() {
   _deletionTests();
   _pressTests();
   _refreshTests();
+  _handOverTests();
 }
 
 const _pairChanged =
@@ -271,5 +273,40 @@ void _refreshTests() {
     final review = await h.openReady(_oneCopy);
     expect(review.state.problem, "This track can't be deleted as it is.");
     expect(review.state.canDelete, isFalse);
+  });
+}
+
+void _handOverTests() {
+  group('when the other one is handed over, the copy that must remain', () {
+    test('goes to the server with the deletion', () async {
+      final h = await DeletionReviewHarness.create();
+      final review = await h.openReady(_oneCopy);
+      review.commands.pressDelete();
+      await review.sent();
+      expect(await h.sent(), [
+        bodyOf([('a', 5)], mustRemain: 'k'),
+      ]);
+    });
+
+    test('stops it while its own deletion has no answer that only the '
+        'database knows', () async {
+      final h = await DeletionReviewHarness.create();
+      h.deletions.api.onCreateJob = (_) => Completer<DeletionJobDto>().future;
+      final before = h.deletions.build();
+      final preview = await before.preview(const [DeletionCandidate('k', 4)]);
+      await before.submit(preview, confirmedCount: 1);
+      await before.quiesce();
+      expect(h.deletions.manager.jobs.value, isEmpty);
+
+      final review = await h.openReady(_oneCopy);
+      final sentBefore = h.deletions.api.createBodies.length;
+      review.commands.pressDelete();
+      final refused = await review.sent();
+      expect(refused.problem, _pairChanged);
+      expect(refused.isOpen, isTrue);
+      expect(refused.ids, ['a']);
+      expect(h.deletions.api.createBodies, hasLength(sentBefore));
+      expect(h.toasts, isEmpty);
+    });
   });
 }

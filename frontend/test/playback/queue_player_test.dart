@@ -2612,7 +2612,6 @@ void main() {
           final result = await notifier.activatePreparedSession(
             s2,
             PlaybackTarget(entry, PlaybackSourceKind.remote),
-            autoPlay: true,
             requestRevision: stale,
             followsShuffle: false,
           );
@@ -2633,7 +2632,6 @@ void main() {
           final result = await notifier.activatePreparedSession(
             s2,
             PlaybackTarget(entry, PlaybackSourceKind.remote),
-            autoPlay: true,
             requestRevision: notifier.admitReplacement(),
             followsShuffle: false,
           );
@@ -3692,7 +3690,7 @@ void main() {
         await emit(const AudioBecameNoisy());
         await notifier.resume();
         await emit(const AudioBecameNoisy());
-        verify(plugin.pause).called(1);
+        verify(plugin.pause).called(2);
         expect(c.read(audioPlayWhenReadyProvider), isFalse);
       },
     );
@@ -11970,14 +11968,12 @@ class _ActivationQueuedPlayer extends QueuePlayer {
   Future<ActivationResult> activatePreparedSession(
     int sessionId,
     PlaybackTarget target, {
-    required bool autoPlay,
     required int requestRevision,
     required bool followsShuffle,
   }) {
     final activation = super.activatePreparedSession(
       sessionId,
       target,
-      autoPlay: autoPlay,
       requestRevision: requestRevision,
       followsShuffle: followsShuffle,
     );

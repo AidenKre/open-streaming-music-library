@@ -106,15 +106,15 @@ void _approvedTests() {
         expectDrawn: () {
           expectTextsAt(tester, {
             'QUEUE': const Offset(18, 15.4),
-            'NOW PLAYING': const Offset(24, 102),
-            'Night Drive': const Offset(76, 127),
+            'NOW PLAYING': const Offset(18, 102),
+            'Night Drive': const Offset(70, 127),
           });
           expectButtonsAt(tester, {
             'Clear': const Rect.fromLTWH(288.8, 180, 77.2, 44),
           });
           _expectRows(
             tester,
-            left: 94,
+            left: 88,
             tops: const [232, 282, 332, 382, 432, 526, 576],
             remove: 338,
           );
@@ -348,7 +348,7 @@ void _changedTests() {
         action: ToastAction(.undo, onPressed: () {}),
       ),
       expectDrawn: () {
-        expect(find.text('2 tracks · 8 min'), findsOneWidget);
+        expect(find.text('2 tracks  ·  8 min'), findsOneWidget);
         expect(find.textContaining('cleared'), findsWidgets);
         expect(rowOf('Second Sky'), findsOneWidget);
         expect(rowOf('Tidewater'), findsNothing);

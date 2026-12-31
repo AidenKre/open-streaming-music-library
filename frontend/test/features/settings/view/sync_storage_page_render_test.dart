@@ -48,7 +48,7 @@ Future<void> _draw(
   expectDrawn: expectDrawn,
 );
 
-// Compact, the two sentences stand between the parts and Storage, which the
+// Compact, the sentence stands between the parts and Storage, which the
 // approved picture does not have.
 const _phoneTexts = {
   'History sync': Offset(18, 145),
@@ -73,12 +73,11 @@ const _wideTexts = {
   'Uploads': Offset(48, 321),
   'Storage cleanup': Offset(48, 385),
   'local reset removes them.': Offset(50, 479),
-  uploadsSentence: Offset(50, 518),
-  'RECENT SYNC': Offset(50, 552),
-  'Library': Offset(50, 594),
-  '3 Dec 2026, 6:04 PM  ·  219 tracks': Offset(394, 594),
-  'Listening history': Offset(50, 638),
-  'Downloads checked': Offset(50, 682),
+  'RECENT SYNC': Offset(50, 513),
+  'Library': Offset(50, 555),
+  '3 Dec 2026, 6:04 PM  ·  219 tracks': Offset(394, 555),
+  'Listening history': Offset(50, 599),
+  'Downloads checked': Offset(50, 643),
   'STORAGE': Offset(782, 190),
   'On this device': Offset(784, 234),
   '352 MB of 32 GB': Offset(1081, 236),

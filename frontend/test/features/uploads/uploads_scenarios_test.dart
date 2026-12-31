@@ -4,6 +4,7 @@ import 'package:frontend/scenarios/all_scenarios.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/dialog.dart';
+import 'package:frontend/ui/design/sheet.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../scenarios/scenario_harness.dart';
@@ -15,6 +16,8 @@ void main() {
   _listTests();
   _sentenceTests();
   _cancelTests();
+  _folderTests();
+  _archiveTests();
 }
 
 /// What [look] sees at each picture of the scripted run [name], in a window
@@ -137,5 +140,42 @@ void _cancelTests() {
     }
 
     expect(await _shotsOf(tester, 'uploads_cancel', asked), [null, 3, 2, null]);
+  });
+}
+
+void _folderTests() {
+  testWidgets('the scripted run "uploads_folder" reads a folder, asks about it '
+      'and uploads it', (tester) async {
+    expect(
+      await _shotsOf(
+        tester,
+        'uploads_folder',
+        () => [
+          linesWith(tester, 'Looking for audio files'),
+          find.byType(Sheet).evaluate().length,
+          _filesOn(tester),
+        ],
+      ),
+      [
+        [0, 0, <String>[]],
+        [1, 0, <String>[]],
+        [0, 1, <String>[]],
+        [
+          0,
+          0,
+          ['Still Air', 'Open Light'],
+        ],
+      ],
+    );
+  });
+}
+
+void _archiveTests() {
+  testWidgets('the scripted run "uploads_zip" lists the files of an archive '
+      'once they can be read', (tester) async {
+    expect(await _shotsOf(tester, 'uploads_zip', () => _filesOn(tester)), [
+      isEmpty,
+      ['Late Rain', 'Low Hour', 'Copper Sky'],
+    ]);
   });
 }

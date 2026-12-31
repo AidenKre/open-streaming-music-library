@@ -16,7 +16,7 @@ import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// How the read of the list stands.
-enum _Listing { reading, listed, failed, gone }
+enum _Listing { loading, listed, failed, gone }
 
 /// The page of an archive's files. It lives as long as its page is open on some
 /// tab, and its reads end with it.
@@ -27,7 +27,7 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
   final OpenUploadChildren opened;
 
   late UploadZipChildren _reader;
-  var _listing = _Listing.reading;
+  var _listing = _Listing.loading;
   bool _isReadingNext = false;
   bool _hasNextFailed = false;
 
@@ -43,7 +43,7 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
     final reader = _reader = ref.read(newUploadZipChildrenProvider)();
     ref.onDispose(() => reader.close(opened.itemUuid));
     keepWhileOpen(ref, opened);
-    // The page comes to the front when a review of its files is closed.
+    // Another tab or page no longer lies over this one.
     listenForArrivals(ref, opened, () {
       if (_listing == _Listing.listed) unawaited(_read());
     });
@@ -66,7 +66,7 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
     return UploadChildrenState(
       archiveName: reading.archiveName,
       status: switch (_listing) {
-        _Listing.reading => const LoadingStatus(),
+        _Listing.loading => const LoadingStatus(),
         _Listing.listed => const ReadyStatus(),
         _Listing.failed => failure(archiveFilesFailedMessage),
         _Listing.gone => const ErrorStatus(
@@ -92,6 +92,7 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
   static UploadChildEntry _entryOf(UploadChildRow file) => UploadChildEntry(
     id: file.itemUuid,
     name: file.displayName,
+    state: file.state,
     statusText: file.statusText,
     detailText: file.detailText,
     needsAttention: file.needsAttention,
@@ -119,19 +120,22 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
       return;
     } catch (error) {
       if (!ref.mounted || number != _reads) return;
-      _fail(error, () {
-        if (_listing == _Listing.reading) _listing = _Listing.failed;
-      });
+      if (!_endsForgotten(error) && _listing == _Listing.loading) {
+        _listing = _Listing.failed;
+      }
     }
     _show();
   }
 
-  void _fail(Object error, void Function() keepTrying) {
+  /// Logs the failed read's [error]. True when the server forgot the upload,
+  /// so the list is gone for good.
+  bool _endsForgotten(Object error) {
     // The type only: a message can name a file.
     developer.log('${error.runtimeType}', name: 'Uploads');
-    if (!isBatchForgotten(error)) return keepTrying();
+    if (!isBatchForgotten(error)) return false;
     _listing = _Listing.gone;
     _reader.close(opened.itemUuid);
+    return true;
   }
 
   /// Reads until more files are listed than now: a read from the start can
@@ -151,7 +155,7 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
         await _reader.loadMore();
       } catch (error) {
         if (number != _reads) continue;
-        if (ref.mounted) _fail(error, () => _hasNextFailed = true);
+        if (ref.mounted && !_endsForgotten(error)) _hasNextFailed = true;
         break;
       }
     }
@@ -168,12 +172,17 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
   void pressTryAgain() {
     if (!_reading.canUseServer) return;
     if (_listing == _Listing.failed) {
-      _listing = _Listing.reading;
+      _listing = _Listing.loading;
       _show();
       unawaited(_read());
     } else if (state.nextPage is ErrorStatus) {
       unawaited(_readNext());
     }
+  }
+
+  @override
+  void onShownAgain() {
+    if (_listing == _Listing.listed) unawaited(_read());
   }
 
   @override

@@ -99,7 +99,11 @@ class FakePut {
   bool get isSettled => _done.isCompleted;
 
   /// The server stored the body: answers the item in [state].
-  void complete({String state = 'validating', String batchUuid = 'b-1'}) {
+  void complete({
+    String state = 'validating',
+    String batchUuid = 'b-1',
+    Map<String, dynamic>? error,
+  }) {
     if (!_done.isCompleted) {
       _done.complete(
         UploadItem.fromJson(
@@ -108,6 +112,7 @@ class FakePut {
             batchUuid: batchUuid,
             state: state,
             receivedBytes: expectedLength,
+            error: error,
           ),
         ),
       );

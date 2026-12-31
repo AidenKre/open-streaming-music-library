@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tools.red_green import Pull, Start, find_start, main
+from tools.tests.recorded_runs import RecordedRuns
 from tools.tests.small_repository import SmallRepository
 
 
@@ -145,3 +146,40 @@ def test_two_below_that_do_not_merge_are_not_run_and_the_page_says_why(
     assert "Not run" in page
     assert "#21" in page
     assert "#22" in page
+
+
+def newer_base(stack: Stack, main_files: dict[str, str]) -> None:
+    """main gets these files, which pull request 12 merges and 11 does not."""
+    stack.repo.switch("main")
+    stack.repo.commit(main_files)
+    stack.repo.switch("b12")
+    stack.repo.git("merge", "-q", "--no-edit", "-X", "ours", "main")
+
+
+def test_the_tests_of_a_newer_base_are_not_the_pull_requests_own(
+    stack: Stack, tmp_path: Path
+) -> None:
+    newer_base(stack, {"frontend/test/main_test.dart": "x\n"})
+    stack.heads[12] = stack.repo.commit({"backend/tests/test_own.py": "def test_a():\n    pass\n"})
+    outputs, _ = plan(stack, 12, tmp_path)
+    assert (outputs["server"], outputs["app"]) == ("true", "false")
+    work, page = tmp_path / "work", tmp_path / "page"
+    argv = ["run", "--base", "main", "--head", stack.heads[12], "--start", outputs["start"]]
+    argv += ["--work", str(work), "--page", str(page)]
+    assert main(argv, RecordedRuns(work).machine()) == 0
+    assert (
+        "the newest commit of #11, the pull request directly below, with the newer commits"
+        " of `main` merged in"
+    ) in page.read_text()
+    assert (work / "before" / "frontend/test/main_test.dart").is_file()
+    assert (work / "before" / "late11").is_file()
+
+
+def test_a_newer_base_that_does_not_merge_with_the_one_below_is_not_run(
+    stack: Stack, tmp_path: Path
+) -> None:
+    newer_base(stack, {"late11": "other\n"})
+    stack.heads[12] = stack.repo.commit({"backend/tests/test_own.py": "x\n"})
+    outputs, page = plan(stack, 12, tmp_path)
+    assert outputs["run"] == "false"
+    assert "Not run: #11, directly below, and the newer commits of `main` do not merge." in page

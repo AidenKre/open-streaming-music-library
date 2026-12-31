@@ -179,11 +179,6 @@ class SessionController extends ChangeNotifier implements SessionControls {
   bool _launchFailed = false;
   bool _databaseRefused = false;
 
-  /// Shown on the server-address screen when connecting threw (the address
-  /// could not be saved on this device).
-  static const connectSaveFailedMessage =
-      'This device could not save the server address.';
-
   SessionService get _service => _ref.read(sessionServiceProvider);
   late final ValueListenable<ServerBlockedReason> _blocked;
 
@@ -246,7 +241,7 @@ class SessionController extends ChangeNotifier implements SessionControls {
           _showDatabaseRefused();
           return;
         }
-        outcome = const SignInFailed('Could not finish signing in.');
+        outcome = const SignInFailed(signInNotFinishedMessage);
       }
       await _applySignIn(outcome);
     } finally {
@@ -409,7 +404,7 @@ class SessionController extends ChangeNotifier implements SessionControls {
         _showDatabaseRefused();
         return;
       }
-      _connectError = connectSaveFailedMessage;
+      _connectError = connectNotSavedMessage;
       if (!_disposed) _set(SessionPhase.serverAddress);
       return;
     } finally {
