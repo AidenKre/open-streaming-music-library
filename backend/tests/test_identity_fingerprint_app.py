@@ -7,6 +7,7 @@ transitions, the tool versions and the worker all come from that one value.
 App tests run with ``AUDIO_FINGERPRINT_BACKEND=off`` unless they ask.
 """
 
+import os
 import sqlite3
 import uuid as uuid_mod
 from collections.abc import Callable
@@ -25,7 +26,9 @@ from app.services.ingestion import Ingestor
 from app.services.organizer import Organizer
 from tests.conftest import ConfigureApp
 from tests.identity_worker_fakes import FakeFingerprinter
-from tests.import_startup_fixtures import admin_pipeline
+from tests.import_stand_ins import ImportProbes, write_import_mp3
+from tests.import_startup_fixtures import _drain_imports, admin_pipeline
+from tests.observer_stand_in import InertObserver
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
 WATCH = {"ENABLE_FILE_WATCHER": "true"}
@@ -124,12 +127,19 @@ def test_the_detected_fingerprinter_is_stored_once_before_reconcile_and_pipeline
     fake_detect: tuple[FakeFingerprinter, list[Settings]],
     spies: dict[str, list],
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    inert_observer: type[InertObserver],
+    mp3_import_probes: ImportProbes,
+    mp3_import_exact: list[tuple[Path, str | None]],
 ) -> None:
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg 9.0.2")
     found, calls = fake_detect
+    # The start-up scan takes the file up, so a pipeline is built while the server starts.
+    waiting = write_import_mp3(tmp_path / "import" / "Airbag.mp3")
+    os.utime(waiting, (0, 0))
     with TestClient(configure_app(env=WATCH).app) as c:
         assert c.app.state.fingerprinter is found
-        admin_pipeline(c)
+        _drain_imports(c)
         settings = c.app.state.settings
     assert calls == [settings]
     [kwargs] = spies["reconcile"]

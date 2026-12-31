@@ -21,7 +21,7 @@ from app.services.file_watcher import FileWatcher, LookSignature
 from app.services.import_outcome import EntryKey, FileSignature, ImportOutcome
 from app.services.work_pool import WorkPool
 from tests.conftest import ConfigureApp, VirtualWait, on_own_thread
-from tests.import_startup_fixtures import admin_pipeline
+from tests.import_startup_fixtures import admin_pipeline, import_dispatcher
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
 from tests.rows import must
@@ -1817,7 +1817,7 @@ class TestStartUpGivesTheWatchersThePool:
         with TestClient(main.app) as client:
             state = client.app.state
             pool = state.work_pool
-            dispatcher = state.user_file_watcher.on_file.__self__
+            dispatcher = import_dispatcher(client)
 
             organizer, ingestor = dispatcher.pipeline_for({"id": 424242, "library_folder": "sam"})
 

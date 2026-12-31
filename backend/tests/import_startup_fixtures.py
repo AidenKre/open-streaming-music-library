@@ -25,6 +25,7 @@ from app.models import TrackMetaData
 from app.services import audio_identity, ffmpeg_runner, file_watcher, metadata, organizer
 from app.services.audio_identity import KIND_PACKETS, AudioIdentity, ExactAudioHash
 from app.services.ffmpeg_runner import ToolOptions
+from app.services.import_folders import ImportDispatcher
 from app.services.import_outcome import FileSignature
 from app.services.ingestion import Ingestor
 from app.services.organizer import Organizer
@@ -149,8 +150,14 @@ def _drain_imports(client) -> None:  # noqa: ANN001
 
 
 # Reason: callers hand a plain TestClient, whose typed app has no state attribute
+def import_dispatcher(client) -> ImportDispatcher:  # noqa: ANN001
+    """The dispatcher of the started watchers."""
+    return client.app.state.user_file_watcher.on_file.__self__
+
+
+# Reason: callers hand a plain TestClient, whose typed app has no state attribute
 def admin_pipeline(client) -> tuple[Organizer, Ingestor]:  # noqa: ANN001
-    """The master admin's pipeline, from the dispatcher of the started watchers."""
+    """The master admin's pipeline, as the dispatcher builds it."""
     state = client.app.state
-    dispatcher = state.user_file_watcher.on_file.__self__
-    return dispatcher.pipeline_for(state.database.get_user(state.admin_user_id))
+    admin = state.database.get_user(state.admin_user_id)
+    return import_dispatcher(client).pipeline_for(admin)
