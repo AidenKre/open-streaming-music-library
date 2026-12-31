@@ -24,8 +24,10 @@ List<String> addressesToAsk(String typed) {
 bool isCompleteAddress(String typed) => addressesToAsk(typed).any((address) {
   final uri = Uri.parse(address);
   final host = uri.host;
-  // Only an IPv6 host holds a colon.
-  if (uri.hasPort || host.contains(':') || _thisComputer.contains(host)) {
+  // Only an IPv6 host stands in brackets.
+  if (uri.hasPort ||
+      uri.authority.contains('[') ||
+      _thisComputer.contains(host)) {
     return true;
   }
   final parts = host.split('.');
