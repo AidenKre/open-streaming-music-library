@@ -38,8 +38,8 @@ final class QueueState extends ValueEqual {
     required this.queuedCount,
     required this.queuedLength,
     required this.canClear,
-    this.queueId,
-    this.waitingFrom,
+    required this.queueId,
+    required this.waitingFrom,
   }) : rows = List.unmodifiable(rows),
        headings = List.unmodifiable(headings);
 
@@ -81,8 +81,8 @@ final class QueueState extends ValueEqual {
   /// Whether a track added by hand is still to come.
   final bool canClear;
 
-  /// The same for one queue and another for the next. Null while nothing
-  /// plays. Never shown.
+  /// Tells one stored queue from another. Null while nothing plays. Never
+  /// shown.
   final int? queueId;
 
   /// Where the tracks of a stored queue come from that is not shown because

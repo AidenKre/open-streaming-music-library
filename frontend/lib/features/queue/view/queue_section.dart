@@ -209,14 +209,13 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
   };
 
   static String _emptyWords(QueueOrigin? waitingFrom) {
-    final queue = switch (waitingFrom) {
-      null => null,
-      LibraryOrigin() => 'Your queue',
-      AlbumOrigin() || ArtistOrigin() => 'Your queue from ${waitingFrom.name}',
+    const back = 'It shows here when you are back online.';
+    return switch (waitingFrom) {
+      null => 'Nothing queued.\nPlay or queue music and it shows here.',
+      LibraryOrigin() => 'Your queue is waiting.\n$back',
+      AlbumOrigin() || ArtistOrigin() =>
+        'Your queue from ${waitingFrom.name} is waiting.\n$back',
     };
-    return queue == null
-        ? 'Nothing queued.\nPlay or queue music and it shows here.'
-        : '$queue is waiting.\nIt shows here when you are back online.';
   }
 
   Widget _part(

@@ -221,9 +221,20 @@ void _waitingTests() {
   test('a stored queue that is not shown is named while offline, and only '
       'then', () async {
     final h = await QueueHarness.create(songs: 6);
-    await h.play(at: 2, source: 'artist', artistId: 3);
+    await h.play(at: 6, source: 'artist', artistId: 3);
     final id = (await h.showsRead()).queueId;
     expect(id, h.sessionId);
+
+    // A queue that plays waits for nothing, also with no track to come.
+    h.goOffline();
+    final last = await h.shows(
+      (state) => state.status == const EmptyStatus(),
+      placement: QueuePlacement.player,
+    );
+    await pumpEventQueue(times: 100);
+    expect(last.queueId, id);
+    expect(h.listen(QueuePlacement.player).waitingFrom, isNull);
+    h.goOnline();
 
     h.stop();
     h.goOffline();
@@ -237,6 +248,11 @@ void _waitingTests() {
     h.goOffline();
     await h.shows((state) => state.waitingFrom != null);
     await h.queue.deactivateAll();
+    await h.shows((state) => state.waitingFrom == null);
+
+    await h.queue.activateSession(h.sessionId);
+    await h.shows((state) => state.waitingFrom != null);
+    await h.db.delete(h.db.queueSessionItems).go();
     await h.shows((state) => state.waitingFrom == null);
   });
 

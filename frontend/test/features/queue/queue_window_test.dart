@@ -17,6 +17,7 @@ const _pageFailed = ErrorStatus(
 
 void main() {
   _stretchTests();
+  _titleTests();
   _playerStepTests();
   _failureTests();
   _replacedTests();
@@ -143,6 +144,22 @@ void _stretchTests() {
     expect(state.stretch, ('Song 110', 'Song 290', 181));
     expect(h.facts.asked, asked + 1);
   });
+}
+
+void _titleTests() {
+  test(
+    'a list that stands above its rows reads all before them at once',
+    () async {
+      final h = await _longQueue(at: 200);
+      final first = (await h.showsRead()).entryIds;
+      h.commands()
+        ..reportTop(first.first, -20, lastEntryId: first[8])
+        ..loadBefore();
+      final state = await h.shows((state) => state.rows.length > first.length);
+      expect(state.stretch.$1, 'Song 1');
+      expect((state.top, state.beforeStatus), (('Song 1', -20.0), _end));
+    },
+  );
 }
 
 void _playerStepTests() {

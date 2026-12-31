@@ -127,6 +127,13 @@ class QueueRowsWindow {
     );
   }
 
+  /// Whether the list stands above the first row that is there, where the
+  /// title is, or what the page has there.
+  bool get _isAboveRows {
+    final top = _top;
+    return top != null && top.offset < 0 && _indexOf(top.entryId) == 0;
+  }
+
   int? _indexOf(int? entryId) {
     if (entryId == null) return null;
     final index = entries.indexWhere((entry) => entry.itemId == entryId);
@@ -243,10 +250,13 @@ class QueueRowsWindow {
     final at = entries[around].playPosition;
     final before = at - stretch.start;
     final after = stretch.end - 1 - at;
+    // Above the rows the list goes on to the first of the queue, which is then
+    // read at once and not page by page.
+    final addedBefore = _isAboveRows ? stretch.start : _page;
     return (
       anchors: [entries[around].itemId, ..._fromTop(top), _currentId!],
       before: _hasBefore
-          ? before + (_addsBefore ? _page : 0)
+          ? before + (_addsBefore ? addedBefore : 0)
           : max(before, _rowsBefore),
       after: _hasAfter
           ? after + (_addsAfter ? _page : 0)
@@ -274,8 +284,7 @@ class QueueRowsWindow {
     final top = _indexOf(_top?.entryId);
     final goesTo = top == null ? const <int>[] : _fromTop(top);
     final onScreen = _currentOnScreen;
-    // Above the first row stands the title, or what the page has there.
-    final isAtStart = top == 0 && _top!.offset < 0;
+    final isAboveRows = _isAboveRows;
     final hasNewOrder = _hasNewOrder(stretch);
     _stretch = stretch;
     _addsBefore = _addsAfter = false;
@@ -285,7 +294,7 @@ class QueueRowsWindow {
     } else if (_top case (entryId: _, :final offset, :final rowsBelow)?) {
       final kept = {for (final entry in entries) entry.itemId};
       // There the list stays, also when rows come in before the first.
-      final entryId = isAtStart
+      final entryId = isAboveRows
           ? entries.firstOrNull?.itemId
           : goesTo.where(kept.contains).firstOrNull;
       _top = entryId == null
