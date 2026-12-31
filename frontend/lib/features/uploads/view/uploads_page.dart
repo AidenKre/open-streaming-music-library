@@ -157,9 +157,8 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
     UploadsMeasures measures, {
     required bool hasUploads,
   }) {
-    final storage = state.storage;
     final canUseServer = state.offReason == null;
-    final isColumn = measures.isWide && (hasUploads || storage != null);
+    final isColumn = measures.isWide && (hasUploads || state.storage != null);
     final inList = isColumn ? measures.besideColumn : measures;
     final list = [
       SliverToBoxAdapter(
@@ -205,7 +204,7 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
       if (!measures.isWide)
         SliverToBoxAdapter(
           child: UploadLimits(
-            storage,
+            state.storage,
             measures: measures,
             canUseServer: canUseServer,
           ),

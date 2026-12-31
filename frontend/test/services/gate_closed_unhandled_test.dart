@@ -783,42 +783,7 @@ void main() {
     });
 
     test("the Uploads page's Retry", () async {
-      final errors = await _unhandled(() async {
-        final db = AppDatabase(memoryExecutor());
-        final gate = _WatchedGate(db);
-        final visibility = NotifierUploadsVisibility();
-        final c = testContainer(
-          db: db,
-          overrides: [
-            uploadManagerProvider.overrideWithValue(_RetryManager(gate)),
-            uploadsVisibilityProvider.overrideWithValue(visibility),
-            uploadUsageProvider.overrideWith(_NoUsage.new),
-            uploadsOverviewProvider.overrideWith(
-              (ref) => fakeUploadsOverview(const []),
-            ),
-            findUploadProvider.overrideWithValue(
-              (itemUuid) async => intentRecord(
-                itemUuid,
-                state: 'failed',
-                lastErrorRetryable: true,
-              ),
-            ),
-          ],
-        );
-        final page = c.listen(uploadsStateProvider, (_, _) {});
-        final notice = c.listen(uploadsNoticeProvider, (_, _) {});
-        c.read(uploadsCommandsProvider).pressRowAction('i', .retry);
-        await gate.waiterPresent;
-        gate.dispose();
-        await _afterQueuedWork();
-        expect(notice.read(), isNotNull);
-        page.close();
-        notice.close();
-        c.dispose();
-        visibility.dispose();
-        await db.close();
-      });
-      expect(errors, isEmpty);
+      expect(await _unhandled(_retryOnTheUploadsPage), isEmpty);
     });
 
     test('the unfinished deletions read of the duplicates page', () async {
@@ -955,4 +920,38 @@ void main() {
     });
     expect(errors, isEmpty);
   });
+}
+
+/// Presses Retry on the Uploads page and disposes the gate while it waits.
+Future<void> _retryOnTheUploadsPage() async {
+  final db = AppDatabase(memoryExecutor());
+  final gate = _WatchedGate(db);
+  final visibility = NotifierUploadsVisibility();
+  final c = testContainer(
+    db: db,
+    overrides: [
+      uploadManagerProvider.overrideWithValue(_RetryManager(gate)),
+      uploadsVisibilityProvider.overrideWithValue(visibility),
+      uploadUsageProvider.overrideWith(_NoUsage.new),
+      uploadsOverviewProvider.overrideWith(
+        (ref) => fakeUploadsOverview(const []),
+      ),
+      findUploadProvider.overrideWithValue(
+        (itemUuid) async =>
+            intentRecord(itemUuid, state: 'failed', lastErrorRetryable: true),
+      ),
+    ],
+  );
+  final page = c.listen(uploadsStateProvider, (_, _) {});
+  final notice = c.listen(uploadsNoticeProvider, (_, _) {});
+  c.read(uploadsCommandsProvider).pressRowAction('i', .retry);
+  await gate.waiterPresent;
+  gate.dispose();
+  await _afterQueuedWork();
+  expect(notice.read(), isNotNull);
+  page.close();
+  notice.close();
+  c.dispose();
+  visibility.dispose();
+  await db.close();
 }
