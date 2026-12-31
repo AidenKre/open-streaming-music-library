@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/models/app/server_answer.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:http/http.dart' as http;
 
 import '../../helpers/fake_clock.dart';
@@ -26,11 +27,6 @@ void main() {
   _realSessionTests();
 }
 
-Future<void> _answer(AuthHarness auth, ServerAnswer? answer) {
-  final completer = auth.service.answerOf('https://s')..complete(answer);
-  return completer.future;
-}
-
 AuthSignIn _page(AuthHarness auth) => auth.state as AuthSignIn;
 
 void _createAccountTests() {
@@ -41,7 +37,7 @@ void _createAccountTests() {
       expect(auth.service.asked, isEmpty);
       auth.commands.pressCreateAccount();
       expect(auth.service.asked, ['https://s']);
-      await _answer(auth, _says(true));
+      await auth.answer('https://s', _says(true));
       auth.commands.pressHaveAccount();
       auth.commands.pressCreateAccount();
       expect(auth.service.asked, ['https://s']);
@@ -51,7 +47,7 @@ void _createAccountTests() {
     test('keeps its form and sends while the server does not say', () async {
       final auth = await AuthHarness.signedOut();
       auth.commands.pressCreateAccount();
-      await _answer(auth, _says(null));
+      await auth.answer('https://s', _says(null));
       expect(_page(auth).server, _says(null));
       expect(_page(auth).closedNotice, isNull);
       await auth.commands.register('sam', '12345678', '12345678');
@@ -62,7 +58,7 @@ void _createAccountTests() {
         'accounts, and sends nothing', () async {
       final auth = await AuthHarness.signedOut();
       auth.commands.pressCreateAccount();
-      await _answer(auth, _says(false));
+      await auth.answer('https://s', _says(false));
       expect(_page(auth).closedNotice, _closed);
       await auth.commands.register('sam', '', '');
       expect(
@@ -85,7 +81,7 @@ void _createAccountTests() {
         auth.commands.pressCreateAccount();
         auth.service.signInGate = Completer<void>();
         final sending = auth.commands.register('sam', '12345678', '12345678');
-        await _answer(auth, _says(true));
+        await auth.answer('https://s', _says(true));
         expect(_page(auth).isSending, isTrue);
         expect(_page(auth).server, _says(true));
         auth.service.signInGate!.complete();
@@ -94,12 +90,22 @@ void _createAccountTests() {
       },
     );
 
+    test('keeps what the server said when a registration is refused', () async {
+      final auth = await AuthHarness.signedOut();
+      auth.commands.pressCreateAccount();
+      await auth.answer('https://s', _says(true));
+      auth.service.outcome = const SignInFailed('Name taken.');
+      await auth.commands.register('sam', '12345678', '12345678');
+      expect(_page(auth).error, 'Name taken.');
+      expect(_page(auth).server, _says(true));
+    });
+
     test('an answer after Change server changes nothing', () async {
       final auth = await AuthHarness.signedOut();
       auth.commands.pressCreateAccount();
       auth.commands.changeServer();
       expect(auth.service.asked, ['https://s']);
-      await _answer(auth, _says(false));
+      await auth.answer('https://s', _says(false));
       expect(auth.state, AuthConnect(knownServers: const []));
     });
   });

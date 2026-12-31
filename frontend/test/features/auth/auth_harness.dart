@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/session_service.dart';
@@ -55,6 +56,12 @@ class AuthHarness {
 
   AuthState get state => container.read(authStateProvider);
   AuthCommands get commands => container.read(authCommandsProvider);
+
+  /// Gives [address]'s [answer] to whoever asked it.
+  Future<void> answer(String address, ServerAnswer? answer) {
+    final completer = service.answerOf(address)..complete(answer);
+    return completer.future;
+  }
 
   /// The open question, waiting for one when none is open.
   Future<ConfirmPrompt> question() => nextQuestion(container);

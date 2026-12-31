@@ -34,11 +34,6 @@ void _timedTest(String name, Future<void> Function(HeldTimers timers) body) {
   test(name, timers.during(() => body(timers)));
 }
 
-Future<void> _answer(AuthHarness auth, String address, ServerAnswer? answer) {
-  final completer = auth.service.answerOf(address)..complete(answer);
-  return completer.future;
-}
-
 /// Types [address], waits for the pause and gives its server's [answer].
 Future<void> _typeAndAnswer(
   AuthHarness auth,
@@ -48,7 +43,7 @@ Future<void> _typeAndAnswer(
 ) async {
   auth.commands.typeAddress(address);
   await timers.elapse(_pause);
-  await _answer(auth, address, answer);
+  await auth.answer(address, answer);
 }
 
 AuthConnect _connectPage({
@@ -140,10 +135,10 @@ void _answerTests() {
         auth.commands.typeAddress(address);
         await timers.elapse(_pause);
       }
-      await _answer(auth, 'one.example', _facts);
+      await auth.answer('one.example', _facts);
       expect(auth.state, _connectPage());
-      await _answer(auth, 'six.example', _otherFacts);
-      await _answer(auth, 'two.example', _facts);
+      await auth.answer('six.example', _otherFacts);
+      await auth.answer('two.example', _facts);
       expect(auth.state, _connectPage(server: _otherFacts));
     });
 
@@ -181,7 +176,7 @@ void _leavingTests() {
       auth.commands.typeAddress('a.example');
       await timers.elapse(_pause);
       await auth.commands.connect('a.example');
-      await _answer(auth, 'a.example', _facts);
+      await auth.answer('a.example', _facts);
       expect(auth.state, const AuthSignIn(serverUrl: 'a.example'));
       auth.commands.changeServer();
       auth.commands.typeAddress('a.example');
@@ -201,7 +196,7 @@ void _connectTests() {
       auth.service.connectGate = Completer<void>();
       auth.service.connectError = 'Could not reach the server.';
       final connecting = auth.commands.connect('a.example');
-      await _answer(auth, 'a.example', _facts);
+      await auth.answer('a.example', _facts);
       expect((auth.state as AuthConnect).server, _facts);
       expect((auth.state as AuthConnect).isConnecting, isTrue);
       auth.service.connectGate!.complete();
@@ -220,6 +215,17 @@ void _connectTests() {
         auth.state,
         const AuthSignIn(serverUrl: 'a.example', server: _facts),
       );
+    });
+
+    _timedTest('takes no facts to signing in when the field was changed while '
+        'it was out', (timers) async {
+      final auth = await AuthHarness.launch();
+      auth.service.connectGate = Completer<void>();
+      final connecting = auth.commands.connect('a.example');
+      await _typeAndAnswer(auth, timers, 'b.example', _otherFacts);
+      auth.service.connectGate!.complete();
+      await connecting;
+      expect(auth.state, const AuthSignIn(serverUrl: 'a.example'));
     });
 
     _timedTest('to another address than the typed one drops its facts', (

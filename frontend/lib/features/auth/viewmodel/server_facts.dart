@@ -38,6 +38,12 @@ mixin ServerFacts on ViewModel<AuthState> {
     }
   }
 
+  /// The facts on the connect page, if its field still holds [address].
+  ServerAnswered? factsAbout(String address) => switch (state) {
+    AuthConnect(:final server) when address.trim() == _typed => server,
+    _ => null,
+  };
+
   Future<void> askServer(String address) async {
     final question = ++_newest;
     final answer = await ref.read(sessionServiceProvider).askServer(address);

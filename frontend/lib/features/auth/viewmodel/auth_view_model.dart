@@ -134,10 +134,7 @@ class AuthViewModel extends ViewModel<AuthState>
     switch (outcome) {
       case ConnectSucceeded(:final url):
         _serverUrl = url;
-        state = AuthSignIn(
-          serverUrl: url,
-          server: (state as AuthConnect).server,
-        );
+        state = AuthSignIn(serverUrl: url, server: factsAbout(address));
       case ConnectFailed(:final message):
         state = _connectState(address: address, error: message);
       case ConnectDifferentServer(:final url):
