@@ -233,6 +233,7 @@ StatsTopList _topListOf(
           AlbumItem(:final album) => albumDetailTitle(album),
           TrackItem(:final track) => trackTitleOrUnknown(track.title),
         },
+        time: '',
         plays: countText(plays, '1 play', 'plays'),
         isGone: isGone,
         canTap: canTap,

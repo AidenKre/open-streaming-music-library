@@ -27,7 +27,11 @@ class ValueLine extends StatelessWidget {
     this.hasBullet = false,
     required this.label,
     required this.value,
+    this.shortValue,
     this.onTap,
+    this.onLongPress,
+    this.onRightClick,
+    this.minHeight = 48,
   }) : assert(label != '', 'A value needs a label.');
 
   /// Its place in a list, typed before the [label]; null for none.
@@ -47,8 +51,21 @@ class ValueLine extends StatelessWidget {
   /// known.
   final String value;
 
-  /// Null for a line that cannot be pressed.
+  /// Stands in the place of [value] on a line too short for both the label and
+  /// [value]. A screen reader hears [value] all the same.
+  final String? shortValue;
+
+  /// Null for a line that cannot be tapped.
   final VoidCallback? onTap;
+
+  /// Given where the menu belongs. A screen reader has it as 'More actions'.
+  final ValueChanged<Rect>? onLongPress;
+
+  /// As [onLongPress], for a right-click and the menu key.
+  final ValueChanged<Rect>? onRightClick;
+
+  /// The least height of a line that can be pressed.
+  final double minHeight;
 
   @override
   Widget build(BuildContext context) {
