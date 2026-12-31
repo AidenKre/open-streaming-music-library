@@ -159,6 +159,7 @@ void _realSessionTests() {
         (_refusal(403, 'signup_disabled', 'Signup is disabled.'), _closed),
         (_refusal(403, 'user_limit_reached', 'Limit reached.'), _closed),
         (_refusal(409, 'username_taken', 'Name taken.'), 'Name taken.'),
+        (_refusal(403, 'forbidden', 'Not allowed here.'), 'Not allowed here.'),
       ]) {
         answer = refusal;
         await commands.register('sam', '12345678', '12345678');
