@@ -45,10 +45,10 @@ const alreadyImportingText = 'This file is already being imported.';
 String notImportedText(String offText) =>
     '${offText.endsWith('.') ? offText : '$offText.'} Nothing was imported.';
 
-/// What came of a file: [isInLibrary] when it was closed as a duplicate of a
+/// What came of a file: [isDuplicate] when it was closed as a duplicate of a
 /// track, and nothing was imported.
-String reviewOutcomeText(String filename, {required bool isInLibrary}) =>
-    isInLibrary
+String reviewOutcomeText(String filename, {required bool isDuplicate}) =>
+    isDuplicate
     ? '“$filename” is already in your library'
     : '“$filename” was imported';
 

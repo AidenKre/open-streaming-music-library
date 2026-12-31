@@ -39,14 +39,15 @@ void _reviewTextTests() {
     expect(notImportedText('Offline.'), 'Offline. Nothing was imported.');
   });
 
-  test('a file was imported, or was in the library already', () {
+  test('a file closed as a duplicate was not imported, and is not said to be '
+      'in the library', () {
     expect(
-      reviewOutcomeText('a.flac', isInLibrary: false),
+      reviewOutcomeText('a.flac', isDuplicate: false),
       '“a.flac” was imported',
     );
     expect(
-      reviewOutcomeText('a.flac', isInLibrary: true),
-      '“a.flac” is already in your library',
+      reviewOutcomeText('a.flac', isDuplicate: true),
+      '“a.flac” was not imported',
     );
   });
 
@@ -68,14 +69,15 @@ void _reviewTextTests() {
 }
 
 void _duplicateTextTests() {
-  test('an answer to import says what the import will do', () {
+  test('an answer to import says that the file still has to be '
+      'confirmed', () {
     expect(
       duplicateChosenText(DuplicateGroup.library),
-      'It will be imported as a separate track.',
+      'Confirm this file to import it as a separate track.',
     );
     expect(
       duplicateChosenText(DuplicateGroup.staged),
-      'Both files will be imported.',
+      'Confirm this file to import it too.',
     );
     expect(DuplicateAnswer.importBoth.label, 'Import both');
   });

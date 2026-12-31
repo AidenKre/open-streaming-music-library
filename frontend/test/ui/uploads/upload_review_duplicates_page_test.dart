@@ -204,7 +204,7 @@ void main() {
       expect(onPressed(tester, 'Confirm and import'), isNotNull);
       expect(onPressed(tester, 'Skip edits and import'), isNotNull);
       expect(
-        find.text('It will be imported as a separate track.'),
+        find.text('Confirm this file to import it as a separate track.'),
         findsOneWidget,
       );
       expect(find.text('Import as separate track'), findsNothing);
@@ -389,7 +389,7 @@ void main() {
         ),
       );
       await pump(tester);
-      expect(find.text('Both files will be imported.'), findsOneWidget);
+      expect(find.text('Confirm this file to import it too.'), findsOneWidget);
       expect(find.text('Import both'), findsNothing);
       expect(onPressed(tester, 'Confirm and import'), isNotNull);
       await teardownTree(tester);
@@ -534,7 +534,7 @@ void main() {
   });
 
   // An item closed as a duplicate (Use existing track, Don't import) was not
-  // imported; the page says it is already in the library and still offers
+  // imported; the page says so and still offers
   // View track for that existing track.
   testWidgets('an item closed as a duplicate is not called imported', (
     tester,
@@ -546,7 +546,7 @@ void main() {
     );
     fake.show(fakeReviewView('b'));
     await pump(tester);
-    expect(find.text('“a.flac” is already in your library'), findsOneWidget);
+    expect(find.text('“a.flac” was not imported'), findsOneWidget);
     expect(find.textContaining('was imported'), findsNothing);
     await teardownTree(tester);
   });

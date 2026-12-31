@@ -29,8 +29,61 @@ void main() {
   _batchTimeTests();
   _stagedMatchTests();
   _otherStagedMatchTests();
+  _goneFirstTests();
   _coverageTests();
   _conflictTests();
+}
+
+void _goneFirstTests() {
+  group('a first match that is gone', () {
+    const gone = 'a file that is no longer in your uploads';
+    DuplicateBanner banner(String kind, {required bool isWaiting}) =>
+        DuplicateBanners.of(
+          reviewItem(
+            'i-9',
+            check: duplicateCheckJson(
+              matches: [
+                stagedMatchJson(
+                  'i-3',
+                  kind: kind,
+                  score: 0.9,
+                  available: false,
+                ),
+                stagedMatchJson(
+                  'i-2',
+                  kind: kind,
+                  score: 0.8,
+                  filename: 'b.flac',
+                  available: isWaiting,
+                ),
+                stagedMatchJson(
+                  'i-1',
+                  kind: kind,
+                  score: 0.7,
+                  filename: 'a.flac',
+                  available: isWaiting,
+                ),
+              ],
+            ),
+          ),
+        ).banners.single;
+
+    test('the headline names the first that still waits', () {
+      expect(
+        banner('exact', isWaiting: true).headline,
+        'Same audio as b.flac in this upload',
+      );
+      expect(
+        banner('fingerprint', isWaiting: true).headline,
+        'Sounds like b.flac in this upload',
+      );
+      expect(banner('exact', isWaiting: false).headline, 'Same audio as $gone');
+      expect(
+        banner('fingerprint', isWaiting: false).headline,
+        'Sounds like $gone',
+      );
+    });
+  });
 }
 
 void _stagedMatchTests() {

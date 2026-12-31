@@ -120,9 +120,9 @@ class DuplicateChoicesViewModel extends ViewModel<DuplicateChoices>
       case DuplicateAnswer.dontImport:
         review.useTrack(shown, _file!.dontImportTrackUuid);
       case DuplicateAnswer.importAsSeparateTrack:
-        review.importBeside(shown, DuplicateGroup.library);
+        review.allowDuplicate(shown, DuplicateGroup.library);
       case DuplicateAnswer.importBoth:
-        review.importBeside(shown, DuplicateGroup.staged);
+        review.allowDuplicate(shown, DuplicateGroup.staged);
       case DuplicateAnswer.cancelFile:
         review.pressCancelFile(shown);
       case DuplicateAnswer.backToReview:

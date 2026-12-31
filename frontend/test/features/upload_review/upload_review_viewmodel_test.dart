@@ -171,13 +171,13 @@ void _importedTests() {
     expect(h.destinations, [OpenGetInfo(TrackScope(imported))]);
   });
 
-  test('the last file stays when it turns out to be in the library', () async {
+  test('the last file stays when it turns out to be a duplicate', () async {
     final h = UploadReviewHarness(files: [file('u1')]);
     h.libraryTracks = [track('t-1')];
     await h.opens();
     h.change(file('u1', state: 'duplicate', track: 't-1'));
     final state = await h.shows((state) => state.outcome?.trackUuid == 't-1');
-    expect(state.outcome!.text, '“u1.flac” is already in your library');
+    expect(state.outcome!.text, '“u1.flac” was not imported');
     expect((state.file!.isDone, state.file!.trackUuid), (true, 't-1'));
   });
 

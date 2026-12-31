@@ -54,7 +54,7 @@ class ReviewImported {
   final TrackUI? track;
 
   String get text =>
-      reviewOutcomeText(displayName, isInLibrary: alreadyInLibrary);
+      reviewOutcomeText(displayName, isDuplicate: alreadyInLibrary);
 }
 
 abstract interface class UploadReviewControls implements Listenable {

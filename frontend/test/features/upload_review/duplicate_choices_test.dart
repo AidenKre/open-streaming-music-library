@@ -53,14 +53,14 @@ void _answerTests() {
     expect(_on(half.answers[DuplicateBannerKind.exactLibrary]), [_use]);
     expect(half.chosenTexts, {
       DuplicateBannerKind.exactLibrary:
-          'It will be imported as a separate track.',
+          'Confirm this file to import it as a separate track.',
     });
 
     h.choices.pressAnswer(h.shown, _both);
     expect((h.state.file!.canConfirm, h.state.file!.canSkip), (true, true));
     expect(
       h.choicesState.chosenTexts[DuplicateBannerKind.exactStaged],
-      'Both files will be imported.',
+      'Confirm this file to import it too.',
     );
     expect(_on(h.choicesState.answers[DuplicateBannerKind.exactStaged]), [
       _cancel,
@@ -197,7 +197,10 @@ void _batchTests() {
       state.file!.duplicates.banners.single.headline,
       'Same audio as nine.flac in this upload',
     );
-    expect(state.duplicateSummary!.line, '1 is a duplicate within this upload');
+    expect(
+      state.duplicateSummary!.line,
+      '1 file may be a duplicate within this upload',
+    );
   });
 }
 

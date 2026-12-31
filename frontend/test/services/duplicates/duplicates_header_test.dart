@@ -1,8 +1,8 @@
 // The scan-status header's words for each coverage state.
 //  * Scan status comes from /tracks/duplicates/summary, for example
 //    'Checked 12,340 of 50,000 tracks'. With no fingerprinter it says
-//    'Fingerprint tool not installed on the server — only exact copies are
-//    found'. It never shows 'No duplicates' unless no rows are pending or
+//    'Only exact copies are detected on this server'.
+//    It never shows 'No duplicates' unless no rows are pending or
 //    failed on the layers in use. Tracks that cannot be compared by design
 //    (too short, silent, unsupported) are disclosed as a count, not as an
 //    unfinished scan.
@@ -15,11 +15,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duplicates_header.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_duplicate_summary.dart';
 import 'package:frontend/services/duplicates/duplicates_header.dart';
 
-const _tool =
-    'Fingerprint tool not installed on the server — only exact copies are '
-    'found';
+import '../../helpers/duplicate_check_fixtures.dart';
+
+const _exactOnly = 'Only exact copies are detected on this server';
 
 /// A summary over [total] live tracks; by default everything is checked and
 /// current, the tool is present and no pair is open.
@@ -83,7 +85,7 @@ void main() {
     test('everything checked and nothing open: No duplicates', () {
       final h = duplicatesHeader(summary());
       expect(h.outcome, 'No duplicates');
-      expect(h.toolMissing, isNull);
+      expect(h.exactCopiesOnly, isNull);
       expect(h.scanLine, 'Checked 50,000 of 50,000 tracks');
       expect(h.notes, isEmpty);
     });
@@ -155,7 +157,7 @@ void main() {
       final h = duplicatesHeader(
         summary(fingerprinter: null, fpUnavailable: 50000),
       );
-      expect(h.toolMissing, _tool);
+      expect(h.exactCopiesOnly, _exactOnly);
       expect(h.outcome, 'No exact copies found');
       expect(_all(h), isNot(contains('No duplicates')));
       // The fingerprint layer is not in use: its unavailable rows are not
@@ -187,6 +189,8 @@ void main() {
       );
     });
   });
+
+  _sameSentenceTests();
 
   group('unknown counts', () {
     for (final (name, s) in [
@@ -246,8 +250,28 @@ void main() {
   });
 }
 
+void _sameSentenceTests() {
+  test('with the comparison by sound off, this page and the review of an '
+      'upload say the same sentence', () {
+    final item = reviewItem(
+      'a',
+      check: duplicateCheckJson(
+        fingerprint: coverageJson(subject: 'unavailable'),
+      ),
+    );
+    expect(
+      [
+        duplicatesHeader(summary(fingerprinter: null)).exactCopiesOnly,
+        ...DuplicateBanners.of(item).notes,
+        ...DuplicateSummary.of([item]).footnotes,
+      ],
+      [_exactOnly, _exactOnly, _exactOnly],
+    );
+  });
+}
+
 String _all(DuplicatesHeader h) => [
-  h.toolMissing,
+  h.exactCopiesOnly,
   h.scanLine,
   ...h.notes,
   h.outcome,

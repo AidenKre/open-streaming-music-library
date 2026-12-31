@@ -157,7 +157,7 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
       itemUuid: itemUuid,
       text: reviewOutcomeText(
         _files[itemUuid]!.filename,
-        isInLibrary: after == UploadItemState.duplicate,
+        isDuplicate: after == UploadItemState.duplicate,
       ),
     );
     _show();
@@ -329,8 +329,9 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
     }
   }
 
-  /// Imports [shown] although [group] has the same audio.
-  void importBeside(ShownFile shown, DuplicateGroup group) {
+  /// Lets [shown] be imported although [group] has the same audio. Nothing is
+  /// imported before Confirm or Skip.
+  void allowDuplicate(ShownFile shown, DuplicateGroup group) {
     if (!_isOnScreen(shown) || !state.file!.canDecideDuplicates) return;
     _review.chooseDuplicates(_files.current!, group);
     _show();

@@ -112,7 +112,7 @@ class _DuplicatesPageState extends ConsumerState<DuplicatesPage> {
         content = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (h?.toolMissing != null) Text(h!.toolMissing!),
+            if (h?.exactCopiesOnly != null) Text(h!.exactCopiesOnly!),
             if (h?.scanLine != null) Text(h!.scanLine!),
             for (final note in h?.notes ?? const <String>[]) Text(note),
             if (h?.outcome != null)

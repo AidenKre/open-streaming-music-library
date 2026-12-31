@@ -26,8 +26,8 @@ void _largeCountTests() {
     expect(
       s.line,
       '1,100 of 3,600 files may already be in your library · '
-      '1,100 are duplicates within this upload · '
-      '1,100 match files in other uploads · '
+      '1,100 files may be duplicates within this upload · '
+      '1,100 files may match files in other uploads · '
       '1,200 files not checked for duplicates yet · '
       "the duplicate check couldn't run for 1,300 files",
     );

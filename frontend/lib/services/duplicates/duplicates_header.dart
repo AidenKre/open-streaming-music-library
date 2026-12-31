@@ -58,7 +58,7 @@ DuplicatesHeader duplicatesHeader(DuplicateSummaryDto summary) {
   if (inUse) complete = complete && fp.pending == 0 && fp.failed == 0;
 
   return DuplicatesHeader(
-    toolMissing: inUse ? null : fingerprintToolMissingText,
+    exactCopiesOnly: inUse ? null : fingerprintToolMissingText,
     scanLine: scanLine,
     notes: notes,
     outcome: !complete

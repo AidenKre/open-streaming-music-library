@@ -26,9 +26,7 @@ import '../browse_harness.dart' show teardownTree;
 import '../manage_library/fake_manage_library_controls.dart';
 import 'fake_duplicates_controls.dart';
 
-const _tool =
-    'Fingerprint tool not installed on the server — only exact copies are '
-    'found';
+const _tool = 'Only exact copies are detected on this server';
 
 void main() {
   late FakeDuplicatesControls fake;

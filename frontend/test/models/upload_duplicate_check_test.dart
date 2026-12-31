@@ -395,10 +395,7 @@ void main() {
       );
       final summary = DuplicateSummary.of([item]);
       expect(summary.line, 'No matches among what could be compared');
-      expect(
-        summary.footnotes,
-        contains('Part of your library could not be compared'),
-      );
+      expect(summary.footnotes, isEmpty);
       expect(summary.line, isNot('No duplicates found'));
     });
   });
