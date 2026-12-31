@@ -1400,7 +1400,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 5000, alreadyOnServer: 30, leftOut: 12)],
         runCounts: {
-          'r1': {.imported: 4958},
+          'r1': {.imported: 1},
         },
         batches: const [],
       );

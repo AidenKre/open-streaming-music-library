@@ -122,7 +122,8 @@ const archiveFileListGoneText =
     'your library for the files it imported.';
 
 /// The row of a file refused for the user's storage limit, at allocation or
-/// at its content request. The numbers are on the usage line.
+/// at its content request, and of an archive refused at its unpack. The
+/// numbers are on the usage line.
 const storageLimitFileText =
     "This upload would take your library past its storage limit. Delete "
     "tracks or ask the server's admin to raise the limit, then add the files "

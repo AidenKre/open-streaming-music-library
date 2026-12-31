@@ -35,15 +35,13 @@ UploadRow _row(
   availability: availability,
 ).rows.single;
 
-Map<String, dynamic> _failedChild(String uuid, String code) => {
-  ...itemJson(
-    uuid,
-    state: 'failed',
-    filename: '$uuid.flac',
-    error: {'code': code},
-  ),
-  'parent_item_uuid': 'zip',
-};
+Map<String, dynamic> _failedChild(String uuid, String code) => itemJson(
+  uuid,
+  state: 'failed',
+  filename: '$uuid.flac',
+  error: {'code': code},
+  parentItemUuid: 'zip',
+);
 
 void _waitingTests() {
   group('a file on its way', () {
