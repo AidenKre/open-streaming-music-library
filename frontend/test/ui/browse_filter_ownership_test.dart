@@ -49,7 +49,7 @@ void main() {
 
   final surfaces = <String, Widget>{
     'Search': const SearchPage(),
-    'Tracks browse': const TracksPage(browseAll: true),
+    'Tracks browse': const TracksPage(),
     'Albums browse': const AlbumsPage(browseAll: true),
     'Artists browse': const ArtistsPage(browseAll: true),
   };
@@ -82,7 +82,7 @@ void main() {
   }
 
   testWidgets('a detail list (no chips) creates no controller', (tester) async {
-    await tester.pumpWidget(wrap(const AlbumsPage(artistId: 1)));
+    await tester.pumpWidget(wrap(const AlbumsPage()));
     await tester.pump();
 
     expect(created, isEmpty);

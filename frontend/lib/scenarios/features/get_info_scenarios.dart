@@ -1,0 +1,147 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/get_info/get_info.dart';
+import 'package:frontend/features/get_info/get_info_viewmodel.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/scenarios/fakes/edit_fakes.dart';
+import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
+import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/ui/shell/destination_switch.dart';
+
+/// The Get info page of 'Night Drive' of the sample library with its real view
+/// model.
+///
+/// - `get_info_edit`: Edit, another title, and Back with its question, which
+///   drops the change.
+/// - `get_info_save`: another title that is written to the file too, the
+///   question before that, and the save.
+/// - `get_info_offline`: a save that waits for the server.
+/// - `get_info_gone`: a sync removes the track.
+List<Scenario> getInfoScenarios() => const [
+  Scenario(name: 'get_info_edit', open: _edit),
+  Scenario(name: 'get_info_save', open: _save),
+  Scenario(name: 'get_info_offline', open: _offline),
+  Scenario(name: 'get_info_gone', open: _gone),
+];
+
+final _nightDrive = TrackScope(sampleLibrary.playing);
+
+/// The page over [items], and the steps that [stepsOf] makes with what the page
+/// commands.
+ScenarioScreen _screen(
+  ScenarioItems items,
+  List<ScenarioStep> Function(_Page page) stepsOf,
+) {
+  final page = _Page();
+  return ScenarioScreen(
+    home: GetInfoPage(track: _nightDrive),
+    overrides: [
+      ...items.overrides,
+      ...ScenarioEdits(isOffline: items.isOffline).overrides,
+    ],
+    opener: (context, ref) {
+      page.ref = ref;
+      return SwitchOpener(context, ref);
+    },
+    steps: [
+      const ScenarioStep(label: 'Get info', action: 'open'),
+      ...stepsOf(page),
+    ],
+  );
+}
+
+class _Page {
+  late final WidgetRef ref;
+
+  /// Presses what [press] does on the page.
+  ScenarioStep step(
+    String label, {
+    required String action,
+    required void Function(GetInfoCommands commands) press,
+  }) => ScenarioStep(
+    label: label,
+    action: action,
+    run: () async => press(ref.read(getInfoCommandsProvider(_nightDrive))),
+  );
+
+  /// Says yes to the question on the screen.
+  ScenarioStep confirms(String label) => ScenarioStep(
+    label: label,
+    action: 'confirm',
+    run: () async {
+      final question = ref.read(activePromptProvider)!;
+      ref.read(promptCommandsProvider).confirm(question);
+    },
+  );
+}
+
+void _changeTitle(GetInfoCommands commands) => commands
+  ..pressEdit()
+  ..changeTag('title', 'Night Drive II');
+
+ScenarioScreen _edit() => _screen(
+  ScenarioItems(),
+  (page) => [
+    page.step(
+      'Editing',
+      action: 'press Edit',
+      press: (commands) => commands.pressEdit(),
+    ),
+    page.step('Changed', action: 'type another title', press: _changeTitle),
+    page.step(
+      'Question',
+      action: 'press Back',
+      press: (commands) => commands.pressBack(),
+    ),
+    page.confirms('Dropped'),
+  ],
+);
+
+ScenarioScreen _save() => _screen(
+  ScenarioItems(),
+  (page) => [
+    page.step(
+      'With the file',
+      action: 'change the title and turn the switch',
+      press: (commands) {
+        _changeTitle(commands);
+        commands.setWritesFile(writesFile: true);
+      },
+    ),
+    page.step(
+      'Question',
+      action: 'press Save',
+      press: (commands) => commands.pressSave(),
+    ),
+    page.confirms('Saved'),
+  ],
+);
+
+ScenarioScreen _offline() => _screen(
+  ScenarioItems(isOffline: true),
+  (page) => [
+    page.step(
+      'Waits',
+      action: 'change the title and save',
+      press: (commands) {
+        _changeTitle(commands);
+        commands.pressSave();
+      },
+    ),
+  ],
+);
+
+ScenarioScreen _gone() {
+  final items = ScenarioItems();
+  return _screen(
+    items,
+    (page) => [
+      ScenarioStep(
+        label: 'Gone',
+        action: 'the track is deleted',
+        run: () async => items.removeFromLibrary(_nightDrive),
+      ),
+    ],
+  );
+}

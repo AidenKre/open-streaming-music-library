@@ -6,12 +6,27 @@ capture, even when the eviction landed before the encode itself began."""
 
 from pathlib import Path
 
+import pytest
+
+from app.services import encoder_coordinator, metadata
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator
-from app.services.ffmpeg_runner import ToolLane, ToolOptions
+from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane, ToolOptions
+from tests.tool_call_capture import bound_to
 
 ADMIN = 1
 SAM = 2
+
+
+@pytest.fixture(autouse=True)
+def _stand_in_bitrate_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    @bound_to(metadata.get_audio_bitrate_kbps)
+    def bitrate(
+        path: Path, timeout: float | None = None, *, options: ToolOptions = NO_OPTIONS
+    ) -> int:
+        return 1000
+
+    monkeypatch.setattr(encoder_coordinator, "get_audio_bitrate_kbps", bitrate)
 
 
 def _coordinator(

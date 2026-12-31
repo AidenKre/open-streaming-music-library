@@ -28,6 +28,7 @@ from app.services import deletion_worker
 from app.services.path_sanitize import PathEscapesRoot
 from tests.deletion_trace import DeletionRig
 from tests.deletion_world import add_art, build_world, sql
+from tests.sqlite_helpers import sqlite_error
 
 _REAL_REPLACE, _REAL_LINK, _REAL_UNLINK = os.replace, os.link, os.unlink
 
@@ -38,7 +39,7 @@ _CLAIMED = """
     db.claim_next_deletion_item(boot_id=boot-test) -> <item <uuid>>
     seam after_claim
     db.read_deletion_target(<uuid>, owner_id=1) -> <live>
-    lock(<uuid>).acquire(timeout=0) -> True
+    lock(<uuid>).acquire(timeout=0.0) -> True
     db.read_deletion_target(<uuid>, owner_id=1) -> <live>
     db.get_user(1) -> <user owner>
 """
@@ -81,7 +82,7 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[DeletionRig
 
 
 def _locked() -> sqlite3.OperationalError:
-    return sqlite3.OperationalError("database is locked")
+    return sqlite_error("database is locked")
 
 
 def _denied() -> PermissionError:
@@ -93,7 +94,7 @@ def _bump_revision(rig: DeletionRig) -> None:
 
 
 def _another_file_in_quarantine(rig: DeletionRig) -> None:
-    """The same bytes under another inode at the quarantine path."""
+    """The same bytes with another time of change at the quarantine path."""
     copy = rig.quarantine.with_name("copy")
     shutil.copyfile(rig.quarantine, copy)
     _REAL_REPLACE(copy, rig.quarantine)
@@ -200,7 +201,7 @@ details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a
         db.claim_next_deletion_item(boot_id=boot-test) -> <item <uuid2>>
         seam after_claim
         db.read_deletion_target(<uuid2>, owner_id=1) -> <live>
-        lock(<uuid2>).acquire(timeout=0) -> True
+        lock(<uuid2>).acquire(timeout=0.0) -> True
         db.read_deletion_target(<uuid2>, owner_id=1) -> <live>
         db.get_user(1) -> <user owner>
         worker.check_master_path(<music>, <user owner>, owner/A/Album/b.flac) -> (ok, <stat>)
@@ -313,7 +314,7 @@ def test_a_track_locked_by_someone_else_is_busy(rig: DeletionRig) -> None:
         db.claim_next_deletion_item(boot_id=boot-test) -> <item <uuid>>
         seam after_claim
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
-        lock(<uuid>).acquire(timeout=0) -> False
+        lock(<uuid>).acquire(timeout=0.0) -> False
         db.finish_deletion_item(<key>, boot_id=boot-test, details=(), error_code=busy, \
 status=busy, tombstone_revision=None) -> True
         end <uuid>: item=busy/busy lease=boot-test details=[] journal=None
@@ -637,7 +638,7 @@ def test_an_error_right_after_the_journal_write_is_released(rig: DeletionRig) ->
         lock(<uuid>).release()
         log WARNING deletion_worker: deletion step failed: RuntimeError
         db.get_deletion_journal(<key>) -> <journal intent>
-        lock(<uuid>).acquire(timeout=0) -> True
+        lock(<uuid>).acquire(timeout=0.0) -> True
         db.get_user(1) -> <user owner>
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
         recovery.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (ok, <stat>)
@@ -673,7 +674,6 @@ def test_an_error_from_the_folder_flush_after_the_move_is_released(rig: Deletion
         recovery.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         recovery.quarantine_trusted(<music>, <journal intent>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=1) -> False
         recovery.put_back_file(owner/A/Album/a.flac, .deleting/1/<op>/<uuid>.flac, \
 in_use=<function>, prove_identity=<identity>) -> True
@@ -862,7 +862,6 @@ OperationalError
         recovery.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         recovery.quarantine_trusted(<music>, <journal moved>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=1) -> False
         recovery.put_back_file(owner/A/Album/a.flac, .deleting/1/<op>/<uuid>.flac, \
 in_use=<function>, prove_identity=<identity>) -> True
@@ -901,7 +900,6 @@ OperationalError
         recovery.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         recovery.quarantine_trusted(<music>, <journal moved>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=1) -> False
         recovery.put_back_file(owner/A/Album/a.flac, .deleting/1/<op>/<uuid>.flac, \
 in_use=<function>, prove_identity=<identity>) -> True
@@ -1007,7 +1005,6 @@ prove_identity=<identity>) -> False
         recovery.is_journaled_file(owner/A/Album/a.flac, <identity>) -> False
         recovery.quarantine_trusted(<music>, <journal moved>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.finish_deletion_item(<key>, boot_id=boot-test, details=(), \
 error_code=recovery_required, status=failed, tombstone_revision=None) -> True
         lock(<uuid>).release()
@@ -1080,7 +1077,6 @@ prove_identity=<identity>) raises HardLinkError(EACCES)
         recovery.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         recovery.quarantine_trusted(<music>, <journal moved>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=1) -> False
         recovery.put_back_file(owner/A/Album/a.flac, .deleting/1/<op>/<uuid>.flac, \
 in_use=<function>, prove_identity=<identity>) raises HardLinkError(EACCES)
@@ -1160,7 +1156,7 @@ def test_a_release_that_fails_is_retried_first_by_the_next_step(rig: DeletionRig
         db.claim_next_deletion_item(boot_id=boot-test) -> <item <uuid>>
         seam after_claim
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
-        lock(<uuid>).acquire(timeout=0) -> True
+        lock(<uuid>).acquire(timeout=0.0) -> True
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
         db.get_user(1) -> <user owner>
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (ok, <stat>)
@@ -1375,7 +1371,6 @@ details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a
         db.read_deletion_target(<uuid>, owner_id=1) -> <tombstone>
         recovery.quarantine_trusted(<music>, <journal committed>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.make_durable() -> True
         cache.remove_all_for_uuid(<uuid>)
         default_cache.remove_all_for_uuid(<uuid>)

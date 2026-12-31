@@ -11,7 +11,6 @@ import 'package:frontend/api/api_client.dart' show NetworkException;
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
@@ -47,7 +46,7 @@ void main() {
     await h.verify();
     await h.api.putEntered(itemUuid: 'u-3');
 
-    expect((await row('u-2'))['last_state'], UploadIntentState.needsReselect);
+    expect((await row('u-2'))['last_state'], 'needs_reselect');
     expect(
       h.api.calls.where((c) => c.endsWith(' u-2') && !c.startsWith('allocate')),
       isEmpty,
@@ -63,7 +62,7 @@ void main() {
       await h.verify();
       await h.api.putEntered(itemUuid: 'u-3');
 
-      expect((await row('u-2'))['last_state'], UploadIntentState.sourceChanged);
+      expect((await row('u-2'))['last_state'], 'source_changed');
       expect(h.api.puts.where((p) => p.itemUuid == 'u-2'), isEmpty);
     },
   );
@@ -77,7 +76,7 @@ void main() {
     h.api.openPuts.single.fail(const UploadSourceChanged(SourceChange.digest));
     await h.pump();
 
-    expect((await row('u-2'))['last_state'], UploadIntentState.sourceChanged);
+    expect((await row('u-2'))['last_state'], 'source_changed');
     final sub = (await h.submissions()).firstWhere(
       (s) => s['operation_uuid'] == op,
     );
@@ -96,7 +95,7 @@ void main() {
     h.api.openPuts.single.fail(const UploadSourceUnavailable());
     await h.pump();
 
-    expect((await row('u-2'))['last_state'], UploadIntentState.needsReselect);
+    expect((await row('u-2'))['last_state'], 'needs_reselect');
     h.clock.advance(const Duration(hours: 1));
     h.timers.fire();
     await h.pump();
@@ -113,7 +112,7 @@ void main() {
     h.api.openPuts.single.fail(NetworkException('cut', attemptsMade: 1));
     await h.pump();
     expect((await row('u-2'))['transfer_operation_uuid'], isNotNull);
-    expect((await row('u-2'))['last_state'], UploadIntentState.allocated);
+    expect((await row('u-2'))['last_state'], 'allocated');
     // The stored location is gone (a location that cannot be read is a
     // missing one).
     await h.db.customUpdate(
@@ -125,13 +124,13 @@ void main() {
     h.timers.fire();
     await h.pump();
 
-    expect((await row('u-2'))['last_state'], UploadIntentState.needsReselect);
+    expect((await row('u-2'))['last_state'], 'needs_reselect');
     // Nothing more is tried for it, however long the app waits.
     final calls = h.api.calls.length;
     h.clock.advance(const Duration(hours: 1));
     h.timers.fire();
     await h.pump();
-    expect((await row('u-2'))['last_state'], UploadIntentState.needsReselect);
+    expect((await row('u-2'))['last_state'], 'needs_reselect');
     expect(h.api.calls.skip(calls).where((c) => c.endsWith(' u-2')), isEmpty);
     expect(h.api.puts.where((p) => p.itemUuid == 'u-2'), hasLength(1));
   });
@@ -211,7 +210,7 @@ void main() {
       h.writeFile(a, 'abcdef');
       await h.verify();
       await h.api.putEntered(itemUuid: 'u-3');
-      expect((await row('u-2'))['last_state'], UploadIntentState.sourceChanged);
+      expect((await row('u-2'))['last_state'], 'source_changed');
 
       final original = await h.file('restored.flac', 'abc');
       expect(

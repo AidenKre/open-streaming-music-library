@@ -24,6 +24,7 @@ from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.import_outcome import ImportOutcome
 from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import stored_tracks
 from tests.schema_fixtures import INIT_SQL
 from tests.tool_call_capture import tool_call
 
@@ -66,7 +67,7 @@ class Rig:
         # A path here does not hash: the value is the ExactUnavailable reason
         # its decode reports (a (state, reason) tuple for another state), or an
         # exception the compute raises.
-        self.failures: dict[Path, object] = {}
+        self.failures: dict[Path, str | tuple[str, str | None] | BaseException | None] = {}
 
         def fake_compute(path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
             tool_call(compute_identity, path, codec_hint, **kwargs)
@@ -113,4 +114,4 @@ class Rig:
         return sorted(p.name for p in self.folder.iterdir())
 
     def track_names(self) -> list[str]:
-        return sorted(Path(t.file_path).name for t in self.db.get_tracks(owner_id=self.db.owner_id))
+        return sorted(Path(t.file_path).name for t in stored_tracks(self.db))
