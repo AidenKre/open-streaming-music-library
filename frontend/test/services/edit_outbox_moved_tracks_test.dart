@@ -473,6 +473,7 @@ void _keepMineTests(_App app, _Server server) {
 
     expect(await h.entries(), isEmpty);
     expect(server().saved, [id]);
+    expect(_listed(server().batches.last), unorderedEquals(['a', 'b', 's']));
     expect(server().http.requestsMatching('PATCH'), isEmpty);
     const artists = {'b': 'Octet', 'a': 'Guest', 'c': 'Solo', 's': 'Octet'};
     const albumArtists = {'b': 'Octet', 'a': 'Octet', 'c': 'Solo', 's': 'Solo'};

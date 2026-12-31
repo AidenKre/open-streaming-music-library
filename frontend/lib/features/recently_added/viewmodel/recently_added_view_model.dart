@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show Rect;
 
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/features/recently_added/viewmodel/build_recently_added_state.dart';
@@ -9,22 +8,22 @@ import 'package:frontend/features/recently_added/viewmodel/recently_added_sorts.
 import 'package:frontend/features/recently_added/viewmodel/recently_added_state.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/browse_filters.dart';
-import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
-import 'package:frontend/services/library_action_runner.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:frontend/services/track_marks.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// What was added to the library lately.
 class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
+    with LibraryRowPresses<RecentlyAddedState>
     implements RecentlyAddedCommands {
   /// A page, which lives as long as it is open on some tab.
   RecentlyAddedViewModel.ofPage(RecentlyAddedPageKey page)
@@ -50,10 +49,6 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
   BrowseFilters _filters;
   bool _wasOffline = false;
 
-  late final _runner = LibraryActionRunner(
-    () => ref,
-    onBusy: (_) => state = _currentState(),
-  );
   late RecentlyAddedReading _reading;
 
   bool get _isPage => _page != null;
@@ -75,11 +70,12 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
         hasOnlyFirstRows: !_isPage,
       )),
     );
-    return _currentState();
+    return currentState();
   }
 
-  RecentlyAddedState _currentState() =>
-      buildRecentlyAddedState(_reading, isBusy: _runner.busy);
+  @override
+  RecentlyAddedState currentState() =>
+      buildRecentlyAddedState(_reading, isBusy: runner.busy);
 
   @override
   void pressTab(MediaKind? tab) {
@@ -119,14 +115,14 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
   void pressPlayAll() {
     if (!state.canPlay) return;
     final list = QueryList(_reading.playedQuery);
-    unawaited(_runner.run((actions) => actions.playList(list)));
+    unawaited(runner.run((actions) => actions.playList(list)));
   }
 
   @override
   void pressShuffleAll() {
     if (!state.canPlay) return;
     final list = QueryList(_reading.playedQuery);
-    unawaited(_runner.run((actions) => actions.shuffleList(list)));
+    unawaited(runner.run((actions) => actions.shuffleList(list)));
   }
 
   @override
@@ -153,83 +149,25 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
     ref.read(recentlyAddedRowsProvider(list.key)).loadMore();
   }
 
-  /// The item [id] in the shown list of [kind]; null when there is none.
-  LibraryItem? _find(MediaKind kind, String id) => _reading
-      .lists[kind]
-      ?.rows
-      .items
-      .map((added) => added.item)
-      .where((item) => item.id == id)
-      .firstOrNull;
-
-  bool _canPlay(MediaKind kind, LibraryItem item) =>
-      _reading.lists[kind]?.collections[item.id]?.canPlay ??
-      _reading.tracks[item.id]?.canPlay ??
-      false;
-
-  void _goTo(Destination page) => ref.read(effectsCommandsProvider).open(page);
+  @override
+  bool get isDownloadedOnly => state.isDownloadedOnly;
 
   @override
-  void tapRow(MediaKind kind, String id) {
-    final item = _find(kind, id);
-    switch (item) {
-      case null:
-        return;
-      case ArtistItem(:final scope):
-        _goTo(OpenArtist(scope));
-      case AlbumItem(:final scope):
-        _goTo(OpenAlbum(scope));
-      case TrackItem(:final track):
-        if (!_canPlay(kind, item)) return;
-        final query = _reading.lists[kind]!.key.query;
-        unawaited(_runner.run((actions) => actions.playFrom(query, track)));
-    }
-  }
+  Map<String, TrackMarks> get trackMarks => _reading.tracks;
 
   @override
-  void longPressRow(MediaKind kind, String id, Rect anchor) =>
-      _openRowMenu(kind, id, anchor);
+  RowsOfKind? rowsOf(MediaKind kind) => switch (_reading.lists[kind]) {
+    null => null,
+    final list => (
+      items: list.rows.items.map((added) => added.item),
+      collections: list.collections,
+    ),
+  };
 
   @override
-  void rightClickRow(MediaKind kind, String id, Rect anchor) =>
-      _openRowMenu(kind, id, anchor);
-
-  @override
-  void pressRowMore(MediaKind kind, String id, Rect anchor) =>
-      _openRowMenu(kind, id, anchor);
-
-  void _openRowMenu(MediaKind kind, String id, Rect anchor) {
-    if (_find(kind, id)?.scope case final scope?) {
-      final subject = LibraryItemSubject(
-        scope,
-        downloadedOnly: state.isDownloadedOnly,
-      );
-      _goTo(OpenItemMenu(subject, anchor));
-    }
-  }
-
-  @override
-  void pressRowAction(MediaKind kind, String id, ItemActionKind action) {
-    final item = _find(kind, id);
-    if (item == null || !_canPlay(kind, item)) return;
-    final isDownloadedOnly = state.isDownloadedOnly;
-    if (action.enqueue case final enqueue?) {
-      unawaited(
-        _runner.run(
-          (actions) =>
-              enqueue(actions, item.scope, downloadedOnly: isDownloadedOnly),
-        ),
-      );
-    }
-  }
-
-  @override
-  void pressRowDownload(MediaKind kind, String id) {
-    final item = _find(kind, id);
-    if (item is! TrackItem) return;
-    if (_reading.tracks[id]?.offersDownload ?? false) {
-      unawaited(_runner.download(item.scope));
-    }
+  PlaybackStart startFrom(MediaKind kind, TrackUI track) {
+    final query = _reading.lists[kind]!.key.query;
+    return (actions) => actions.playFrom(query, track);
   }
 }
 
