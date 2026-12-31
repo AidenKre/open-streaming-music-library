@@ -4,18 +4,18 @@ The server opens exactly the schema version ``init.sql`` creates. A file at
 another ``user_version`` (a database from before the version reset, one
 written by a later server, or tables with no version at all) is refused
 through a read-only version check that runs before any pragma or write, so
-the refused file keeps its exact bytes and mtime and gains no ``-wal``/``-shm``
-sidecar. Startup raises instead of serving; the admin tool's check
+the refused file and its ``-wal`` keep their exact bytes and mtime, and a file
+without a ``-wal`` gains no sidecar. Startup raises instead of serving; the admin tool's check
 (``require_current_schema``) refuses the same way.
 
 The words of the refusal are pinned in one place, ``test_the_refusal_sentences``;
 every other test here checks the exception and the version it found.
 """
 
-import errno
 import hashlib
 import os
 import sqlite3
+import tempfile
 from pathlib import Path
 from typing import NoReturn
 
@@ -79,8 +79,7 @@ def _assert_untouched(path: Path, before: tuple[bytes, int, list[str]]) -> None:
             "This database is at schema 1; start the server once to upgrade it to schema 2, "
             "then run this command again.",
         ),
-        # Every version no upgrade reaches gets one sentence:
-        # below the oldest version the server upgrades from,
+        # A version below the oldest one the server upgrades from,
         (
             0,
             1,
@@ -88,15 +87,15 @@ def _assert_untouched(path: Path, before: tuple[bytes, int, list[str]]) -> None:
             "This database has schema 0; this server reads schema 1. Back it up and start "
             "with a fresh APP_DATA_DIR.",
         ),
-        # above the latest version (today also a database from before the reset),
+        # above the latest version,
         (
             17,
             1,
             1,
-            "This database has schema 17; this server reads schema 1. Back it up and start "
-            "with a fresh APP_DATA_DIR.",
+            "This database has schema 17; this server reads schema 1. A newer server made "
+            "it: start that version again.",
         ),
-        # and the same on a server that has steps, below and above its window.
+        # and both on a server that has steps.
         (
             1,
             3,
@@ -108,8 +107,8 @@ def _assert_untouched(path: Path, before: tuple[bytes, int, list[str]]) -> None:
             4,
             3,
             2,
-            "This database has schema 4; this server reads schema 3. Back it up and start "
-            "with a fresh APP_DATA_DIR.",
+            "This database has schema 4; this server reads schema 3. A newer server made "
+            "it: start that version again.",
         ),
     ],
     ids=[
@@ -138,7 +137,7 @@ def test_a_refused_file_is_told_this_servers_own_version(tmp_path: Path) -> None
 
     assert str(refused.value) == (
         f"This database has schema {PRE_RESET_VERSION}; this server reads schema "
-        f"{Database.LATEST_SCHEMA_VERSION}. Back it up and start with a fresh APP_DATA_DIR."
+        f"{Database.LATEST_SCHEMA_VERSION}. A newer server made it: start that version again."
     )
 
 
@@ -256,83 +255,75 @@ def test_wal_mode_database_of_another_version_without_sidecars_is_refused_untouc
     _assert_untouched(path, before)
 
 
-# A server stopped uncleanly leaves -wal and -shm next to the file. The
-# refusal leaves all of them untouched, the WAL index included.
+# A server stopped uncleanly leaves a -wal next to the file, with or without its
+# -shm index. The refusal leaves the file and its -wal untouched.
 
-_SIDECARS = ("-wal", "-shm")
 # Neither the main file's 17 nor a version the server opens, whatever the latest is.
 _ONLY_IN_THE_WAL = max(LATEST, PRE_RESET_VERSION) + 4
 
 
-def _copy_with_live_sidecars(source: Path, target: Path) -> None:
-    """Copy a WAL-mode file and its sidecars while a writer still has
-    uncheckpointed frames, the way an unclean shutdown leaves them. The
-    ``user_version`` lives only in the WAL, so a reader that skips the WAL
-    would see the wrong version."""
+def _file_whose_wal_holds_its_version(
+    tmp_path: Path, *, in_main: int = PRE_RESET_VERSION, in_wal: int = _ONLY_IN_THE_WAL
+) -> Path:
+    """A WAL-mode database and its sidecars copied while a writer still has
+    uncheckpointed frames, the way an unclean shutdown leaves them. ``in_wal``
+    lives only in the log, so a reader that skips the log sees ``in_main``."""
+    source = tmp_path / "writer" / "database.db"
+    make_database_at(source, in_main)
+    path = tmp_path / "data" / "database.db"
+    path.parent.mkdir()
     conn = sqlite3.connect(source)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA wal_autocheckpoint=0")
-        conn.execute(f"PRAGMA user_version = {_ONLY_IN_THE_WAL}")
+        conn.execute(f"PRAGMA user_version = {in_wal}")
         conn.commit()
-        for suffix in ("", *_SIDECARS):
-            Path(f"{target}{suffix}").write_bytes(Path(f"{source}{suffix}").read_bytes())
+        for suffix in ("", "-wal", "-shm"):
+            Path(f"{path}{suffix}").write_bytes(Path(f"{source}{suffix}").read_bytes())
     finally:
         conn.close()
-
-
-def _snapshot_all(path: Path) -> tuple[dict[str, tuple[bytes, int]], list[str]]:
-    files = {}
-    for suffix in ("", *_SIDECARS):
-        member = Path(f"{path}{suffix}")
-        if member.exists():
-            os.utime(member, ns=(_PAST_NS, _PAST_NS))
-            files[member.name] = (member.read_bytes(), member.stat().st_mtime_ns)
-    return files, sorted(os.listdir(path.parent))
-
-
-def _assert_all_untouched(
-    path: Path, before: tuple[dict[str, tuple[bytes, int]], list[str]]
-) -> None:
-    files, listing = before
-    assert sorted(os.listdir(path.parent)) == listing
-    for name, (data, mtime) in files.items():
-        member = path.parent / name
-        assert member.read_bytes() == data, name
-        assert member.stat().st_mtime_ns == mtime, name
-
-
-def _file_whose_wal_holds_its_version(tmp_path: Path) -> Path:
-    source = tmp_path / "writer" / "database.db"
-    make_pre_reset_database(source)  # the main file says 17
-    path = tmp_path / "data" / "database.db"
-    path.parent.mkdir()
-    _copy_with_live_sidecars(source, path)
     return path
 
 
-def test_database_with_wal_and_shm_is_refused_untouched(tmp_path: Path) -> None:
+def _database_and_wal(path: Path) -> list[tuple[bytes, int]]:
+    return [
+        (member.read_bytes(), member.stat().st_mtime_ns) for member in (path, Path(f"{path}-wal"))
+    ]
+
+
+@pytest.mark.parametrize("index_file", [True, False], ids=["with_shm", "without_shm"])
+def test_a_newer_version_that_is_only_in_the_wal_is_read_and_left_there(
+    tmp_path: Path, index_file: bool
+) -> None:
     path = _file_whose_wal_holds_its_version(tmp_path)
-    before = _snapshot_all(path)
-    assert len(before[0]) == 3
-
-    with pytest.raises(SchemaVersionRefused) as refused:
-        _database(path).initialize()
-
-    assert refused.value.found_version == _ONLY_IN_THE_WAL  # read through the WAL
-    _assert_all_untouched(path, before)
-
-
-def test_database_with_wal_but_no_shm_is_refused_untouched(tmp_path: Path) -> None:
-    path = _file_whose_wal_holds_its_version(tmp_path)
-    Path(f"{path}-shm").unlink()
-    before = _snapshot_all(path)
+    if not index_file:
+        Path(f"{path}-shm").unlink()
+    for member in (path, Path(f"{path}-wal")):
+        os.utime(member, ns=(_PAST_NS, _PAST_NS))
+    before = _database_and_wal(path)
 
     with pytest.raises(SchemaVersionRefused) as refused:
         _database(path).initialize()
 
     assert refused.value.found_version == _ONLY_IN_THE_WAL
-    _assert_all_untouched(path, before)  # no -shm created
+    assert "start that version again" in str(refused.value)
+    assert _database_and_wal(path) == before
+
+
+def test_a_database_starts_without_a_temporary_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stopped_cleanly = tmp_path / "clean" / "database.db"
+    open_database(stopped_cleanly)
+    for suffix in ("-wal", "-shm"):
+        Path(f"{stopped_cleanly}{suffix}").unlink(missing_ok=True)
+    # The main file alone would be refused: the current version is in the log.
+    killed = _file_whose_wal_holds_its_version(tmp_path, in_main=LATEST + 1, in_wal=LATEST)
+    Path(f"{killed}-shm").unlink()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "no-temporary-folder"))
+
+    assert _database(stopped_cleanly).initialize() is True
+    assert _database(killed).initialize() is True
 
 
 # One friendly, read-only version check, shared by the server and the admin CLI.
@@ -380,6 +371,31 @@ def test_sqlites_result_code_says_whether_the_file_is_a_database(
         _database(path).require_current_schema()
 
     assert f"{path} {says}" in str(refused.value)
+
+
+def test_only_a_damaged_file_is_advised_to_start_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "database.db"
+    path.write_bytes(b"x")
+
+    def refusal(sentence: str, code: int) -> str:
+        def connect(*args: object, **kwargs: object) -> NoReturn:
+            raise sqlite_error(sentence, code=code)
+
+        monkeypatch.setattr("app.database.schema.sqlite3.connect", connect)
+        with pytest.raises(DatabaseUnreadable) as refused:
+            _database(path).require_current_schema()
+        return str(refused.value)
+
+    assert refusal("disk I/O error", sqlite3.SQLITE_IOERR_READ) == (
+        f"{path} cannot be read (disk I/O error)."
+    )
+    # An extended result code of a damaged file.
+    assert refusal("database disk image is malformed", sqlite3.SQLITE_CORRUPT_INDEX) == (
+        f"{path} cannot be read as a SQLite database (database disk image is malformed). "
+        "Back it up and start with a fresh APP_DATA_DIR."
+    )
 
 
 def test_require_current_schema_accepts_the_current_version_without_writing(tmp_path: Path) -> None:
@@ -478,7 +494,7 @@ def test_an_unreadable_wal_file_is_refused_with_what_to_check(tmp_path: Path) ->
     finally:
         os.chmod(wal, 0o600)
 
-    assert str(refused.value) == _permissions_hint(path, f"[Errno 13] Permission denied: '{wal}'")
+    assert str(refused.value) == _permissions_hint(path, "unable to open database file")
 
 
 @pytest.mark.requires_chmod_denial
@@ -502,7 +518,7 @@ def test_a_database_in_a_folder_the_server_cannot_search_is_refused_with_what_to
     assert str(refused.value) == _permissions_hint(path, f"[Errno 13] Permission denied: '{path}'")
 
 
-def test_a_directory_at_the_database_path_keeps_the_back_it_up_sentence(tmp_path: Path) -> None:
+def test_a_directory_at_the_database_path_is_not_advised_to_start_over(tmp_path: Path) -> None:
     path = tmp_path / "database.db"
     path.mkdir()
 
@@ -511,99 +527,4 @@ def test_a_directory_at_the_database_path_keeps_the_back_it_up_sentence(tmp_path
 
     # The words in the parentheses are SQLite's own and differ between its versions.
     sqlite_reasons = ("unable to open database file", "disk I/O error")
-    assert str(refused.value) in {
-        f"{path} cannot be read as a SQLite database ({reason}). "
-        "Back it up and start with a fresh APP_DATA_DIR."
-        for reason in sqlite_reasons
-    }
-
-
-def _temporary_folder_hint(path: Path, error: str, check: str) -> str:
-    """The server's start-up (``initialize``) says to start it again; the admin
-    tool (``require_current_schema``) is not the server, so it names the command
-    and says to run it again."""
-    hint = (
-        f"{path} could not be copied to the temporary folder ({error}) to check its "
-        "version. Set TMPDIR to a folder "
-    )
-    return (
-        hint
-        + {
-            "initialize": "the server can write to that has room, then start the server again.",
-            "require_current_schema": "this command can write to that has room, then run it again.",
-        }[check]
-    )
-
-
-def _wal_without_shm(tmp_path: Path) -> Path:
-    path = _file_whose_wal_holds_its_version(tmp_path)
-    Path(f"{path}-shm").unlink()  # so the version check reads a copy
-    return path
-
-
-@pytest.mark.parametrize("check", ["require_current_schema", "initialize"])
-@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EDQUOT], ids=["ENOSPC", "EDQUOT"])
-def test_a_full_temporary_folder_while_copying_the_wal_says_to_set_tmpdir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int, check: str
-) -> None:
-    """The database is healthy; the copy for the version check could
-    not be written. Starting over with a fresh APP_DATA_DIR would be wrong advice."""
-    path = _wal_without_shm(tmp_path)
-    before = _snapshot_all(path)
-
-    def full(src: str | Path, dst: str | Path, *args: object, **kwargs: object) -> NoReturn:
-        raise OSError(code, os.strerror(code))
-
-    monkeypatch.setattr("app.database.schema.shutil.copyfile", full)
-
-    with pytest.raises(DatabaseUnreadable) as refused:
-        getattr(_database(path), check)()
-
-    assert str(refused.value) == _temporary_folder_hint(
-        path, f"[Errno {code}] {os.strerror(code)}", check
-    )
-    _assert_all_untouched(path, before)
-
-
-@pytest.mark.parametrize("check", ["require_current_schema", "initialize"])
-def test_a_temporary_folder_that_cannot_be_created_says_to_set_tmpdir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: str
-) -> None:
-    """Creating the temporary folder is denied. That is no problem of
-    the database file, so it gets neither the permissions nor the back-it-up advice."""
-    path = _wal_without_shm(tmp_path)
-    before = _snapshot_all(path)
-
-    def denied(*args: object, **kwargs: object) -> NoReturn:
-        raise PermissionError(errno.EACCES, "Permission denied", "/unwritable/tmp")
-
-    monkeypatch.setattr("app.database.schema.tempfile.TemporaryDirectory", denied)
-
-    with pytest.raises(DatabaseUnreadable) as refused:
-        getattr(_database(path), check)()
-
-    assert str(refused.value) == _temporary_folder_hint(
-        path, "[Errno 13] Permission denied: '/unwritable/tmp'", check
-    )
-    _assert_all_untouched(path, before)
-
-
-def test_a_read_error_while_copying_the_wal_keeps_the_back_it_up_sentence(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An input/output error while copying is not a full
-    temporary folder and not a permission problem; it keeps the back-it-up advice."""
-    path = _wal_without_shm(tmp_path)
-
-    def failing_disk(src: str | Path, dst: str | Path, *args: object, **kwargs: object) -> NoReturn:
-        raise OSError(errno.EIO, "Input/output error")
-
-    monkeypatch.setattr("app.database.schema.shutil.copyfile", failing_disk)
-
-    with pytest.raises(DatabaseUnreadable) as refused:
-        _database(path).require_current_schema()
-
-    assert str(refused.value) == (
-        f"{path} cannot be read as a SQLite database ([Errno 5] Input/output error). "
-        "Back it up and start with a fresh APP_DATA_DIR."
-    )
+    assert str(refused.value) in {f"{path} cannot be read ({reason})." for reason in sqlite_reasons}

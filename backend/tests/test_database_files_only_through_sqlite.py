@@ -9,18 +9,14 @@ itself therefore stops holding the database without noticing; the next
 program that closes the database beside it is taken for the last connection
 and checkpoints and empties or removes the log under the live server.
 
-Three kinds of rule here (the third is the run-time guard at the end: an
+Two kinds of rule here (the second is the run-time guard at the end: an
 audit hook in ``tests/conftest.py`` that sees product code open a held
 database's file itself, whatever variable or helper the path travelled
 through; its own limits are written beside it):
 
 - **A source guard** over every module under ``backend/app``: which functions
   name the database path or its ``-wal`` / ``-shm`` files, what they may call,
-  and what the path may be handed to. One exception is named with its reason.
-- **The exception's reason, pinned**: the schema check copies the database
-  file and its log only when a log exists without its index file (``-shm``),
-  a state no process with an open connection is in, and the server runs the
-  check before it holds its connection.
+  and what the path may be handed to.
 
 What the guard matches is written out below. It reads names, not data flow.
 Not seen: a path handed on under another variable name into another function;
@@ -32,21 +28,18 @@ a file call whose name is not in the list; anything under
 
 import ast
 import os
-import shutil
-import sqlite3
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.core import durable_fs
-from app.database.database import Database, DatabaseContext
+from app.database.database import Database
 from tests.app_source import clear_source_cache, source_and_tree
 from tests.conftest import _RAW_DATABASE_OPENS, ConfigureApp, check_no_raw_database_open
 from tests.database_file_probes import setting_in_the_main_file_alone
 from tests.database_fixtures import plain_database
 from tests.rows import must
-from tests.schema_fixtures import INIT_SQL
 
 APP = Path(__file__).resolve().parents[1] / "app"
 
@@ -114,14 +107,6 @@ RAW_FILE_CALLS = {
     "chmod",
     "NamedTemporaryFile",
 }
-# The one exception. ``_existing_schema_version`` copies the database file and
-# its log to a temporary folder when a log exists and its index file does not
-# (SQLite would otherwise create the index beside a file that may be refused).
-# It is safe because a process with an open connection to a WAL database has
-# created that index file, so the branch is not reached while the process
-# holds; the tests below pin that, and that the server checks before it holds.
-ALLOWED_RAW_FILE_CALLS = {("database/schema.py", "_existing_schema_version"): {"copyfile"}}
-
 # Rule 3. A call that is given ``….database_path`` itself as an argument is a
 # SQLite open: the product's one opener, or ``sqlite3.connect``.
 MAY_BE_GIVEN_THE_DATABASE_PATH = {"open_connection", "connect"}
@@ -288,7 +273,7 @@ def test_only_the_listed_functions_name_the_database_path() -> None:
 
 
 def test_a_function_that_names_the_database_files_makes_no_raw_file_call() -> None:
-    assert _scan()["raw_calls"] == ALLOWED_RAW_FILE_CALLS
+    assert _scan()["raw_calls"] == {}
 
 
 def _refused_handoffs(given_to: dict) -> dict:
@@ -381,100 +366,14 @@ def test_in_the_startup_function_the_guard_looks_at_the_statement_that_names_the
     }
 
 
-# ── the exception's reason: when the schema check copies ────────────────────
-
-
-@pytest.fixture
-def copies(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The source path of every ``shutil.copyfile`` from here on."""
-    made: list[str] = []
-    real = shutil.copyfile
-
-    def copyfile(src: str | Path, dst: str | Path, *args: object, **kwargs: bool) -> str | Path:
-        made.append(Path(src).name)
-        return real(src, dst, *args, **kwargs)
-
-    monkeypatch.setattr(shutil, "copyfile", copyfile)
-    return made
-
-
-def _database_at(tmp_path: Path, state: str) -> Database:
-    """A current-schema database whose files are in ``state``, made from one
-    that a plain connection keeps open (so its log and index file exist and
-    the log holds a row)."""
-    source = plain_database(tmp_path)
-    holder = sqlite3.connect(source.context.database_path)
-    try:
-        holder.execute("PRAGMA journal_mode=WAL").fetchone()
-        source.set_setting("probe", "in the log")
-        main = Path(source.context.database_path)
-        target = tmp_path / state.replace(" ", "-") / main.name
-        target.parent.mkdir()
-        shutil.copyfile(main, target)
-        if state != "no log":
-            shutil.copyfile(f"{main}-wal", f"{target}-wal")
-        if state == "a log and its index":
-            shutil.copyfile(f"{main}-shm", f"{target}-shm")
-    finally:
-        holder.close()
-    return Database(DatabaseContext(database_path=target, init_sql_path=INIT_SQL))
-
-
-@pytest.mark.parametrize(
-    "state, copied",
-    [
-        ("no log", []),
-        ("a log and its index", []),
-        ("a log without its index", ["db.sqlite", "db.sqlite-wal"]),
-    ],
-)
-def test_the_schema_check_copies_the_files_only_for_a_log_without_its_index(
-    tmp_path: Path, copies: list[str], state: str, copied: list[str]
-) -> None:
-    database = _database_at(tmp_path, state)
-    del copies[:]  # the set-up's own copies
-
-    database.require_current_schema()
-
-    assert copies == copied
-
-
-@pytest.mark.parametrize("check", ["require_current_schema", "initialize"])
-def test_the_schema_check_makes_no_copy_while_this_process_holds_a_connection(
-    tmp_path: Path, copies: list[str], check: str
-) -> None:
-    """The held connection has made the index file, so the check reads through
-    SQLite (which never closes a descriptor under its own locks)."""
-    database = plain_database(tmp_path)
-    database.hold_open()
-    try:
-        database.set_setting("probe", "in the log")
-
-        assert getattr(database, check)() in (None, True)
-
-        assert copies == []
-    finally:
-        database.close()
-
-
-def test_the_schema_check_makes_no_copy_while_one_of_its_calls_is_open(
-    tmp_path: Path, copies: list[str]
-) -> None:
-    """Any open connection of the process counts, not only the held one."""
-    database = plain_database(tmp_path)
-
-    with database._connection(commit=True) as conn:
-        conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('probe', 'x')")
-        database.require_current_schema()
-
-    assert copies == []
+# ── the schema check comes before the held connection ───────────────────────
 
 
 def test_the_server_checks_the_schema_before_it_holds_its_connection(
     configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """At start-up the check (which may copy the files) runs first, with no
-    connection of the process open; nothing checks again once it holds."""
+    """The held connection switches the file to WAL, so a file that is refused
+    must be refused first; nothing checks again once it holds."""
     main = configure_app()
     order: list[str] = []
     real_check, real_hold = Database._existing_schema_version, Database.hold_open
