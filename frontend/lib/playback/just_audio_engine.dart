@@ -1762,9 +1762,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     String? localPath,
   ) {
     if (localPath != null) {
-      // Local file is always served verbatim — quality preset doesn't apply.
+      final file = Uri.file(_localSources.fileOf(localPath));
       return (
-        audio: ja.AudioSource.uri(Uri.file(localPath), tag: entry.itemId),
+        audio: ja.AudioSource.uri(file, tag: entry.itemId),
         withheld: false,
       );
     }

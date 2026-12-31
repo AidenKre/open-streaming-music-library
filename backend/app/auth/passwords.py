@@ -32,15 +32,16 @@ class WeakPassword(Exception):
 
 
 class AuthBusy(Exception):
-    """Every hashing slot is taken; the caller should retry."""
+    """No hashing slot came free in time; the caller should retry."""
 
 
+SLOT_WAIT_SECONDS = 1
 _slots = threading.BoundedSemaphore(2)
 
 
 @contextmanager
 def _hashing_slot() -> Iterator[None]:
-    if not _slots.acquire(blocking=False):
+    if not _slots.acquire(timeout=SLOT_WAIT_SECONDS):
         raise AuthBusy("password hashing is busy")
     try:
         yield

@@ -188,7 +188,7 @@ class PlaybackTargetResolver {
       downloadedCodec: downloadedCodec,
     );
     if (path == null) return null;
-    if (await _fileExists(path)) return path;
+    if (await _fileExists(_localSources.fileOf(path))) return path;
     issues.add(LocalFileMissing(uuid, path));
     return null;
   }
