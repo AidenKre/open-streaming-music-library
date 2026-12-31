@@ -6,11 +6,12 @@ import threading
 from collections.abc import Callable, Iterator
 
 import pytest
+from argon2 import PasswordHasher
 
 from app.auth import passwords
 from tests.auth_helpers import assert_auth_busy
 from tests.conftest import AppClient, OpenAppClient
-from tests.sqlite_helpers import table_count
+from tests.sqlite_helpers import sql_dicts, table_count
 
 PASSWORD = "a long enough password"
 
@@ -89,3 +90,25 @@ def test_login_answers_auth_busy_after_the_wait_and_creates_no_session(
     assert PASSWORD not in response.text
     assert taken_slots.waits == [1]
     assert table_count(client, "auth_sessions") == sessions
+
+
+def test_a_login_whose_rehash_waits_in_vain_signs_in_and_keeps_the_old_hash(
+    client: AppClient, taken_slots: _TakenSlots, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = PasswordHasher(time_cost=1, memory_cost=16, parallelism=1).hash(PASSWORD)
+    sql_dicts(client, "UPDATE users SET password_hash = ? WHERE username_key = 'sam'", (old,))
+    taken_slots.release()  # one slot, for the verify
+    real_needs_rehash = PasswordHasher.check_needs_rehash
+
+    def taken_again_before_the_rehash(hasher: PasswordHasher, stored: str) -> bool:
+        assert taken_slots.acquire(blocking=False)
+        return real_needs_rehash(hasher, stored)
+
+    monkeypatch.setattr(PasswordHasher, "check_needs_rehash", taken_again_before_the_rehash)
+
+    response = client.post("/auth/login", json={"username": "Sam", "password": PASSWORD})
+
+    assert response.status_code == 200, response.text
+    assert taken_slots.waits == [1]
+    stored = sql_dicts(client, "SELECT password_hash FROM users WHERE username_key = 'sam'")
+    assert stored == [{"password_hash": old}]

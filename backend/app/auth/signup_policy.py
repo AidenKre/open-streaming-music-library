@@ -1,5 +1,6 @@
-"""The reasons a sign-up is refused, and the check of the user limit, which
-counts every row in ``users``: the admin, disabled and deleting users included."""
+"""The two sign-up refusals that settings decide: sign-up switched off, and the
+user limit, which counts every row in ``users``: the admin, disabled and deleting
+users included."""
 
 import sqlite3
 
