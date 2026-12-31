@@ -29,6 +29,15 @@ import 'fake_uploads_api.dart';
 import 'server_binding.dart';
 import 'test_database.dart';
 
+/// 100 files to a batch, and no transfer slot: nothing is ever sent.
+const noSendingUploads = AdvertisedFeature(
+  UploadsFeature(
+    version: 1,
+    limits: UploadLimits(maxFilesPerBatch: 100, receivesPerDevice: 0),
+  ),
+  fromCache: false,
+);
+
 /// An overview with the rows of a test's list beside it: the product's
 /// overview holds no row (the page reads its rows a page at a time).
 class UploadsOverviewWithRows extends UploadsOverview {

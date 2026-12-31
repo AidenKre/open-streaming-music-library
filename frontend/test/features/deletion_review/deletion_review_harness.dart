@@ -185,10 +185,14 @@ extension ReviewReading on DeletionReviewState {
 }
 
 /// A deletion as it is sent, without its own id.
-Map<String, Object?> bodyOf(List<(String, int)> targets) => {
+Map<String, Object?> bodyOf(
+  List<(String, int)> targets, {
+  String? mustRemain,
+}) => {
   'targets': [
     for (final (uuid, revision) in targets)
       {'uuid_id': uuid, 'base_revision': revision},
   ],
   'confirmed_count': targets.length,
+  'must_remain': ?mustRemain,
 };
