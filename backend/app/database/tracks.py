@@ -655,14 +655,14 @@ class TracksPart(DatabaseCore):
     def track_identities_in_folder(self, folder: str, *, owner_id: Owner) -> list[dict]:
         """Every track of ``owner_id`` (or ``ANY_OWNER``) whose master file is directly in
         ``folder`` (compared as in ``track_path_in_use``), with its exact audio hash (None columns
-        without an identity row) and ``live``: 0 while a deletion still names or journals it."""
+        without an identity row) and ``stays``: 0 while a deletion still names or journals it."""
         suffix, params = _and_owner("t.owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(
                 # Reason: only constant SQL is spliced; values are bound.
                 "SELECT t.uuid_id, t.file_path, i.exact_state, i.exact_kind, i.exact_digest, "  # noqa: S608
                 "i.sample_rate_hz, i.channels, i.bits_per_sample, "
-                f"EXISTS (SELECT 1 FROM {LibraryTracks.STAYING} s WHERE s.id = t.id) AS live "
+                f"EXISTS (SELECT 1 FROM {LibraryTracks.STAYING} s WHERE s.id = t.id) AS stays "
                 "FROM tracks t INDEXED BY idx_tracks_file_folder_fold "
                 "LEFT JOIN track_audio_identity i ON i.uuid_id = t.uuid_id "
                 "WHERE t.file_folder_fold = ?" + suffix,

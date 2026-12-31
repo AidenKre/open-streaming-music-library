@@ -721,7 +721,7 @@ def test_a_folders_tracks_that_wait_for_deletion_are_found_through_the_unfinishe
 
     def live() -> dict[str, int]:
         rows = db.track_identities_in_folder(album, owner_id=db.owner_id)
-        return {row["uuid_id"]: row["live"] for row in rows}
+        return {row["uuid_id"]: row["stays"] for row in rows}
 
     few_steps, few = count_steps(live)
     ended: list[_Item] = [(f"{album}/{n}", n, "conflict") for n in range(3)]

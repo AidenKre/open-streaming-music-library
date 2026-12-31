@@ -34,7 +34,7 @@ from app.database.core import (
     DatabaseCore,
     tag_match_key,
 )
-from app.database.library_tracks import stays_in
+from app.database.library_tracks import LibraryTracks, stays_in
 from app.database.operation_receipts import Replay as OpReplay
 from app.database.upload_acknowledgements import record_acknowledgements_in
 from app.database.upload_typed_tags import keep_typed_tags_in
@@ -132,7 +132,9 @@ _STAGED_IDENTITY_ROWS = (
 
 # The tracks' own title, artist and album (not the effective artist); bound: owner, then the uuids.
 _EXACT_MATCH_TAGS_SQL = (
-    "SELECT m.uuid_id, m.title, m.artist, m.album FROM live_tracks t"
+    # Reason: Constant SQL from an enum; the reader fills in one ? per uuid.
+    "SELECT m.uuid_id, m.title, m.artist, m.album"  # noqa: S608
+    f" FROM {LibraryTracks.STAYING} t"
     " JOIN trackmetadata m ON m.uuid_id = t.uuid_id"
     " WHERE t.owner_id = ? AND t.uuid_id IN ({marks})"
 )
@@ -335,7 +337,7 @@ class UploadsPart(DatabaseCore):
         conn: Connection, owner: int, report_json: str
     ) -> list[ExactMatchTags]:
         """The library copies of a report (its exact library matches, finder
-        order) that are still live tracks of ``owner``, with their own title,
+        order) that are tracks of ``owner`` that stay, with their own title,
         artist and album; inside the caller's transaction."""
         report = json.loads(report_json)
         found = [
@@ -1751,8 +1753,8 @@ class UploadsPart(DatabaseCore):
         acknowledged: dict[str, list[str]],
         exclude: Collection[str] = frozenset(),
     ) -> tuple[list[str], list[str]]:
-        """Transaction helper (never opens, commits or closes a connection): the owner's live
-        library tracks with ``identity``'s exact audio identity (``exact_library_matches``: one
+        """Transaction helper (never opens, commits or closes a connection): the owner's
+        ``STAYING`` tracks with ``identity``'s exact audio identity (``exact_library_matches``: one
         indexed lookup, uncapped, finder order), split into (acknowledged, unacknowledged) for the
         committing ``item_uuid``. Acknowledged: all, when the item has ``import_duplicates``; else
         listed in ``acknowledged['library_tracks']``, or published by an imported item listed in
@@ -1794,7 +1796,7 @@ class UploadsPart(DatabaseCore):
         return [t for t in matches if t in seen], [t for t in matches if t not in seen]
 
     def upload_commit_preflight(self, *, owner_id: int, operation_uuid: str) -> list[str] | None:
-        """Uuids of the owner's live library tracks that exactly match a
+        """Uuids of the owner's ``STAYING`` tracks that exactly match a
         ``prepared`` commit's journaled identity and are not acknowledged
         (finder order); None when there is no prepared journal row. Writes
         nothing."""
@@ -1893,7 +1895,7 @@ class UploadsPart(DatabaseCore):
         conn: Connection, owner: int, operation_uuid: str, track_uuids: Sequence[str]
     ) -> str | None:
         """The track a server-made commit is skipped as a copy of: the first of
-        ``track_uuids`` (finder order), a live track of ``owner``, whose title,
+        ``track_uuids`` (finder order), a track of ``owner`` that stays, whose title,
         artist and album match the journal's final metadata by ``tag_match_key``.
         None for a commit a person made, or when no track's tags match."""
         journal = conn.execute(

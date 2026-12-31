@@ -191,11 +191,11 @@ def _album_of_two(world: World) -> tuple[str, str]:
 
 
 def _live(world: World, uuid_id: str) -> dict[str, int]:
-    """``live`` of every track in the folder of this one."""
+    """``stays`` of every track in the folder of this one."""
     rows = world.db.track_identities_in_folder(
         str(path_of(world, uuid_id).parent), owner_id=world.owner
     )
-    return {row["uuid_id"]: row["live"] for row in rows}
+    return {row["uuid_id"]: row["stays"] for row in rows}
 
 
 def test_a_track_is_live_again_once_its_own_item_ended_without_deleting_it(world: World) -> None:

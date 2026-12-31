@@ -443,7 +443,7 @@ def test_a_folders_tracks_come_with_their_stored_audio_hash(db: OwnedTestDatabas
             "sample_rate_hz": None,
             "channels": None,
             "bits_per_sample": None,
-            "live": 1,
+            "stays": 1,
         },
         {
             "uuid_id": inside.uuid_id,
@@ -454,7 +454,7 @@ def test_a_folders_tracks_come_with_their_stored_audio_hash(db: OwnedTestDatabas
             "sample_rate_hz": 44100,
             "channels": 2,
             "bits_per_sample": 16,
-            "live": 1,
+            "stays": 1,
         },
     ]
 

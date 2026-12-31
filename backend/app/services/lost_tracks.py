@@ -87,7 +87,9 @@ class LostTracks:
             )
 
     def _is_lost(self, row: dict) -> bool:
-        return bool(row["live"]) and _is_lost(self._library, row["uuid_id"], Path(row["file_path"]))
+        return bool(row["stays"]) and _is_lost(
+            self._library, row["uuid_id"], Path(row["file_path"])
+        )
 
     def record_new_file(self, track: Track) -> bool:
         """Store the audio properties and the size of the file now at the track's path.

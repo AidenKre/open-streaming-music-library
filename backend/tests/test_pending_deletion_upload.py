@@ -4,6 +4,7 @@ The track goes once the deletion runs, so the uploaded file may be the only copy
 left: a track that an accepted deletion still names is no duplicate of it.
 """
 
+import json
 import sqlite3
 import uuid
 from collections.abc import Callable
@@ -27,12 +28,12 @@ from app.services.upload_errors import UploadError
 from tests.database_fixtures import OwnedTestDatabase
 from tests.deletion_world import NOW, accept_deletion_of, end_next_item
 from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track
-from tests.identity_worker_fixtures import set_identity
+from tests.identity_worker_fixtures import add_track, set_identity
 from tests.rows import must
 from tests.sqlite_helpers import count_steps, sql_exec
 from tests.test_fast_upload_decision import fast_item
 from tests.test_query_plans import _seed_deletion_jobs
-from tests.upload_commit_fixtures import make_commit_worker
+from tests.upload_commit_fixtures import accept, journal, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import import_item, library_copy, make_publisher, track_row
 from tests.upload_test_fixtures import music as music
 from tests.upload_validation_fixtures import item_row, make_worker, stage_item
@@ -127,6 +128,30 @@ def test_a_song_that_waits_for_deletion_leaves_nothing_to_compare(db: OwnedTestD
     assert report() == (0, 0, True)
     end_next_item(db, "busy")
     assert report() == (1, 1, False)
+
+
+def test_a_server_made_commit_is_not_skipped_for_a_track_that_waits_for_deletion(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit = accept(db, ready_item(db, music / ".uploads"))
+    sql_exec(db, "UPDATE upload_commit_journal SET decided_by = 'server'")
+    copy = add_track(db, "/m/copy.flac")
+
+    def found_then_deleted(**_: object) -> list[str]:
+        """The commit's match is found, and its deletion accepted before that is recorded."""
+        tags = json.loads(journal(db, commit)["final_metadata"])
+        sql_exec(
+            db,
+            "UPDATE trackmetadata SET title = ?, artist = ?, album = ? WHERE uuid_id = ?",
+            (tags.get("title"), tags.get("artist"), tags.get("album"), copy),
+        )
+        accept_deletion_of(db, copy)
+        return [copy]
+
+    monkeypatch.setattr(db, "upload_commit_preflight", found_then_deleted)
+    make_commit_worker(db, music, after_prepared=make_publisher(db, music)).process_one()
+
+    assert item_row(db, commit)["state"] == "duplicate_conflict"
 
 
 def _remembered_file(db: OwnedTestDatabase, music: Path, track: str) -> tuple[str, int]:

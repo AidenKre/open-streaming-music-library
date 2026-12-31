@@ -718,11 +718,10 @@ def find_matches(
     exclude: frozenset[str] = frozenset(),
     extra_subjects: Sequence[StagedIdentity] = (),
     params: MatcherParams | None = None,
-    tracks: LibraryTracks = LibraryTracks.LIVE,
+    tracks: LibraryTracks = LibraryTracks.STAYING,
 ) -> tuple[DuplicateMatch, ...]:
     """The matches of ``find_duplicates`` among ``tracks``, without the coverage
-    counts, which read every track of the owner. The identity worker's lookup, so
-    by default among all ``LIVE`` tracks.
+    counts, which read every track of the owner.
     """
     owner = _require_owner(owner_id)
     subject = identity.exact
@@ -794,7 +793,6 @@ def find_duplicates(
         exclude=exclude,
         extra_subjects=extra_subjects,
         params=params,
-        tracks=LibraryTracks.STAYING,
     )
     exact_cov, fp_cov = coverage(conn, identity, owner_id, exclude)
     return DuplicateReport(exact_cov, fp_cov, matches)

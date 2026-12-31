@@ -35,7 +35,7 @@ def _rows_of(
     items = conn.execute(
         # Reason: Constant SQL; the values are bound.
         "SELECT i.item_uuid, i.state, i.error_code, i.detected_metadata,"  # noqa: S608
-        " t.uuid_id AS live_track_uuid, t.file_path,"
+        " t.uuid_id AS staying_track_uuid, t.file_path,"
         " EXISTS (SELECT 1 FROM conversion_jobs j INDEXED BY idx_conversion_jobs_uuid"
         " WHERE j.uuid_id = i.result_track_uuid AND j.owner_id = i.owner_id"
         " AND j.status = 'done'"
@@ -63,14 +63,14 @@ def _status_of(
             i
             for i in items
             if i["state"] in ("imported", "duplicate")
-            and i["live_track_uuid"] is not None
+            and i["staying_track_uuid"] is not None
             and not i["converted_since"]
-            and not is_gone(i["live_track_uuid"], i["file_path"])
+            and not is_gone(i["staying_track_uuid"], i["file_path"])
         ),
         None,
     )
     if kept is not None:
-        return {"status": "in_library", "track_uuid": kept["live_track_uuid"]}
+        return {"status": "in_library", "track_uuid": kept["staying_track_uuid"]}
     waiting = next((i for i in items if i["state"] in _WAITING_STATES), None)
     if waiting is not None:
         return {"status": "waiting", "item_uuid": waiting["item_uuid"], "state": waiting["state"]}

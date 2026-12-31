@@ -654,7 +654,7 @@ class Organizer:
         """ALREADY_IN when ``existing`` holds the very same bytes behind a track that stays;
         DUPLICATE for any other copy, or one that cannot be read."""
         try:
-            if row is None or not row.get("live") or not same_bytes(source, existing):
+            if row is None or not row.get("stays") or not same_bytes(source, existing):
                 return ImportOutcome.DUPLICATE
         except OSError:
             return ImportOutcome.DUPLICATE
