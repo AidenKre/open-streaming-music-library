@@ -26,11 +26,11 @@ from app.core.log_text import escape_unprintable
 from app.core.media_types import CODEC_TO_EXT, is_lossless, is_lossy
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
+    CHANGE_FILE_HERE,
     ENTER_FOLDER,
     OPEN_FOR_READING,
     PERMISSION_REFUSED_MESSAGE,
     READ_DETAILS,
-    WRITE_HERE,
     read_refusal,
     report_permission_refusal,
 )
@@ -1304,7 +1304,7 @@ class ConversionOrchestrator:
                 user_id=library.owner_id,
                 root=root,
                 path=source,
-                attempt=WRITE_HERE,
+                attempt=CHANGE_FILE_HERE,
                 exc=error,
             )
         else:

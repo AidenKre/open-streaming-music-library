@@ -28,9 +28,9 @@ from app.core.errno_name import errno_name
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
+    CHANGE_FILE_HERE,
     MAKE_FOLDER_IN_IT,
     RENAME_FILE_IN_IT,
-    WRITE_HERE,
     permission_refusal,
     report_permission_refusal,
 )
@@ -524,7 +524,7 @@ class _Receipt:
         elif self.current_step == "rename":
             path, attempt = item_dir, RENAME_FILE_IN_IT
         else:
-            path, attempt = item_dir, WRITE_HERE
+            path, attempt = item_dir, CHANGE_FILE_HERE
         report_permission_refusal(
             user_id=self.library.owner_id,
             root=self.runtime.uploads_root,

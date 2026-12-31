@@ -27,7 +27,7 @@ from tests.deletion_world import (
     revision,
     tombstone,
 )
-from tests.refusal_words import CHANGE_PHRASE
+from tests.refusal_words import CHANGE_FILE_WORDS
 
 if TYPE_CHECKING:
     from app.models.deletions import DeletionPreviewTarget
@@ -189,7 +189,7 @@ def test_a_move_into_the_holding_folder_the_system_refuses_ends_permission_refus
     assert _disk(world) == before
     assert _lines(caplog) == [
         f'Permission refused for user {world.owner} on ".deleting/{world.owner}/{op}" in the music'
-        f" folder: the server tried to {CHANGE_PHRASE}, and the system answered"
+        f" folder: the server tried to {CHANGE_FILE_WORDS}, and the system answered"
         ' "Permission denied".'
     ]
 
@@ -213,7 +213,7 @@ def test_a_refusal_that_names_no_path_is_told_with_the_masters_own_path(
     _assert_nothing_changed(world, uuid_id, op, rev)
     assert _lines(caplog) == [
         f'Permission refused for user {world.owner} on "owner/Radiohead/OK Computer/01 Lucky.flac"'
-        f" in the music folder: the server tried to {CHANGE_PHRASE}, and the system"
+        f" in the music folder: the server tried to {CHANGE_FILE_WORDS}, and the system"
         ' answered "Permission denied".'
     ]
 
@@ -435,7 +435,7 @@ def test_a_master_the_move_is_refused_a_look_at_ends_permission_refused_untouche
     assert (world.root(world.owner) / REL).read_bytes() == f"master {REL}".encode()
     assert _lines(caplog) == [
         f'Permission refused for user {world.owner} on "owner/Radiohead/OK Computer/01 Lucky.flac"'
-        f" in the music folder: the server tried to {CHANGE_PHRASE}, and the system"
+        f" in the music folder: the server tried to {CHANGE_FILE_WORDS}, and the system"
         ' answered "Permission denied".'
     ]
 

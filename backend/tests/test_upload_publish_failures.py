@@ -30,7 +30,7 @@ from tests.chmod_denial import without_access
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
-from tests.refusal_words import CHANGE_PHRASE
+from tests.refusal_words import CHANGE_FILE_WORDS
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
@@ -682,7 +682,7 @@ def test_a_placing_the_system_refuses_by_permission_gives_the_sentence(
     assert not commit["work"].exists()
     assert upload_rows(db, commit, "upload_work") == []
     [line] = _permission_lines(caplog)
-    assert f"the server tried to {CHANGE_PHRASE}" in line
+    assert f"the server tried to {CHANGE_FILE_WORDS}" in line
     assert f'"{os.path.relpath(seen["final"], music)}"' in line
     assert str(music) not in line
 
@@ -722,7 +722,7 @@ def test_a_refused_album_folder_make_is_named_as_that_step(
     artist = Path(seen["final"]).parent.parent
     assert "the server tried to make a folder in it" in line
     assert f'"{os.path.relpath(artist, music)}"' in line
-    assert CHANGE_PHRASE not in line
+    assert CHANGE_FILE_WORDS not in line
     assert str(music) not in line
 
 
@@ -868,7 +868,7 @@ def test_a_move_refused_by_permission_after_a_refused_link_gives_the_sentence(
     )
     assert commit["source"].exists()
     [line] = _permission_lines(caplog)
-    assert f"the server tried to {CHANGE_PHRASE}" in line
+    assert f"the server tried to {CHANGE_FILE_WORDS}" in line
 
 
 def _album_folder_looks(

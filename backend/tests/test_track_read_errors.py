@@ -45,7 +45,7 @@ from tests.conversion_fixtures import (
 from tests.database_fixtures import OwnedTestDatabase
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.owned_database import add_test_user
-from tests.refusal_words import CHANGE_PHRASE
+from tests.refusal_words import CHANGE_FILE_WORDS
 from tests.replace_matrix_rig import master
 from tests.rows import must
 from tests.sqlite_helpers import sql_rows, sqlite_error
@@ -847,7 +847,7 @@ def test_a_master_edit_whose_move_the_system_refuses_names_the_folder(
     assert ".staging" not in shown
     assert lines == [
         f'Permission refused for user {world["admin"].owner_id} on "{shown}" in the'
-        f" music folder: the server tried to {CHANGE_PHRASE}, and the system answered"
+        f" music folder: the server tried to {CHANGE_FILE_WORDS}, and the system answered"
         ' "Permission denied".'
     ]
     assert str(tmp_path) not in lines[0]
@@ -956,7 +956,7 @@ def test_an_in_place_edit_whose_swap_the_system_refuses_stays_saved_and_names_th
     lines = _refused_lines(caplog)
     assert lines == [
         f'Permission refused for user {admin.owner_id} on "admin/Radiohead/OK Computer/Song.flac"'
-        f" in the music folder: the server tried to {CHANGE_PHRASE}, and the system"
+        f" in the music folder: the server tried to {CHANGE_FILE_WORDS}, and the system"
         ' answered "Permission denied".'
     ]
     assert str(tmp_path) not in lines[0]

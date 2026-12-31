@@ -38,7 +38,7 @@ from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import STAGING
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
-    WRITE_HERE,
+    CHANGE_FILE_HERE,
     permission_refusal,
     report_permission_refusal,
 )
@@ -94,7 +94,7 @@ def finish_track_journal_rows(
                     user_id=entry["owner_id"],
                     root=library_root(music_library_dir, database.get_user(entry["owner_id"])),
                     path=entry["old_path"],
-                    attempt=WRITE_HERE,
+                    attempt=CHANGE_FILE_HERE,
                     exc=refused,
                 )
     return refusal

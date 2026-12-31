@@ -9,7 +9,7 @@ from typing import NoReturn
 import pytest
 
 from tests.conftest import AppClient
-from tests.refusal_words import CHANGE_PHRASE
+from tests.refusal_words import CHANGE_FILE_WORDS
 from tests.sqlite_helpers import sqlite_error
 from tests.test_upload_receipt_api import (
     DATA,
@@ -124,7 +124,7 @@ def test_a_permission_error_is_a_final_refusal_with_one_operator_line_naming_it(
         if r.name == OPERATOR and r.getMessage().startswith("Permission refused")
     ]
     assert len(lines) == 1
-    assert CHANGE_PHRASE in lines[0] and "Permission denied" in lines[0]
+    assert CHANGE_FILE_WORDS in lines[0] and "Permission denied" in lines[0]
 
 
 def _permission_lines(caplog: pytest.LogCaptureFixture) -> list[str]:

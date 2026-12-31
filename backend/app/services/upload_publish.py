@@ -18,8 +18,8 @@ from app.core.errno_name import errno_name
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
 from app.core.permission_refusal import (
+    CHANGE_FILE_HERE,
     MAKE_FOLDER_IN_IT,
-    WRITE_HERE,
     permission_refusal,
     report_permission_refusal,
 )
@@ -91,7 +91,7 @@ class SimulatedCrash(BaseException):
 class _Refusal(NamedTuple):
     error: PermissionError
     path: str | PurePath  # the first name it gives inside the library folder
-    attempt: str = WRITE_HERE
+    attempt: str = CHANGE_FILE_HERE
 
 
 def _library_refusal(exc: BaseException, root: Path) -> _Refusal | None:

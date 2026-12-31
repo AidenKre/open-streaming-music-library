@@ -15,8 +15,8 @@ from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
 from app.core.invariant import not_none
 from app.core.permission_refusal import (
+    CHANGE_FILE_HERE,
     OPEN_FOR_READING,
-    WRITE_HERE,
     read_refusal,
     report_permission_refusal,
 )
@@ -673,7 +673,7 @@ class TrackEditor:
                         user_id=library.owner_id,
                         root=library.root,
                         path=copy.source,
-                        attempt=WRITE_HERE,
+                        attempt=CHANGE_FILE_HERE,
                         exc=e,
                     )
                 else:

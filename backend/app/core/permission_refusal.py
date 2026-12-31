@@ -25,7 +25,7 @@ PERMISSION_REFUSED_MESSAGE = (
 ENTER_FOLDER = "enter the folder"
 READ_DETAILS = "read the file's details"
 OPEN_FOR_READING = "open the file for reading"
-WRITE_HERE = "change a file here, which needs the right to write in the folder"
+CHANGE_FILE_HERE = "change a file here, which needs the right to write in the folder"
 MAKE_FOLDER_IN_IT = "make a folder in it"
 RENAME_FILE_IN_IT = "rename a file in it"
 

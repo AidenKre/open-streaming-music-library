@@ -15,10 +15,10 @@ import pytest
 
 from app.core import permission_refusal
 from app.core.permission_refusal import (
+    CHANGE_FILE_HERE,
     ENTER_FOLDER,
     OPEN_FOR_READING,
     READ_DETAILS,
-    WRITE_HERE,
     NamedPaths,
     permission_refused_error,
     report_permission_refusal,
@@ -29,7 +29,7 @@ from app.services.encoder_coordinator import EncoderCoordinator, EncodeResult
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.track_locks import TrackLocks
 from tests.chmod_denial import without_access
-from tests.refusal_words import CHANGE_PHRASE
+from tests.refusal_words import CHANGE_FILE_WORDS
 from tests.rows import must
 
 DENIED = PermissionError(errno.EACCES, "Permission denied")
@@ -49,7 +49,7 @@ def _lines(caplog: pytest.LogCaptureFixture) -> list[str]:
         (ENTER_FOLDER, "enter the folder"),
         (READ_DETAILS, "read the file's details"),
         (OPEN_FOR_READING, "open the file for reading"),
-        (WRITE_HERE, CHANGE_PHRASE),
+        (CHANGE_FILE_HERE, CHANGE_FILE_WORDS),
     ],
 )
 def test_the_line_names_the_user_the_path_inside_the_music_folder_what_was_tried_and_the_error(
