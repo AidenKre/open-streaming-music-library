@@ -12,12 +12,16 @@ from app.core.media_types import CODEC_MIME, COVER_ART_MIME, MIME_EXTENSION
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
-from app.library import Library, current_library
+from app.library import Library, current_library, music_disk_away_error
 from app.models import ChangeEntry, ClientTrack, GetChangesResponse
 from app.models.change_stream import ChangeStreamAnswer
 from app.routers.start_marks import compare_start_mark
 from app.services import normalize_quality
-from app.services.track_source import TrackSourceError, open_track_source
+from app.services.track_source import (
+    TrackFileMissing,
+    TrackSourceError,
+    open_track_source,
+)
 
 router = APIRouter()
 
@@ -141,6 +145,8 @@ def stream_track(
             version=v,
         )
     except TrackSourceError as exc:
+        if isinstance(exc, TrackFileMissing) and not request.app.state.music_disk_there:
+            raise music_disk_away_error(retryable=True) from exc
         raise exc.http() from exc
     track = opened.track
     encode_result = opened.encode

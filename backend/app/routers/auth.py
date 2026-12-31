@@ -18,6 +18,7 @@ from app.core.bounded_body import json_body
 from app.core.invariant import not_none
 from app.database.database import Database
 from app.database.users import UsernameTaken
+from app.library import music_disk_away_error
 from app.models.auth import AuthResponse, AuthUser, Credentials, MeResponse
 from app.services.import_folders import prepare_signup_import_folder
 
@@ -90,13 +91,7 @@ def register(request: Request, credentials: Credentials = Depends(_credentials))
     state = request.app.state
     if not state.music_disk_there:
         # The name of the new library folder must be free on the disk.
-        raise api_error(
-            503,
-            "library_folder_unusable",
-            "No account can be made: the server's music folder is not usable. The server's"
-            " admin needs to fix it.",
-            retryable=False,
-        )
+        raise music_disk_away_error(retryable=False)
 
     def prepare_import_folder(result: accounts.AuthResult) -> None:
         prepare_signup_import_folder(

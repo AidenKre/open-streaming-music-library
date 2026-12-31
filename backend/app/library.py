@@ -191,7 +191,7 @@ def library_root(
 
 def unusable_folder_error() -> HTTPException:
     """The one answer for a library folder that leads outside the music folder,
-    is not a plain name or loops, and for a change while the music disk is not there."""
+    is not a plain name or loops."""
     return api_error(
         503,
         "library_folder_unusable",
@@ -202,7 +202,15 @@ def unusable_folder_error() -> HTTPException:
 
 
 def music_disk_away_error(*, retryable: bool) -> HTTPException:
-    raise NotImplementedError
+    """The one answer for what needs the music disk while it was not there at the
+    start: ``retryable`` when the same request can work after the next start."""
+    return api_error(
+        503,
+        "music_disk_away",
+        "The server's music disk is not there. The server's admin needs to connect it and"
+        " start the server again.",
+        retryable=retryable,
+    )
 
 
 def permission_folder_error() -> HTTPException:
@@ -252,7 +260,7 @@ def writable_library(request: Request, library: Library = Depends(current_librar
     """``current_library`` for a route whose work changes files below the music
     folder: refused while the music disk was not there at the start."""
     if not request.app.state.music_disk_there:
-        raise unusable_folder_error()
+        raise music_disk_away_error(retryable=False)
     return library
 
 

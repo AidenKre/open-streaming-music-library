@@ -85,6 +85,13 @@ class TrackGone(TrackSourceError):
         super().__init__(404, f"Could not find track with uuid: {uuid_id}")
 
 
+class TrackFileMissing(TrackSourceError):
+    """The library has the track and no file is at its path."""
+
+    def __init__(self, uuid_id: str) -> None:
+        super().__init__(404, f"Source file for track {uuid_id} is no longer available")
+
+
 class StreamTrackPendingDeletion(TrackSourceError):
     def __init__(self) -> None:
         super().__init__(410, "This track is being deleted.")
@@ -375,8 +382,7 @@ def _attempt(
     except SourceUnavailable:
         # Row exists but its source file is not at its path: 404 says the file
         # is gone, not a passing failure (clients keep the track).
-        gone = f"Source file for track {uuid_id} is no longer available"
-        return failed(TrackSourceError(404, gone))
+        return failed(TrackFileMissing(uuid_id))
     except SourceChanged:
         return failed(_changed_while_opening()) if final else None
     if result is None:
