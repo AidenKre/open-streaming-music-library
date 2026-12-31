@@ -19,12 +19,9 @@ Future<ServerAnswer?> _askServer(Ref ref, String typed) async {
         stopwatch.elapsed,
         signupEnabled: identity.signupEnabled,
       );
-    } on NetworkException {
-      // Nothing answered, unless it passed on to another host.
-      return redirects.refusedTarget == null ? null : const ServerSilent();
-    } catch (_) {
-      // Something answered there, so no other scheme is tried.
-      return const ServerSilent();
+    } catch (e) {
+      // Where something answered, no other scheme is tried.
+      return redirects.nothingAnswered(e) ? null : const ServerSilent();
     }
   });
   return answer ?? const ServerSilent();

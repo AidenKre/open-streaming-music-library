@@ -69,20 +69,26 @@ List<String> _usableAddresses(Ref ref, String text) {
   ];
 }
 
+/// A client without a session for [address] that follows redirects on its own
+/// host only, and what it saw of them.
+(ApiClient, SameHostRedirects) _sameHostClient(Ref ref, String address) {
+  late final SameHostRedirects redirects;
+  final api = ref
+      .read(unauthenticatedApiClientProvider)(address)
+      .withTransport((inner) => redirects = SameHostRedirects(inner));
+  return (api, redirects);
+}
+
 /// What [ask] gives at the first of [addresses] where something answers, each
-/// asked through a client that follows redirects on its own host only. [ask]
-/// gives null where nothing answered; null when that is so at all of them.
+/// asked through [_sameHostClient]. [ask] gives null where nothing answered;
+/// null when that is so at all of them.
 Future<T?> _atFirstAnswering<T extends Object>(
   Ref ref,
   List<String> addresses,
   Future<T?> Function(ApiClient api, SameHostRedirects redirects) ask,
 ) async {
-  final client = ref.read(unauthenticatedApiClientProvider);
   for (final address in addresses) {
-    late final SameHostRedirects redirects;
-    final api = client(
-      address,
-    ).withTransport((inner) => redirects = SameHostRedirects(inner));
+    final (api, redirects) = _sameHostClient(ref, address);
     final answer = await ask(api, redirects);
     if (answer != null) return answer;
   }

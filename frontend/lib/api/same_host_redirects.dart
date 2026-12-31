@@ -1,3 +1,4 @@
+import 'package:frontend/api/api_exception.dart';
 import 'package:http/http.dart' as http;
 
 /// Sends a GET and follows the redirects that the app's transport leaves alone,
@@ -13,6 +14,12 @@ class SameHostRedirects extends http.BaseClient {
 
   /// The target that was not asked; null when every redirect was followed.
   Uri? refusedTarget;
+
+  /// Whether [error], from a send through this client, means that nothing
+  /// answered. A redirect that is not followed is an answer, though it reaches
+  /// the caller as a network failure.
+  bool nothingAnswered(Object error) =>
+      error is NetworkException && refusedTarget == null;
 
   static const _redirectCodes = {301, 302, 303, 307, 308};
 

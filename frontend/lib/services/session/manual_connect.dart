@@ -82,19 +82,12 @@ class _ManualConnect {
 
   /// The identity probe of the healthy server at [url], and the save.
   Future<ConnectOutcome> _saveAfterIdentity(String url) async {
-    late final SameHostRedirects redirects;
-    final api = _ref
-        .read(unauthenticatedApiClientProvider)(url)
-        .withTransport((inner) => redirects = SameHostRedirects(inner));
+    final (api, redirects) = _sameHostClient(_ref, url);
     final ServerIdentity identity;
     try {
       identity = await readServerIdentity(_ref, api, reportOffline: false);
     } catch (e) {
-      // A redirect that is not followed is an answer, though it reaches here
-      // as a network failure.
-      if (e is NetworkException && redirects.refusedTarget == null) {
-        return _serverUnreachable();
-      }
+      if (redirects.nothingAnswered(e)) return _serverUnreachable();
       final status = e is ApiException ? ' status=${e.statusCode}' : '';
       _log(
         'Connect failed: reason=identity_unreadable '
