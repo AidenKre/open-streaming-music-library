@@ -8,6 +8,7 @@ import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
@@ -108,12 +109,12 @@ DestinationRow _root(Destination destination, ShellTab tab) => (
   takesPlace: true,
 );
 
-DestinationRow _action(Destination destination, {required bool takesPlace}) => (
+DestinationRow _action(Destination destination) => (
   destination: destination,
   page: null,
   tab: null,
   above: false,
-  takesPlace: takesPlace,
+  takesPlace: false,
 );
 
 /// At least one row for every destination type.
@@ -143,8 +144,8 @@ final destinationRows = <DestinationRow>[
   ),
   _page(OpenGetInfo(songScope), GetInfoPage),
   _page(const OpenGetInfo(albumScope), AlbumPage),
-  _action(const OpenEditConflict(), takesPlace: false),
-  _action(const OpenPlayer(), takesPlace: true),
+  _action(const OpenEditConflict()),
+  _page(const OpenPlayer(), PlayerPage),
   _root(const OpenQueue(), .queue),
   _above(const OpenSettings(), SettingsPage),
   _page(const OpenSyncDiagnostics(), SyncStoragePage),
@@ -158,12 +159,12 @@ final destinationRows = <DestinationRow>[
   ),
   _above(OpenUploadReview(batchUuid: 'b1'), UploadReviewPage),
   _above(const OpenManageLibrary(), ManageLibraryPage),
-  _action(OpenDeletionReview(deletion), takesPlace: false),
+  _action(OpenDeletionReview(deletion)),
   _above(const OpenDeletionJobs(), ManageLibraryPage),
   _above(const OpenDuplicates(), DuplicatesPage),
   _page(const OpenDownloads(), DownloadsPage),
   _above(const OpenConversions(), ConversionsPage),
-  _action(OpenConvert(songScope), takesPlace: false),
+  _action(OpenConvert(songScope)),
   _page(const OpenConvert(artistScope), ArtistPage),
   _page(const OpenStats(), ListeningStatsPage),
   _page(
@@ -171,11 +172,8 @@ final destinationRows = <DestinationRow>[
     ListeningStatsPage,
   ),
   _above(const OpenChangeServer(), SettingsPage),
-  _action(
-    OpenItemMenu(LibraryItemSubject(songScope), Rect.zero),
-    takesPlace: false,
-  ),
-  _action(const OpenExternalLink(LastfmTermsLink()), takesPlace: false),
+  _action(OpenItemMenu(LibraryItemSubject(songScope), Rect.zero)),
+  _action(const OpenExternalLink(LastfmTermsLink())),
 ];
 
 /// The page the switch answers to [destination].

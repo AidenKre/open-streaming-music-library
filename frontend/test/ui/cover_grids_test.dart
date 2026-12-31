@@ -5,15 +5,19 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/services/app_settings.dart' show CoverStyle;
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/artist_page.dart' show ArtistsPage;
+import 'package:frontend/ui/common/cover.dart' show coverStyleProvider;
 import 'package:frontend/ui/design/page_template.dart';
 
 import '../helpers/fake_covers.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/osml_app.dart' show onGround;
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'design/print_stage.dart' show useScreen;
+import 'shell/signed_in_stage.dart' show drawMotion;
 
 const _track = TrackUI(
   uuidId: 'a1',
@@ -91,9 +95,17 @@ void main() {
     await teardownTree(tester);
 
     final inPlayer = FakeCovers();
-    await tester.pumpWidget(harness.wrap(const PlayerPage(), covers: inPlayer));
+    await tester.pumpWidget(
+      harness.wrap(
+        onGround(.dark, const PlayerPage()),
+        covers: inPlayer,
+        overrides: [
+          coverStyleProvider.overrideWithValue(CoverStyle.asciiFullColor),
+        ],
+      ),
+    );
     harness.audio.showTrack(_track);
-    await tester.pump();
+    await drawMotion(tester);
     expect(
       [for (final load in inPlayer.loads) (load.id, load.size)],
       [(70, CoverSize.small)],

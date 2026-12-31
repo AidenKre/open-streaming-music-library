@@ -1,12 +1,15 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/ui/common/playing_bars.dart';
 import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/name_link.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/rule.dart';
+import 'package:frontend/ui/design/spaced_capitals.dart';
 import 'package:frontend/ui/shell/frame_bar_line.dart';
 
 /// Where the frame has a top bar.
@@ -59,7 +62,8 @@ class CompactTopBar extends StatelessWidget {
 /// the [shuffleButton] and the [connection] in one line, over a rule.
 ///
 /// The link of [tab] is marked, or that of Settings while its page is open on
-/// that tab.
+/// that tab. While the player is on top, 'Now playing' stands after the links
+/// and none is marked.
 class WideTopBar extends ConsumerWidget {
   const WideTopBar({
     super.key,
@@ -76,6 +80,7 @@ class WideTopBar extends ConsumerWidget {
   static const height = 64.0;
 
   static const _settings = OpenSettings();
+  static const _settingsName = 'Settings';
 
   final ShellTab tab;
   final ValueChanged<ShellTab> onPressTab;
@@ -88,8 +93,10 @@ class WideTopBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isInSettings = ref.watch(
-      navigationProvider.select((now) => now.isInSettings(tab)),
+    final (isInSettings, isPlayerOnTop) = ref.watch(
+      navigationProvider.select(
+        (now) => (now.isInSettings(tab), now.isPlayerOnTop(tab)),
+      ),
     );
     return SizedBox(
       height: height,
@@ -105,7 +112,16 @@ class WideTopBar extends ConsumerWidget {
                 BarLinePart(
                   AppMark(lettering: markLettering, label: markLabel),
                 ),
-                ..._links(ref, isInSettings: isInSettings),
+                ..._links(
+                  ref,
+                  marked: switch (tab) {
+                    _ when isPlayerOnTop => null,
+                    _ when isInSettings => _settingsName,
+                    _ => tab.label,
+                  },
+                ),
+                if (isPlayerOnTop)
+                  const BarLinePart(_NowPlaying(), gap: 24, leastGap: 8),
               ],
               end: [
                 for (final action in actions) BarLinePart(action, gap: 8),
@@ -130,19 +146,20 @@ class WideTopBar extends ConsumerWidget {
     );
   }
 
-  List<BarLinePart> _links(WidgetRef ref, {required bool isInSettings}) {
+  /// With the name of the link that is [marked].
+  List<BarLinePart> _links(WidgetRef ref, {required String? marked}) {
     final links = [
       for (final linked in ShellTab.values)
         if (linked != .queue)
           NameLink(
             name: linked.label,
-            isMarked: linked == tab && !isInSettings,
+            isMarked: linked.label == marked,
             isQuiet: true,
             onPress: () => onPressTab(linked),
           ),
       NameLink(
-        name: 'Settings',
-        isMarked: isInSettings,
+        name: _settingsName,
+        isMarked: marked == _settingsName,
         isQuiet: true,
         onPress: () => _openSettings(ref),
       ),
@@ -160,4 +177,19 @@ class WideTopBar extends ConsumerWidget {
     if (pages.lastOrNull == _settings) return;
     ref.read(effectsCommandsProvider).open(_settings);
   }
+}
+
+/// The name of the page of the player, with the moving bars while it plays.
+class _NowPlaying extends ConsumerWidget {
+  const _NowPlaying();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Row(
+    spacing: context.osml.space(.sm),
+    children: [
+      if (ref.watch(playerStateProvider.select((player) => player.playing)))
+        const PlayingBars(),
+      const SpacedCapitals('Now playing', ink: .firstInk),
+    ],
+  );
 }

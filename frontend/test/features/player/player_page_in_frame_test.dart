@@ -9,6 +9,7 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/ui/common/playing_bars.dart';
 import 'package:frontend/ui/design/name_link.dart';
+import 'package:frontend/ui/design/spaced_capitals.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 
@@ -61,7 +62,7 @@ void _wayBackTests() {
       await _stage.play(tester);
       navigationOf(tester).open(_album, tab: ShellTab.library);
       await tester.pumpAndSettle();
-      final song = find.text('Long Song 9').hitTestable();
+      final song = find.text('Long Song 5').hitTestable();
       await tester.drag(find.byType(AlbumPage), const Offset(0, -300));
       await tester.pumpAndSettle();
       final place = tester.getTopLeft(song);
@@ -184,23 +185,34 @@ void _markTests() {
       'none, only while the player is the page on top', (tester) async {
     await _stage.show(tester, size: desktopWindow);
     await _stage.play(tester);
-    final bars = find.descendant(
+    Finder inTopBar(Type part) => find.descendant(
       of: find.byType(WideTopBar),
-      matching: find.byType(PlayingBars),
+      matching: find.byType(part),
     );
-    expect(bars, findsNothing);
+    final mark = inTopBar(SpacedCapitals);
+    final bars = inTopBar(PlayingBars);
+    expect(mark, findsNothing);
 
     await _open(tester, const OpenPlayer());
     expect(_markedLinks(tester), isEmpty);
+    expect(tester.widget<SpacedCapitals>(mark).text, 'Now playing');
     final settings = find.widgetWithText(NameLink, 'Settings');
     expect(
-      tester.getTopLeft(bars).dx,
+      tester.getTopLeft(mark).dx,
       greaterThan(tester.getTopRight(settings).dx),
     );
+    // What is paused does not move.
+    expect(bars, findsNothing);
+    _stage.harness.audio.showPlaying(
+      await _stage.song(tester, 'd1'),
+      following: 2,
+    );
+    await drawMotion(tester);
+    expect(bars, findsOneWidget);
 
     await _open(tester, _otherAlbum);
     expect(_markedLinks(tester), ['Home']);
-    expect(bars, findsNothing);
+    expect(mark, findsNothing);
     await teardownTree(tester);
   });
 }

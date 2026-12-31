@@ -51,8 +51,8 @@ class PageSpec {
          'There is no Select for the refresh button to stand beside.',
        ),
        assert(
-         !firstLineStays || tools == null,
-         'Tools have lines of their own that may stay.',
+         !firstLineStays || (exit != null && tools == null),
+         'A first line that stays has the exit button, and no tools below it.',
        );
 
   final PageTitle? title;
@@ -261,7 +261,8 @@ class PageSlimHead {
        );
 
   /// Cut where it is too long. It stands right after [PageSpec.exit], and with
-  /// a [cover] at the right, against that.
+  /// a [cover] at the right, against that. In place of a first line that stays
+  /// it is in the middle.
   final String? title;
 
   /// Below the [title]: the artist of an album.

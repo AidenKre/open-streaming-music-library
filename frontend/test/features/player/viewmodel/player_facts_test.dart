@@ -102,8 +102,16 @@ AlbumSummary _album(
   int? year,
   int trackCount = 11,
   double? duration = 2437,
+  bool isSingles = false,
 }) => AlbumSummary(
-  album: AlbumUI(id: id, name: name, artist: artist, artistId: 5, year: year),
+  album: AlbumUI(
+    id: id,
+    name: name,
+    artist: artist,
+    artistId: 5,
+    year: year,
+    isSingleGrouping: isSingles,
+  ),
   trackCount: trackCount,
   duration: duration,
   codec: 'flac',
@@ -120,6 +128,7 @@ void _placeTests() {
     ('an unknown number', null, 1, 11, null),
     ('an unknown album', 2, 1, null, null),
     ('a number past the end', 12, 1, 11, null),
+    ('a number of zero', 0, 1, 11, null),
     // Its number begins again on each disc.
     ('a track of the second disc', 2, 2, 11, null),
   ]) {
@@ -135,6 +144,13 @@ void _placeTests() {
   test('of an album that is known in part only the known facts are left', () {
     expect(factsOfAlbum(_album(7, trackCount: 1, duration: null)), ['1 track']);
     expect(factsOfAlbum(null), isEmpty);
+  });
+
+  test('a single has no place among the singles of its artist, and no facts of '
+      'an album', () {
+    final singles = _album(7, artist: 'Mira Velde', isSingles: true);
+    expect(placeInAlbum(playerTrack('night', number: 1), singles), isNull);
+    expect(factsOfAlbum(singles), isEmpty);
   });
 }
 
@@ -263,6 +279,7 @@ void _followedTests() {
     final facts = _FollowedFacts();
     await facts.read(_salt);
     final now = await facts.play(playerTrack('loose', artistId: 5, number: 2));
-    expect((now.place, now.album), (null, isEmpty));
+    expect(now.place, isNull);
+    expect(now.album, isEmpty);
   });
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show Rect;
 
+import 'package:frontend/features/player/viewmodel/build_player_facts.dart';
 import 'package:frontend/features/player/viewmodel/player_commands.dart';
 import 'package:frontend/features/player/viewmodel/player_position_view_model.dart';
 import 'package:frontend/features/player/viewmodel/player_state.dart';
@@ -191,9 +192,24 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
 
 /// Follows the track that plays now: until its album is read it has nothing of
 /// the album before.
-final playerFactsProvider = Provider.autoDispose<PlayerFacts>(
-  (ref) => throw UnimplementedError(),
-);
+final playerFactsProvider = Provider.autoDispose<PlayerFacts>((ref) {
+  final track = ref.watch(currentTrackProvider);
+  if (track == null) {
+    return const PlayerFacts(format: null, place: null, album: []);
+  }
+  final (heard, address) = ref.watch(
+    playingSoundProvider.select((sound) => (sound?.trackUuid, sound?.address)),
+  );
+  final album = TrackScope(track).album;
+  final summary = album == null
+      ? null
+      : ref.watch(albumSummaryProvider(album)).value;
+  return PlayerFacts(
+    format: heardFormat(track, heard == track.uuidId ? address : null),
+    place: placeInAlbum(track, summary),
+    album: factsOfAlbum(summary),
+  );
+});
 
 final _deviceHasNoTracksProvider = StreamProvider<bool>(
   (ref) => ref

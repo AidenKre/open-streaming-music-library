@@ -27,7 +27,7 @@ import 'volume_stage.dart' show volumeSign, volumeStrip;
 /// them what follows stands nearer to what is above it, 64 pixels from the
 /// times and 127 from the queue of a phone, and 162 from the queue of a wide
 /// window. The left column of a wide window stands 32 pixels lower, below
-/// Close.
+/// Close. The room of a button for a finger is as wide as the way to the next.
 void main() {
   setUpAll(loadAppFonts);
 
@@ -127,11 +127,11 @@ const _Places _phonePlaces = (
   buttons: {
     'Close': Rect.fromLTWH(10, 4, 105.2, 44),
     'More actions': Rect.fromLTWH(332, 4, 48, 44),
-    'Shuffle': Rect.fromLTWH(29, 434, 44, 44),
-    'Previous track': Rect.fromLTWH(87, 434, 44, 44),
-    'Pause': Rect.fromLTWH(145, 434, 44, 44),
-    'Next track': Rect.fromLTWH(203, 434, 44, 44),
-    'Repeat all': Rect.fromLTWH(261, 434, 44, 44),
+    'Shuffle': Rect.fromLTWH(22, 434, 58, 44),
+    'Previous track': Rect.fromLTWH(80, 434, 58, 44),
+    'Pause': Rect.fromLTWH(138, 434, 58, 44),
+    'Next track': Rect.fromLTWH(196, 434, 58, 44),
+    'Repeat all': Rect.fromLTWH(254, 434, 58, 44),
     'Volume': Rect.fromLTWH(319, 434, 44, 44),
     'Clear': Rect.fromLTWH(288.8, 539, 77.2, 44),
   },
@@ -162,11 +162,11 @@ const _Places _widePlaces = (
   buttons: {
     'Close': Rect.fromLTWH(40, 70, 104, 44),
     'More actions': Rect.fromLTWH(1168, 92, 48, 44),
-    'Shuffle': Rect.fromLTWH(716, 312, 44, 44),
-    'Previous track': Rect.fromLTWH(786, 312, 44, 44),
-    'Pause': Rect.fromLTWH(856, 312, 44, 44),
-    'Next track': Rect.fromLTWH(926, 312, 44, 44),
-    'Repeat all': Rect.fromLTWH(996, 312, 44, 44),
+    'Shuffle': Rect.fromLTWH(703, 312, 70, 44),
+    'Previous track': Rect.fromLTWH(773, 312, 70, 44),
+    'Pause': Rect.fromLTWH(843, 312, 70, 44),
+    'Next track': Rect.fromLTWH(913, 312, 70, 44),
+    'Repeat all': Rect.fromLTWH(983, 312, 70, 44),
     'Volume': Rect.fromLTWH(1172, 312, 44, 44),
     'Clear': Rect.fromLTWH(1134.6, 428, 81.4, 44),
     'Go to album': Rect.fromLTWH(74, 678, 147, 44),
@@ -314,10 +314,12 @@ void _nothingPlayingTests() {
         expectDrawn: (window) {
           final title = linesReading(tester, 'NOTHING PLAYING').first;
           final cover = tester.getRect(
-            find.descendant(
-              of: find.byType(PlayerPage),
-              matching: find.byType(CoverPlaceholder),
-            ),
+            find
+                .descendant(
+                  of: find.byType(PlayerPage),
+                  matching: find.byType(CoverPlaceholder),
+                )
+                .first,
           );
           if (window == compactWindow) {
             expect(title.top, greaterThan(cover.bottom));
@@ -364,7 +366,7 @@ void _phoneQueueTests() {
         expectButtonsAt(tester, const {
           'Close': Rect.fromLTWH(10, 4, 105.2, 44),
           'More actions': Rect.fromLTWH(332, 4, 48, 44),
-          'Pause': Rect.fromLTWH(145, 120, 44, 44),
+          'Pause': Rect.fromLTWH(138, 120, 58, 44),
         });
       },
     );

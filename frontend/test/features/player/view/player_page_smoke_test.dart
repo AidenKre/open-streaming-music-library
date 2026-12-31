@@ -34,9 +34,17 @@ final _fullest = playerWith(
 
 typedef _Shown = ({PlayerState player, PlayerFacts facts, QueueState? queue});
 
+/// The artist of the album is another than that of the track. A line that is
+/// cut to its first fact is then not taken for the name of the other.
+const _facts = PlayerFacts(
+  format: 'FLAC · 44.1 kHz',
+  place: 'Track 2 of 11',
+  album: ['Various Artists', '2019', '11 tracks', '41 min'],
+);
+
 _Shown _with(
   PlayerState player, {
-  PlayerFacts facts = sampleFacts,
+  PlayerFacts facts = _facts,
   QueueState? queue,
 }) => (player: player, facts: facts, queue: queue);
 

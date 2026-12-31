@@ -17,7 +17,6 @@ import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/widgets/convert_confirm_sheet.dart';
 import 'package:frontend/ui/widgets/convert_target_sheet.dart';
 import 'package:frontend/ui/widgets/download_quality_sheet.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
@@ -271,20 +270,6 @@ void main() {
     expect(top(StaleDownloadsBanner), lessThan(top(OfflineBanner)));
     expect(top(OfflineBanner), lessThan(top(MiniPlayerSection)));
     expect(top(MiniPlayerSection), lessThan(top(FrameTabs)));
-    await teardownTree(tester);
-  });
-
-  testWidgets('the full player covers the chrome', (tester) async {
-    await pumpShell(tester);
-    h.audio.showTrack(await track(tester));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(MiniPlayerSection));
-    await tester.pumpAndSettle();
-    expect(find.byType(FullPlayer), findsOneWidget);
-    expect(frameTab('Home').hitTestable(), findsNothing);
-    expect(find.byTooltip('Settings').hitTestable(), findsNothing);
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pumpAndSettle();
     await teardownTree(tester);
   });
 
