@@ -1,8 +1,7 @@
 """Judgements about a track's master file and its place in the deletion
-quarantine, shared by the deletion worker, deletion recovery, the deletion
-preview and the duplicates page: is a stored master path a real file inside
-its owner's library, is a file the one a journal row names, what is at a
-quarantine path. Only ``put_back_file`` changes anything: it returns a
+quarantine: is the file certainly gone, is a stored master path a real file
+inside its owner's library, is a file the one a journal row names, what is at
+a quarantine path. Only ``put_back_file`` changes anything: it returns a
 quarantined file to its original path without replacing anything.
 
 ``deletion_worker.py`` also exports the judgements and ``put_back_file``.
@@ -80,7 +79,13 @@ def master_is_gone(path: str | Path, root: str | Path) -> bool:
     """Whether the file at ``path`` is certainly gone: nothing is there, not even a
     link, while the library folder ``root`` is. An OSError (``LibraryFolderAway``
     when the folder is not there) means that it cannot be told now."""
-    raise NotImplementedError
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError) as e:
+        if not os.path.isdir(root):
+            raise LibraryFolderAway("the library folder is not there") from e
+        return True
+    return False
 
 
 def check_master_path(
@@ -98,7 +103,7 @@ def check_master_path(
 
 
 def check_master_in_root(root: str | Path | None, file_path: str | Path) -> MasterVerdict:
-    """The one master-present judgement (worker, recovery, preview, duplicates)
+    """The master-present judgement (worker, recovery, preview, duplicates)
     against the owner's library root; same answers as ``check_master_path``. A
     rejection by permission names the look that was refused, taken from that
     look and not from a second walk."""

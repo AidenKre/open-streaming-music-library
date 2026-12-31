@@ -428,6 +428,7 @@ class TestPatchTrack:
         # The test track's file_path is a placeholder that doesn't exist on
         # disk, so db_and_master degrades to DB-only: the edit applies but the
         # response reports the master was not written.
+        client.app.state.admin_library.root.mkdir()
         track = self._add_one(client)
         r = client.patch(
             f"/tracks/{track.uuid_id}",

@@ -2,7 +2,6 @@
 that is imported under their name takes the place of the lost one."""
 
 import logging
-import os
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -15,6 +14,7 @@ from app.models.track import Track
 from app.services.audio_identity import exact_match, snapshot_size, stat_snapshot
 from app.services.folder_tracks import family_number, stored_hash
 from app.services.identity_wakeup import Notifier
+from app.services.master_paths import LibraryFolderAway, master_is_gone
 from app.services.track_locks import TrackLocks
 
 if TYPE_CHECKING:
@@ -76,15 +76,11 @@ class LostTracks:
 
     def _is_gone(self, path: Path) -> bool:
         try:
-            os.lstat(path)
-        except (FileNotFoundError, NotADirectoryError):
-            # On a disk that is not mounted every file seems gone.
-            if not os.path.isdir(not_none(self._library.root, "the library folder")):
-                raise LossUnknown("the library folder is not there") from None
-            return True
+            return master_is_gone(path, not_none(self._library.root, "the library folder"))
+        except LibraryFolderAway as e:
+            raise LossUnknown("the library folder is not there") from e
         except OSError as e:
             raise LossUnknown("the path of the track's file cannot be examined") from e
-        return False
 
     def record_new_file(self, track: Track) -> bool:
         """Store the audio properties and the size of the file now at the track's path.

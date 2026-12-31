@@ -45,6 +45,7 @@ from app.services.journal_recovery import (
     replay_staged_copy,
     row_root,
 )
+from app.services.master_paths import LibraryFolderAway, master_is_gone
 from app.services.organizer import Organizer, OrganizerContext
 from app.services.path_sanitize import PathEscapesRoot, assert_name_within
 from app.services.recovery_audio import (
@@ -166,7 +167,7 @@ class _Row:
         self.N = Path(new) if self.relocating and new else None
         self.T = Path(entry["temp_path"]) if entry["temp_path"] else None
         self.D = database.get_track_file_path(self.uuid, owner_id=self.owner)
-        self.in_place = self.D is not None and _stat_regular(self.D)
+        self.in_place = self._track_in_place()
         self.final: str | None = self.D  # the track's file once settled
         # Anything at the staged name (a dangling link too) means no move consumed it.
         self.t_lex = self.T is not None and os.path.lexists(self.T)
@@ -202,6 +203,17 @@ class _Row:
         self._durable = False  # a durable point since the last database change
         self._left = 0  # left-in-place lines, written once the row is settled
         self.swap_outcome: str | None = None  # SWAP_DONE or a final job text
+
+    def _track_in_place(self) -> bool:
+        """The row is kept while one of its files cannot be examined: it is not missing."""
+        try:
+            for path in filter(None, (self.D, self.O, self.N, self.T)):
+                master_is_gone(path, self.root)
+            return self.D is not None and Path(self.D).is_file()
+        except LibraryFolderAway as e:
+            raise JournalRowKept("the library folder is not there") from e
+        except OSError as e:
+            raise JournalRowKept("one of its files cannot be examined") from e
 
     # --- predicates ------------------------------------------------------------------------------
 
@@ -275,10 +287,6 @@ class _Row:
             self.compare.append(O)
 
     def _missing(self) -> None:
-        """No copy of the track's file. An owner's root that is no folder is a library volume
-        that may not be mounted: the file may be there once it is, so the row is kept."""
-        if not os.path.isdir(self.root):
-            raise JournalRowKept("the track's file could not be read")
         self.phrases.append("the track's file is missing")
 
     def refuse_redo_over_another_track(self) -> None:
@@ -808,11 +816,3 @@ def end_swap_job(database: Database, entry: dict, error_text: str | None) -> Non
         error_text=error_text,
         retryable=None if error_text is None else SWAP_TEXT_RETRYABLE[error_text],
     )
-
-
-def _stat_regular(path: str) -> bool:
-    """Whether ``path`` (following a symlink) is a regular file."""
-    try:
-        return Path(path).is_file()
-    except OSError:
-        return False

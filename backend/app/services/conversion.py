@@ -59,6 +59,7 @@ from app.services.journal_recovery import (
     reached_durable_point,
     swap_waits_for_start,
 )
+from app.services.master_paths import master_is_gone
 from app.services.master_replace import Move, MoveRefused, move_to_new_path, report_move_refusal
 from app.services.metadata import (
     TagReadbackError,
@@ -187,7 +188,7 @@ class MasterNotFound(Exception):
 
 class TrackFileUnreadable(Exception):
     """The track's file could not be examined (not missing: a look at it was
-    refused) while its library folder can be entered.
+    refused, or its library folder is away) and that folder does not refuse entry.
 
     error: what the system answered; refused: by permission (EACCES/EPERM)."""
 
@@ -203,24 +204,23 @@ class LibraryFolderUnusable(Exception):
 
 
 def master_is_there(source: Path, root: Path | None, *, owner_id: int | None = None) -> bool:
-    """Whether the track's file is there: False only when it is missing. A file
-    that cannot be examined is never missing: the folder is probed again to
-    tell whose problem it is. With ``owner_id`` a refusal of access is named
-    on the operator's log."""
+    """Whether the track's file is there: False only when it is certainly gone or a link
+    to nothing. For a file that cannot be examined the folder is probed again to tell whose
+    problem it is. With ``owner_id`` a refusal of access is named on the operator's log."""
+    folder = not_none(root, "the library folder")
     try:
-        return source.exists()
+        return not master_is_gone(source, folder) and source.exists()
     except OSError as e:
-        if root is not None:
-            folder = folder_entry_refusal(root)
-            if folder is not None:
-                if owner_id is not None:
-                    report_permission_refusal(
-                        user_id=owner_id, root=root, path=root, attempt=ENTER_FOLDER, exc=folder
-                    )
-                raise LibraryFolderUnusable() from folder
-        if isinstance(e, PermissionError) and owner_id is not None and root is not None:
+        refusal = folder_entry_refusal(folder)
+        if refusal is not None:
+            if owner_id is not None:
+                report_permission_refusal(
+                    user_id=owner_id, root=folder, path=folder, attempt=ENTER_FOLDER, exc=refusal
+                )
+            raise LibraryFolderUnusable() from refusal
+        if isinstance(e, PermissionError) and owner_id is not None:
             report_permission_refusal(
-                user_id=owner_id, root=root, path=source, attempt=READ_DETAILS, exc=e
+                user_id=owner_id, root=folder, path=source, attempt=READ_DETAILS, exc=e
             )
         raise TrackFileUnreadable(e) from e
 
