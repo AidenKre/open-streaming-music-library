@@ -13,6 +13,7 @@ from typing import Literal
 import pytest
 from argon2 import PasswordHasher
 
+from app.auth import passwords
 from app.auth.passwords import (
     AuthBusy,
     WeakPassword,
@@ -157,6 +158,7 @@ def test_a_third_concurrent_hash_or_verify_is_refused_as_busy(
             lambda: verify_password(settings, stored, COMPOSED),
         ]
     )
+    monkeypatch.setattr(passwords, "SLOT_WAIT_SECONDS", 0)
     try:
         with pytest.raises(AuthBusy):
             hash_password(settings, COMPOSED)
@@ -170,6 +172,47 @@ def test_a_third_concurrent_hash_or_verify_is_refused_as_busy(
     # Both slots are free again once the held calls finish.
     assert verify_password(settings, stored, COMPOSED)
     assert verify_password(settings, hash_password(settings, COMPOSED), COMPOSED)
+
+
+class _TakenSlots(threading.BoundedSemaphore):
+    """Both slots taken. A wait takes no time: ``meanwhile`` stands for what
+    happens during it."""
+
+    def __init__(self, meanwhile: Callable[[threading.BoundedSemaphore], None]) -> None:
+        super().__init__(2)
+        super().acquire()
+        super().acquire()
+        self.meanwhile = meanwhile
+        self.waits: list[float] = []
+
+    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
+        if blocking and timeout is not None:
+            self.waits.append(timeout)
+            self.meanwhile(self)
+        return super().acquire(blocking=False)
+
+
+def test_a_third_check_takes_the_slot_freed_while_it_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _settings()
+    stored = hash_password(settings, COMPOSED)
+    slots = _TakenSlots(lambda taken: taken.release())
+    monkeypatch.setattr(passwords, "_slots", slots)
+
+    assert verify_password(settings, stored, COMPOSED)
+    assert slots.waits == [1]
+
+
+def test_a_third_check_is_refused_as_busy_after_the_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = _settings()
+    stored = hash_password(settings, COMPOSED)
+    slots = _TakenSlots(lambda taken: None)
+    monkeypatch.setattr(passwords, "_slots", slots)
+
+    with pytest.raises(AuthBusy):
+        verify_password(settings, stored, COMPOSED)
+    assert slots.waits == [1]
 
 
 def test_one_call_in_flight_leaves_room_for_another(monkeypatch: pytest.MonkeyPatch) -> None:

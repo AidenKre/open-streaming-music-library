@@ -287,11 +287,17 @@ class CredentialStore implements LocalResettable {
     return credentials;
   }
 
+  /// The file is used only where [secureStorageIsUnusable]. Any other error is
+  /// thrown and the store changes nothing: the token is not written in plain
+  /// text for a problem that passes.
   Future<void> save(Credentials credentials) async {
     final json = jsonEncode(credentials.toJson());
     try {
       await _secure.write(secureKey, json);
     } catch (e) {
+      // On every platform, a temporary or unknown error ends the sign-in here.
+      // Only "no secure storage on this device at all" goes on to the file.
+      if (!secureStorageIsUnusable(e)) rethrow;
       _secureFailure = _reasonOf(e);
       await _writeFallback(json);
       // The file wins anyway; clearing the older secure value is best effort.
