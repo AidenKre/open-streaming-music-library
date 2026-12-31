@@ -25,12 +25,12 @@ String _undoClearFailedMessage(int count) => count == 1
 class QueueEdits {
   QueueEdits(Ref ref)
     : _player = ref.read(queuePlayerProvider.notifier),
-      _playEntry = ref.read(playQueueEntryProvider),
+      _requests = ref.read(playbackRequestsProvider),
       _effects = ref.read(effectsCommandsProvider),
       _log = ref.read(failureLogProvider);
 
   final QueuePlayer _player;
-  final Future<PlaybackOutcome> Function(int entryId) _playEntry;
+  final PlaybackRequests _requests;
   final EffectsCommands _effects;
   final FailureLog _log;
 
@@ -38,7 +38,8 @@ class QueueEdits {
 
   Future<void> play(int entryId) => _orTell(
     () async {
-      final message = playbackOutcomeMessage(await _playEntry(entryId));
+      final outcome = await _requests.playEntry(entryId);
+      final message = playbackOutcomeMessage(outcome);
       if (message != null) _effects.showToast(ToastMessage(message));
     },
     failure: (error) => playbackOutcomeToast(

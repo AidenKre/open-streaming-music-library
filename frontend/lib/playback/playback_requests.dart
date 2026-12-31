@@ -268,15 +268,18 @@ Future<QueueAddition> describeQueueAddition(
 }) async {
   Future<String?> titleOf(int itemId) async =>
       (await queue.getTrackForItem(sessionId, itemId))?.track.title;
+  Future<bool> isRepeatingOne() async {
+    final mode = (await queue.getActiveSession())?.repeatMode;
+    return mode != null && QueueRepeatMode.stored(mode) == QueueRepeatMode.one;
+  }
+
   final title = itemIds.length == 1 ? await titleOf(itemIds.single) : null;
   return switch (position) {
     EnqueuePosition.next => PlaysNext(
       PlayNextReceipt(sessionId: sessionId, itemIds: itemIds),
       title: title,
       playingTitle: await titleOf(playingItemId),
-      waitsForRepeatOne:
-          (await queue.getActiveSession())?.repeatMode ==
-          QueueRepeatMode.one.name,
+      waitsForRepeatOne: await isRepeatingOne(),
     ),
     EnqueuePosition.end => AddedToQueue(count: itemIds.length, title: title),
   };
@@ -409,7 +412,10 @@ class PlaybackRequests {
       }
       return Failed(
         error,
-        isAdding: request is Enqueue || request is EnqueueOnceRead,
+        isAdding: switch (request) {
+          Enqueue() || EnqueueOnceRead() => true,
+          ReplaceQueue() || PlayOnceRead() => false,
+        },
       );
     }
     if (intent case final clicked? when outcome is Accepted) {
@@ -428,6 +434,12 @@ class PlaybackRequests {
     }
     return outcome;
   }
+
+  /// Plays the entry [entryId] of the queue and gives how that went.
+  Future<PlaybackOutcome> playEntry(int entryId) async =>
+      await _player.skipToTrack(entryId)
+      ? const Superseded()
+      : _nothingPlayable();
 
   /// [onRead] hears of the request that a [ReadFirst] turns out to be.
   Future<PlaybackOutcome> _submit(

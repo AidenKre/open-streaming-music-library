@@ -118,8 +118,8 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
           (actions) => actions.play(scope, downloadedOnly: downloadedOnly),
         );
       case QueueEntrySubject(:final entryId):
-        final playEntry = ref.read(playQueueEntryProvider);
-        _start((_) => playEntry(entryId));
+        final requests = ref.read(playbackRequestsProvider);
+        _start((_) => requests.playEntry(entryId));
     }
   }
 

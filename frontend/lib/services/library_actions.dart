@@ -505,20 +505,6 @@ String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
   Failed() => "Couldn't start playback.",
 };
 
-/// Plays an entry of the queue and gives how that went. Whoever reads it
-/// before the first wait can use it after its page has gone.
-final playQueueEntryProvider =
-    Provider<Future<PlaybackOutcome> Function(int entryId)>(
-      (ref) => (entryId) async {
-        final player = ref.read(queuePlayerProvider.notifier);
-        return await player.skipToTrack(entryId)
-            ? const Superseded()
-            : RejectedUnplayableOffline(
-                isOffline: ref.read(offlineModeProvider),
-              );
-      },
-    );
-
 /// The toast that says how a playback action went; null when there is nothing
 /// to say. Only a failed start offers Try again, which calls [tryAgain]: the
 /// other answers would be the same again, that of an expired snapshot until
