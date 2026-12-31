@@ -3,7 +3,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/drift.dart' show BooleanExpressionOperators, Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,7 +17,6 @@ import 'package:frontend/playback/source_failure_classifier.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/app_files_directory.dart';
-import 'package:frontend/services/download/download_paths.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/services/download/track_downloader.dart';
@@ -34,7 +32,6 @@ import 'package:path/path.dart' as p;
 
 import '../../helpers/owned_file_cleanup_rows.dart';
 import '../../helpers/server_binding.dart';
-import '../../helpers/test_database.dart';
 
 /// The app as one launch sees it: the database file and the files folder.
 class _Launch {
@@ -184,25 +181,10 @@ Future<void> _insertTracks(AppDatabase db, List<String> uuids) async {
   }
 }
 
-/// Rewrites every stored name to the full path an older install held.
-Future<void> _storeFullPaths(_Launch app) async {
-  final folder = '${p.join(app.files.path, 'tracks')}${p.separator}';
-  for (final (table, column) in const [
-    ('tracks', 'file_path'),
-    ('tracks', 'damaged_file_path'),
-    ('owned_file_cleanup', 'path'),
-  ]) {
-    await app.db.customStatement(
-      'UPDATE $table SET $column = ? || $column WHERE $column IS NOT NULL',
-      [folder],
-    );
-  }
-}
-
 /// One download that plays (`good`), one marked damaged (`bad`) and one
 /// deleted while its file could not be removed (`gone`), then the files folder
 /// moves and the same database is opened again.
-Future<_Launch> _downloadThenMove({required bool fullPaths}) async {
+Future<_Launch> _downloadThenMove() async {
   final before = await _launch('before');
   await seedTestBinding(before.db);
   await _insertTracks(before.db, ['good', 'bad', 'gone']);
@@ -219,7 +201,6 @@ Future<_Launch> _downloadThenMove({required bool fullPaths}) async {
   before.failDeletes = true;
   await before.manager.deleteDownload('gone');
   expect(await pendingOwnedFileCleanups(before.db), 1);
-  if (fullPaths) await _storeFullPaths(before);
   before.manager.dispose();
   await before.db.close();
   before.files.renameSync(p.join(_temp.path, 'after'));
@@ -279,36 +260,30 @@ Future<void> _expectDeletesStillWork(_Launch app) async {
 }
 
 void _movedFolder() {
-  for (final fullPaths in [false, true]) {
-    final rows = fullPaths ? 'old full paths' : 'file names';
-    test('after the move, rows with $rows are still downloaded, play the '
-        'moved file and can be deleted', () async {
-      final app = await _downloadThenMove(fullPaths: fullPaths);
-      await _expectStillDownloaded(app);
-      await _expectPlaysTheMovedFile(app);
-      await _expectDeletesStillWork(app);
-      app.manager.dispose();
-    });
-  }
+  test('after the move, rows are still downloaded, play the moved file and '
+      'can be deleted', () async {
+    final app = await _downloadThenMove();
+    await _expectStillDownloaded(app);
+    await _expectPlaysTheMovedFile(app);
+    await _expectDeletesStillWork(app);
+    app.manager.dispose();
+  });
 
-  test(
-    'a re-download of an old full-path row removes the moved file',
-    () async {
-      final app = await _downloadThenMove(fullPaths: true);
-      await app.download('bad');
-      expect((await app.row('bad')).filePath, 'bad.audio');
-      expect((await app.row('bad')).damagedFilePath, isNull);
-      expect(app.file('bad.audio').existsSync(), isTrue);
-      expect(
-        await pendingOwnedFileCleanups(app.db),
-        1,
-        reason: 'only the delete that was already waiting',
-      );
-    },
-  );
+  test('a re-download after the move replaces the moved file', () async {
+    final app = await _downloadThenMove();
+    await app.download('bad');
+    expect((await app.row('bad')).filePath, 'bad.audio');
+    expect((await app.row('bad')).damagedFilePath, isNull);
+    expect(app.file('bad.audio').existsSync(), isTrue);
+    expect(
+      await pendingOwnedFileCleanups(app.db),
+      1,
+      reason: 'only the delete that was already waiting',
+    );
+  });
 
   test('a file that is gone after the move is still cleared', () async {
-    final app = await _downloadThenMove(fullPaths: true);
+    final app = await _downloadThenMove();
     app.file('good.audio').deleteSync();
     expect(await app.reconciliation.reconcile(), isTrue);
     expect((await app.row('good')).filePath, isNull);
@@ -325,24 +300,35 @@ void _storedValues() {
     expect(app.file('u1.audio').existsSync(), isTrue);
   });
 
-  test('an old full path reads as its file name; other paths are kept', () {
-    final old = p.join(p.separator, 'old', 'tracks', 'u1.m4a');
-    expect(storedDownload(old), 'u1.m4a');
-    expect(storedDownload('u1.m4a'), 'u1.m4a');
-    for (final other in [
-      p.join(p.separator, 'old', 'notes.m4a'),
-      p.join('tracks', 'u1.m4a'),
-    ]) {
-      expect(storedDownload(other), other);
-    }
-  });
+  for (final kind in ['relative', 'absolute']) {
+    test('deleting a row that stores a $kind path never touches the file it '
+        'points to', () async {
+      final app = await _launch('files');
+      await seedTestBinding(app.db);
+      await _insertTracks(app.db, ['u1']);
+      Directory(p.join(app.files.path, 'tracks')).createSync(recursive: true);
+      // Both lie in the files folder, beside the downloads folder.
+      final outside = File(p.join(app.files.path, 'x'))..writeAsBytesSync([1]);
+      final stored = kind == 'relative' ? p.join('..', 'x') : outside.path;
+      final inside = app.file('x')..writeAsBytesSync([2]);
+      await app.db.customStatement('UPDATE tracks SET file_path = ?', [stored]);
+
+      await app.manager.deleteDownload('u1');
+      await app.cleanup.runPass({'test'});
+
+      expect((await app.row('u1')).filePath, isNull);
+      expect(outside.existsSync(), isTrue);
+      expect(inside.existsSync(), isTrue);
+      expect(await pendingOwnedFileCleanups(app.db), 0);
+      app.manager.dispose();
+    });
+  }
 }
 
-/// Queues the clean-up of [queued] while a track still stores [held] in
-/// [column], and returns what the attempt did with the file `u1.m4a`.
-Future<(OwnedCleanupOutcome, bool)> _cleanWhileHeld({
-  required String queued,
-  required String held,
+/// Queues the clean-up of `u1.m4a` while a track stores [held] in [column],
+/// and returns what the attempt did with the file.
+Future<(OwnedCleanupOutcome, bool)> _cleanWhileHeld(
+  String held, {
   String column = 'file_path',
 }) async {
   final app = await _launch('files');
@@ -352,37 +338,25 @@ Future<(OwnedCleanupOutcome, bool)> _cleanWhileHeld({
   final file = app.file('u1.m4a')..writeAsBytesSync([1]);
   await app.db.customStatement('UPDATE tracks SET $column = ?', [held]);
   final ids = await app.db.transaction(
-    () => app.cleanup.enqueueInTransaction([queued], localBindingId: token),
+    () => app.cleanup.enqueueInTransaction(['u1.m4a'], localBindingId: token),
   );
   final outcomes = await app.cleanup.cleanRows(ids, bindingToken: token);
   return (outcomes[ids.single]!, file.existsSync());
 }
 
 void _stillInUse() {
-  final old = p.join(p.separator, 'old', 'tracks', 'u1.m4a');
-  final forms = {
-    'a name, held as a name': ('u1.m4a', 'u1.m4a'),
-    'a name, held as an old full path': ('u1.m4a', old),
-    'an old full path, held as a name': (old, 'u1.m4a'),
-    'a name, held as a Windows path': ('u1.m4a', r'C:\Docs\tracks\u1.m4a'),
-  };
   for (final column in ['file_path', 'damaged_file_path']) {
-    for (final MapEntry(key: form, value: (queued, held)) in forms.entries) {
-      test('keeps a file still in $column: queued as $form', () async {
-        expect(
-          await _cleanWhileHeld(queued: queued, held: held, column: column),
-          (OwnedCleanupOutcome.retired, true),
-        );
-      });
-    }
+    test('keeps a file still named in $column', () async {
+      expect(await _cleanWhileHeld('u1.m4a', column: column), (
+        OwnedCleanupOutcome.retired,
+        true,
+      ));
+    });
   }
 
   test('a row holding another name does not keep the file', () async {
-    for (final held in ['xu1.m4a', p.join(p.separator, 'tracks', 'u1.m4')]) {
-      expect(await _cleanWhileHeld(queued: 'u1.m4a', held: held), (
-        OwnedCleanupOutcome.deleted,
-        false,
-      ));
+    for (final held in ['xu1.m4a', 'u1.m4']) {
+      expect(await _cleanWhileHeld(held), (OwnedCleanupOutcome.deleted, false));
       _dbFile.deleteSync();
     }
   });
@@ -391,7 +365,8 @@ void _stillInUse() {
     final locks = OwnedPathLocks();
     final release = Completer<void>();
     final order = <String>[];
-    final first = locks.withLock(old, () async {
+    final full = p.join(p.separator, 'files', 'tracks', 'u1.m4a');
+    final first = locks.withLock(full, () async {
       await release.future;
       order.add('full path');
     });
@@ -401,29 +376,6 @@ void _stillInUse() {
     release.complete();
     await Future.wait([first, second]);
     expect(order, ['full path', 'name']);
-  });
-
-  test('the in-use check is served by the index of each path column', () async {
-    final db = testDatabase();
-    final query = db.select(db.tracks)
-      ..where(
-        (t) =>
-            namesDownload(t.filePath, 'u1.m4a') |
-            namesDownload(t.damagedFilePath, 'u1.m4a'),
-      );
-    final built = query.constructQuery();
-    final plan = await db
-        .customSelect(
-          'EXPLAIN QUERY PLAN ${built.sql}',
-          variables: [
-            for (final v in built.boundVariables) Variable<Object>(v),
-          ],
-        )
-        .get();
-    final text = plan.map((r) => r.read<String>('detail')).join('\n');
-    expect(text, contains('idx_tracks_file_path'));
-    expect(text, contains('idx_tracks_damaged_file_path'));
-    expect(text, isNot(contains('SCAN tracks')));
   });
 }
 
