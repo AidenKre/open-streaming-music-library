@@ -11,10 +11,12 @@ from collections.abc import Iterable
 
 from app.core import job_runtime
 from app.core.deletion_states import (
+    DELETION_ITEM_OPEN_STATES,
     DELETION_ITEM_TERMINAL_STATES,
     ITEM_DETAIL_CODES,
     ITEM_ERROR_CODES,
 )
+from app.core.journaled_file import JournaledFile
 from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
 from app.database.operation_receipts import Replay as OpReplay
@@ -24,16 +26,6 @@ from app.models.deletions import DeletionJobRequest
 class DeletionRecheckFailed(Exception):
     """The owner's track no longer matches what the deletion worker journaled
     (gone, another revision or another path); nothing was changed."""
-
-
-class TrackPendingDeletion(Exception):
-    """A mutator met the pending-deletion marker (a ``deletion_journal`` row)
-    under the track lock. Retryable: a rolled-back deletion leaves a healthy
-    track."""
-
-    def __init__(self, uuid_id: str) -> None:
-        self.uuid_id = uuid_id
-        super().__init__(f"track {uuid_id} is pending deletion")
 
 
 class DeletionPart(DatabaseCore):
@@ -84,10 +76,34 @@ class DeletionPart(DatabaseCore):
             return True
         return DeletionPart._is_pending_deletion_in(conn, uuid_id, owner)
 
+    @staticmethod
+    def _awaits_deletion_in(conn: sqlite3.Connection, uuid_id: str, owner: int) -> bool:
+        """True while an accepted deletion of the owner's track has not ended."""
+        # CROSS JOIN starts at the unfinished jobs; the planner would else read
+        # every item the owner ever had deleted.
+        row = conn.execute(
+            "SELECT 1 FROM deletion_jobs j CROSS JOIN deletion_job_items i"
+            " ON i.owner_id = j.owner_id AND i.operation_uuid = j.operation_uuid"
+            " WHERE j.owner_id = ? AND j.status = 'accepted' AND i.uuid_id = ?"
+            " AND i.status IN ('pending','running') LIMIT 1",
+            (owner, uuid_id),
+        ).fetchone()
+        return row is not None
+
+    @staticmethod
+    def _stays_in(conn: sqlite3.Connection, uuid_id: str, owner: int) -> bool:
+        """True when the owner's track is in the library and no accepted deletion
+        of it waits or runs."""
+        live = conn.execute(
+            "SELECT 1 FROM live_tracks WHERE uuid_id = ? AND owner_id = ?", (uuid_id, owner)
+        ).fetchone()
+        return live is not None and not DeletionPart._awaits_deletion_in(conn, uuid_id, owner)
+
     def get_deletion_preview_facts(self, uuid_ids: list[str], *, owner_id: int) -> dict[str, dict]:
         """What the deletion preview needs per requested UUID, for the owner only:
         a live track (state, revision, title, artist, album, file_path, busy), an
-        own tombstone (state, revision), else absent. Writes nothing."""
+        own tombstone (state, revision), else absent. A track that an accepted
+        deletion has not reached yet is busy too. Writes nothing."""
         owner = _require_owner(owner_id)
         facts: dict[str, dict] = {}
         with self._connection() as conn:
@@ -108,7 +124,8 @@ class DeletionPart(DatabaseCore):
                         "artist": r["artist"],
                         "album": r["album"],
                         "file_path": str(r["file_path"]),
-                        "busy": self._deletion_busy_in(conn, r["uuid_id"], owner),
+                        "busy": self._deletion_busy_in(conn, r["uuid_id"], owner)
+                        or self._awaits_deletion_in(conn, r["uuid_id"], owner),
                     }
                 for r in conn.execute(
                     # Reason: only a list of placeholders is spliced; values are bound.
@@ -169,10 +186,12 @@ class DeletionPart(DatabaseCore):
             )
             if isinstance(outcome, OpReplay):
                 return False
+            kept = None if request.must_remain is None else str(request.must_remain)
             conn.execute(
-                "INSERT INTO deletion_jobs (owner_id, operation_uuid, created_at, status)"
-                " VALUES (?, ?, ?, 'accepted')",
-                (owner, op, now),
+                "INSERT INTO deletion_jobs"
+                " (owner_id, operation_uuid, created_at, status, must_remain)"
+                " VALUES (?, ?, ?, 'accepted', ?)",
+                (owner, op, now, kept),
             )
             # The owner and uuid tests are in the ON clauses, never a WHERE: a
             # WHERE on the joined tables would drop the item of another user's,
@@ -187,7 +206,7 @@ class DeletionPart(DatabaseCore):
                     " LEFT JOIN trackmetadata m ON m.uuid_id = t.uuid_id",
                     (owner, op, index, revision, uuid_id, owner),
                 )
-            self._set_operation_result_in(conn, owner_id=owner, operation_uuid=op, result_ref=op)
+            self._set_operation_result_in(conn, owner_id=owner, operation_uuid=op, result=op)
         return True
 
     def claim_next_deletion_item(self, *, boot_id: str) -> dict | None:
@@ -200,7 +219,9 @@ class DeletionPart(DatabaseCore):
         then its first pending item, so no claim sorts every pending item."""
         with self._connection(commit=True, immediate=True) as conn:
             row = conn.execute(
-                "SELECT i.owner_id, i.operation_uuid, i.uuid_id, i.base_revision"
+                "SELECT i.owner_id, i.operation_uuid, i.uuid_id, i.base_revision,"
+                " (SELECT k.must_remain FROM deletion_jobs k WHERE k.owner_id = i.owner_id"
+                " AND k.operation_uuid = i.operation_uuid) AS must_remain"
                 " FROM deletion_job_items i WHERE i.status = 'pending'"
                 " AND (i.owner_id, i.operation_uuid) = ("
                 "SELECT j.owner_id, j.operation_uuid FROM deletion_jobs j"
@@ -221,7 +242,7 @@ class DeletionPart(DatabaseCore):
             }
             if not job_runtime.claim(conn, "deletion_job_items", key, boot_id=boot_id):
                 return None
-            return {**key, "base_revision": row["base_revision"]}
+            return {**key, "base_revision": row["base_revision"], "must_remain": row["must_remain"]}
 
     def finish_deletion_item(
         self,
@@ -272,8 +293,8 @@ class DeletionPart(DatabaseCore):
     ) -> None:
         open_items = conn.execute(
             "SELECT 1 FROM deletion_job_items WHERE owner_id = ?"
-            " AND operation_uuid = ? AND status IN ('pending','running') LIMIT 1",
-            (owner, operation_uuid),
+            " AND operation_uuid = ? AND status IN (?, ?) LIMIT 1",
+            (owner, operation_uuid, *DELETION_ITEM_OPEN_STATES),
         ).fetchone()
         if open_items is None:
             conn.execute(
@@ -308,20 +329,22 @@ class DeletionPart(DatabaseCore):
         base_revision: int,
         original_path: str,
         quarantine_path: str | None,
-        identity: tuple[int, int, int] | None,
+        identity: JournaledFile | None,
         cover_art_id: int | None,
         master_missing: bool,
         now: int,
     ) -> str:
         """Write the deletion journal row (stage 'intent') before any move.
         "ok", or "gone" (the item is not ours and running), "conflict" (the
-        track changed) or "busy". Nothing is written unless "ok"."""
+        track changed), "busy" or "other_copy_gone" (the job's ``must_remain``
+        track does not stay). Nothing is written unless "ok"."""
         owner = _require_owner(owner_id)
-        src = tuple(identity) if identity is not None else (None, None, None)
         with self._connection(commit=True, immediate=True) as conn:
             leased = conn.execute(
-                "SELECT 1 FROM deletion_job_items WHERE owner_id = ? AND operation_uuid = ?"
-                " AND uuid_id = ? AND status = 'running' AND lease_boot_id = ?",
+                "SELECT j.must_remain FROM deletion_job_items i JOIN deletion_jobs j"
+                " ON j.owner_id = i.owner_id AND j.operation_uuid = i.operation_uuid"
+                " WHERE i.owner_id = ? AND i.operation_uuid = ? AND i.uuid_id = ?"
+                " AND i.status = 'running' AND i.lease_boot_id = ?",
                 (owner, operation_uuid, uuid_id, boot_id),
             ).fetchone()
             if leased is None:
@@ -330,12 +353,15 @@ class DeletionPart(DatabaseCore):
                 return "conflict"
             if self._deletion_busy_in(conn, uuid_id, owner):
                 return "busy"
+            kept = leased["must_remain"]
+            if kept is not None and not self._stays_in(conn, kept, owner):
+                return "other_copy_gone"
             conn.execute(
                 "INSERT INTO deletion_journal (owner_id, operation_uuid, uuid_id,"
-                " original_path, quarantine_path, base_revision, src_dev, src_ino,"
-                " src_size, cover_art_id, master_missing,"
+                " original_path, quarantine_path, base_revision, src_size, src_mtime_ns,"
+                " cover_art_id, master_missing,"
                 " stage, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'intent', ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'intent', ?, ?)",
                 (
                     owner,
                     operation_uuid,
@@ -343,7 +369,8 @@ class DeletionPart(DatabaseCore):
                     str(original_path),
                     quarantine_path,
                     base_revision,
-                    *src,
+                    None if identity is None else identity.size,
+                    None if identity is None else identity.mtime_ns,
                     cover_art_id,
                     1 if master_missing else 0,
                     now,
@@ -500,7 +527,8 @@ class DeletionPart(DatabaseCore):
                 " AND NOT EXISTS (SELECT 1 FROM deletion_job_items i"
                 " WHERE i.owner_id = deletion_jobs.owner_id"
                 " AND i.operation_uuid = deletion_jobs.operation_uuid"
-                " AND i.status IN ('pending','running'))"
+                " AND i.status IN (?, ?))",
+                DELETION_ITEM_OPEN_STATES,
             )
             return requeued
 

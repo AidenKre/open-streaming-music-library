@@ -6,7 +6,6 @@ logged once at ERROR with its type.
 """
 
 import logging
-import sqlite3
 from typing import NoReturn
 
 import pytest
@@ -14,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.core.api_errors import database_busy_error
 from tests.conftest import AppClient
+from tests.sqlite_helpers import sqlite_error
 
 
 def _quiet_client(client: AppClient) -> TestClient:
@@ -40,9 +40,7 @@ def _library_get_changes_raises(
 def test_a_busy_database_answers_503_with_retry_after(
     app_client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = _library_get_changes_raises(
-        monkeypatch, app_client, sqlite3.OperationalError("database is locked")
-    )
+    calls = _library_get_changes_raises(monkeypatch, app_client, sqlite_error("database is locked"))
 
     response = _quiet_client(app_client).get("/changes")
 
@@ -52,7 +50,7 @@ def test_a_busy_database_answers_503_with_retry_after(
     assert response.json() == {"detail": database_busy_error().detail}
 
 
-def test_another_fault_is_not_turned_into_a_text_without_a_log_line(
+def test_another_fault_returns_no_internal_text(
     app_client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _library_get_changes_raises(monkeypatch, app_client, RuntimeError("boom"))
@@ -60,7 +58,7 @@ def test_another_fault_is_not_turned_into_a_text_without_a_log_line(
     response = _quiet_client(app_client).get("/changes")
 
     assert response.status_code == 500
-    assert "Failed to fetch changes" not in response.text
+    assert response.text == "Internal Server Error"
 
 
 def test_another_fault_is_answered_500_and_logged_once_with_its_type(

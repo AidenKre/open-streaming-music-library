@@ -41,6 +41,14 @@ Map<String, dynamic> _remote(
   reviewVersion: version,
 );
 
+/// Gives the failed row `u-2` a reason the server flags retryable.
+Future<void> _retryableFailure(UploadHarness h) => h.store.update(
+  h.token,
+  ['u-2'],
+  lastErrorCode: const Value('probe_timeout'),
+  lastErrorRetryable: const Value(true),
+);
+
 void main() {
   late UploadHarness h;
   late ValueNotifier<bool> visible;
@@ -193,7 +201,7 @@ void main() {
   // the listing stops on a repeated cursor, as the ZIP children's does. (The
   // fakes end the echo after 10 calls so a missing guard fails on the call
   // count instead of hanging.)
-  test('7-R2-23 the batch listing stops on a repeated cursor', () async {
+  test('the batch listing stops on a repeated cursor', () async {
     await h.verify();
     final batchAfters = <String?>[];
     h.api.onListBatches = (after) async {
@@ -256,7 +264,7 @@ void main() {
     expect(h.api.calls, contains('getBatch u-1'));
   });
 
-  test('7-R2-23 the item listing stops on a repeated cursor', () async {
+  test('the item listing stops on a repeated cursor', () async {
     await h.verify();
     final itemAfters = <String?>[];
     h.api.onListBatches = (after) async => UploadBatchPage.fromJson({
@@ -442,7 +450,7 @@ void main() {
     },
   );
 
-  test('R-5 re-entering while a listing runs lists again afterwards', () async {
+  test('re-entering while a listing runs lists again afterwards', () async {
     await h.verify();
     server([_remote('x')]);
     final hold = Completer<void>();
@@ -548,7 +556,7 @@ void main() {
   // server is still waiting for, stays failed with its Retry.
   group('a failed or unpacked row follows the server on page entry', () {
     /// This device's file u-2 (batch u-1) ends in [localState]; a failed one
-    /// carries a retryable error code.
+    /// is flagged retryable.
     Future<void> local(String localState) async {
       await h.verify();
       await h.manager.addFiles([await h.file('a.flac', 'abc')]);
@@ -556,9 +564,7 @@ void main() {
       h.api.openPuts.single.complete(state: localState, batchUuid: 'u-1');
       await h.pump();
       if (localState == 'failed') {
-        await h.store.update(h.token, [
-          'u-2',
-        ], lastErrorCode: const Value('probe_timeout'));
+        await _retryableFailure(h);
       }
       expect((await row('u-2'))!['last_state'], localState);
     }
@@ -906,7 +912,7 @@ void main() {
     });
   });
 
-  group('7-R2-02 after a sign-out and a sign-in as the same user', () {
+  group('after a sign-out and a sign-in as the same user', () {
     /// Picks a.flac (u-2 in batch u-1) and brings it to review_ready with a
     /// draft, then signs out (quiesce, rotate) and signs in again (a new
     /// manager on the new token). Returns the new token.
@@ -1213,7 +1219,7 @@ void main() {
 
   // The server's per-item `retryable` flag of every listed item is kept (in
   // memory, per item) for the Uploads page's Retry.
-  test('TR-UPLOAD-03 the listing keeps each item\'s retryable flag', () async {
+  test('the listing keeps each item\'s retryable flag', () async {
     await h.verify();
     server([
       {
@@ -1236,7 +1242,7 @@ void main() {
   // The flag is kept only for an item the server holds as failed (the server
   // also flags `allocated` items after a dead transfer; those are not retried
   // through Retry).
-  test('TR-UPLOAD-03 r1 a flag on an item that is not failed on the server '
+  test('a flag on an item that is not failed on the server '
       'is not kept', () async {
     await h.verify();
     server([

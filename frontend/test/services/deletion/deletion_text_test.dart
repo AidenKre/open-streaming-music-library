@@ -58,6 +58,8 @@ void _plain(String text) {
 }
 
 void main() {
+  _refreshableVerdictTests();
+
   group('preview verdicts', () {
     test('every verdict has its own plain sentence', () {
       final texts = {
@@ -67,8 +69,7 @@ void main() {
       expect(texts.values.toSet().length, PreviewVerdict.values.length);
     });
 
-    test('a file the server could not check says so, in the owner\'s words '
-        '(sign-off OPEN-8-07 row 2)', () {
+    test('a file the server could not check says so', () {
       expect(
         previewVerdictText(PreviewVerdict.fileStatusUnknown),
         "The server can't check this file, so it may refuse to delete it.",
@@ -85,36 +86,10 @@ void main() {
       },
     );
 
-    test('a missing master is the spec\'s catalog-entry removal', () {
+    test('a missing master is told as removing the catalog entry', () {
       expect(
         previewVerdictText(PreviewVerdict.missingMaster),
         contains('Remove missing-file catalog entry'),
-      );
-    });
-
-    test('an unknown revision says to refresh; a conflict to refresh or '
-        'remove; busy to remove or wait', () {
-      expect(
-        previewVerdictText(PreviewVerdict.revisionUnknown).toLowerCase(),
-        contains('refresh'),
-      );
-      final conflict = previewVerdictText(
-        PreviewVerdict.conflict,
-      ).toLowerCase();
-      expect(conflict, contains('changed'));
-      expect(conflict, contains('refresh'));
-      expect(conflict, contains('remove'));
-      expect(
-        previewVerdictText(PreviewVerdict.busy).toLowerCase(),
-        contains('remove'),
-      );
-      expect(
-        previewVerdictText(PreviewVerdict.unknownTrack).toLowerCase(),
-        contains('not found'),
-      );
-      expect(
-        previewVerdictText(PreviewVerdict.alreadyDeleted).toLowerCase(),
-        contains('already deleted'),
       );
     });
   });
@@ -148,7 +123,7 @@ void main() {
     });
 
     test('a deletion that failed for a database error other than busy says '
-        'nothing was removed (sign-off DEV-8-17 item 4)', () {
+        'nothing was removed', () {
       expect(
         deleteItemOutcomeText(_item('failed', error: 'internal_error')),
         "Not deleted: the server couldn't finish the deletion, so nothing was "
@@ -275,5 +250,32 @@ void main() {
       expect(texts.take(5).toSet().length, 5);
       expect(texts.last, isNot(contains('mystery')));
     });
+  });
+}
+
+void _refreshableVerdictTests() {
+  test('a conflict says to refresh or remove; busy to remove or '
+      'wait', () {
+    final conflict = previewVerdictText(PreviewVerdict.conflict).toLowerCase();
+    expect(conflict, contains('changed'));
+    expect(conflict, contains('refresh'));
+    expect(conflict, contains('remove'));
+    expect(
+      notConfirmableText(),
+      "Some tracks can't be deleted as they are: refresh or remove them "
+      'first.',
+    );
+    expect(
+      previewVerdictText(PreviewVerdict.busy).toLowerCase(),
+      contains('remove'),
+    );
+    expect(
+      previewVerdictText(PreviewVerdict.unknownTrack).toLowerCase(),
+      contains('not found'),
+    );
+    expect(
+      previewVerdictText(PreviewVerdict.alreadyDeleted).toLowerCase(),
+      contains('already deleted'),
+    );
   });
 }

@@ -1,14 +1,20 @@
 """The upload tally: states grouped once, in ``app/core/upload_states.py``."""
 
+import sqlite3
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
+from unittest.mock import patch
 
 from app.core.upload_states import TALLY_GROUPS, tally
-from app.services.upload_errors import UploadError
+from app.services.upload_errors import UploadError, upload_commit_failed, upload_library_changed
+from app.services.uploads import _batch_out
 from tests.database_fixtures import OwnedTestDatabase
+from tests.identity_worker_fixtures import sql
+from tests.owned_database import add_test_user
 from tests.rows import must
 from tests.schema_fixtures import allowed_upload_item_states
+from tests.upload_validation_fixtures import new_uuid, stage_item
 
 KEYS = {
     "imported",
@@ -69,15 +75,6 @@ def test_two_states_of_one_group_add_up_and_expanded_counts_nowhere() -> None:
 
 
 # ── The batch answer counts its items held because their import failed ──
-
-import sqlite3  # noqa: E402
-from unittest.mock import patch  # noqa: E402
-
-from app.services.upload_errors import upload_commit_failed, upload_library_changed  # noqa: E402
-from app.services.uploads import _batch_out  # noqa: E402
-from tests.identity_worker_fixtures import sql  # noqa: E402
-from tests.owned_database import add_test_user  # noqa: E402
-from tests.upload_validation_fixtures import new_uuid, stage_item  # noqa: E402
 
 _real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
 

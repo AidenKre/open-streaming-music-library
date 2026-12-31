@@ -36,7 +36,7 @@ Map<String, Object?> _uploads({
 }) => {
   'version': version,
   'limits': limits ?? _limitsBlock(),
-  if (audioExtensions != null) 'audio_extensions': audioExtensions,
+  'audio_extensions': ?audioExtensions,
 };
 
 void main() {
@@ -250,7 +250,7 @@ void main() {
   // block is malformed and only this feature is unavailable (unknown is
   // never read as false).
   group('library_tools block', () {
-    test('the 8A.1 block parses with both flags', () {
+    test('the block parses with both flags', () {
       final f = FeatureBlocks.fromJson({
         'library_tools': {
           'version': 1,
