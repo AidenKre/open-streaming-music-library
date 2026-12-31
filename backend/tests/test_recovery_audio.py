@@ -19,8 +19,6 @@ owner. These tests pin the pieces on their own:
   callers get the shared probe bound, never an untimed call.
 """
 
-import errno
-import io
 import json
 from pathlib import Path
 from typing import Any, NoReturn
@@ -57,7 +55,7 @@ from app.services.recovery_audio import (
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 from tests.tool_call_capture import tool_call
-from tests.tool_stand_ins import CaptureRunner
+from tests.tool_stand_ins import CaptureRunner, reads_break_off
 from tests.track_editor_fixtures import _add_track, _db
 
 META = TrackMetaData(
@@ -597,18 +595,10 @@ def _probe_answers(monkeypatch: pytest.MonkeyPatch, *answers: CaptureResult) -> 
 def test_a_read_error_behind_the_first_bytes_leaves_the_leftover(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    class FailsBehindTheStart(io.BytesIO):
-        def read(self, size: int | None = -1, /) -> bytes:
-            if self.tell():
-                raise OSError(errno.EIO, "Input/output error")
-            return super().read(size)
-
     _probe_answers(monkeypatch, REFUSAL, REFUSAL)
-    monkeypatch.setattr(
-        file_ops, "open", lambda *a, **k: FailsBehindTheStart(b"abcd"), raising=False
-    )
     path = tmp_path / "a.m4a"
     path.write_bytes(b"abcd")
+    reads_break_off(monkeypatch, path)
 
     reading = read_audio(path)
 

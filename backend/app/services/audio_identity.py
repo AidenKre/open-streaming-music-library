@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 
 from app.core.media_types import is_lossless, is_lossy
 from app.services.ffmpeg_runner import (
+    CONTENT_EXITS,
     ERROR_RATE_EXCEEDED_EXIT,
     NO_OPTIONS,
     ToolNotHeld,
@@ -36,7 +37,6 @@ from app.services.identity_reasons import (
     REASON_TOOL_MISSING,
     CaptureFailed,
     reason_for_capture_exception,
-    reason_for_exit,
     require_whole_run,
 )
 from app.services.media_input import ffmpeg_input_args
@@ -118,7 +118,7 @@ def _probe(path: Path, options: ToolOptions) -> tuple[int | None, int | None, in
         cmd, timeout_s=PROBE_TIMEOUT_S, max_stdout_bytes=PROBE_MAX_STDOUT_BYTES, options=options
     )
     if result.returncode != 0:
-        raise CaptureFailed(reason_for_exit(result.returncode), result.returncode)
+        require_whole_run(path, result.returncode)
     try:
         streams = json.loads(result.stdout.decode("utf-8", errors="replace")).get("streams")
         stream = streams[0]
@@ -235,9 +235,9 @@ def check_strict_decode(
     verifies the frame CRCs and exits 69 when any decode error occurred
     (ffmpeg 9.0.2). Only exit 69 means damaged audio, for a file that reads to its end
     (else ``run_failed``). ``-xerror`` is not used: it also fails healthy files (a WAV
-    written to a pipe). Any other exit but 0 is ``internal_error``, except
-    ``killed`` and ``tool_missing``. Never raises (except ``BaseException``);
-    paths, stderr and exception messages are never logged or returned.
+    written to a pipe). Any other exit of ``CONTENT_EXITS`` but 0 is ``internal_error``;
+    the rest are ``killed``, ``tool_missing`` or ``run_failed``. Never raises (except
+    ``BaseException``); paths, stderr and exception messages are never logged or returned.
     With ``audio_end``, only bytes ``[0, audio_end)`` of the file are decoded
     (ffmpeg's ``subfile`` protocol; see :func:`audio_end_without_trailer`), and
     a clean decode must also be as long as the FLAC STREAMINFO announces (when
@@ -291,12 +291,10 @@ def check_strict_decode(
                     if round(out_us * rate / 1_000_000) != total:
                         raise CaptureFailed(REASON_DECODE_ERROR, result.returncode)
             return None
-        if result.returncode == ERROR_RATE_EXCEEDED_EXIT:
-            require_whole_run(path, result.returncode)
-        reason = reason_for_exit(result.returncode)
-        if reason == REASON_DECODE_ERROR:
-            reason = REASON_INTERNAL_ERROR
-        raise CaptureFailed(reason, result.returncode)
+        code = result.returncode
+        if code == ERROR_RATE_EXCEEDED_EXIT or code not in CONTENT_EXITS:
+            require_whole_run(path, code)  # raises for every exit but 0
+        raise CaptureFailed(REASON_INTERNAL_ERROR, code)
     # Reason: Any decode check failure is mapped to a reason and logged, never raised.
     except Exception as e:  # noqa: BLE001
         reason, error_type, returncode = reason_for_capture_exception(e)

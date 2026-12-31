@@ -61,9 +61,9 @@ def reason_for_exit(returncode: int) -> str:
 
 
 def require_whole_run(path: Path, returncode: int) -> None:
-    """Raises ``CaptureFailed`` unless ffmpeg ended well and read all of ``path``. Only an exit
-    of ``CONTENT_EXITS`` blames the file, and it counts, like a good end, only for a file that
-    reads to its end: ffmpeg takes a read error for the end of the file."""
+    """Raises ``CaptureFailed`` unless ffmpeg or ffprobe ended well and ``path`` reads to its
+    end. Only an exit of ``CONTENT_EXITS`` blames the file, and it counts, like a good end, only
+    for a file that reads to its end: the tools take a read error for the end of the file."""
     if returncode in CONTENT_EXITS and not reads_to_end(path):
         raise CaptureFailed(REASON_RUN_FAILED, returncode)
     if returncode == 0:

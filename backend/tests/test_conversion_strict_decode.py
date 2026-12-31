@@ -278,10 +278,11 @@ def test_the_strict_decode_runs_low_priority_on_the_shared_runner_with_strict_fl
             _FakeCapture(CaptureResult(returncode=69, stdout=b"", stderr="CRC error")),
             "decode_error",
         ),
-        # Any other exit is no verdict on the audio: the input could not be opened (1),
-        # a SIGTERM (255), a crash, an -xerror style stop (183).
+        # No verdict on the audio: the input could not be opened (1), a crash, an -xerror
+        # style stop (183). A SIGTERM (255) and a read error (251) broke the run off.
         (_FakeCapture(CaptureResult(returncode=1, stdout=b"", stderr="")), "internal_error"),
-        (_FakeCapture(CaptureResult(returncode=255, stdout=b"", stderr="")), "internal_error"),
+        (_FakeCapture(CaptureResult(returncode=255, stdout=b"", stderr="")), "run_failed"),
+        (_FakeCapture(CaptureResult(returncode=251, stdout=b"", stderr="")), "run_failed"),
         (_FakeCapture(CaptureResult(returncode=183, stdout=b"", stderr="")), "internal_error"),
         (
             _FakeCapture(CaptureResult(returncode=-signal.SIGSEGV, stdout=b"", stderr="")),
@@ -838,6 +839,7 @@ def test_a_wav_cut_mid_sample_is_refused_as_damaged(
         ("output_error", ("failed", DAMAGED_TEXT)),
         ("master_missing", ("failed", DAMAGED_TEXT)),
         ("killed", ("failed", AUDIO_CHECK_STOPPED_ERROR)),  # a stop is still a stop
+        ("run_failed", ("failed", AUDIO_CHECK_STOPPED_ERROR)),  # a read error says nothing
         (None, ("done", None)),
     ],
 )

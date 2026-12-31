@@ -277,11 +277,16 @@ def test_only_an_exit_of_ffmpeg_that_comes_from_the_file_is_a_decode_error(
     }
 
 
-@pytest.mark.parametrize("returncode", [0, 183], ids=["hashed", "refused"])
+@pytest.mark.parametrize(
+    ("probed", "hashed"), [(0, 0), (0, 183), (1, 0)], ids=["hashed", "refused", "unprobed"]
+)
 def test_the_answer_about_a_file_that_cannot_be_read_to_its_end_does_not_count(
-    runner: Install, audio_file: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
+    runner: Install, audio_file: Path, monkeypatch: pytest.MonkeyPatch, probed: int, hashed: int
 ) -> None:
-    runner(hash_result=CaptureResult(returncode, DEFAULT_HASH.stdout, ""))
+    runner(
+        probe=CaptureResult(probed, DEFAULT_PROBE.stdout, ""),
+        hash_result=CaptureResult(hashed, DEFAULT_HASH.stdout, ""),
+    )
     reads_break_off(monkeypatch, audio_file)
 
     assert compute_exact(audio_file, "flac") == ExactUnavailable("failed", "run_failed")
