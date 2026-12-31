@@ -691,7 +691,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         }
       }
       if (rescueTarget != null) {
-        _reportUnavailable(rescueTarget.replacement.entry);
+        final entry = rescueTarget.replacement.entry;
+        _reportUnavailable(entry, from: entry.itemId);
       }
     });
   }
@@ -1119,7 +1120,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       settledCause = PlaybackTransitionCause.naturalAdvance;
       if (_isOfflineFn() && !_isIndexLocallyPlayable(nativeIndex!)) {
         // Same rule as a direct index event: the core picks the target.
-        _reportUnavailable(_applied[nativeIndex].entry);
+        _reportUnavailable(_applied[nativeIndex].entry, from: expected);
         // The plugin is proven on the unavailable item (nothing committed).
         _resetTrail(nativeIndex);
         // The core is rescuing: nothing trustworthy to attribute yet, and
@@ -1775,7 +1776,10 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     // what we currently have loaded) for the next locally playable entry.
     if (index != null && _isOfflineFn() && !_isIndexLocallyPlayable(index)) {
       if (index >= 0 && index < _applied.length) {
-        _reportUnavailable(_applied[index].entry);
+        _reportUnavailable(
+          _applied[index].entry,
+          from: _committedCurrentItemId,
+        );
         // The plugin is proven on the unavailable item (nothing committed).
         _resetTrail(index);
       }
@@ -1789,12 +1793,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     if (!_reportsPending) _reportHeldFailure();
   }
 
-  void _reportUnavailable(QueuePlaybackEntry entry) {
+  void _reportUnavailable(QueuePlaybackEntry entry, {required int? from}) {
     _unavailableAdvanceController.add(
-      UnavailableAdvance(
-        itemId: entry.itemId,
-        fromItemId: throw UnimplementedError(),
-      ),
+      UnavailableAdvance(itemId: entry.itemId, fromItemId: from),
     );
   }
 

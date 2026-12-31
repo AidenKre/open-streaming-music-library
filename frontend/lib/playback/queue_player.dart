@@ -1578,9 +1578,9 @@ class QueuePlayer extends Notifier<AudioState>
     if (_reportsIgnored) return;
     final sessionId = state.queue.sessionId;
     if (sessionId == null) return;
-    if (event.fromItemId != state.queue.currentItemId) {
-      throw UnimplementedError();
-    }
+    // The engine reports the item it moved onto without committing it, and
+    // the one it came from. A move elsewhere since then makes that stale.
+    if (event.fromItemId != state.queue.currentItemId) return;
     // A rescue of the current item (its download went away) while paused
     // lands paused, like [_skipFailedItem]. Read
     // before the awaits below: engine reports arrive between them. A natural
@@ -1590,8 +1590,7 @@ class QueuePlayer extends Notifier<AudioState>
     // engine's own reports after its move (an end clears its desired play)
     // do not decide.
     final pausedRescue =
-        event.itemId == state.queue.currentItemId &&
-        !state.playback.playWhenReady;
+        event.itemId == event.fromItemId && !state.playback.playWhenReady;
     final plays = _advancePlays(
       commandsAtReport: commandsAtReport,
       atReport: playingAtReport,

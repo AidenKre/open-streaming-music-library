@@ -191,11 +191,51 @@ class LoadedQueue {
     );
   }
 
-  /// Loads what the store has behind [playing] in place of what was loaded
-  /// there.
+  /// Makes what is loaded behind [playing] what the store has there. What
+  /// stays queued in the same order stays loaded.
   Future<void> replaceFuture(int sessionId, QueuePlaybackEntry playing) async {
     if (stopped != null) return;
-    throw UnimplementedError();
+    final future = await _queue.getPlaybackEntries(
+      sessionId,
+      startPlayPosition: playing.playPosition + 1,
+      limit: QueueWindow.seedNextCount,
+    );
+    final loaded = _engine.loadedItemIds;
+    final behind = loaded.sublist(loaded.indexOf(playing.itemId) + 1);
+    final kept = _mostInSameOrder(behind, [for (final e in future) e.itemId]);
+    // Last first: the engine then never prepares an entry about to go.
+    for (final itemId in behind.reversed) {
+      if (!kept.contains(itemId)) await _engine.removeItem(itemId);
+    }
+    await _engine.addEntries(future);
+    _window.replaceWindow(
+      start: _window.windowStartPlayPosition ?? playing.playPosition,
+      end: (future.lastOrNull ?? playing).playPosition + 1,
+    );
+  }
+
+  /// The most entries of [held] that [wanted] has in the same order.
+  Set<int> _mostInSameOrder(List<int> held, List<int> wanted) {
+    final places = {
+      for (final (place, itemId) in wanted.indexed) itemId: place,
+    };
+    // For each entry of [held], the longest such run that ends with it.
+    final runs = <List<int>>[];
+    var longest = const <int>[];
+    for (final itemId in held) {
+      final place = places[itemId];
+      if (place == null) continue;
+      var before = const <int>[];
+      for (final run in runs) {
+        if (run.length > before.length && places[run.last]! < place) {
+          before = run;
+        }
+      }
+      final run = [...before, itemId];
+      runs.add(run);
+      if (run.length > longest.length) longest = run;
+    }
+    return longest.toSet();
   }
 
   /// Loads [entries], one stretch of the store, around the [playing] entry,
