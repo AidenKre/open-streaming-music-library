@@ -188,7 +188,8 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
 
   /// Runs one sync operation with the shared guards: offline no-ops,
   /// `isSyncing` serializes concurrent entrants, so that each run's end is
-  /// published by itself. [op] takes the edit/sync mutex itself for all that it writes to the library.
+  /// published by itself. [op] takes the edit/sync mutex itself for all that it
+  /// writes to the library.
   /// Returns how [op] ended, [NoSyncLine] when it went well; null when it did
   /// not run, waits for a sign-in or for the right server, or outlived its
   /// session.
