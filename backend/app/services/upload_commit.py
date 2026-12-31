@@ -914,7 +914,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         work = Path(claimed["work_path"])
         assert_within(source, stage)
         assert_within(work, stage)
-        if not os.path.isfile(source):
+        if not os.path.isfile(source) and os.path.isdir(self._uploads_root):
             raise _SourceMissing()
         detected = json.loads(claimed["detected_metadata"])
         extension = validated_extension(detected)

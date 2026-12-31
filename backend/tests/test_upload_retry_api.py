@@ -11,6 +11,7 @@ unknown."""
 
 import json
 import os
+import shutil
 import sqlite3
 from collections.abc import Callable, Iterator
 from os import stat_result
@@ -20,7 +21,6 @@ from typing import TypedDict, Unpack
 import pytest
 from httpx import Response
 
-import app.services.uploads
 from app.services.audio_identity import AudioIdentity
 from app.services.fingerprinter import Fingerprinter
 from app.services.storage_ledger import UPLOAD_SOURCE
@@ -204,6 +204,34 @@ def test_a_retryable_failure_whose_source_is_gone_returns_to_allocated(env: Env)
     assert env.wakes.count == 0
 
 
+def test_a_source_counts_as_gone_only_while_the_uploads_folder_is_there(env: Env) -> None:
+    kept = _failed(env, probe_timeout(), content=b"abc")
+    lost = _failed(env, probe_timeout(), content=b"defgh")
+    away = env.root.rename(env.root.with_name("away"))
+
+    response = env.retry(kept, 0)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["state"], body["review_version"], body["received_bytes"], body["error"]) == (
+        "validating",
+        1,
+        3,
+        None,
+    )
+    assert item_row(env.db, kept)["source_path"] == str(kept["source"])
+    assert source_rows(env.db, kept) == [{"purpose": UPLOAD_SOURCE, "bytes": 3}]
+    assert env.wakes.count == 1
+
+    # The folder is back, but the whole folder of the other item is not in it.
+    away.rename(env.root)
+    shutil.rmtree(lost["source"].parent)
+    assert env.retry(lost, 0).json()["state"] == "allocated"
+    assert source_rows(env.db, lost) == []
+    env.validate()
+    assert item_row(env.db, kept)["state"] == "review_ready"
+
+
 def test_a_duplicate_conflict_is_rechecked_from_the_stored_identity_without_rehashing(
     env: Env,
 ) -> None:
@@ -337,7 +365,7 @@ class LstatCalls:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, source: Path) -> None:
         self._real, self._source = os.lstat, str(source)
         self.paths: list[str] = []
-        monkeypatch.setattr(app.services.uploads.os, "lstat", self)
+        monkeypatch.setattr(os, "lstat", self)
 
     def __call__(
         self, path: str | os.PathLike[str], *args: object, **kwargs: object

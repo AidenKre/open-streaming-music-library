@@ -878,7 +878,6 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                     ),
                     path=path,
                 )
-            now = int(self._clock())
             if claimed["detected_metadata"] is not None and claimed["has_identity"]:
                 detected_json, columns = claimed["detected_metadata"], None
             else:
@@ -922,7 +921,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                 identity_columns=columns,
                 check=self._check_under_lock(claimed, outside),
                 watermark=watermark,
-                now=now,
+                now=int(self._clock()),
                 decide=decide,
                 commit_fields=commit_fields,
             )
@@ -1060,11 +1059,12 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
     def _safe_fail(
         self, claimed: dict, error: upload_errors.UploadError, path: Path | None
     ) -> CheckOutcome:
-        """Writes the failure. One the full database refused keeps this boot's
-        lease and waits on the list until the database lets it (the same
-        failure again, never a new check), and so does a late write the busy
-        database refused; the wait ends once it is written or is no longer
+        """Writes the failure. One the full database refused keeps this boot's lease and waits on
+        the list until the database lets it (written again, never a new check), and so does a
+        late write the busy database refused; the wait ends once it is written or is no longer
         this boot's to write."""
+        if not os.path.isdir(self._uploads_root):  # also false when it cannot be looked at
+            error = upload_errors.upload_validation_failed()  # nothing is known of the file
         key = ("upload check failure", claimed["owner_id"], claimed["item_uuid"])
         late = key in self._unrecorded
         try:

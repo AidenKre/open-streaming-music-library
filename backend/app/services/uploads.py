@@ -9,7 +9,6 @@ Routes stay thin and turn UploadError into HTTP; the database only stores.
 
 import json
 import logging
-import os
 import uuid
 from collections.abc import Callable, Hashable
 from dataclasses import asdict
@@ -53,7 +52,7 @@ from app.models.uploads import (
 )
 from app.services import upload_commit, upload_journal, upload_zip
 from app.services.duplicate_detection import DuplicateReport, TrackRef
-from app.services.lost_tracks import gone_among, gone_tracks
+from app.services.lost_tracks import LossUnknown, gone_among, gone_tracks, is_gone
 from app.services.path_sanitize import assert_within
 from app.services.storage_ledger import StorageLimitExceeded
 from app.services.upload_errors import (
@@ -688,13 +687,9 @@ def retry(
         except Exception:  # noqa: BLE001
             return False  # not inside this owner's folder: not its source
         try:
-            os.lstat(recorded)
-        except FileNotFoundError:
-            return False
-        # Reason: Gone only when verifiably so; any other failure counts as present.
-        except Exception:  # noqa: BLE001
+            return not is_gone(Path(recorded), uploads_root)
+        except LossUnknown:
             return True
-        return True
 
     # Looked at before any transaction: a hung mount must not hold the write
     # lock. The transaction answers a conflict if the recorded path moved since.

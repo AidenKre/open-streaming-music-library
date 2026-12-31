@@ -357,3 +357,20 @@ def test_the_final_metadata_and_path_are_nfc(db: OwnedTestDatabase, music: Path)
     )
     parts = Path(row["final_path"]).parts
     assert parts[-3:-1] == ("Beyoncé", "Ágætis")
+
+
+def test_an_import_with_the_uploads_folder_away_keeps_the_file_to_be_imported_again(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    commit = accept(db, _ready(db, music))
+    (music / ".uploads").rename(music / "away")
+
+    assert make_commit_worker(db, music).process_one() == "failed"
+
+    item = item_row(db, commit)
+    assert (item["state"], item["error_code"], item["error_retryable"]) == (
+        "review_ready",
+        "upload_commit_failed",
+        1,
+    )
+    assert item["source_path"] == str(commit["source"])
