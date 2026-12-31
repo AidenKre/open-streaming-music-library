@@ -13,21 +13,25 @@ import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
 
 /// Reads the file [open] gives and describes it when its bytes are those
-/// [intent] was stored with; else null and why it is not taken.
+/// [intent] was stored with; else null and why it is not taken. A file of
+/// another length is refused unread.
 Future<(UploadSourceDescriptor?, ReselectOutcome)> describeSameFile(
   UploadIntentRecord intent,
   Future<FileUploadSource> Function() open,
 ) async {
   final UploadSourceDescriptor file;
   try {
-    file = await UploadSourceDescriptor.of(await open());
+    final source = await open();
+    if (source.length != intent.expectedLength) {
+      return (null, ReselectOutcome.differentFile);
+    }
+    file = await UploadSourceDescriptor.of(source);
   } on UploadSourceUnavailable {
     return (null, ReselectOutcome.unreadable);
   } on UploadSourceChanged {
     return (null, ReselectOutcome.changedWhileReading);
   }
   final same =
-      file.length == intent.expectedLength &&
       file.sha256.toLowerCase() == intent.expectedSha256?.toLowerCase();
   return same
       ? (file, ReselectOutcome.accepted)

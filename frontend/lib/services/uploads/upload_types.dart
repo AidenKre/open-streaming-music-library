@@ -1,10 +1,42 @@
-// The values the upload manager answers with: why files were left
-// out, what a reselect or retry came to, and the unavailable error. Pure
-// model types: no I/O, nothing from ui/.
+// The values the upload manager answers with (why files were left out, what
+// a reselect or retry came to, the unavailable error) and the upload error
+// codes it decides by. Pure model types: no I/O, nothing from ui/.
 import 'package:frontend/api/api_client.dart' show ApiException;
+import 'package:frontend/models/library_permission_text.dart'
+    show libraryPermissionDeniedCode;
 
 /// The server no longer knows an upload batch.
 const batchForgottenCode = 'upload_batch_not_found';
+
+/// The server refused to retry an archive while files of it are still held.
+const archiveChildrenHeldCode = 'upload_archive_children_held';
+
+/// The server refused to retry a failed file.
+const retryRefusedCode = 'upload_item_not_retryable';
+
+/// The refusals of a Retry that a row keeps.
+const retryRefusalCodes = [archiveChildrenHeldCode, retryRefusedCode];
+
+/// The refusal of a content request that leaves a file `failed` because the
+/// owner's limit is reached; its row is one of the run's not-sent files.
+const storageLimitExceededCode = 'storage_limit_exceeded';
+
+/// The refusal of a file larger than its allocation.
+const uploadTooLargeCode = 'upload_too_large';
+
+/// The refusals the app ends a file with and cancels on the server itself.
+const appCancelledCodes = [
+  storageLimitExceededCode,
+  uploadTooLargeCode,
+  libraryPermissionDeniedCode,
+];
+
+/// The server no longer knows an upload item.
+const itemForgottenCode = 'upload_item_not_found';
+
+/// The server's codes for an upload it no longer has: the one file, or its
+/// batch.
+const forgottenUploadCodes = {itemForgottenCode, batchForgottenCode};
 
 /// Whether [error] says the server forgot the upload batch: it kept the
 /// record for its retention time, then removed it.

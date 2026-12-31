@@ -867,9 +867,7 @@ class UploadsOverview {
     final total = i.expectedLength;
     final offersCancel = UploadStateGroup.cancellable.contains(state);
     final offersReselect =
-        !forFolder &&
-        (state == UploadItemState.needsReselect ||
-            state == UploadItemState.sourceChanged);
+        !forFolder && UploadStateGroup.toBePickedAgain.contains(state);
     final offersReviewTags = offersReview(state, i.lastErrorCode);
     final offersChildren = state == UploadItemState.expanded;
     return UploadRow(

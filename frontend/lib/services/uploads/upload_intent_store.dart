@@ -37,23 +37,7 @@ import 'package:frontend/services/uploads/announced_upload.dart';
 import 'package:frontend/services/uploads/throttled_rows.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
-
-/// The refusal of a content request that leaves a file `failed` because the
-/// owner's limit is reached; its row is one of the run's not-sent files.
-const storageLimitExceededCode = 'storage_limit_exceeded';
-
-/// The refusal of a file larger than its allocation.
-const uploadTooLargeCode = 'upload_too_large';
-
-/// The server refused to retry an archive while files of it are still held.
-const archiveChildrenHeldCode = 'upload_archive_children_held';
-
-/// The refusals the app ends a file with and cancels on the server itself.
-const appCancelledCodes = [
-  storageLimitExceededCode,
-  uploadTooLargeCode,
-  libraryPermissionDeniedCode,
-];
+import 'package:frontend/services/uploads/upload_types.dart';
 
 /// What the server says about [item], as its row holds it. The Retry flag is
 /// only that of a failed item: the server also flags an `allocated` one after a
@@ -144,8 +128,7 @@ class UploadIntentRecord extends AnnouncedUpload {
   @override
   final UploadSourceDescriptor? descriptor;
 
-  /// The run this intent belongs to; null for an item adopted from the
-  /// server's list.
+  /// The run of this intent; null for an item adopted from the server's list.
   final String? runId;
 
   /// The picked file's path, local only; null for an adopted item.
@@ -366,11 +349,10 @@ class UploadIntentStore {
   }
 
   /// Takes a fresh server read over into the rows it may overwrite. A row
-  /// waiting for another device or failed takes any state that does not wait
-  /// for bytes. A reviewable row takes only an ended state or `failed` (reads
-  /// are not ordered against local writes), an unpacked archive only an ended
-  /// one. A failed row also takes a newer reason or Retry flag, but keeps a
-  /// reason that the app or a refused Retry gave it.
+  /// waiting for another device or failed takes any state past the bytes. A
+  /// reviewable row takes an ended state or `failed` (reads and writes here
+  /// are unordered); an unpacked archive or a row to be picked again an ended
+  /// one. A failed row takes a newer reason or Retry flag, not over a refusal.
   Future<void> mirrorServerStates(
     String bindingToken,
     List<UploadItem> items,
@@ -383,7 +365,10 @@ class UploadIntentStore {
       );
       final overwritable = {
         if (ended || failedAgain) ...UploadStateGroup.reviewable.states,
-        if (ended) UploadItemState.expanded,
+        if (ended) ...{
+          UploadItemState.expanded,
+          ...UploadStateGroup.toBePickedAgain.states,
+        },
         if (!waitsForBytes) ...{
           UploadItemState.onOtherDevice,
           UploadItemState.failed,
@@ -413,7 +398,7 @@ class UploadIntentStore {
                   failed &
                       holds([
                         ...appCancelledCodes,
-                        archiveChildrenHeldCode,
+                        ...retryRefusalCodes,
                       ]).not() &
                       coalesce([agrees, const Constant(false)]).not();
             }
@@ -1036,14 +1021,13 @@ class UploadIntentStore {
     Set<ResultSetImplementation<dynamic, dynamic>> tables,
   ) => throttledRows(_db, select, tables: tables, gap: countGap);
 
-  /// The intents of [batchUuids] of this binding, in the display order,
-  /// live, from one watched statement: what a review across several batches
-  /// shows. Up to [idsPerStatement] batches it reads `batch_uuid IN (…)`
-  /// through `idx_upload_intents_batch`; above that, one statement over this
-  /// binding's rows, kept to [batchUuids] here (one statement binds at most
-  /// [idsPerStatement] ids). Read again after writes to the table, at most
-  /// once per [countGap]. An empty list emits one empty list and reads
-  /// nothing.
+  /// The intents of [batchUuids] of this binding, in the display order, live,
+  /// from one watched statement: what a review across several batches shows. Up
+  /// to [idsPerStatement] batches it reads `batch_uuid IN (…)` through
+  /// `idx_upload_intents_batch`; above that, one statement over this binding's
+  /// rows, kept to [batchUuids] here (one statement binds at most
+  /// [idsPerStatement] ids). Read again after writes to the table, at most once
+  /// per [countGap]. An empty list emits one empty list and reads nothing.
   Stream<List<UploadIntentRecord>> watchBatches(
     String bindingToken,
     List<String> batchUuids,

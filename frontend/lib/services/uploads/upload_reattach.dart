@@ -82,7 +82,8 @@ class ServerCheckedReattach implements ReattachLookup {
     await for (final items in uploadItemPages(
       _api,
       batch,
-      wait: BindingWait.failFast,
+      // Coming back from the file picker the server is being checked again.
+      wait: BindingWait.forPendingVerdict,
       abortTrigger: _stopped(),
     ))
       ...items.where((i) => UploadStateGroup.ended.contains(i.state)),

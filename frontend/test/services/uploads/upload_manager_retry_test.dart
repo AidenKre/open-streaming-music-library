@@ -144,7 +144,7 @@ void main() {
     final outcome = await h.manager.retry('u-2');
     await h.pump();
 
-    expect(outcome, RetryOutcome.notRetryable);
+    expect(outcome, RetryOutcome.accepted);
     final r = await row();
     // The pass the retry asked for already started the send.
     expect(r['last_state'], 'transferring');

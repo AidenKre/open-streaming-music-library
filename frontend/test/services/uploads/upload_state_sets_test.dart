@@ -192,6 +192,15 @@ Future<UploadHarness> _harness({UploadReviewTransport? review}) async {
   return h;
 }
 
+/// The states besides the reviewable ones that an ended read replaces.
+const _alsoTakeAnEnd = {
+  'on_other_device',
+  'failed',
+  'expanded',
+  'needs_reselect',
+  'source_changed',
+};
+
 void main() {
   group('"ended" copies', () {
     test(
@@ -380,10 +389,10 @@ void main() {
       }
     });
 
-    // The mirror rule: a failed or unpacked row also follows the server's read
-    // when the page opens.
+    // The mirror rule: a failed or unpacked row, or one whose file is to be
+    // picked again, also follows the server's read when the page opens.
     test('an ended read replaces a row only while it is reviewable, failed, '
-        'unpacked or waiting for another device', () async {
+        'unpacked, to be picked again or waiting for another device', () async {
       final h = await _Store.create();
       await h.seed();
       await h.store.mirrorServerStates(h.token, [
@@ -391,9 +400,7 @@ void main() {
       ]);
       final rows = await _rows(h.db);
       for (final s in _every) {
-        final replaced =
-            _reviewable.contains(s) ||
-            const {'on_other_device', 'failed', 'expanded'}.contains(s);
+        final replaced = _reviewable.contains(s) || _alsoTakeAnEnd.contains(s);
         expect(rows['i-$s']!.$1, replaced ? 'expired' : s, reason: s);
       }
     });

@@ -85,6 +85,10 @@ class UploadPolling {
   /// read, so they are read whatever their summaries say.
   final _changedHere = <String>{};
 
+  /// The batches whose item pages are being read, each with whether this
+  /// device changed an item of it since the read began.
+  final _reading = <String, bool>{};
+
   /// Whether the batch list is owed one read whatever else holds: set at
   /// page entry, after this device changed an item on the server, after a
   /// run ended and after another server answered; a read clears it, a read
@@ -221,11 +225,17 @@ class UploadPolling {
   /// are read at the next poll, and so is the batch list.
   void changedHere(String batchUuid) {
     _changedHere.add(batchUuid);
+    if (_reading.containsKey(batchUuid)) _reading[batchUuid] = true;
     _listOwed = true;
   }
 
-  /// The item pages of [batchUuid] were read to the end.
+  /// A read of the item pages of [batchUuid] begins.
+  void reading(String batchUuid) => _reading[batchUuid] = false;
+
+  /// The item pages of [batchUuid] were read to the end. A read during which
+  /// this device changed an item does not count: the batch is read again.
   void itemsRead(String batchUuid) {
+    if (_reading.remove(batchUuid) ?? false) return;
     _changedHere.remove(batchUuid);
     final summary = _batches.value[batchUuid];
     if (summary != null) {

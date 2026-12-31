@@ -292,6 +292,7 @@ class UploadManager {
     runHeld: _runsBeingCancelled.contains,
     instanceChanged: () => _instanceChanged,
     onInstanceChanged: _onInstanceChanged,
+    onSent: (batchUuid) => _polling.changedHere(batchUuid),
     onAuthParked: () => _authParked = true,
     // A transfer's end frees its slot at once, even while another loop's wait
     // holds the pass back: each loop waits for itself.
@@ -1224,8 +1225,7 @@ class UploadManager {
     if (token == null) return ReselectOutcome.notNeeded;
     final intent = await _intents.find(token, itemUuid);
     if (intent == null ||
-        (intent.state != UploadItemState.needsReselect &&
-            intent.state != UploadItemState.sourceChanged)) {
+        !UploadStateGroup.toBePickedAgain.contains(intent.state)) {
       return ReselectOutcome.notNeeded;
     }
     final (file, outcome) = await describeSameFile(intent, () async => source);
@@ -1239,10 +1239,7 @@ class UploadManager {
       transferOperationUuid: Value(_newUuid()),
       // Only over the state it read: a Cancel tapped while the file was
       // hashed is never written over.
-      onlyIfStateIn: const {
-        UploadItemState.needsReselect,
-        UploadItemState.sourceChanged,
-      },
+      onlyIfStateIn: UploadStateGroup.toBePickedAgain.states,
     );
     _runner.request('reselect', bypassBackoff: true);
     return outcome;
@@ -1352,7 +1349,7 @@ class UploadManager {
       final outcome = e.statusCode != 409
           ? null
           : switch (e.errorCode) {
-              'upload_item_not_retryable' => RetryOutcome.notRetryable,
+              retryRefusedCode => RetryOutcome.notRetryable,
               archiveChildrenHeldCode => RetryOutcome.archiveChildrenHeld,
               'upload_review_version_conflict' => RetryOutcome.changed,
               _ => null,
@@ -1370,13 +1367,13 @@ class UploadManager {
         _cancelRequested.remove(itemUuid);
         _runCancels.remove(itemUuid);
       }
-      if (outcome == RetryOutcome.archiveChildrenHeld) {
-        // The row keeps the reason, so it reads the sentence and offers no
-        // Retry, though the server flags the failed archive retryable.
+      if (outcome != RetryOutcome.changed) {
+        // The row keeps the refusal, so it reads the sentence and offers no
+        // Retry, though the server flags the failed file retryable.
         await _intents.update(
           token,
           [itemUuid],
-          lastErrorCode: const Value(archiveChildrenHeldCode),
+          lastErrorCode: Value(e.errorCode),
           lastErrorRetryable: const Value(false),
           onlyIfStateIn: const {UploadItemState.failed},
         );
@@ -1385,17 +1382,9 @@ class UploadManager {
         if (wrote) _polling.changedHere(intent.batchUuid);
         _runner.request('retry', bypassBackoff: true);
       }
-      // A stale version whose item is now checking or queued one version
-      // higher is this retry having happened (only a retry moves a failed or
-      // held item there): the answer was lost, nothing changed behind the
-      // person's back.
-      if (outcome == RetryOutcome.changed &&
-          (reread.state == UploadItemState.validating ||
-              reread.state == UploadItemState.allocated) &&
-          reread.reviewVersion == current.reviewVersion + 1) {
-        return RetryOutcome.accepted;
-      }
-      return outcome;
+      return retryAlreadyHappened(outcome, asked: current, now: reread)
+          ? RetryOutcome.accepted
+          : outcome;
     }
   }
 
@@ -1422,7 +1411,7 @@ class UploadManager {
       try {
         item = await _api.getItem(itemUuid, abortTrigger: _closing.future);
       } on ApiException catch (e) {
-        if (e.statusCode == 404 && e.errorCode == 'upload_item_not_found') {
+        if (e.statusCode == 404 && e.errorCode == itemForgottenCode) {
           throw const UploadIntentMissing();
         }
         rethrow;
@@ -1574,8 +1563,7 @@ class UploadManager {
   /// calls [idle]. The future never completes while a pass waits at the
   /// binding gate, until the gate opens or [quiesce] ends the wait. Never
   /// await it from inside a pass: the pass would wait for itself. Neither
-  /// the backoff retry timer nor the timer of a pass's `rerunAfter` is
-  /// waited for.
+  /// the backoff retry timer nor a transfer's wait is waited for.
   Future<void> idle({bool waitForPass = false}) => waitForPass
       ? _runner.whenIdle()
       : _gateWait.waiting
@@ -1879,14 +1867,12 @@ class UploadManager {
         }
       }
       await _runEnds.settle(token);
-      // The free slots start now; a slot that waits makes the pass come
-      // back when it may send. A slot's wait is no failure: the pass's own
-      // backoff does not climb and other requests still run a pass.
+      // The free slots start now; the transfers ask for a pass themselves
+      // when a slot that waits may send.
       await _executor.dispatch(token, feature.limits);
-      final wait = _executor.transferWait();
       return transient
-          ? PassFailed(BackoffReason.transient, retryAfter: wait)
-          : PassDone(rerunAfter: wait);
+          ? const PassFailed(BackoffReason.transient)
+          : const PassDone();
     } on BindingFencedException {
       return const PassDone();
     } on BindingGateClosedException {
@@ -2119,6 +2105,13 @@ class UploadManager {
   static bool _isEnded(String state) =>
       UploadStateGroup.ended.contains(.of(state));
 
+  /// The states no poll reads, of rows the server can end all the same.
+  static final _standing = {
+    UploadItemState.failed,
+    ...UploadStateGroup.toBePickedAgain.states,
+    ...UploadStateGroup.reviewable.states,
+  };
+
   /// Lists the user's batches and items on the server and adopts the ones
   /// this device has no intent for (no source: never transferred from here);
   /// a known ready row takes an ended state. Clears [_adoptPending] on success.
@@ -2168,28 +2161,18 @@ class UploadManager {
       // Only a complete list can tell that a batch was left out; the next
       // pass lists again.
       if (incomplete) return const _StepRetry();
-      // A failed row of a batch the listing left out: the server may have
-      // forgotten that batch (retention). Read it once to tell. An unpacked
-      // archive is finished on the server and stays as it is.
-      const failed = UploadItemState.failed;
-      final unlisted = <String, List<String>>{};
-      for (final i in await _intents.forBindingInStates(token, const {
-        failed,
-      })) {
-        if (!listed.contains(i.batchUuid)) {
-          (unlisted[i.batchUuid] ??= []).add(i.itemUuid);
-        }
-      }
-      for (final MapEntry(key: batch, value: rows) in unlisted.entries) {
+      // A row that stands still, of a batch the listing left out: the server
+      // may have forgotten that batch (retention). Read it once to tell.
+      final standing = await _intents.batchStates(token, _standing);
+      for (final batch in standing.keys) {
+        if (listed.contains(batch)) continue;
+        final rows = await _intents.forBatches(token, {batch}, _standing);
         try {
           await _api.getBatch(batch, abortTrigger: _closing.future);
         } catch (e) {
-          if (await _endIfBatchForgotten(
-            token,
-            e,
-            rows,
-            onlyIfStateIn: const {failed},
-          )) {
+          if (await _endIfBatchForgotten(token, e, [
+            for (final row in rows) row.itemUuid,
+          ], onlyIfStateIn: _standing)) {
             continue;
           }
           final failure = _stepFailure(e);
@@ -2311,6 +2294,7 @@ class UploadManager {
     };
     _StepResult? retry;
     for (final batch in batches) {
+      _polling.reading(batch); // before its rows: they may change meanwhile
       final local = <String, UploadIntentRecord>{};
       final mirrored = <String, UploadIntentRecord>{};
       for (final i in await _intents.forBatches(token, {
@@ -2347,8 +2331,7 @@ class UploadManager {
               item,
               onlyIfStateIn: UploadStateGroup.serverDriven.states,
             );
-            // A row that left the server's hands may have ended after the
-            // list was read: the list is read once more.
+            // It may have ended since the list was read: read the list again.
             if (!UploadStateGroup.serverDriven.contains(item.state)) {
               _polling.listAgain();
             }

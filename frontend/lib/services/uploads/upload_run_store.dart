@@ -13,9 +13,9 @@ import 'package:frontend/database/database.dart' as generated show UploadRun;
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
-import 'package:frontend/services/uploads/upload_intent_store.dart'
-    show storageLimitExceededCode;
 import 'package:frontend/services/uploads/upload_item_rules.dart';
+import 'package:frontend/services/uploads/upload_types.dart'
+    show storageLimitExceededCode;
 import 'package:uuid/uuid.dart';
 
 class UploadRun {
@@ -284,8 +284,7 @@ class UploadRunStore {
   static final String hiddenActiveSql = _activeStatement({
     ...finishedStates,
     ...UploadStateGroup.reviewable.states,
-    UploadItemState.needsReselect,
-    UploadItemState.sourceChanged,
+    ...UploadStateGroup.toBePickedAgain.states,
   });
 
   /// The statement of [activeSql], over the intent states in [leftOut].

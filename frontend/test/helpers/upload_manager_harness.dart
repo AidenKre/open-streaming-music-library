@@ -168,7 +168,8 @@ class ManualTimers {
 /// A file source that records every read of its content.
 class _CountingSource extends FileUploadSource {
   _CountingSource(FileUploadSource from, this._reads)
-    : super(
+    : _from = from,
+      super(
         path: from.path,
         displayName: from.displayName,
         length: from.length,
@@ -176,10 +177,12 @@ class _CountingSource extends FileUploadSource {
       );
   final List<String> _reads;
 
+  final FileUploadSource _from;
+
   @override
   Stream<List<int>> openRead() {
     _reads.add(path);
-    return super.openRead();
+    return _from.openRead();
   }
 }
 
@@ -306,16 +309,19 @@ class UploadHarness {
   /// Default: Linux, where a relaunch resumes a folder run by itself.
   Capabilities capabilities = linuxDevice;
 
-  /// The paths whose content the preparation read, when [countingOpen] is
-  /// [openWalked] (the transfers' reads go through [openSource] and are not
-  /// counted here).
+  /// The paths whose content was read through a [counted] source (the
+  /// transfers' reads go through [openSource] and are not counted here).
   final contentReads = <String>[];
 
   /// Opens as `FileUploadSource.open` (with the modification time) and
   /// returns a source that records each read of its content in
   /// [contentReads].
   Future<FileUploadSource> countingOpen(String path) async =>
-      _CountingSource(await FileUploadSource.open(path), contentReads);
+      counted(await FileUploadSource.open(path));
+
+  /// [source], with each read of its content recorded in [contentReads].
+  FileUploadSource counted(FileUploadSource source) =>
+      _CountingSource(source, contentReads);
 
   /// Runs once after a pass has listed the unresolved submissions and before
   /// it sends them (null: nothing).
