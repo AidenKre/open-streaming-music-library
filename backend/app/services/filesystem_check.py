@@ -1,12 +1,12 @@
 """Startup check: folders on another filesystem than the music library
 directory."""
 
-import errno
 import os
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
+from app.core.log_text import error_name
 from app.core.operator_log import operator_logger
 from app.database.database import Database
 from app.library import library_root
@@ -16,13 +16,6 @@ from app.library_folders import matching_import_dirs
 def device_of(path: Path) -> int:
     """The filesystem (``st_dev``) of ``path``, following a symbolic link."""
     return os.stat(path).st_dev
-
-
-def _reason(e: BaseException) -> str:
-    """The errno name of an ``OSError``, else the exception's type name."""
-    if isinstance(e, OSError) and e.errno is not None:
-        return str(errno.errorcode.get(e.errno, e.errno))
-    return type(e).__name__
 
 
 def warn_other_filesystems(
@@ -38,7 +31,7 @@ def warn_other_filesystems(
         _warn(database, music_library_dir, import_dir, user_import_dir)
     # Reason: A start-up check never stops the server.
     except Exception as e:  # noqa: BLE001
-        operator_logger.warning("The filesystem check could not be completed (%s).", _reason(e))
+        operator_logger.warning("The filesystem check could not be completed (%s).", error_name(e))
 
 
 def _warn(
@@ -50,7 +43,8 @@ def _warn(
     # ends the check with a line, never stops start-up.
     except Exception as e:  # noqa: BLE001
         operator_logger.warning(
-            "The music library directory could not be checked for its filesystem (%s).", _reason(e)
+            "The music library directory could not be checked for its filesystem (%s).",
+            error_name(e),
         )
         return
 
@@ -66,7 +60,7 @@ def _warn(
             return False
         # Reason: A folder that cannot be examined logs the unknown line, never a warning.
         except Exception as e:  # noqa: BLE001
-            operator_logger.warning(unknown, *args, _reason(e))
+            operator_logger.warning(unknown, *args, error_name(e))
             return False
 
     try:
@@ -74,7 +68,7 @@ def _warn(
     # Reason: An unreadable user list ends the check with a line, never stops start-up.
     except Exception as e:  # noqa: BLE001
         operator_logger.warning(
-            "The folders could not be checked for their filesystem (%s).", _reason(e)
+            "The folders could not be checked for their filesystem (%s).", error_name(e)
         )
         return
 
@@ -92,7 +86,7 @@ def _warn(
             folders = matching_import_dirs(user_import_dir, user["library_folder"])
         # Reason: Import folders that cannot be listed are logged as unknown and skipped.
         except Exception as e:  # noqa: BLE001
-            operator_logger.warning(unknown_import, user["id"], _reason(e))
+            operator_logger.warning(unknown_import, user["id"], error_name(e))
             folders = []
         for folder in folders:
             if elsewhere(lambda folder=folder: folder, unknown_import, user["id"]):

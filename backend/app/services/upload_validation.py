@@ -20,6 +20,7 @@ from app.core.disk_full import is_disk_full
 from app.core.fast_upload import FastDecision
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelToken, CancelTokens
+from app.core.log_text import error_name
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS
@@ -68,6 +69,7 @@ from app.services.identity_reasons import (
     reason_for_capture_exception,
     reason_for_exit,
 )
+from app.services.lost_tracks import is_file_missing
 from app.services.matching_helper import MatchingHelper, MatchingUnavailable
 from app.services.media_input import UPLOAD_PROBE_ARGS, demuxer_for
 from app.services.metadata import METADATA_PROBE_MAX_STDOUT_BYTES, build_track_metadata
@@ -823,7 +825,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         except Exception as e:
             if is_sqlite_busy(e):
                 raise  # the base gives the lease back and tries again later
-            log.warning("upload validation step failed: %s", type(e).__name__)
+            log.warning("upload validation step failed: %s", error_name(e))
         finally:
             self._step_token = None
             self._tokens.discard(key)
@@ -870,7 +872,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             source = Path(claimed["source_path"])
             assert_within(source, owner_dir(self._uploads_root, claimed["owner_id"]))
             path = source
-            if not os.path.isfile(path):
+            if is_file_missing(path, self._uploads_root):
                 return self._safe_fail(
                     claimed,
                     upload_errors.upload_source_missing(
@@ -937,7 +939,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         except Exception as e:
             if is_sqlite_busy(e):
                 raise  # a busy database is a retry, never the item's failure
-            log.warning("upload validation step failed: %s", type(e).__name__)
+            log.warning("upload validation step failed: %s", error_name(e))
             return self._safe_fail(claimed, upload_errors.upload_validation_failed(), None)
 
     def _identity_for(

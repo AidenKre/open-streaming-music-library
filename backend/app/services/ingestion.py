@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
+from app.core.log_text import error_name
 from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
@@ -588,7 +589,7 @@ class Ingestor:
                     " be"
                     " deleted (%s); it stays in the folder.",
                     owner,
-                    _errno_name(e),
+                    error_name(e),
                 )
                 return ImportOutcome.IMPORTED
         finally:
@@ -783,10 +784,6 @@ class SetAsideChanged(Exception):
     moved, and nothing is kept for a reason of its own."""
 
 
-def _errno_name(e: OSError) -> str:
-    return (None if e.errno is None else errno.errorcode.get(e.errno)) or type(e).__name__
-
-
 def move_to_imported(archive_path: Path, imported_dir: Path, expected: _Identity) -> Path:
     """Move a handled archive into imported_dir without overwriting anything,
     only if it is still the file of identity ``expected``."""
@@ -816,7 +813,7 @@ def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Ide
     except FileExistsError:  # a dangling link, or a file, put at the name after the look
         raise SetAsideRefused("EEXIST") from None
     except OSError as e:
-        raise SetAsideRefused(_errno_name(e)) from None
+        raise SetAsideRefused(error_name(e)) from None
     lower = name.lower()
     ext = next((e for e in (*ARCHIVE_EXTENSIONS, *AUDIO_EXTENSIONS) if lower.endswith(e)), "")
     stem = name[: len(name) - len(ext)] if ext else name
@@ -828,7 +825,7 @@ def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Ide
         # ELOOP or ENOTDIR: a link put there after the look.
         folder = os.open(imported_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError as e:
-        raise SetAsideRefused(_errno_name(e)) from None
+        raise SetAsideRefused(error_name(e)) from None
     try:
         candidate = name
         n = 2
@@ -843,7 +840,7 @@ def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Ide
     except OSError as e:
         if e.errno == errno.ENOENT:  # removed or moved away since the look
             raise SetAsideChanged() from None
-        raise SetAsideRefused(_errno_name(e)) from None
+        raise SetAsideRefused(error_name(e)) from None
     finally:
         os.close(folder)
     return imported_dir / candidate

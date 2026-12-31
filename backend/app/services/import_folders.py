@@ -7,7 +7,6 @@ before any archive extraction. Disabled users' drops are still imported.
 """
 
 import contextlib
-import errno
 import functools
 import logging
 import threading
@@ -16,6 +15,7 @@ from pathlib import Path
 from typing import Protocol
 
 from app.core.disk_full import is_disk_full
+from app.core.log_text import error_name
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
 from app.database.database import Database
@@ -72,9 +72,7 @@ def ensure_user_import_folders(user_import_dir: Path, users: list[dict]) -> list
                 "The import folder of user %s could not be made (%s); files for that user"
                 " are not imported until it exists.",
                 user.get("id"),
-                type(exc).__name__
-                if exc.errno is None
-                else errno.errorcode.get(exc.errno, type(exc).__name__),
+                error_name(exc),
             )
             if is_disk_full(exc):
                 disk_full.append(user)

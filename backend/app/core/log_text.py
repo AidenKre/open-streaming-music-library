@@ -1,3 +1,5 @@
+import errno
+
 _ESCAPES = {"\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r"}
 
 
@@ -10,4 +12,6 @@ def escape_unprintable(text: str) -> str:
 def error_name(error: BaseException) -> str:
     """The errno name (``EROFS``) of an ``OSError`` that has one, else the type's
     name: never the text of the error, which can hold a path."""
-    raise NotImplementedError
+    code = error.errno if isinstance(error, OSError) else None
+    name = type(error).__name__
+    return name if code is None else errno.errorcode.get(code, name)

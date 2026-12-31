@@ -1,7 +1,6 @@
 """Upload publish: move the prepared work file to its final path, insert the
 track in one transaction, finish the item."""
 
-import errno
 import json
 import logging
 import os
@@ -15,6 +14,7 @@ from types import EllipsisType
 from typing import TYPE_CHECKING, NamedTuple
 
 from app.core.disk_full import is_disk_full
+from app.core.log_text import error_name
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
 from app.core.permission_refusal import (
@@ -495,7 +495,7 @@ class UploadPublisher:
         reported an error is ours when the placement record proves it."""
         owner = prepared["owner_id"]
         op = prepared["operation_uuid"]
-        log.warning("upload publish failed: %s", type(exc).__name__)
+        log.warning("upload publish failed: %s", error_name(exc))
         if final is None:
             try:
                 if upload_placement.record_proves_final(
@@ -770,13 +770,13 @@ def probe_library_links(
                         " are moved or copied into place instead, with weaker protection against"
                         " a crash.",
                         user["id"],
-                        errno.errorcode.get(e.errno, e.errno),
+                        error_name(e),
                     )
                 else:
                     operator_logger.warning(
                         "The music library of user %s could not be checked for hard links (%s).",
                         user["id"],
-                        None if e.errno is None else errno.errorcode.get(e.errno, e.errno),
+                        error_name(e),
                     )
                 continue
             if organizer.is_own_hard_link(scratch, name):

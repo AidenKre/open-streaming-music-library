@@ -180,14 +180,14 @@ def remove_then_release[T](
     between: Callable[[], None] | None = None,
 ) -> T | None:
     """Give a staged file back, in this order: check that ``path`` lies inside
-    ``within`` (when given; ``ValueError`` otherwise: nothing removed, nothing
-    released), remove it verifiably, and only once it is gone call
+    ``within``, the owner's folder (when given; ``ValueError`` otherwise: nothing
+    removed, nothing released), remove it verifiably, and only once it is gone call
     ``release()``, the database write that forgets the path and its quota row.
-    A file that is still there is never released, so its bytes stay counted.
+    A file that is still there, or whose uploads folder is away, stays counted.
 
     ``between`` (a crash seam) runs after the removal attempt, whatever its outcome,
     and before the release. Returns
-    ``None`` while the file is still there, else what ``release()`` returned.
+    ``None`` while the file is not proven gone, else what ``release()`` returned.
     Raises what the check, the seam or the release raise; each caller keeps its
     own handling and log line."""
     if within is not None:
@@ -195,7 +195,7 @@ def remove_then_release[T](
     gone = (remove or remove_verified)(files, path)
     if between is not None:
         between()
-    if not gone:
+    if not gone or (within is not None and not os.path.isdir(within.parent)):
         return None
     return release()
 
@@ -219,7 +219,7 @@ def release_staged_source(
     released. Otherwise ``remove_then_release`` inside ``within``, the release
     being ``release_removed_upload_source`` guarded on ``from_states`` and the
     path. ``owner_id`` is left out when None: ``database`` is then an owner's
-    ``Library``, which binds it. Returns None while the file is still there,
+    ``Library``, which binds it. Returns None while the file is not proven gone,
     else the release's answer; raises what the check, the seam or the release
     raise."""
     if path is None:

@@ -24,6 +24,7 @@ from pathlib import Path, PurePath
 
 from app.core.durable_fs import fsync_dir, fsync_file
 from app.core.invariant import not_none
+from app.core.log_text import error_name
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import ENTER_FOLDER
 from app.library import is_plain_folder_name
@@ -439,9 +440,7 @@ def _opens(final: Path, before: os.stat_result) -> bool:
     except OSError as e:
         if e.errno == errno.ELOOP:
             return False
-        raise AudioUnknown(
-            (None if e.errno is None else errno.errorcode.get(e.errno)) or type(e).__name__
-        ) from e
+        raise AudioUnknown(error_name(e)) from e
     try:
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (
@@ -453,9 +452,7 @@ def _opens(final: Path, before: os.stat_result) -> bool:
     except AudioUnknown:
         raise
     except OSError as e:
-        raise AudioUnknown(
-            (None if e.errno is None else errno.errorcode.get(e.errno)) or type(e).__name__
-        ) from e
+        raise AudioUnknown(error_name(e)) from e
     finally:
         os.close(fd)
     return True

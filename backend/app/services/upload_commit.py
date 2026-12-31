@@ -19,6 +19,7 @@ from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import is_internal_path
 from app.core.invariant import not_none
+from app.core.log_text import error_name
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import ENTER_FOLDER, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
@@ -39,6 +40,7 @@ from app.services import (
 )
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, identity_to_columns
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
+from app.services.lost_tracks import is_file_missing
 from app.services.media_input import demuxer_for
 from app.services.path_sanitize import (
     PathEscapesRoot,
@@ -603,7 +605,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             elif is_sqlite_busy(e):
                 raise  # the base gives the claim back and tries again later
             else:
-                log.warning("upload commit step failed: %s", type(e).__name__)
+                log.warning("upload commit step failed: %s", error_name(e))
                 failure = e
         if prepared is None:
             if failure is not None:
@@ -632,7 +634,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         except Exception as e:
             if is_sqlite_busy(e):
                 raise
-            log.warning("upload commit hand-over failed: %s", type(e).__name__)
+            log.warning("upload commit hand-over failed: %s", error_name(e))
             return "error"
 
     def _retry_unrecorded(self, *, only: _ImportKey) -> str:
@@ -914,7 +916,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         work = Path(claimed["work_path"])
         assert_within(source, stage)
         assert_within(work, stage)
-        if not os.path.isfile(source) and os.path.isdir(self._uploads_root):
+        if is_file_missing(source, self._uploads_root):
             raise _SourceMissing()
         detected = json.loads(claimed["detected_metadata"])
         extension = validated_extension(detected)

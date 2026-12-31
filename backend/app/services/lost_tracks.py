@@ -3,6 +3,7 @@ that is imported under their name takes the place of the lost one."""
 
 import logging
 import os
+import stat
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -54,7 +55,10 @@ def is_gone(path: Path, root: Path) -> bool:
 def is_file_missing(path: Path, root: Path) -> bool:
     """Whether no regular file is at ``path``, inside the folder ``root``. A look that
     fails for any other reason raises: ``OSError``, or ``LossUnknown`` without ``root``."""
-    raise NotImplementedError
+    try:
+        return not stat.S_ISREG(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return is_gone(path, root)
 
 
 class LostTracks:
