@@ -9,22 +9,24 @@ void main() {
 }
 
 void _destinationTests() {
-  test(
-    'search, settings and each shortcut open their page',
-    withoutShortWaits(() async {
-      final h = await HomeHarness.create();
-      expect(h.state.shortcuts, shortcuts);
-      h.commands
-        ..pressSearch()
-        ..pressSettings();
-      h.state.shortcuts.forEach(h.commands.pressShortcut);
-      expect(h.destinations, const [
-        OpenSearch(),
-        OpenSettings(),
-        OpenStats(),
-        OpenLibrary(downloadedOnly: true),
-        OpenUploads(),
-      ]);
-    }),
-  );
+  group('destinations', () {
+    test(
+      'search, settings and each shortcut open their page',
+      withoutShortWaits(() async {
+        final h = await HomeHarness.create();
+        expect(h.state.shortcuts, shortcuts);
+        h.commands
+          ..pressSearch()
+          ..pressSettings();
+        h.state.shortcuts.forEach(h.commands.pressShortcut);
+        expect(h.destinations, const [
+          OpenSearch(),
+          OpenSettings(),
+          OpenStats(),
+          OpenLibrary(downloadedOnly: true),
+          OpenUploads(),
+        ]);
+      }),
+    );
+  });
 }
