@@ -597,12 +597,11 @@ class UploadManager {
   /// walks the run's own `root_path` again, sets the run `preparing` and
   /// resumes its preparation (not awaited). The walk, whose unreadable files
   /// are those the run does not hold; null, and nothing changes, when the
-  /// folder differs or the run does not wait for it. A walk without audio files
-  /// changes nothing either. A folder that cannot be listed throws
-  /// [UploadSourceUnavailable] and the run keeps waiting; throws
-  /// [UploadsUnavailable] as [addFolder] does. [onProgress] is told the audio
-  /// files found so far, as [walkFolder] does. A walk ended by [stopped]
-  /// changes nothing: null, and the run keeps waiting for its folder.
+  /// folder differs or the run does not wait for it. A folder that cannot be
+  /// listed throws [UploadSourceUnavailable] and the run keeps waiting; throws
+  /// [UploadsUnavailable] as [addFolder] does. [onProgress] is as for
+  /// [walkFolder]. A walk without audio files changes nothing, and so does one
+  /// ended by [stopped], which gives null.
   Future<FolderWalkResult?> continueFolderRun(
     String runId,
     String pickedPath, {
