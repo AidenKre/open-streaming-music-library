@@ -6,6 +6,7 @@ import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/view/item_menu_view.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/queue/queue.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
@@ -24,7 +25,6 @@ import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/pump_app.dart';
@@ -141,7 +141,7 @@ void _queueTests() {
       await open();
       await drawMotion(tester);
       expect(find.byType(QueuePage), findsOneWidget);
-      expect(find.byType(FullPlayer), findsNothing);
+      expect(find.byType(PlayerPage), findsNothing);
       expect(frameTopBar, findsNothing);
       expect(navigationStateOf(tester).tab, ShellTab.queue);
 
@@ -160,7 +160,7 @@ void _queueTests() {
     effectsOf(tester).open(const OpenQueue());
     await drawMotion(tester);
     expect(find.byType(QueuePage), findsOneWidget);
-    expect(find.byType(FullPlayer), findsNothing);
+    expect(find.byType(PlayerPage), findsNothing);
     await teardownTree(tester);
   });
 

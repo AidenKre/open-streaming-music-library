@@ -221,8 +221,8 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
   }
 
   @override
-  void pressRefresh() {
-    if (state.canRefresh && !_isRefreshing) unawaited(_refresh());
+  Future<void> pressRefresh() async {
+    if (state.canRefresh && !_isRefreshing) await _refresh();
   }
 
   Future<void> _refresh() async {
@@ -243,6 +243,9 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
       _isRefreshing = false;
     }
   }
+
+  @override
+  void pressSettings() => _open(const OpenSettings());
 
   @override
   void retry() {

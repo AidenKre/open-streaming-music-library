@@ -220,6 +220,18 @@ def accept_job(
 ) -> str:
     """Accept a job of (uuid, base_revision) targets, in this order."""
     owner = world.owner if owner is None else owner
+    return accept_deletion(world.db, owner, *targets, op=op, now=now, must_remain=must_remain)
+
+
+def accept_deletion(
+    db: OwnedTestDatabase,
+    owner: int,
+    *targets: tuple[str, int | None],
+    op: str | None = None,
+    now: int = NOW,
+    must_remain: str | None = None,
+) -> str:
+    """``accept_job`` in a library with no ``World`` around it."""
     op = op or str(uuidlib.uuid4())
     request = DeletionJobRequest.model_validate(
         {
@@ -229,7 +241,7 @@ def accept_job(
             "must_remain": must_remain,
         }
     )
-    assert Library(world.db, owner).create_deletion_job(request, now=now)
+    assert Library(db, owner).create_deletion_job(request, now=now)
     return op
 
 

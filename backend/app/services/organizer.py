@@ -753,7 +753,7 @@ class Organizer:
                         candidate = existing
                         continue
                     # Already in only behind a live track: a file with no row
-                    # or a track being deleted is no track of the library.
+                    # or a track an accepted deletion names is no track of the library.
                     live = row is not None and bool(row.get("live"))
                     return (
                         ImportOutcome.ALREADY_IN if identical and live else ImportOutcome.DUPLICATE

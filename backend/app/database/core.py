@@ -338,20 +338,22 @@ class DatabaseCore(StorageRows, LibraryWrites):
         byte_length: int,
         track_uuid: str,
         now: int,
+        gone: frozenset[str] = frozenset(),
     ) -> None:
         """Remember that the file with this digest and length ended as one of the owner's
         library tracks (``uploaded_files``); never opens or commits a transaction. Two items
         may carry the same bytes: while the first track is live the second changes nothing;
-        a row whose track is pending deletion is taken over by the new track, so the file
-        stays known when the old track's row goes."""
+        a row whose track is pending deletion, or in ``gone`` (its file is lost), is taken over
+        by the new track, so the file stays known when the old track's row goes."""
         conn.execute(
             "INSERT INTO uploaded_files "
             "(owner_id, sha256, byte_length, track_uuid, recorded_at) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT (owner_id, sha256, byte_length) DO UPDATE SET "
             "track_uuid = excluded.track_uuid, recorded_at = excluded.recorded_at "
-            "WHERE NOT EXISTS (SELECT 1 FROM live_tracks l "
+            "WHERE instr(?, uploaded_files.track_uuid) > 0 "
+            "OR NOT EXISTS (SELECT 1 FROM live_tracks l "
             "WHERE l.uuid_id = uploaded_files.track_uuid AND l.owner_id = uploaded_files.owner_id)",
-            (owner_id, sha256, byte_length, track_uuid, now),
+            (owner_id, sha256, byte_length, track_uuid, now, " ".join(gone)),
         )
 
     def make_durable(self, *, timeout: float = 1) -> bool:

@@ -53,6 +53,7 @@ from app.models.uploads import (
 )
 from app.services import upload_commit, upload_journal, upload_zip
 from app.services.duplicate_detection import DuplicateReport, TrackRef
+from app.services.lost_tracks import gone_among, gone_tracks
 from app.services.path_sanitize import assert_within
 from app.services.storage_ledger import InsufficientStorage
 from app.services.upload_errors import (
@@ -128,7 +129,7 @@ def _staged_key(item_uuid: str) -> str:
 class _PageLookups:
     """What the matches of a page of items name, read from the caller's library in two queries
     for the whole page (the staged items with their batch, then the tracks by UUID), so a ref the
-    caller cannot see reads as unavailable and the cost does not grow with the matches."""
+    caller cannot see reads as unavailable and the queries do not grow with the matches."""
 
     def __init__(self, library: "Library", rows: list[dict]) -> None:
         self.reports: dict[str, DuplicateReport | None] = {}
@@ -165,6 +166,7 @@ class _PageLookups:
             if s["state"] == "imported" and s["result_track_uuid"] is not None
         )
         self.tracks = library.upload_page_tracks(sorted(track_uuids)) if track_uuids else {}
+        self.gone = gone_among(library, {u: t["file_path"] for u, t in self.tracks.items()})
 
 
 def _duplicate_check(lookups: _PageLookups, row: dict) -> DuplicateCheckOut | None:
@@ -195,8 +197,8 @@ def _library_track_match(lookups: _PageLookups, uuid_id: str, **base: object) ->
     """One library-track match entry, enriched through the caller's library (a
     track the caller cannot see reads ``available: false``)."""
     found = lookups.tracks.get(uuid_id)
-    if found is not None and found["pending_deletion"]:
-        found = None  # a track being deleted reads like a deleted one
+    if found is not None and (found["pending_deletion"] or uuid_id in lookups.gone):
+        found = None  # a track being deleted or without its file reads like a deleted one
     summary = None
     if found is not None:
         summary = DuplicateTrackSummary(
@@ -589,6 +591,7 @@ def resolve_duplicate(
     """Close a review_ready or duplicate_conflict item as a duplicate of one of
     its live library matches (reported, or retained by the conflict)."""
     chosen = str(request.existing_track_uuid)
+    gone = gone_tracks(library, [chosen])
 
     def decide(
         row: dict, is_live: Callable[[str], bool], imported_track_of: Callable[[str], str | None]
@@ -621,7 +624,7 @@ def resolve_duplicate(
         retained = _stored_conflicts(row)
         if retained is not None:
             kinds.update(dict.fromkeys(retained, "exact"))  # exact wins
-        if chosen not in kinds or not is_live(chosen):
+        if chosen not in kinds or chosen in gone or not is_live(chosen):
             raise upload_duplicate_match_unavailable()
         return chosen, kinds[chosen]
 
