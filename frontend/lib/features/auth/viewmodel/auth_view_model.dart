@@ -15,8 +15,6 @@ import 'package:frontend/services/session/known_servers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:riverpod/riverpod.dart';
 
-export 'package:frontend/features/auth/viewmodel/auth_surroundings.dart';
-
 /// The session before the app is open, and what ends or blocks it. The rules
 /// are those of `SessionService`; this calls them and says where they lead.
 class AuthViewModel extends ViewModel<AuthState>

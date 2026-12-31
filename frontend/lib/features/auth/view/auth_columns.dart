@@ -38,7 +38,11 @@ class AuthColumns extends StatelessWidget {
   static const _least = 16.0;
   static const _drawnWidth = 1280.0;
 
-  static const _medium = EdgeInsets.symmetric(vertical: 40, horizontal: _least);
+  static const _medium = EdgeInsets.symmetric(
+    vertical: _stackedGap,
+    horizontal: _least,
+  );
+  static const _stackedGap = 40.0;
 
   @override
   Widget build(BuildContext context) => OsmlLayoutBuilder(

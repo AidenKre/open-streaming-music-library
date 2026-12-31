@@ -28,6 +28,10 @@ class ServersUsed extends StatelessWidget {
   static const _wideStart = EdgeInsets.only(top: _textDrop);
   static const _indent = 2.0;
   static const _textDrop = 6.0;
+  static const _wideGap = EdgeInsets.only(bottom: _wideBelow);
+  static const _narrowGap = EdgeInsets.only(bottom: _narrowBelow);
+  static const _wideBelow = 2.0;
+  static const _narrowBelow = 8.0;
 
   @override
   Widget build(BuildContext context) => OsmlLayoutBuilder(
@@ -57,7 +61,7 @@ class ServersUsed extends StatelessWidget {
         ? times.dateTime(server.signedInAtUtcMs)
         : times.dayAndMonth(server.signedInAtUtcMs);
     return Padding(
-      padding: EdgeInsets.only(bottom: isWide ? 2 : 8),
+      padding: isWide ? _wideGap : _narrowGap,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: context.osml.space(.sm),
