@@ -118,13 +118,8 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
           (actions) => actions.play(scope, downloadedOnly: downloadedOnly),
         );
       case QueueEntrySubject(:final entryId):
-        final player = ref.read(queuePlayerProvider.notifier);
-        _start((_) async {
-          await player.skipToTrack(entryId);
-          // The player does not say how the jump ended; this outcome tells the
-          // user nothing.
-          return const Superseded();
-        });
+        final playEntry = ref.read(playQueueEntryProvider);
+        _start((_) => playEntry(entryId));
     }
   }
 

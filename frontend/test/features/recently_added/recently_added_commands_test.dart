@@ -110,8 +110,8 @@ void _tapTests() {
 }
 
 void _busyTests() {
-  test('while a start is out the page is busy and starts nothing else, and a '
-      'refusal is told in the words of the model', () async {
+  test('while a start is out the page is busy and only a tap starts another, '
+      'and a refusal is told in the words of the model', () async {
     final h = await RecentlyAddedHarness.create();
     await h.open();
     final gate = Completer<void>();
@@ -122,22 +122,22 @@ void _busyTests() {
     await h.shows((state) => state.isBusy);
     h.commands()
       ..pressShuffleAll()
-      ..tapRow(MediaKind.tracks, 'z1')
       ..pressRowAction(MediaKind.albums, '4', ItemActionKind.playNext)
       ..pressRowDownload(MediaKind.tracks, 'z1');
+    h.commands().tapRow(MediaKind.tracks, 'z1');
+    expect(h.actions.calls, ['playList', 'playFrom z1']);
     await h.show(MediaKind.albums);
     expect(h.state().isBusy, isTrue, reason: 'the start is still out');
-    expect(h.actions.calls, ['playList']);
 
     gate.completeError(StateError('no queue'));
     await h.shows((state) => !state.isBusy);
-    expect(
-      queuedToasts(h.container).single.message,
+    expect(queuedToasts(h.container).map((toast) => toast.message), [
       "Couldn't start playback.",
-    );
+      "Couldn't start playback.",
+    ]);
     h.actions.startGate = null;
     await h.run((commands) => commands.pressShuffleAll());
-    expect(h.actions.calls, ['playList', 'shuffleList']);
+    expect(h.actions.calls, ['playList', 'playFrom z1', 'shuffleList']);
   });
 }
 

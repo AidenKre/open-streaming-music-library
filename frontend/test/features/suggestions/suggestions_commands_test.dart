@@ -21,21 +21,23 @@ void main() {
 
 void _tapTests() {
   test('a tap plays that one track; while it starts the rails are busy and '
-      'start nothing else, and a failure is told', () async {
+      'queue nothing, another tap counts, and a failure is told', () async {
     final h = await SuggestionsHarness.opened();
     final gate = Completer<void>();
     h.actions.startGate = gate.future;
     h.commands.tapRow(rediscover, oldId(3));
     await h.shows((state) => state.isBusy);
     h.commands
-      ..tapRow(rediscover, oldId(3))
-      ..tapRow(moreFromArtists, 'm9')
-      ..pressRowAction(moreFromArtists, 'm9', .playNext);
-    expect(h.actions.calls, ['playFromList ${oldId(3)} @0 suggestions']);
+      ..pressRowAction(moreFromArtists, 'm9', .playNext)
+      ..tapRow(moreFromArtists, 'm9');
+    expect(h.actions.calls, [
+      'playFromList ${oldId(3)} @0 suggestions',
+      'playFromList m9 @0 suggestions',
+    ]);
 
     gate.completeError(StateError('no queue'));
     await h.shows((state) => !state.isBusy);
-    expect(h.toasts, ["Couldn't start playback."]);
+    expect(h.toasts, List.filled(2, "Couldn't start playback."));
   });
 
   test('a track that the rail does not show starts nothing and opens '

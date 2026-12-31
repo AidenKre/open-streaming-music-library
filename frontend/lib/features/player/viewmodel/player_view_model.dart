@@ -23,6 +23,7 @@ import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/queue_facts.dart';
+import 'package:frontend/services/run_or_tell.dart';
 import 'package:riverpod/riverpod.dart';
 
 class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
@@ -129,16 +130,23 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
   void togglePlayPause() => unawaited(_player.togglePlayPause());
 
   @override
-  void skipNext() => unawaited(_player.skipNext());
+  void skipNext() =>
+      _orTell(_player.skipNext, "Couldn't go to the next track.");
 
   @override
-  void skipPrevious() => unawaited(_player.skipPrevious());
+  void skipPrevious() =>
+      _orTell(_player.skipPrevious, "Couldn't go to the previous track.");
 
   @override
-  void toggleShuffle() => unawaited(_player.toggleShuffle());
+  void toggleShuffle() =>
+      _orTell(_player.toggleShuffle, "Couldn't change Shuffle.");
 
   @override
-  void cycleRepeat() => unawaited(_player.cycleQueueRepeatMode());
+  void cycleRepeat() =>
+      _orTell(_player.cycleQueueRepeatMode, "Couldn't change Repeat.");
+
+  void _orTell(Future<void> Function() press, String failure) =>
+      unawaited(ref.read(runOrTellProvider)(press, failure: failure));
 
   @override
   void setVolume(double volume) => unawaited(_player.setVolume(volume));

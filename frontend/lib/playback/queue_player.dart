@@ -574,20 +574,19 @@ class QueuePlayer extends Notifier<AudioState>
     });
   }
 
-  Future<void> skipToTrack(int itemId) {
-    return _serialize(() async {
+  /// False when nothing of the queue can play, so it stayed where it was.
+  Future<bool> skipToTrack(int itemId) async {
+    var canPlay = true;
+    await _serialize(() async {
       await _keepShownPlace();
       _resetFailureRun(); // a user move starts a new failure run
       _startRebuildRun();
       final sessionId = state.queue.sessionId;
       if (sessionId == null) return;
-
       var entry = await _queueRepo.getPlaybackEntryForItem(sessionId, itemId);
       if (entry == null) return;
-
-      // The resolver lands the tap with its kind: online the tapped entry;
-      // offline, if its file is no longer on disk, the nearest locally
-      // playable entry (forward, then backward).
+      // Online the tapped entry; offline, if its file is no longer on disk,
+      // the nearest locally playable one (forward, then backward).
       final resolution = await _publishIssuesOf(
         await _targetResolver.resolveStart(
           sessionId: sessionId,
@@ -597,11 +596,12 @@ class QueuePlayer extends Notifier<AudioState>
         ),
       );
       final landing = resolution.target;
-      if (landing == null && _isOffline) return;
+      canPlay = landing != null || !_isOffline;
+      if (!canPlay) return;
       if (landing != null) entry = landing.entry;
-
       await _playEntry(sessionId, entry, landing?.sourceKind);
     });
+    return canPlay;
   }
 
   Future<void> _playEntry(

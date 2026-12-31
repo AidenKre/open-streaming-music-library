@@ -183,7 +183,7 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
         _goTo(OpenAlbum(scope));
       case TrackItem(:final track):
         if (!found.row.canPlay) return;
-        unawaited(_runner.run((actions) => actions.playRecentTrack(track)));
+        unawaited(_runner.tap((actions) => actions.playRecentTrack(track)));
     }
   }
 

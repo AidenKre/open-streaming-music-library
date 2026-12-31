@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
@@ -8,6 +9,7 @@ import '../helpers/running_queue.dart';
 
 void main() {
   _additionTests();
+  _repeatOneTests();
   _unreadTitleTests();
   _storedEditTests();
   _startedTests();
@@ -83,6 +85,25 @@ void _additionTests() {
       const Enqueue(['x', 'y', 'z'], EnqueuePosition.end),
     );
     expect(last.addition, const AddedToQueue(count: 1, title: 'Track y'));
+  });
+}
+
+void _repeatOneTests() {
+  test('a Play next says whether Repeat one holds its entries back', () async {
+    final queue = await RunningQueue.create(['a', 'b', 'x']);
+    await queue.start(['a', 'b'], at: 'a');
+    Future<bool> waits() async {
+      final added = await queue.submit(
+        const Enqueue(['x'], EnqueuePosition.next),
+      );
+      return (added.addition! as PlaysNext).waitsForRepeatOne;
+    }
+
+    final player = queue.container.read(queuePlayerProvider.notifier);
+    await player.cycleQueueRepeatMode();
+    expect(await waits(), isFalse, reason: 'Repeat all');
+    await player.cycleQueueRepeatMode();
+    expect(await waits(), isTrue, reason: 'Repeat one');
   });
 }
 

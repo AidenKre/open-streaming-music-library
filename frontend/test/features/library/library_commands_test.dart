@@ -130,8 +130,8 @@ void _busyTests() {
     ('an answer', (gate) => gate.complete()),
     ('an error', (gate) => gate.completeError(StateError('no queue'))),
   ]) {
-    test('while a start is out the page is busy and starts nothing else, '
-        'until $name', () async {
+    test('while a start is out the page is busy and only a tap on a track '
+        'starts another, until $name', () async {
       final h = await LibraryPageHarness.create();
       await h.open(MediaKind.tracks);
       final gate = Completer<void>();
@@ -144,7 +144,6 @@ void _busyTests() {
       h.commands
         ..pressPlayAll()
         ..pressShuffleAll()
-        ..tapRow(h.id('Ember'))
         ..pressRowAction(h.id('Ember'), ItemActionKind.playNext)
         ..pressRowDownload(h.id('Ember'));
       await h.show(MediaKind.artists);
@@ -154,12 +153,15 @@ void _busyTests() {
       await h.container.pump();
       expect(h.state.isBusy, isTrue, reason: 'the start is still out');
       expect(h.actions.calls, ['playList']);
+      await h.show(MediaKind.tracks);
+      h.commands.tapRow(h.id('Ember'));
+      expect(h.actions.calls, ['playList', 'playFrom m1']);
 
       answer(gate);
       await h.shows((state) => !state.isBusy);
       h.actions.startGate = null;
       await h.run((commands) => commands.pressShuffleAll());
-      expect(h.actions.calls, ['playList', 'shuffleList']);
+      expect(h.actions.calls, ['playList', 'playFrom m1', 'shuffleList']);
     });
   }
 }

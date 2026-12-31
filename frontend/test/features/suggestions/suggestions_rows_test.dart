@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/suggestions/suggestions_viewmodel.dart';
+import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/load_status.dart';
 
 import '../../helpers/run_async_until.dart';
@@ -325,6 +326,32 @@ void _tapTests() {
     gate.complete();
     await h.shows((state) => !state.isBusy);
     expect(h.state.names[rediscover], old(1, 20));
+  });
+
+  test('a first tap that fails leaves the row of the second one, which is '
+      'still starting, in its place', () async {
+    final h = await SuggestionsHarness.opened();
+    final first = Completer<void>();
+    h.actions.startGate = first.future;
+    h.commands.tapRow(rediscover, oldId(5));
+    final second = Completer<void>();
+    h.actions.startGate = second.future;
+    h.commands.tapRow(rediscover, oldId(6));
+    await waitForEmission<List<QueuedEffect>>(
+      subscribe: (onValue) => h.container
+          .listen(effectsQueueProvider, (_, queued) => onValue(queued))
+          .close,
+      matches: (queued) => queued.isNotEmpty,
+      trigger: () => first.completeError(StateError('no queue')),
+    );
+
+    await h.startElsewhere(oldId(6));
+    await h.shows((state) => state.of(rediscover)!.rows[5].track.isPlaying);
+    second.complete();
+    await h.shows((state) => !state.isBusy);
+    await h.startElsewhere(oldId(2));
+    await h.shows((state) => state.names[rediscover]![1] != 'Old 02');
+    expect(h.state.names[rediscover], ['Old 01', 'Old 21', ...old(3, 20)]);
   });
 
   test('a tap that starts nothing does not hold the row', () async {

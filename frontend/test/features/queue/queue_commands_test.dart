@@ -79,6 +79,19 @@ void _rowCommandTests() {
     expect(h.player.calls, ['skipTo ${state.entryIds.last}']);
   });
 
+  test(
+    'a tap that finds nothing of the queue playable offline says so',
+    () async {
+      final h = await _open();
+      h.goOffline();
+      final state = await h.shows((state) => !state.rows.last.canPlay);
+      h.player.canPlayEntries = false;
+      h.commands().tapRow(state.entryIds.last);
+      final [told] = await _toasts(h, 1);
+      expect(told.message, 'Nothing here plays offline.');
+    },
+  );
+
   test('a tap or a removal that fails is told', () async {
     final h = await _open();
     h.player.entryError = StateError('refused');

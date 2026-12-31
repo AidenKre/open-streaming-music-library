@@ -299,6 +299,19 @@ void _failureTests() {
       );
     });
 
+    test(
+      'a Play of a queue entry while nothing of the queue plays offline',
+      () async {
+        final h = await ItemMenuHarness.create(offline: true);
+        h.player.canPlayEntries = false;
+        final entry = await h.entry(72, 'a1');
+        expect(
+          await _toasts(h, () => h.press(entry, ItemActionKind.play)),
+          const [ToastMessage('Nothing here plays offline.')],
+        );
+      },
+    );
+
     test('a jump to a queue entry, which Try again makes again', () async {
       final h = await ItemMenuHarness.create();
       h.player.entryError = StateError('no engine');

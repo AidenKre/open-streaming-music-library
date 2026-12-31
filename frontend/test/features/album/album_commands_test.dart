@@ -155,8 +155,8 @@ void _busyTests() {
     ('an answer', (gate) => gate.complete()),
     ('an error', (gate) => gate.completeError(StateError('no queue'))),
   ]) {
-    test('while a start is out the page is busy and starts nothing else, '
-        'until $name', () async {
+    test('while a start is out the page is busy and only a tap on a track '
+        'starts another, until $name', () async {
       final h = await AlbumHarness.create();
       await h.open();
       final gate = Completer<void>();
@@ -167,7 +167,6 @@ void _busyTests() {
       h.commands()
         ..pressPlay()
         ..pressShuffle()
-        ..tapRow('g')
         ..pressRowAction('g', ItemActionKind.playNext)
         ..pressDownload()
         ..pressRowDownload('f')
@@ -177,12 +176,12 @@ void _busyTests() {
       expect(offline.isBusy, isTrue, reason: 'the start is still out');
       expect(h.actions.calls, ['play album(4,9)']);
       expect(h.container.read(activePromptProvider), isNull);
+      h.commands().tapRow('g');
+      expect(h.actions.calls, ['play album(4,9)', 'playFrom g']);
 
       answer(gate);
       await h.shows((state) => !state.isBusy);
       h.actions.startGate = null;
-      await h.run((commands) => commands.tapRow('g'));
-      expect(h.actions.calls, ['play album(4,9)', 'playFrom g']);
       expect(h.actions.lists, [_albumList]);
     });
   }

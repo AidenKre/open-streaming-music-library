@@ -42,6 +42,7 @@ class RailRows {
   /// The track that the user started in this rail, until another one plays.
   String? _tapped;
   bool _isStarting = false;
+  int _taps = 0;
 
   /// The rows go when they are for another filter than [isDownloadedOnly].
   void useFilter({required bool isDownloadedOnly}) {
@@ -117,6 +118,7 @@ class RailRows {
     String uuid,
     Future<PlaybackOutcome> Function() start,
   ) async {
+    final tap = ++_taps;
     _tapped = uuid;
     _isStarting = true;
     var isAccepted = false;
@@ -125,8 +127,11 @@ class RailRows {
       isAccepted = outcome is Accepted;
       return outcome;
     } finally {
-      _isStarting = false;
-      if (!isAccepted) _tapped = null;
+      // A newer tap has the row by now.
+      if (tap == _taps) {
+        _isStarting = false;
+        if (!isAccepted) _tapped = null;
+      }
     }
   }
 

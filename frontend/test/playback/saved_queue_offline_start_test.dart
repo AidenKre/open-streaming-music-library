@@ -3,6 +3,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
@@ -15,6 +16,7 @@ void main() {
   _nothingPlayableTests();
   _otherTrackShownTests();
   _pressTests();
+  _jumpAnswerTests();
   _editTests();
   _nothingLeftToShowTest();
   _additionTests();
@@ -146,6 +148,20 @@ void _pressTests() {
       expect(untouched.shown, ('a', _place, false));
     });
   }
+}
+
+void _jumpAnswerTests() {
+  test('a jump says that it went nowhere only when nothing of the queue can '
+      'play offline', () async {
+    final queue = await RunningQueue.create(['a', 'b'], downloaded: ['a']);
+    await queue.start(['b'], at: 'b');
+    final player = queue.container.read(queuePlayerProvider.notifier);
+    queue.goOffline();
+    expect(await player.skipToTrack((await queue.itemIds()).single), isFalse);
+
+    await queue.download('b');
+    expect(await player.skipToTrack((await queue.itemIds()).single), isTrue);
+  });
 }
 
 void _editTests() {

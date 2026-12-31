@@ -17,6 +17,12 @@ class RecordingQueuePlayer extends QueuePlayer {
   /// What a call on one entry throws after it was recorded.
   Error? entryError;
 
+  /// What a Next, Previous, Shuffle or Repeat throws after it was recorded.
+  Error? transportError;
+
+  /// Whether a jump to an entry finds one that can play.
+  bool canPlayEntries = true;
+
   /// The transport commands, oldest first; a seek with its milliseconds.
   final calls = <String>[];
 
@@ -73,19 +79,22 @@ class RecordingQueuePlayer extends QueuePlayer {
   }
 
   @override
-  Future<void> skipNext() async => calls.add('next');
+  Future<void> skipNext() => _transport('next');
 
   @override
-  Future<void> skipPrevious() async => calls.add('previous');
+  Future<void> skipPrevious() => _transport('previous');
 
   @override
-  Future<void> skipToTrack(int itemId) => _onEntry('skipTo $itemId');
+  Future<bool> skipToTrack(int itemId) async {
+    await _onEntry('skipTo $itemId');
+    return canPlayEntries;
+  }
 
   @override
-  Future<void> toggleShuffle() async => calls.add('shuffle');
+  Future<void> toggleShuffle() => _transport('shuffle');
 
   @override
-  Future<void> cycleQueueRepeatMode() async => calls.add('repeat');
+  Future<void> cycleQueueRepeatMode() => _transport('repeat');
 
   @override
   Future<void> removeFromQueue(int itemId) => _onEntry('remove $itemId');
@@ -111,6 +120,11 @@ class RecordingQueuePlayer extends QueuePlayer {
 
   @override
   Future<void> setVolume(double volume) async => calls.add('volume $volume');
+
+  Future<void> _transport(String call) async {
+    calls.add(call);
+    if (transportError case final error?) throw error;
+  }
 
   Future<void> _onEntry(String call) async {
     calls.add(call);

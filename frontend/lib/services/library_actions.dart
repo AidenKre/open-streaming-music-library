@@ -501,8 +501,23 @@ String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
     isOffline: isOffline,
   ),
   RejectedExpiredSnapshot() => 'This list was out of date. Try again.',
+  Failed(isAdding: true) => "Couldn't add to the queue.",
   Failed() => "Couldn't start playback.",
 };
+
+/// Plays an entry of the queue and gives how that went. Whoever reads it
+/// before the first wait can use it after its page has gone.
+final playQueueEntryProvider =
+    Provider<Future<PlaybackOutcome> Function(int entryId)>(
+      (ref) => (entryId) async {
+        final player = ref.read(queuePlayerProvider.notifier);
+        return await player.skipToTrack(entryId)
+            ? const Superseded()
+            : RejectedUnplayableOffline(
+                isOffline: ref.read(offlineModeProvider),
+              );
+      },
+    );
 
 /// The toast that says how a playback action went; null when there is nothing
 /// to say. Only a failed start offers Try again, which calls [tryAgain]: the
@@ -534,11 +549,13 @@ ToastMessage _queueAdditionToast(
   final QueueAddition(:count, :title) = addition;
   final added = title == null ? MediaKind.tracks.countLine(count) : '“$title”';
   return switch (addition) {
-    PlaysNext(:final receipt, :final playingTitle) => ToastMessage(
-      '$added ${count == 1 ? 'plays' : 'play'} next.',
-      detail: playingTitle == null ? null : 'After “$playingTitle”.',
-      action: ToastAction(.undo, onPressed: () => undo(receipt)),
-    ),
+    PlaysNext(:final receipt, :final playingTitle, :final waitsForRepeatOne) =>
+      ToastMessage(
+        '$added ${count == 1 ? 'plays' : 'play'} '
+        '${waitsForRepeatOne ? 'once Repeat one is off' : 'next'}.',
+        detail: playingTitle == null ? null : 'After “$playingTitle”.',
+        action: ToastAction(.undo, onPressed: () => undo(receipt)),
+      ),
     AddedToQueue() => ToastMessage('$added added to the queue.'),
   };
 }

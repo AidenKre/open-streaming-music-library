@@ -195,7 +195,7 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
       case AlbumItem(:final scope):
         _open(OpenAlbum(scope));
       case TrackItem(:final track):
-        unawaited(_runner.run((actions) => actions.playStatsTrack(track)));
+        unawaited(_runner.tap((actions) => actions.playStatsTrack(track)));
     }
   }
 

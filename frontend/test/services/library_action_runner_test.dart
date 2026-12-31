@@ -103,6 +103,7 @@ void main() {
 
   _outcomeTests();
   _busyTests();
+  _tapTests();
   _tryAgainTests();
   _downloadTests();
   _pickedDownloadTests();
@@ -414,5 +415,54 @@ void _pickedDeleteTests() {
     expect(_actions.calls, isEmpty);
     expect(isDeleted, isFalse);
     expect(_runner.busy, isFalse);
+  });
+}
+
+Future<PlaybackOutcome> Function(LibraryActionControls) _song(String uuid) =>
+    (actions) => actions.playFromList([track(uuid)], 0, source: 'library');
+
+void _tapTests() {
+  test('a second song is tapped while the first is being started: the second '
+      'plays, and the page stays busy until both have ended', () async {
+    final first = Completer<void>();
+    _actions.startGate = first.future;
+    final tapped = _runner.tap(_song('b'));
+    final second = Completer<void>();
+    _actions.startGate = second.future;
+    final again = _runner.tap(_song('a'));
+    expect(_actions.calls, [
+      'playFromList b @0 library',
+      'playFromList a @0 library',
+    ]);
+    expect(await _runner.run((actions) => actions.play(_album)), isNull);
+
+    first.complete();
+    await tapped;
+    expect(_runner.busy, isTrue);
+    expect(_busy, [true]);
+    second.complete();
+    await again;
+    expect(_runner.busy, isFalse);
+    expect(_busy, [true, false]);
+  });
+
+  test('a tap counts while another action is out, and Try again of a failed '
+      'one is a tap too', () async {
+    final held = Completer<void>();
+    final delete = _runner.runOrTell(
+      (_) => held.future,
+      failure: _deleteFailed,
+    );
+    var runs = 0;
+    Future<PlaybackOutcome> failing(LibraryActionControls _) async {
+      runs++;
+      return const Failed('no sound');
+    }
+
+    expect(await _runner.tap(failing), isA<Failed>());
+    queuedToasts(_container).single.action!.onPressed();
+    expect(runs, 2);
+    held.complete();
+    await delete;
   });
 }

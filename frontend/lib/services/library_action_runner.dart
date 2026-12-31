@@ -14,9 +14,9 @@ import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Starts library actions for one view model, one at a time: while an action
-/// is under way, every other start is ignored. What the user has to know of an
-/// action goes to the effects queue as a toast, also when the view model has
-/// ended by then.
+/// is under way, every other start but a [tap] is ignored. What the user has
+/// to know of an action goes to the effects queue as a toast, also when the
+/// view model has ended by then.
 ///
 /// A view model keeps one in a `late final` field, so that an action under way
 /// still blocks others after `build` has run again, and `build` takes the busy
@@ -38,7 +38,7 @@ import 'package:riverpod/riverpod.dart';
 /// ```
 class LibraryActionRunner {
   /// [ref] gives the view model's current ref: each `build` has a new one.
-  /// [onBusy] hears true when an action starts and false when it has ended,
+  /// [onBusy] hears true when an action starts and false when all have ended,
   /// until the view model ends.
   LibraryActionRunner(
     Ref Function() ref, {
@@ -63,8 +63,8 @@ class LibraryActionRunner {
   final Future<int> Function(LibraryScope scope) _countUnfinished;
 
   /// Whether an action is under way.
-  bool get busy => _busy;
-  bool _busy = false;
+  bool get busy => _running > 0;
+  int _running = 0;
 
   /// Runs a play or queue [action] and returns its outcome: [Failed] when it
   /// threw, null when it was ignored.
@@ -76,16 +76,36 @@ class LibraryActionRunner {
     Future<PlaybackOutcome> Function(LibraryActionControls actions) action,
   ) async {
     PlaybackOutcome? result;
-    await _unlessBusy(() async {
-      final outcome = result = await _outcomeOf(action);
-      final toast = playbackOutcomeToast(
-        outcome,
-        tryAgain: () => unawaited(run(action)),
-        undo: (receipt) => unawaited(_actions.undoPlayNext(receipt)),
-      );
-      if (toast != null) _effects.showToast(toast);
-    });
+    await _unlessBusy(
+      () async => result = await _toldOutcome(action, () => run(action)),
+    );
     return result;
+  }
+
+  /// As [run], for the song that a tap asks for: it is never ignored, since
+  /// the newest request to play is the one that plays.
+  Future<PlaybackOutcome> tap(
+    Future<PlaybackOutcome> Function(LibraryActionControls actions) action,
+  ) async {
+    late PlaybackOutcome result;
+    await _whileBusy(
+      () async => result = await _toldOutcome(action, () => tap(action)),
+    );
+    return result;
+  }
+
+  Future<PlaybackOutcome> _toldOutcome(
+    Future<PlaybackOutcome> Function(LibraryActionControls actions) action,
+    Future<void> Function() again,
+  ) async {
+    final outcome = await _outcomeOf(action);
+    final toast = playbackOutcomeToast(
+      outcome,
+      tryAgain: () => unawaited(again()),
+      undo: (receipt) => unawaited(_actions.undoPlayNext(receipt)),
+    );
+    if (toast != null) _effects.showToast(toast);
+    return outcome;
   }
 
   Future<PlaybackOutcome> _outcomeOf(
@@ -245,17 +265,19 @@ class LibraryActionRunner {
   );
 
   Future<void> _unlessBusy(Future<void> Function() action) async {
-    if (_busy) return;
+    if (!busy) await _whileBusy(action);
+  }
+
+  Future<void> _whileBusy(Future<void> Function() action) async {
     try {
-      _setBusy(true);
+      if (_running++ == 0) _tellBusy();
       await action();
     } finally {
-      _setBusy(false);
+      if (--_running == 0) _tellBusy();
     }
   }
 
-  void _setBusy(bool busy) {
-    _busy = busy;
+  void _tellBusy() {
     if (_ref().mounted) _onBusy(busy);
   }
 }

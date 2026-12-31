@@ -235,7 +235,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
       _show();
     } else if (found.row.canPlay) {
       unawaited(
-        _runner.run(
+        _runner.tap(
           (actions) =>
               actions.playFrom(ListQuery.album(_albumNow), found.track),
         ),

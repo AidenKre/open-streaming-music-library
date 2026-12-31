@@ -1,12 +1,19 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_actions.dart';
+
+import '../helpers/recording_queue_player.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 PlayNextReceipt _receipt(List<int> itemIds) =>
     PlayNextReceipt(sessionId: 4, itemIds: itemIds);
 
 void main() {
   _sentenceTests();
+  _repeatOneTests();
+  _failedAddTests();
   _undoTests();
 }
 
@@ -94,5 +101,55 @@ void _undoTests() {
       _receipt([9, 7]),
     ]);
     expect(triedAgain, 0);
+  });
+}
+
+void _repeatOneTests() {
+  test('a Play next with Repeat one on says when the tracks play', () {
+    for (final (ids, title, message) in [
+      ([7], 'Teardrop', '“Teardrop” plays once Repeat one is off.'),
+      ([7, 8], null, '2 tracks play once Repeat one is off.'),
+    ]) {
+      final toast = playbackOutcomeToast(
+        Accepted(
+          1,
+          addition: PlaysNext(
+            _receipt(ids),
+            title: title,
+            playingTitle: 'Angel',
+            waitsForRepeatOne: true,
+          ),
+        ),
+        tryAgain: () {},
+        undo: (_) {},
+      )!;
+      expect((toast.message, toast.detail), (message, 'After “Angel”.'));
+    }
+  });
+}
+
+void _failedAddTests() {
+  test('a failed Add to queue says so, and a failed Play still says that '
+      'playback could not start', () async {
+    final db = testDatabase();
+    final container = testContainer(
+      db: db,
+      overrides: [queuePlayerProvider.overrideWith(RecordingQueuePlayer.new)],
+    );
+    final requests = container.read(playbackRequestsProvider);
+
+    for (final (request, message) in <(PlaybackRequest, String)>[
+      (
+        EnqueueOnceRead(() async => throw StateError('disk')),
+        "Couldn't add to the queue.",
+      ),
+      (
+        PlayOnceRead(() async => throw StateError('disk')),
+        "Couldn't start playback.",
+      ),
+    ]) {
+      final outcome = await requests.submit(request);
+      expect(playbackOutcomeMessage(outcome), message);
+    }
   });
 }

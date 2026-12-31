@@ -208,7 +208,7 @@ class ArtistViewModel extends ViewModel<ArtistState> implements ArtistCommands {
     final item = _find(id, section: section);
     if (item is! TrackItem || !_canPlay(item)) return;
     final query = _reading.lists[section]!.query;
-    unawaited(_runner.run((actions) => actions.playFrom(query, item.track)));
+    unawaited(_runner.tap((actions) => actions.playFrom(query, item.track)));
   }
 
   @override

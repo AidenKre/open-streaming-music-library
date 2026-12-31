@@ -223,8 +223,12 @@ sealed class QueueAddition extends ValueEqual {
 
 /// Added by Play next.
 final class PlaysNext extends QueueAddition {
-  PlaysNext(this.receipt, {super.title, this.playingTitle})
-    : super(count: receipt.itemIds.length);
+  PlaysNext(
+    this.receipt, {
+    super.title,
+    this.playingTitle,
+    this.waitsForRepeatOne = false,
+  }) : super(count: receipt.itemIds.length);
 
   final PlayNextReceipt receipt;
 
@@ -232,8 +236,17 @@ final class PlaysNext extends QueueAddition {
   /// behind it; null when it is unknown.
   final String? playingTitle;
 
+  /// Repeat one is on, so the added entries play once it is off.
+  final bool waitsForRepeatOne;
+
   @override
-  List<Object?> get fields => [count, title, receipt, playingTitle];
+  List<Object?> get fields => [
+    count,
+    title,
+    receipt,
+    playingTitle,
+    waitsForRepeatOne,
+  ];
 }
 
 /// Added by Add to queue.
@@ -261,6 +274,9 @@ Future<QueueAddition> describeQueueAddition(
       PlayNextReceipt(sessionId: sessionId, itemIds: itemIds),
       title: title,
       playingTitle: await titleOf(playingItemId),
+      waitsForRepeatOne:
+          (await queue.getActiveSession())?.repeatMode ==
+          QueueRepeatMode.one.name,
     ),
     EnqueuePosition.end => AddedToQueue(count: itemIds.length, title: title),
   };
@@ -337,8 +353,11 @@ final class RejectedExpiredSnapshot extends PlaybackOutcome {
 }
 
 final class Failed extends PlaybackOutcome {
-  const Failed(this.error);
+  const Failed(this.error, {this.isAdding = false});
   final Object error;
+
+  /// Whether it was an [Enqueue] that failed.
+  final bool isAdding;
   @override
   String toString() => 'Failed($error)';
 }
@@ -388,7 +407,10 @@ class PlaybackRequests {
           stackTrace: stack,
         );
       }
-      return Failed(error);
+      return Failed(
+        error,
+        isAdding: request is Enqueue || request is EnqueueOnceRead,
+      );
     }
     if (intent case final clicked? when outcome is Accepted) {
       unawaited(

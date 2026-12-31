@@ -64,7 +64,7 @@ class SuggestionsViewModel extends ViewModel<SuggestionsState>
     final rows = _picks[rail];
     if (found == null || !found.marks.canPlay || rows == null) return;
     unawaited(
-      _runner.run(
+      _runner.tap(
         (actions) =>
             rows.startFrom(id, () => actions.playSuggestedTrack(found.track)),
       ),

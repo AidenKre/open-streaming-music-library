@@ -273,8 +273,8 @@ void _offlineTests() {
 }
 
 void _busyTests() {
-  test('while a start is out the page is busy and starts nothing else, and a '
-      'failed one is told', () async {
+  test('while a start is out the page is busy and only a tap on a track '
+      'starts another, and a failed one is told', () async {
     final h = await ArtistHarness.create();
     await h.open();
     final gate = Completer<void>();
@@ -286,20 +286,20 @@ void _busyTests() {
       ..pressPlay()
       ..pressShuffle()
       ..pressPlayAlbum('21')
-      ..tapTrack(ArtistSection.tracks, 'g')
       ..pressRowAction('g', ItemActionKind.playNext)
       ..pressRowDownload('g');
+    h.commands().tapTrack(ArtistSection.tracks, 'g');
+    expect(h.actions.calls, ['play artist(4)', 'playFrom g']);
     final list = await h.openList(ArtistSection.singles);
     expect(list.isBusy, isTrue, reason: 'the start is still out');
     h.commands().pressPlay();
-    expect(h.actions.calls, ['play artist(4)']);
 
     gate.completeError(StateError('no queue'));
     await h.shows((state) => !state.isBusy);
-    expect(h.toasts, ["Couldn't start playback."]);
+    expect(h.toasts, List.filled(2, "Couldn't start playback."));
     h.actions.startGate = null;
     await h.run((commands) => commands.pressPlay());
-    expect(h.actions.calls, ['play artist(4)', 'playList']);
+    expect(h.actions.calls, ['play artist(4)', 'playFrom g', 'playList']);
   });
 }
 

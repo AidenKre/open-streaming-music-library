@@ -330,7 +330,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
       case TrackItem(:final track):
         if (!found.row.canPlay) return;
         final query = _reading.query;
-        unawaited(_runner.run((actions) => actions.playFrom(query, track)));
+        unawaited(_runner.tap((actions) => actions.playFrom(query, track)));
     }
   }
 

@@ -399,8 +399,8 @@ void _rowActionTests() {
 }
 
 void _busyTests() {
-  test('while a start is out the page is busy and starts nothing else, also '
-      'after new rows, and a failed one is told', () async {
+  test('while a start is out the page is busy and only a tap starts another, '
+      'also after new rows, and a failed one is told', () async {
     final h = await RecentlyPlayedHarness.create();
     await h.open(overview);
     await h.shows(overview, (state) => state.canPlay);
@@ -415,13 +415,16 @@ void _busyTests() {
     await h.shows(overview, (state) => state.canPlay);
     h.commands(overview)
       ..pressPlay()
-      ..tapRow(.singles, 's2')
-      ..pressRowAction(.albums, '3', .playNext);
-    expect(h.actions.calls, ['playFromList a2 @0 recents']);
+      ..pressRowAction(.albums, '3', .playNext)
+      ..tapRow(.singles, 's2');
+    expect(h.actions.calls, [
+      'playFromList a2 @0 recents',
+      'playFromList s2 @0 recents',
+    ]);
 
     gate.completeError(StateError('no queue'));
     await h.shows(overview, (state) => !state.isBusy);
-    expect(h.toasts, ["Couldn't start playback."]);
+    expect(h.toasts, List.filled(2, "Couldn't start playback."));
   });
 }
 

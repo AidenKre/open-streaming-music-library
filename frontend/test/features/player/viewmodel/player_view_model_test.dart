@@ -16,9 +16,12 @@ import 'package:frontend/services/allowed_motion.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../../../helpers/library_seed.dart';
+import '../../../helpers/logged_failures.dart';
+import '../../../helpers/queued_toasts.dart';
 import '../player_harness.dart';
 
 void main() {
+  _failedPressTests();
   _stateTests();
   _loadingTests();
   _codecTests();
@@ -346,5 +349,52 @@ void _unsettledSyncTests() {
 
     harness.librarySync.set(const TrackSyncState());
     await harness.until(hint, NothingPlayingHint.libraryEmpty);
+  });
+}
+
+void _failedPressTests() {
+  group('a press that fails is told and logged:', () {
+    for (final (name, press, call, sentence)
+        in <(String, void Function(PlayerCommands), String, String)>[
+          (
+            'Next',
+            (commands) => commands.skipNext(),
+            'next',
+            "Couldn't go to the next track.",
+          ),
+          (
+            'Previous',
+            (commands) => commands.skipPrevious(),
+            'previous',
+            "Couldn't go to the previous track.",
+          ),
+          (
+            'Shuffle',
+            (commands) => commands.toggleShuffle(),
+            'shuffle',
+            "Couldn't change Shuffle.",
+          ),
+          (
+            'Repeat',
+            (commands) => commands.cycleRepeat(),
+            'repeat',
+            "Couldn't change Repeat.",
+          ),
+        ]) {
+      test(name, () async {
+        final failures = LoggedFailures();
+        final h = PlayerHarness(overrides: [failures.override]);
+        h.player.transportError = StateError('no engine');
+
+        press(h.container.read(playerCommandsProvider));
+        await h.container.pump();
+
+        expect(h.player.calls, [call]);
+        expect(queuedToasts(h.container).map((toast) => toast.message), [
+          sentence,
+        ]);
+        expect(failures.lines, ['$sentence StateError']);
+      });
+    }
   });
 }

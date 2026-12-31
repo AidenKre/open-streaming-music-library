@@ -80,7 +80,7 @@ mixin LibraryRowPresses<S> on ViewModel<S> {
         goTo(OpenAlbum(scope));
       case TrackItem(:final track):
         if (!_canPlay(kind, item)) return;
-        unawaited(runner.run(startFrom(kind, track)));
+        unawaited(runner.tap(startFrom(kind, track)));
     }
   }
 

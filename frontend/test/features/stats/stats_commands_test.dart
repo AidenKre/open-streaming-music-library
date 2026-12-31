@@ -28,6 +28,7 @@ void main() {
   _lateAnswerTests();
   _retakeTests();
   _rowTests();
+  _tapWhileStartingTests();
   _goneRowTests();
   _offlineTests();
   _seeAllTests();
@@ -227,6 +228,26 @@ void _rowTests() {
       OpenItemMenu(LibraryItemSubject(ember), _anchor),
       const OpenItemMenu(LibraryItemSubject(ArtistScope(artistId: 1)), _anchor),
     ]);
+  });
+}
+
+void _tapWhileStartingTests() {
+  test('a second track is tapped while the first is being started', () async {
+    final h = await StatsHarness.create([
+      _december(1),
+      _december(2, track: 'k1', minutes: 20),
+    ]);
+    final state = await h.open();
+    final gate = Completer<void>();
+    h.actions.startGate = gate.future;
+    h.commands
+      ..tapRow(ItemKind.track, state.row(ItemKind.track, 'Ember').id)
+      ..tapRow(ItemKind.track, state.row(ItemKind.track, 'Haze').id);
+    expect(h.actions.calls, [
+      'playFromList m1 @0 listening_stats',
+      'playFromList k1 @0 listening_stats',
+    ]);
+    gate.complete();
   });
 }
 
