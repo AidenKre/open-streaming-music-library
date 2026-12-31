@@ -1,13 +1,9 @@
 """Best-effort durability helpers."""
 
+import fcntl
 import os
 import sys
 from pathlib import Path
-
-try:
-    import fcntl
-except ImportError:  # Windows
-    fcntl = None
 
 
 def fsync_dir(path: Path) -> None:
@@ -30,7 +26,7 @@ def fsync_file(path: Path) -> None:
     falling back to fsync on a file system that refuses it."""
     fd = os.open(path, os.O_RDONLY)
     try:
-        if sys.platform == "darwin" and fcntl is not None:
+        if sys.platform == "darwin":
             try:
                 fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
             except OSError:

@@ -15,7 +15,6 @@ quietly: one INFO line, status 499, no traceback, and the route never runs.
 """
 
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import TypeVar
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ValidationError
@@ -23,8 +22,6 @@ from starlette.requests import ClientDisconnect
 
 from app.core.api_errors import api_error
 from app.core.operator_log import operator_logger
-
-Model = TypeVar("Model", bound=BaseModel)
 
 # The cap on the JSON body of the warm-up, quality setting, track edit and job
 # routes.

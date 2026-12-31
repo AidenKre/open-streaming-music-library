@@ -23,12 +23,9 @@ import re
 import sqlite3
 import threading
 from collections.abc import Callable, Hashable, Mapping, Sequence
-from typing import TypeVar
 
 from app.core.deletion_states import DELETION_ITEM_TERMINAL_STATES
 from app.core.upload_states import ENDED_STATES
-
-Answer = TypeVar("Answer")
 
 # The log name operators filter on.
 logger = logging.getLogger("app.services.job_runtime")

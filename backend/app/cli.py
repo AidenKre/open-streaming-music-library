@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Never, TextIO
 
-from app.auth.passwords import AuthBusy, WeakPassword, hash_password, validate_password
+from app.auth.passwords import WeakPassword, hash_password, validate_password
 from app.auth.usernames import username_key
 from app.config import Settings
 from app.core.byte_sizes import SizeTooSmall, format_bytes, parse_size
@@ -696,9 +696,6 @@ def _run(
             password_hash = hash_password(settings, validate_password(password))
         except WeakPassword as exc:
             print(str(exc), file=err)
-            return 1
-        except AuthBusy:
-            print("Password hashing is busy; try again", file=err)
             return 1
         db.set_password_hash_and_revoke_sessions(user["id"], password_hash, now)
         print(f"Password reset for {name}; their sessions were revoked", file=out)

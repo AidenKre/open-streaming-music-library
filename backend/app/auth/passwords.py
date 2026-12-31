@@ -32,15 +32,17 @@ class WeakPassword(Exception):
 
 
 class AuthBusy(Exception):
-    """Every hashing slot is taken; the caller should retry."""
+    """No hashing slot came free in time, or the account changed during the
+    sign-in; the caller should retry."""
 
 
 _slots = threading.BoundedSemaphore(2)
+HASH_WAIT_S = 1
 
 
 @contextmanager
 def _hashing_slot() -> Iterator[None]:
-    if not _slots.acquire(blocking=False):
+    if not _slots.acquire(timeout=HASH_WAIT_S):
         raise AuthBusy("password hashing is busy")
     try:
         yield
@@ -82,15 +84,10 @@ def needs_rehash(settings: Settings, stored_hash: str) -> bool:
         return False
 
 
-_dummy_lock = threading.Lock()
-
-
 @functools.cache
 def _dummy_hash(fast: bool) -> str:
-    # One-time, per parameter set; made directly so it takes no hashing slot,
-    # and under a lock so a cold cache never hashes more than one at a time.
-    with _dummy_lock:
-        return _hasher(fast).hash(secrets.token_urlsafe(16))
+    # Made directly so it takes no hashing slot.
+    return _hasher(fast).hash(secrets.token_urlsafe(16))
 
 
 def prepare_dummy_hash(settings: Settings) -> None:

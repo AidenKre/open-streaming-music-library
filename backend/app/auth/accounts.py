@@ -3,7 +3,6 @@
 import contextlib
 import time
 from dataclasses import dataclass
-from typing import TypedDict
 
 from app.auth import signup_policy
 from app.auth.passwords import (
@@ -59,7 +58,7 @@ def register(database: Database, settings: Settings, username: str, password: st
     if not is_valid_username(username) or is_reserved_username(username):
         raise InvalidUsername("invalid username")
     password = validate_password(password)
-    database.check_signup(lambda conn: signup_policy.check(conn, settings))
+    database.check_signup(lambda conn: signup_policy.check_user_limit(conn, settings))
     password_hash = hash_password(settings, password)  # before the transaction
     key = username_key(username)
     tokens = new_session_tokens()
@@ -82,41 +81,14 @@ def register(database: Database, settings: Settings, username: str, password: st
         created_at=int(time.time()),
         token_hash=tokens.token_hash,
         media_hash=tokens.media_hash,
-        check=lambda conn: signup_policy.check(conn, settings),
+        check=lambda conn: signup_policy.check_user_limit(conn, settings),
         choose_folder=choose_folder,
     )
     return AuthResult(tokens=tokens, user=account_user(user), folder_choice=chosen[-1])
 
 
-class _LoginSession(TypedDict):
-    token_hash: str
-    media_hash: str
-    created_at: int
-
-
-def _after_a_concurrent_rehash(
-    database: Database, settings: Settings, user: dict, password: str, session: _LoginSession
-) -> bool:
-    """The session insert was refused: another sign-in may have stored its own
-    rehash of this same password between our verify and our insert (whether or
-    not we could rehash). Only when the stored hash changed to one at today's
-    parameters, verify once more against it and start the session on it; a
-    password reset (another password) still refuses."""
-    current = database.get_user(user["id"])
-    return (
-        current is not None
-        and current["password_hash"] != user["password_hash"]
-        and not needs_rehash(settings, current["password_hash"])
-        and verify_password(settings, current["password_hash"], password)
-        and database.start_login_session(
-            user_id=user["id"], verified_hash=current["password_hash"], new_hash=None, **session
-        )
-    )
-
-
 def login(database: Database, settings: Settings, username: str, password: str) -> AuthResult:
-    """Exactly one argon2 verify on every path, so timing tells nothing; a
-    second one only when another sign-in changed the stored hash meanwhile."""
+    """Exactly one argon2 verify on every path, so timing tells nothing."""
     user = None
     if is_valid_username(username):
         user = database.get_user_by_username_key(username_key(username))
@@ -131,13 +103,13 @@ def login(database: Database, settings: Settings, username: str, password: str) 
         with contextlib.suppress(AuthBusy):  # rehash on a later login
             new_hash = hash_password(settings, password)
     tokens = new_session_tokens()
-    session: _LoginSession = {
-        "token_hash": tokens.token_hash,
-        "media_hash": tokens.media_hash,
-        "created_at": int(time.time()),
-    }
     if not database.start_login_session(
-        user_id=user["id"], verified_hash=user["password_hash"], new_hash=new_hash, **session
-    ) and not _after_a_concurrent_rehash(database, settings, user, password, session):
-        raise InvalidCredentials("invalid credentials")
+        user_id=user["id"],
+        verified_hash=user["password_hash"],
+        new_hash=new_hash,
+        token_hash=tokens.token_hash,
+        media_hash=tokens.media_hash,
+        created_at=int(time.time()),
+    ):
+        raise AuthBusy("the account changed during the sign-in")
     return AuthResult(tokens=tokens, user=account_user(user), folder_choice=None)
