@@ -1,5 +1,4 @@
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/upload_review_text.dart';
@@ -10,12 +9,7 @@ import 'package:frontend/services/session_service.dart';
 class ReviewLoadFailure {
   ReviewLoadFailure.of(Object error)
     : this._(
-        refusal: switch (error) {
-          BindingNotVerified(:final reason) => reason,
-          TokenWithheldException() ||
-          NetworkException() => BindingRefusal.notYet,
-          _ => null,
-        },
+        refusal: refusalOf(error),
         sentence: switch (error) {
           ApiException(isDefinitiveRefusal: true, :final serverSentence) =>
             serverSentence,

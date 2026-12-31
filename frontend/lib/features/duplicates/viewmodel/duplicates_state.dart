@@ -6,6 +6,8 @@ import 'package:frontend/models/duplicates_header.dart';
 
 const duplicatesLoadFailedMessage = "Couldn't load possible duplicates.";
 
+const duplicatesUpdateFailedMessage = "Couldn't update possible duplicates.";
+
 const duplicatesPageFailedMessage = "Couldn't load more pairs.";
 
 const duplicatesSummaryFailedMessage = "Couldn't load the scan status.";

@@ -72,16 +72,13 @@ final class DeletionsParts {
     if (pages.isReading) return const LoadingStatus();
     if (pages.failure case final failure?) {
       return ErrorStatus(
-        message: failure.needsConnection
-            ? deletionHistoryUnreachableText(
-                libraryToolsUnreachable(
-                  blocked: reading.blocked,
-                  refusal: failure.refusal,
-                ),
-              )
-            : failure.after == null
-            ? deletionHistoryFailedText
-            : moreDeletionHistoryFailedText,
+        message: switch (failure.refusal) {
+          final refusal? => deletionHistoryUnreachableText(
+            libraryToolsUnreachable(blocked: reading.blocked, refusal: refusal),
+          ),
+          null when failure.after == null => deletionHistoryFailedText,
+          null => moreDeletionHistoryFailedText,
+        },
         canRetry: _retryHelps,
       );
     }

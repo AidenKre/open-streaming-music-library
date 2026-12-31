@@ -4,7 +4,6 @@ import 'dart:developer' as developer;
 import 'package:flutter/foundation.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/library_tools_api.dart';
-import 'package:frontend/features/manage_library/viewmodel/deletions_reading.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
@@ -14,12 +13,8 @@ import 'package:frontend/services/library_tools_pages.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Why a page of the server's list, the one that follows [after], could not be
-/// read. [refusal] is known only of a server that was not asked.
-typedef ReceiptsFailure = ({
-  String? after,
-  bool needsConnection,
-  BindingRefusal? refusal,
-});
+/// read. [refusal] is null when the server was reached.
+typedef ReceiptsFailure = ({String? after, BindingRefusal? refusal});
 
 /// The server's list of deletions, read page by page, one request at a time.
 /// The deletions it calls unfinished are handed to the job manager.
@@ -95,7 +90,7 @@ class ReceiptPages {
   Future<void> _read(String? after) async {
     _failure = null;
     if (_isOffline()) {
-      _failure = (after: after, needsConnection: true, refusal: null);
+      _failure = (after: after, refusal: BindingRefusal.notYet);
       return;
     }
     _isReading = true;
@@ -144,15 +139,11 @@ class ReceiptPages {
   ReceiptsFailure _failureOf(Object error, String? after) {
     if (error is BindingNotVerified) {
       _whenVerified.arm();
-      return (after: after, needsConnection: true, refusal: error.reason);
+    } else {
+      // Only the type: an error's text can carry an address.
+      developer.log('${error.runtimeType}', name: 'DeletionReceipts');
     }
-    // Only the type: an error's text can carry an address.
-    developer.log('${error.runtimeType}', name: 'DeletionReceipts');
-    return (
-      after: after,
-      needsConnection: isForWantOfConnection(error),
-      refusal: null,
-    );
+    return (after: after, refusal: refusalOf(error));
   }
 
   late final _whenVerified = ReloadWhenVerified(
@@ -162,7 +153,7 @@ class ReceiptPages {
 
   void _connectionIsBack() {
     if (_closed.isCompleted) return;
-    if (_failure?.needsConnection != true && _isUnfinishedLoaded) return;
+    if (_failure?.refusal == null && _isUnfinishedLoaded) return;
     readAgain();
     _onChange();
   }

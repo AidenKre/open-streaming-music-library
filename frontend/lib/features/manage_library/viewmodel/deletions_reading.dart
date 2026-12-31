@@ -1,8 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:frontend/api/api_exception.dart';
-import 'package:frontend/api/authenticated_client.dart';
+import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
@@ -95,12 +94,6 @@ final deletedTracksProvider = Provider.autoDispose<DeletedTracks>(
   }),
 );
 
-/// Whether [error] says that the server was not reached.
-bool isForWantOfConnection(Object error) =>
-    error is NetworkException ||
-    error is TokenWithheldException ||
-    error is TimeoutException;
-
 /// The receipt [id] with its tracks, asked of the server once while the page is
 /// open, also when that failed. One that failed for want of a connection is
 /// asked for again once the app is online again.
@@ -115,7 +108,7 @@ final receiptJobProvider = FutureProvider.autoDispose.family<DeleteJob, String>(
           .getJob(id, abortTrigger: closed.future);
       return DeleteJob.fromDto(job, const []);
     } on Object catch (error) {
-      if (ref.mounted && isForWantOfConnection(error)) {
+      if (ref.mounted && refusalOf(error) != null) {
         ref.listen(offlineModeProvider, (_, isOffline) {
           if (!isOffline) ref.invalidateSelf();
         });

@@ -343,6 +343,7 @@ void _droppedConnectionTests() => group('a read that the network dropped', () {
     expect((h.lists.length, h.summaries), (1, 1));
 
     h.goOffline();
+    await h.shows((state) => state.isOffline);
     h.server.errors.clear();
     h.goOnline();
     await h.showsSummed('m 1 of 5, 0 dismissed');

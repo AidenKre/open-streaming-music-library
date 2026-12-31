@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:frontend/api/api_exception.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -31,7 +32,11 @@ enum BindingRefusal {
 }
 
 /// Why [error] says that the server was not reached; null when it does not.
-BindingRefusal? refusalOf(Object? error) => throw UnimplementedError();
+BindingRefusal? refusalOf(Object? error) => switch (error) {
+  BindingNotVerified(:final reason) => reason,
+  TokenWithheldException() || NetworkException() => BindingRefusal.notYet,
+  _ => null,
+};
 
 /// The one fast-fail rule: throws [BindingNotVerified] unless [gate] is
 /// verified right now and, when a [url] is given, the token client's own rule

@@ -80,7 +80,7 @@ DuplicatesState buildDuplicatesState(
         reading,
         error,
         isReadingAgain
-            ? duplicatesLoadFailedMessage
+            ? duplicatesUpdateFailedMessage
             : duplicatesPageFailedMessage,
       ),
     },
@@ -132,14 +132,12 @@ LoadStatus _unread(
 
 ErrorStatus _failed(DuplicatesReading reading, Object error, String failure) =>
     ErrorStatus(
-      message: error is BindingNotVerified
-          ? duplicatesUnreachableText(
-              libraryToolsUnreachable(
-                blocked: reading.blocked,
-                refusal: error.reason,
-              ),
-            )
-          : failure,
+      message: switch (refusalOf(error)) {
+        null => failure,
+        final refusal => duplicatesUnreachableText(
+          libraryToolsUnreachable(blocked: reading.blocked, refusal: refusal),
+        ),
+      },
       canRetry: !reading.isOffline && libraryToolsRetryHelps(reading.blocked),
     );
 

@@ -113,8 +113,8 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     if (_isUnsure) {
       _readAgain();
     } else {
-      if (_summary.error is BindingNotVerified) unawaited(_readSummary());
-      if (_listError is BindingNotVerified) {
+      if (refusalOf(_summary.error) != null) unawaited(_readSummary());
+      if (refusalOf(_listError) != null) {
         unawaited(_readList(again: _isReadingAgain));
       }
       if (!_areDeletionsKnown) unawaited(_readUnfinished());
@@ -191,6 +191,8 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     } catch (error) {
       if (!ref.mounted || number != _summaryReads) return;
       _summary = (summary: last, decisions: lastDecisions, error: error);
+      // Not for a dropped request: while the server stays verified, the wait
+      // would end at once and ask again without end.
       if (error is BindingNotVerified) _reload.arm();
     }
     _show();
