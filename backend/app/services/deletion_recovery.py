@@ -10,6 +10,7 @@ from pathlib import Path
 
 from app.core.durable_fs import fsync_dir
 from app.core.operator_log import operator_logger
+from app.database import is_being_deleted
 from app.database.database import Database
 from app.library import library_root
 from app.services import file_ops
@@ -173,7 +174,7 @@ def settle_uncommitted_journal(
             return False
     try:
         user = database.get_user(owner)
-        if user is None or user["deleting_at"] is not None:
+        if user is None or is_being_deleted(user):
             return False
         if _verdict(database, row, user, music_library_dir) != _CLEAR:
             return False
@@ -263,7 +264,7 @@ def put_back_unrecorded(
     if uuid_id in journaled_uuids:
         return False
     user = database.get_user(owner)
-    if user is None or user["deleting_at"] is not None:
+    if user is None or is_being_deleted(user):
         return False
     facts = database.read_deletion_target(uuid_id, owner_id=owner)
     if facts["state"] != "live":
@@ -361,11 +362,7 @@ class DeletionJanitor:
         for row in self._database.list_deletion_journals(stages=("committed",)):
             try:
                 user = self._database.get_user(row["owner_id"])
-                if (
-                    user is None
-                    or user["deleting_at"] is not None
-                    or not self._cleanup_ready(row, user)
-                ):
+                if user is None or is_being_deleted(user) or not self._cleanup_ready(row, user):
                     kept += 1
                     continue
                 ready.append((row, user))

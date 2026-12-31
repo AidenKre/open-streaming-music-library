@@ -29,8 +29,7 @@ class ConversionQueuePart(DatabaseCore):
             ids = [
                 row[0]
                 for row in conn.execute(
-                    "SELECT u.id FROM users u WHERE u.deleting_at IS NULL"
-                    " AND EXISTS (SELECT 1 FROM conversion_jobs j"
+                    "SELECT u.id FROM live_users u WHERE EXISTS (SELECT 1 FROM conversion_jobs j"
                     " WHERE j.owner_id = u.id AND j.status = 'queued')"
                     " ORDER BY u.id"
                 )

@@ -237,7 +237,7 @@ final class SignInNotSavedFailure extends LocalResetFailure {
     : super(SessionService, error, stackTrace);
 
   /// The one sentence shown when the sign-in could not be saved.
-  static const message = 'Could not save the sign-in on this device.';
+  static const message = 'Your sign-in could not be saved on this device.';
 
   /// The sentence shown instead of "Reset incomplete" when the only failure
   /// that is not a quiesce failure is a sign-in that could not be saved; null

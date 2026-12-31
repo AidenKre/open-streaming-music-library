@@ -248,11 +248,11 @@ class LastfmPart(DatabaseCore):
                 for r in conn.execute(
                     "SELECT o.owner_id FROM scrobble_outbox o"
                     " JOIN lastfm_connections c ON c.owner_id = o.owner_id"
-                    " JOIN users u ON u.id = o.owner_id"
+                    " JOIN live_users u ON u.id = o.owner_id"
                     " WHERE o.status = 'pending' AND o.listened_at_s <= ?"
                     " AND c.opted_in = 1 AND c.needs_reconnect = 0"
                     " AND c.session_key_enc IS NOT NULL"
-                    " AND u.disabled_at IS NULL AND u.deleting_at IS NULL"
+                    " AND u.disabled_at IS NULL"
                     " GROUP BY o.owner_id HAVING MIN(o.created_at) <= ?"
                     " ORDER BY o.owner_id",
                     (listened_by_s, queued_by),
@@ -265,10 +265,10 @@ class LastfmPart(DatabaseCore):
         (opted in, no reconnect needed, has a key, not disabled or being deleted), else None."""
         return conn.execute(
             "SELECT c.connection_id, c.session_key_enc FROM lastfm_connections c"
-            " JOIN users u ON u.id = c.owner_id"
+            " JOIN live_users u ON u.id = c.owner_id"
             " WHERE c.owner_id = ? AND c.opted_in = 1 AND c.needs_reconnect = 0"
             " AND c.session_key_enc IS NOT NULL"
-            " AND u.disabled_at IS NULL AND u.deleting_at IS NULL",
+            " AND u.disabled_at IS NULL",
             (owner,),
         ).fetchone()
 

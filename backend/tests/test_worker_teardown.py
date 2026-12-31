@@ -9,7 +9,8 @@ anything that may still write is alive:
 2. the import stop flag is set;
 3. every listed worker is asked to stop, and a kill registry is closed once
    every instance that shares it was asked to stop (settle check, import
-   folder look, sender, deletion, janitor, commit, validation, identity);
+   folder look, sender, deletion, account removal, janitor, commit, validation,
+   identity);
 4. the work pool is closed, so a worker waiting for a slot ends;
 5. the identity registry (shared with imports) is closed;
 6. the watchers are stopped and their running imports drained;
@@ -43,6 +44,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.datastructures import State
 
+from app.services import account_removal as account_removal_mod
 from app.services import audio_identity
 from app.services import deletion_worker as deletion_worker_mod
 from app.services import file_watcher as file_watcher_mod
@@ -85,6 +87,7 @@ WORKERS = (
     "import folder look",
     "sender",
     "deletion",
+    "account removal",
     "janitor",
     "commit",
     "commit 2",
@@ -101,6 +104,7 @@ NORMAL_SHUTDOWN = [
     "import folder look request_stop",
     "sender request_stop",
     "deletion request_stop",
+    "account removal request_stop",
     "janitor request_stop",
     "commit request_stop",
     "commit 2 request_stop",
@@ -117,6 +121,7 @@ NORMAL_SHUTDOWN = [
     "import folder look join",
     "sender join",
     "deletion join",
+    "account removal join",
     "janitor join",
     "commit join",
     "commit 2 join",
@@ -205,6 +210,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch, inert_observer: type[InertObserver
         (file_watcher_mod, "ImportFolderLook", "import folder look"),
         (lastfm_sender_mod, "ScrobbleSender", "sender"),
         (deletion_worker_mod, "DeletionWorker", "deletion"),
+        (account_removal_mod, "AccountRemovalWorker", "account removal"),
         (upload_janitor_mod, "UploadJanitorThread", "janitor"),
         (upload_commit_mod, "UploadCommitWorker", "commit"),
         (upload_validation_mod, "UploadValidationWorker", "validation"),

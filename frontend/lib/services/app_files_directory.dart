@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// The folder function for the downloads (`tracks/`) and stored covers
@@ -20,3 +21,6 @@ Future<Directory> Function() appFilesDirectoryFor(TargetPlatform platform) =>
 /// The app's files folder on this device (see [appFilesDirectoryFor]).
 Future<Directory> appFilesDirectory() =>
     appFilesDirectoryFor(defaultTargetPlatform)();
+
+/// The files folder as resolved once at startup; null where nothing did.
+final filesDirectoryProvider = Provider<Directory?>((ref) => null);

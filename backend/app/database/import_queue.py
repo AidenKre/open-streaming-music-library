@@ -23,8 +23,7 @@ def _claimable() -> str:
     return (
         "j.state = 'committing' AND i.state = 'committing'"
         " AND (j.lease_boot_id IS NULL OR j.lease_boot_id <> ?)"
-        " AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = j.owner_id"
-        " AND u.deleting_at IS NOT NULL)"
+        " AND EXISTS (SELECT 1 FROM live_users u WHERE u.id = j.owner_id)"
     )
 
 
@@ -61,10 +60,10 @@ def _owners_with_work(
         r[0]
         for r in conn.execute(
             # Reason: spliced text is the fixed claim predicate and placeholders.
-            "SELECT id FROM users WHERE deleting_at IS NULL AND EXISTS (SELECT 1"  # noqa: S608
+            "SELECT id FROM live_users WHERE EXISTS (SELECT 1"  # noqa: S608
             " FROM upload_commit_journal j JOIN upload_items i"
             " ON i.owner_id = j.owner_id AND i.item_uuid = j.item_uuid"
-            f" WHERE j.owner_id = users.id AND j.decided_by IN ({marks}) AND {_claimable()})"
+            f" WHERE j.owner_id = live_users.id AND j.decided_by IN ({marks}) AND {_claimable()})"
             " ORDER BY id",
             (*decided_by, boot_id),
         )

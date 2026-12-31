@@ -16,6 +16,7 @@ from typing import NamedTuple, Protocol
 
 from app.config import Settings
 from app.core.log_text import escape_unprintable
+from app.database import is_being_deleted
 from app.database.core import _fold_path
 from app.database.database import Database
 from app.services.file_ops import is_temp_name
@@ -82,7 +83,7 @@ def files_tracks_reach(
 
     real_roots = {}  # checked user's id -> the fold of their real folder + "/"
     for user in checked:
-        if user["deleting_at"] is not None:
+        if is_being_deleted(user):
             continue  # not checked
         try:
             root = library_root(settings.music_library_dir, user)
@@ -227,7 +228,7 @@ def _open_library(settings: Settings, user: dict, out: TextOut) -> Path | None:
     from app.services.path_sanitize import PathEscapesRoot
 
     name = user["username"]
-    if user["deleting_at"] is not None:
+    if is_being_deleted(user):
         out.write(f"{name}: not checked: the user is being deleted\n")
         return None
     try:
