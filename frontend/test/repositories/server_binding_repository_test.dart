@@ -1,6 +1,6 @@
 // The local server binding row and the durable write fence.
 //
-// One row whenever a session URL exists: the server's instance_id and the
+// Sign-in writes at most one row: the server's instance_id and the
 // user's id, a local_binding_id minted when the row is created,
 // last_base_url, bound_at, catalog_reconciled_at_binding. Writers capture
 // local_binding_id when their task starts; their transaction asserts the row

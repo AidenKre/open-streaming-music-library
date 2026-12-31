@@ -24,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/held_timers.dart';
+import '../helpers/item_observation.dart';
 import '../helpers/recording_queue_player.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
@@ -147,23 +148,11 @@ void _uncheckedServerTests() {
       var sequence = 0;
       Future<void> at(int second, int item, [PlaybackTransitionCause? cause]) {
         observations.add(
-          PlaybackObservation(
-            runtimeId: 1,
+          itemObservation(
             sequence: ++sequence,
-            playlistRevision: 1,
-            source: EngineSourceIdentity(
-              sourceId: item,
-              sessionId: 1,
-              itemId: item,
-              trackUuid: 't$item',
-            ),
+            item: item,
             position: Duration(seconds: second),
-            duration: const Duration(seconds: 200),
-            playing: true,
-            processingState: EngineProcessingState.ready,
-            transitionCause: cause,
-            rate: 1.0,
-            uncertain: false,
+            cause: cause,
           ),
         );
         return pumpEventQueue();

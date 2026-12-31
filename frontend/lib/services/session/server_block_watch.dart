@@ -60,10 +60,15 @@ class _ServerBlockWatch {
     try {
       final verdict = _connectionVerdict(
         url,
-        (s) =>
-            s is BindingVerified ||
-            s is BindingDifferentServer ||
-            s is BindingUnverified,
+        (s) => switch (s) {
+          BindingVerified() ||
+          BindingDifferentServer() ||
+          BindingUnverified() => true,
+          BindingIdle() ||
+          BindingNoSession() ||
+          BindingVerifying() ||
+          BindingSignedOut() => false,
+        },
       );
       final ready = await Future.any<bool>([
         verdict.then((v) => v != null),

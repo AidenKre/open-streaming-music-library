@@ -190,9 +190,7 @@ class _SignInFlow {
           );
       await prefs.setString(SessionService.serverUrlKey, h.url);
     } catch (_) {
-      try {
-        await store.delete();
-      } catch (_) {}
+      await _deleteStoredSignIn(store);
       rethrow;
     }
     await knownServers.record(h.url);

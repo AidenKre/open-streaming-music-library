@@ -12,6 +12,7 @@ import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
 
 import '../../helpers/fake_clock.dart';
+import '../../helpers/item_observation.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
@@ -83,23 +84,10 @@ void main() {
     for (var t = 0; t <= 2; t++) {
       clock.advance(Duration(seconds: t == 0 ? 0 : 1));
       observations.add(
-        PlaybackObservation(
-          runtimeId: 1,
+        itemObservation(
           sequence: t + 1,
-          playlistRevision: 1,
-          source: const EngineSourceIdentity(
-            sourceId: 1,
-            sessionId: 1,
-            itemId: 1,
-            trackUuid: 't1',
-          ),
           position: Duration(seconds: t),
           duration: null,
-          playing: true,
-          processingState: EngineProcessingState.ready,
-          transitionCause: null,
-          rate: 1.0,
-          uncertain: false,
         ),
       );
       await pumpEventQueue();

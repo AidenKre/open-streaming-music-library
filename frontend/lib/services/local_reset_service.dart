@@ -246,7 +246,7 @@ class LocalResetService {
     } catch (e, st) {
       failures.add(LocalResetFailure(ServerBindingRepository, e, st));
     }
-    closeGateForGood();
+    _closeGateForGood();
     await _revokeWith(revoker);
     try {
       await _ref.read(credentialStoreProvider).delete();
@@ -300,7 +300,7 @@ class LocalResetService {
   /// Closes the scope's binding gate for good (not just stopped): no
   /// recovery edge may restart it and hand the scope's token to old-scope
   /// runners. Log-out uses it.
-  void closeGateForGood() {
+  void _closeGateForGood() {
     final gate = _ref.read(serverBindingGateProvider);
     gate.stop(); // back to idle: a closed gate keeps its last state
     gate.dispose();

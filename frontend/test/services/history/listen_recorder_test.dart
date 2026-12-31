@@ -12,6 +12,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 
 import '../../helpers/fake_clock.dart';
+import '../../helpers/item_observation.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 
@@ -121,23 +122,13 @@ void main() {
     clock.advance(target - elapsedSoFar);
     elapsedSoFar = target;
     engine.add(
-      PlaybackObservation(
-        runtimeId: 1,
+      itemObservation(
         sequence: ++sequence,
-        playlistRevision: 1,
-        source: EngineSourceIdentity(
-          sourceId: item * 10,
-          sessionId: 1,
-          itemId: item,
-          trackUuid: 't$item',
-        ),
+        item: item,
         position: Duration(microseconds: (pos * 1000000).round()),
-        duration: const Duration(seconds: 200),
         playing: playing,
-        processingState: state,
-        transitionCause: cause,
-        rate: 1.0,
-        uncertain: false,
+        state: state,
+        cause: cause,
       ),
     );
     if (!settle) return;

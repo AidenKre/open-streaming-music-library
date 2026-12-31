@@ -59,6 +59,18 @@ void _logDatabaseRefusal(Ref ref, Object e) {
   );
 }
 
+/// Best-effort delete of the stored sign-in; a failure is logged by type.
+Future<void> _deleteStoredSignIn(CredentialStore store) async {
+  try {
+    await store.delete();
+  } catch (e) {
+    developer.log(
+      'Could not delete the stored sign-in: ${e.runtimeType}',
+      name: 'SessionService',
+    );
+  }
+}
+
 /// The addresses [text] can mean that this platform may use, in the order to
 /// ask them.
 List<String> _usableAddresses(Ref ref, String text) {
@@ -188,7 +200,7 @@ class SessionService {
   /// secure delete fails; this run then reads signed out), then rebuilds the
   /// scope, which opens at Log in for the kept URL.
   Future<void> forgetStoredSignIn() async {
-    await _launch.deleteStoredSignIn();
+    await _deleteStoredSignIn(_ref.read(credentialStoreProvider));
     await reloadSession();
   }
 

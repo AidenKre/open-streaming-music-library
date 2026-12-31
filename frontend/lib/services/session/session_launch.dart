@@ -37,21 +37,9 @@ class _SessionLaunch {
     'Stored sign-in dropped at launch: reason=$reason',
   );
 
-  /// Best-effort delete of the stored sign-in; a failure is logged by type.
-  Future<void> deleteStoredSignIn() async {
-    try {
-      await _ref.read(credentialStoreProvider).delete();
-    } catch (e) {
-      developer.log(
-        'Could not delete the stored sign-in: ${e.runtimeType}',
-        name: 'SessionService',
-      );
-    }
-  }
-
   Future<SessionStart> _dropStoredSignIn(String url, String reason) async {
     _logSignInDropped(reason);
-    await deleteStoredSignIn();
+    await _deleteStoredSignIn(_ref.read(credentialStoreProvider));
     return SessionStart(
       SessionStartKind.logIn,
       serverUrl: url,
@@ -110,8 +98,8 @@ class _SessionLaunch {
   /// to flip it back.
   Future<SessionStart> resumeSavedSession() async {
     await _closeGateToRefusedAddress();
-    // A reset that never finished its wipe is finished first, before the
-    // saved URL creates a binding row on top of the old store.
+    // A reset that never finished its wipe is finished first: the old store
+    // and its binding row must not be used.
     final pending = await _resetCheck.completePendingReset();
     switch (pending) {
       case null:
@@ -131,7 +119,7 @@ class _SessionLaunch {
         return const SessionStart(SessionStartKind.serverAddress);
       }
       _logSignInDropped('no_saved_address');
-      await deleteStoredSignIn();
+      await _deleteStoredSignIn(_ref.read(credentialStoreProvider));
       return const SessionStart(
         SessionStartKind.serverAddress,
         error: _loggedOutNotice,
