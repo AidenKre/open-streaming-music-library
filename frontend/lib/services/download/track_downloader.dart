@@ -248,7 +248,7 @@ class TrackDownloader {
     // becomes part of the file name, so only a plain extension is used; a
     // missing or unusable one (a separator, `..`, empty) falls back to
     // 'audio'. Lower-cased: on a case-insensitive disk `.M4A` and `.m4a`
-    // are one file, while the clean-up compares paths as strings.
+    // are one file, while the clean-up compares names as strings.
     final header = response.headers['x-audio-extension'];
     final ext = header != null && _usableExtension.hasMatch(header)
         ? header.toLowerCase()
