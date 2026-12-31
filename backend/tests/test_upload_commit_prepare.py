@@ -331,18 +331,18 @@ def test_an_artist_or_album_named_like_an_internal_dir_is_prepared_beside_it(
 
 
 def test_the_final_metadata_and_path_are_nfc(db: OwnedTestDatabase, music: Path) -> None:
-    """An NFD tag or edit (macOS tools write them) is
-    NFC-normalised before the final path is computed, so the upload lands in
-    the same artist folder and row as an NFC spelling."""
+    """An edit typed with decomposed letters is NFC-normalised before the final
+    path is computed, so the upload lands in the same artist folder and row as
+    an NFC spelling. The detected tags are read that way already."""
     import unicodedata
 
     def nfd(s: str) -> str:
         return unicodedata.normalize("NFD", s)
 
-    meta = detected(title=nfd("Café"))
-    meta["tags"]["artist"] = nfd("Beyoncé")
-    meta["tags"]["album"] = nfd("Ágætis")
-    commit = accept(db, _ready(db, music, meta=meta), edits={"genre": nfd("Pop é")})
+    meta = detected(title="Café")
+    meta["tags"]["album"] = "Ágætis"
+    typed = {"artist": nfd("Beyoncé"), "genre": nfd("Pop é")}
+    commit = accept(db, _ready(db, music, meta=meta), edits=typed)
     probe = FakeProbe(meta)
 
     make_commit_worker(db, music, probe=probe).process_one()

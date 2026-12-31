@@ -347,9 +347,7 @@ class TestBuildTrackMetadata:
         assert track_metadata is not None
         assert track_metadata.bitrate_kbps is None
 
-    def test_build_track_metadata__reported_zero_bit_rate__kept_as_zero(self) -> None:
-        # A real "0" from ffprobe is information, not "unknown": keep it, and
-        # don't fall back to the container figure.
+    def test_build_track_metadata__zero_stream_bit_rate__falls_back_to_format(self) -> None:
         json_data = {
             "streams": [
                 {
@@ -365,7 +363,7 @@ class TestBuildTrackMetadata:
         }
         track_metadata = metadata.build_track_metadata(json_data)
         assert track_metadata is not None
-        assert track_metadata.bitrate_kbps == 0.0
+        assert track_metadata.bitrate_kbps == pytest.approx(1411.2)
 
     @pytest.mark.parametrize(
         "bit_rate", ["inf", "1e400", 10**400], ids=["inf", "huge-string", "huge-int"]

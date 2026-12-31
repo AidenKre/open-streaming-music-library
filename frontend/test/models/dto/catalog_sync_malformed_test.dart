@@ -154,10 +154,17 @@ void main() {
       );
     });
 
-    test('duration, sample_rate_hz, channels: anything but a positive number '
-        'stays unknown (null), as before', () {
+    test('duration, sample_rate_hz, channels: read like the other numbers; a '
+        'string is malformed', () {
+      for (final key in ['duration', 'sample_rate_hz', 'channels']) {
+        expect(
+          () => TrackMetadataDto.fromJson(_meta({key: '180'})),
+          _malformed,
+          reason: key,
+        );
+      }
       final m = TrackMetadataDto.fromJson(
-        _meta({'duration': '180', 'sample_rate_hz': 0, 'channels': -1}),
+        _meta({'duration': null, 'sample_rate_hz': null, 'channels': null}),
       );
       expect(m.duration, isNull);
       expect(m.sampleRateHz, isNull);

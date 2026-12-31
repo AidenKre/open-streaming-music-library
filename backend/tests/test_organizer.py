@@ -1018,13 +1018,15 @@ class TestImportedTextIsNfc:
         return db, org
 
     def _import(
-        self, org: Organizer, tmp_path: Path, name: str, meta: TrackMetaData
+        self, org: Organizer, tmp_path: Path, name: str, tags: dict[str, str]
     ) -> ImportOutcome:
         source = tmp_path / "import" / name
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_bytes(b"audio " + name.encode())
+        stream = {"codec_type": "audio", "codec_name": "mp3", "duration": "1.0"}
+        probed = {"streams": [stream], "format": {"tags": tags}}
         with (
-            patch("app.services.organizer.get_track_metadata", return_value=meta),
+            patch("app.services.metadata.ffprobe_for_metadata", return_value=probed),
             patch("app.services.organizer.extract_cover_art_bytes", return_value=None),
         ):
             return org.organize(source)
@@ -1036,8 +1038,8 @@ class TestImportedTextIsNfc:
         from app.services.import_outcome import ImportOutcome
 
         db, org = self._env(tmp_path)
-        nfc = TrackMetaData(title="Halo", artist=self.NFC, album="I Am", duration=1.0)
-        nfd = TrackMetaData(title="Sweet Dreams", artist=self.NFD, album="I Am", duration=1.0)
+        nfc = {"title": "Halo", "artist": self.NFC, "album": "I Am"}
+        nfd = {"title": "Sweet Dreams", "artist": self.NFD, "album": "I Am"}
 
         assert self._import(org, tmp_path, "halo.mp3", nfc) is ImportOutcome.IMPORTED
         assert self._import(org, tmp_path, "dreams.mp3", nfd) is ImportOutcome.IMPORTED
@@ -1052,17 +1054,16 @@ class TestImportedTextIsNfc:
 
         db, org = self._env(tmp_path)
         nfd = lambda s: unicodedata.normalize("NFD", s)  # noqa: E731
-        meta = TrackMetaData(
-            title=nfd("Café"),
-            artist=nfd("Sigur Rós"),
-            album=nfd("Ágætis byrjun"),
-            album_artist=nfd("Sigur Rós"),
-            genre=nfd("Post-rock é"),
-            date=nfd("1999 é"),
-            duration=1.0,
-        )
+        tags = {
+            "title": nfd("Café"),
+            "artist": nfd("Sigur Rós"),
+            "album": nfd("Ágætis byrjun"),
+            "album_artist": nfd("Sigur Rós"),
+            "genre": nfd("Post-rock é"),
+            "date": nfd("1999 é"),
+        }
 
-        self._import(org, tmp_path, "cafe.mp3", meta)
+        self._import(org, tmp_path, "cafe.mp3", tags)
 
         [track] = stored_tracks(db)
         stored = track.metadata
