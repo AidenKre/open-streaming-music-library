@@ -47,7 +47,9 @@ final suggestionsReadingProvider = Provider.autoDispose<SuggestionsReading>((
     alwaysShowsRowMenu: ref
         .watch(capabilitiesProvider)
         .showsRowMenuButtonAlways,
-    playOffReason: _playOffReason(ref),
+    playOffReason: ref.watch(streamsUnavailableNowProvider)
+        ? onlyDownloadsPlayMessage(isOffline: ref.watch(offlineModeProvider))
+        : null,
     rails: [
       for (final rail in SuggestionRail.values)
         if (picks[rail] case final shown?)
@@ -61,5 +63,3 @@ final suggestionsReadingProvider = Provider.autoDispose<SuggestionsReading>((
     ],
   );
 });
-
-String? _playOffReason(Ref ref) => throw UnimplementedError();

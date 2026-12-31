@@ -2,7 +2,8 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/features/suggestions/suggestions_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
-import 'package:frontend/models/suggestions.dart' show SuggestionRail;
+import 'package:frontend/models/suggestions.dart'
+    show SuggestionRail, recentArtistWindow, rediscoverMinAge;
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/ui/common/card.dart';
 import 'package:frontend/ui/common/card_face.dart';
@@ -20,13 +21,15 @@ extension on SuggestionRail {
   ({String heading, String sentence}) get _words => switch (this) {
     .rediscover => (
       heading: 'Rediscover',
-      sentence: 'Tracks you enjoyed, but haven’t played in two weeks',
+      sentence:
+          'Tracks you enjoyed, but haven’t played in '
+          '${rediscoverMinAge.inDays} days',
     ),
     .moreFromArtists => (
       heading: 'More from your artists',
       sentence:
           'Music you haven’t played through yet, from artists you listened to '
-          'in the last 30 days',
+          'in the last ${recentArtistWindow.inDays} days',
     ),
   };
 }

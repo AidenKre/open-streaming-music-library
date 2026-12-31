@@ -283,7 +283,7 @@ void _newPickTests() {
     );
     expect(state.names[rediscover], [...old(1, 2), 'New name', ...old(4, 20)]);
     expect(
-      state.of(rediscover)!.rows[1].track.download,
+      state.of(rediscover)!.rows[1].download,
       const DownloadSaved(quality: null),
     );
     expect(h.loads, 1);

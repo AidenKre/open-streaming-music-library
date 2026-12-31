@@ -62,7 +62,7 @@ class SuggestionsViewModel extends ViewModel<SuggestionsState>
   void tapRow(SuggestionRail rail, String id) {
     final found = _find(rail, id);
     final rows = _picks[rail];
-    if (found == null || !found.marks.canPlay || rows == null) return;
+    if (found == null || rows == null) return;
     unawaited(
       _runner.run(
         (actions) =>

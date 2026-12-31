@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -22,7 +23,8 @@ class RailRows {
   bool get isEmptiedByFilter => _isEmptiedByFilter;
   bool _isEmptiedByFilter = false;
 
-  /// Goes up with each new set of picks, not when single rows are replaced.
+  /// Goes up when new picks are other tracks than those here, or in another
+  /// order, not when single rows are replaced.
   int get pickRound => _pickRound;
   int _pickRound = 0;
 
@@ -63,11 +65,19 @@ class RailRows {
         ? snapshot
         : snapshot.without({currentUuid});
     hasFailed = false;
+    if (!const ListEquality<String>().equals(
+      _uuidsOf(_tracks),
+      _uuidsOf(picks.tracks),
+    )) {
+      _pickRound++;
+    }
     _tracks = picks.tracks;
-    _pickRound++;
     _isEmptiedByFilter = picks.emptiedByFilter;
     _leaving.clear();
   }
+
+  static List<String>? _uuidsOf(List<TrackUI>? tracks) =>
+      tracks?.map((track) => track.uuidId).toList();
 
   /// Has the rows of [uuids] wait for other tracks, and [snapshot] never
   /// suggest theirs again.

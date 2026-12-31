@@ -5,7 +5,8 @@ import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 
 /// What the user, or Home around the rails, can do with the suggestions. A
 /// command for a row that is not shown does nothing. So does one that plays or
-/// queues while another of these is under way, or that the row cannot do now.
+/// queues while another of these is under way. A row that cannot play now is
+/// not queued, and a tap on it says why it does not play.
 abstract interface class SuggestionsCommands {
   /// Whether Home is what the user sees. Coming back to it does what
   /// [takeNewPicks] does. While it is away nothing is read, and the rails keep
