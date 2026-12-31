@@ -1,4 +1,5 @@
 // The period picker as the page draws it over itself.
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/stats/stats.dart';
@@ -71,6 +72,16 @@ void _commandTests() {
       'to come sends none', (tester) async {
     final (:commands, set: _) = await _show(tester, _state(.week, weekPicker));
 
+    // The chosen day is pressed over its whole row, as the others are.
+    expect(
+      [
+        for (final target in targetsOf(tester, _picker))
+          if (target.name == 'button 23 November 2026' ||
+              target.name == 'button 16 November 2026')
+            target.rect.height,
+      ],
+      [44, 44],
+    );
     for (final name in [
       'button Previous month',
       'button Next month',
@@ -115,6 +126,12 @@ void _openingTests() {
     expect(words(), containsAll(['2026', 'Jan', 'Dec']));
     await set(_state(.year, yearPicker));
     expect(words(), containsAll(['2021 - 2026', '2021', 'THIS YEAR']));
+    Color? colorOf(String year) => tester
+        .widget<Text>(find.descendant(of: _picker, matching: find.text(year)))
+        .style
+        ?.color;
+    // 2021 has no listens, 2024 has.
+    expect(colorOf('2021'), isNot(colorOf('2024')));
     await set(_state(.day, dayPicker));
     expect(words(), containsAll(['December 2026', 'Mon', 'Sun', 'TODAY']));
     await set(_state(.day, null));

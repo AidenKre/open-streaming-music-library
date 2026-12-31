@@ -86,8 +86,9 @@ class StatsPickerGrid extends StatelessWidget {
   static const _belowWeekdays = 10.0;
   static const _belowCells = 10.0;
 
-  /// The room beside the ground of one chosen cell.
-  static const _besideOneChosen = 4.0;
+  /// The room beside the ground of one chosen cell of a day, and of another.
+  static const _besideOneDay = 3.0;
+  static const _besideOneOther = 5.0;
 
   @override
   Widget build(BuildContext context) {
@@ -123,43 +124,51 @@ class StatsPickerGrid extends StatelessWidget {
     );
   }
 
+  /// The ground lies behind the cells, so that each is pressed over its whole
+  /// height.
   Widget _row(List<StatsPickerCell> cells, double height) {
     final first = cells.indexWhere((cell) => cell.isChosen);
     final end = cells.lastIndexWhere((cell) => cell.isChosen) + 1;
-    Widget cellOf(StatsPickerCell cell, double height) => Expanded(
-      child: _Cell(cell, commands, form: form, height: height),
-    );
     return SizedBox(
       height: height,
-      child: Row(
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          if (first < 0)
-            for (final cell in cells) cellOf(cell, height)
-          else ...[
-            for (final cell in cells.take(first)) cellOf(cell, height),
-            Expanded(
-              flex: end - first,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: end - first == 1 ? _besideOneChosen : 0,
-                  vertical: form.chosenInset,
+          if (first >= 0) _ground(first, end, cells.length),
+          Row(
+            children: [
+              for (final cell in cells)
+                Expanded(
+                  child: _Cell(cell, commands, form: form, height: height),
                 ),
-                child: Slab(
-                  nearSecondPrint: true,
-                  seed: 13,
-                  child: Row(
-                    children: [
-                      for (final cell in cells.sublist(first, end))
-                        cellOf(cell, height - 2 * form.chosenInset),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            for (final cell in cells.skip(end)) cellOf(cell, height),
-          ],
+            ],
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _ground(int first, int end, int length) {
+    final beside = form == .days ? _besideOneDay : _besideOneOther;
+    return Row(
+      children: [
+        if (first > 0) Spacer(flex: first),
+        Expanded(
+          flex: end - first,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: end - first == 1 ? beside : 0,
+              vertical: form.chosenInset,
+            ),
+            child: const Slab(
+              nearSecondPrint: true,
+              seed: 13,
+              child: SizedBox.expand(),
+            ),
+          ),
+        ),
+        if (end < length) Spacer(flex: length - end),
+      ],
     );
   }
 }
@@ -219,10 +228,17 @@ class _Cell extends StatelessWidget {
     if (cell.isChosen) {
       return SlabLabel(
         cell.label,
-        style: body.copyWith(fontWeight: FontWeight.w700),
+        style: body.copyWith(
+          color: context.osml.color(.textInverse),
+          fontWeight: FontWeight.w700,
+        ),
       );
     }
-    final isDim = cell.isInFuture || cell.isOutside;
+    // A year with no listens stands back too; a day or a month does not.
+    final isDim =
+        cell.isInFuture ||
+        cell.isOutside ||
+        (form == .years && !cell.hasListens);
     return Text(
       cell.label,
       style: body.copyWith(
