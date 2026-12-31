@@ -18,6 +18,7 @@ ListeningStats listeningStatsOf({
   int qualifiedPlays = 0,
   int uniqueTracks = 0,
   int activeDays = 0,
+  int? firstListenUtcMs,
   double unavailableSeconds = 0,
   int unavailablePlays = 0,
   int futureTimestampCount = 0,
@@ -35,6 +36,7 @@ ListeningStats listeningStatsOf({
     qualifiedPlays: qualifiedPlays,
     uniqueTracks: uniqueTracks,
     activeDays: activeDays,
+    firstListenUtcMs: firstListenUtcMs,
   ),
   unavailable: ListeningSubtotal(
     listeningSeconds: unavailableSeconds,

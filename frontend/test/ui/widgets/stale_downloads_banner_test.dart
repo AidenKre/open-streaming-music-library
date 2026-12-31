@@ -67,6 +67,28 @@ Future<void> _insertTrack(
   );
 }
 
+TrackUI _downloadedTrack({
+  String? downloadedCodec,
+  int? downloadedBitrateKbps,
+  int? fileSizeBytes,
+  String codec = 'aac',
+  double? bitrateKbps = 192,
+}) => TrackUI(
+  uuidId: 'x',
+  createdAt: 0,
+  lastUpdated: 0,
+  revision: 1,
+  codec: codec,
+  duration: 1,
+  bitrateKbps: bitrateKbps,
+  sampleRateHz: 44100,
+  channels: 2,
+  hasAlbumArt: false,
+  downloadedCodec: downloadedCodec,
+  downloadedBitrateKbps: downloadedBitrateKbps,
+  fileSizeBytes: fileSizeBytes,
+);
+
 void main() {
   late AppDatabase db;
   late Directory tempDir;
@@ -218,7 +240,7 @@ void main() {
     );
     await container
         .read(settingsProvider.notifier)
-        .setNotifyStaleDownloads(false);
+        .set(Setting.notifyStaleDownloads, false);
     await tester.pump();
 
     expect(bannerText, findsNothing);
@@ -320,31 +342,10 @@ void main() {
   });
 
   group('staleDownloadDiffLabel', () {
-    TrackUI track({
-      String? downloadedCodec,
-      int? downloadedBitrateKbps,
-      int? fileSizeBytes,
-      String codec = 'aac',
-      double? bitrateKbps = 192,
-    }) => TrackUI(
-      uuidId: 'x',
-      createdAt: 0,
-      lastUpdated: 0,
-      codec: codec,
-      duration: 1,
-      bitrateKbps: bitrateKbps,
-      sampleRateHz: 44100,
-      channels: 2,
-      hasAlbumArt: false,
-      downloadedCodec: downloadedCodec,
-      downloadedBitrateKbps: downloadedBitrateKbps,
-      fileSizeBytes: fileSizeBytes,
-    );
-
     test('includes each known downloaded field, skipping unknown ones', () {
       expect(
         staleDownloadDiffLabel(
-          track(
+          _downloadedTrack(
             downloadedCodec: 'flac',
             downloadedBitrateKbps: 1000,
             fileSizeBytes: 1536 * 1024,
@@ -354,12 +355,12 @@ void main() {
       );
       expect(
         staleDownloadDiffLabel(
-          track(downloadedCodec: 'flac', fileSizeBytes: 512 * 1024),
+          _downloadedTrack(downloadedCodec: 'flac', fileSizeBytes: 512 * 1024),
         ),
         'Your download: flac, 512.0 KB  →  Server: aac, 192 kbps',
       );
       expect(
-        staleDownloadDiffLabel(track()),
+        staleDownloadDiffLabel(_downloadedTrack()),
         'Your download: ?  →  Server: aac, 192 kbps',
       );
     });
@@ -367,7 +368,7 @@ void main() {
     test('an unknown (null) bitrate is omitted; a real 0 is shown', () {
       expect(
         staleDownloadDiffLabel(
-          track(
+          _downloadedTrack(
             downloadedCodec: 'mp3',
             downloadedBitrateKbps: 320,
             codec: 'flac',
@@ -378,7 +379,7 @@ void main() {
       );
       expect(
         staleDownloadDiffLabel(
-          track(
+          _downloadedTrack(
             downloadedCodec: 'flac',
             downloadedBitrateKbps: 0,
             fileSizeBytes: 1536 * 1024,
@@ -393,13 +394,21 @@ void main() {
       () {
         expect(
           staleDownloadDiffLabel(
-            track(downloadedCodec: 'flac', codec: 'flac', bitrateKbps: null),
+            _downloadedTrack(
+              downloadedCodec: 'flac',
+              codec: 'flac',
+              bitrateKbps: null,
+            ),
           ),
           'Audio unchanged — tags or artwork updated',
         );
         expect(
           staleDownloadDiffLabel(
-            track(downloadedCodec: 'flac', codec: 'flac', bitrateKbps: 912.4),
+            _downloadedTrack(
+              downloadedCodec: 'flac',
+              codec: 'flac',
+              bitrateKbps: 912.4,
+            ),
           ),
           'Audio unchanged — tags or artwork updated',
         );
@@ -411,7 +420,7 @@ void main() {
       () {
         expect(
           staleDownloadDiffLabel(
-            track(
+            _downloadedTrack(
               downloadedCodec: 'aac',
               downloadedBitrateKbps: 191,
               bitrateKbps: 191.8,
@@ -421,13 +430,16 @@ void main() {
         );
         expect(
           staleDownloadDiffLabel(
-            track(downloadedCodec: 'aac', downloadedBitrateKbps: 256),
+            _downloadedTrack(
+              downloadedCodec: 'aac',
+              downloadedBitrateKbps: 256,
+            ),
           ),
           'Your download: aac, 256 kbps  →  Server: aac, 192 kbps',
         );
         // Unknown lossy bitrate: can't claim the audio is unchanged.
         expect(
-          staleDownloadDiffLabel(track(downloadedCodec: 'aac')),
+          staleDownloadDiffLabel(_downloadedTrack(downloadedCodec: 'aac')),
           'Your download: aac  →  Server: aac, 192 kbps',
         );
       },
@@ -484,7 +496,7 @@ void main() {
 
       await tapRedownloadAndWait(tester, find.byTooltip('Re-download'));
 
-      final job = manager.snapshot().single;
+      final job = manager.state.jobs.single;
       expect(job.uuidId, 'abc');
       expect(job.quality, '192', reason: 'the stored downloadedQuality');
       expect(job.isQueued, isTrue);
@@ -525,7 +537,7 @@ void main() {
 
       await tapRedownloadAndWait(tester, find.byTooltip('Re-download'));
 
-      expect(manager.snapshot().single.quality, '320');
+      expect(manager.state.jobs.single.quality, '320');
       expect(find.text('Re-download queued'), findsOneWidget);
 
       await teardownTree(tester);
@@ -591,7 +603,7 @@ void main() {
     await tapRedownloadAndWait(tester, find.text('Re-download all'));
 
     final jobs = {
-      for (final j in manager.snapshot())
+      for (final j in manager.state.jobs)
         j.uuidId: (j.quality, j.replacesFilePath),
     };
     expect(jobs, {'a': ('192', pathA), 'b': ('original', pathB)});
@@ -638,7 +650,7 @@ void main() {
 
     await tapRedownloadAndWait(tester, find.byTooltip('Re-download'));
 
-    expect(manager.snapshot(), isEmpty);
+    expect(manager.state.jobs, isEmpty);
     // No "Try again.".
     expect(find.text("Couldn't queue re-download."), findsOneWidget);
     expect(find.text('Re-download queued'), findsNothing);
@@ -679,7 +691,7 @@ void main() {
 
       await tapRedownloadAndWait(tester, find.text('Re-download all'));
 
-      expect(manager.snapshot().map((j) => j.uuidId), ['b']);
+      expect(manager.state.jobs.map((j) => j.uuidId), ['b']);
       expect(
         find.text("Couldn't queue re-download for 1 of 2 tracks."),
         findsOneWidget,
@@ -713,9 +725,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('sheet actions go through DownloadsControls (SC-26)', (
-    tester,
-  ) async {
+  testWidgets('sheet actions go through DownloadsControls', (tester) async {
     await _insertTrack(
       db,
       uuid: 'a',
@@ -768,7 +778,7 @@ class _FlakyDownloadManager extends DownloadManager {
   );
 
   @override
-  Future<void> enqueueTracksAtQuality(
+  Future<DownloadResult> enqueueTracksAtQuality(
     List<TrackUI> tracks, {
     required String quality,
     bool force = false,
@@ -785,10 +795,8 @@ class _FixedSettings extends SettingsNotifier {
 
   @override
   Future<AppSettings> build() async {
-    return AppSettings(
-      persistedStreamQuality: 'original',
-      downloadQuality: _downloadQuality,
-      notifyStaleDownloads: _notify,
-    );
+    return const AppSettings()
+        .withValue(Setting.downloadQuality, _downloadQuality)
+        .withValue(Setting.notifyStaleDownloads, _notify);
   }
 }

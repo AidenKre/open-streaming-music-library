@@ -68,23 +68,20 @@ void main() {
   }
 
   group('entry', () {
-    test(
-      'starts loading the 7-day range (DEV-9-15 item 9), with the four presets',
-      () {
-        expect(c.ranges, [
-          StatsRange.last7Days,
-          StatsRange.last30Days,
-          StatsRange.thisUtcYear,
-          StatsRange.allTime,
-        ]);
-        expect(c.range, StatsRange.last7Days);
-        expect(c.state, isA<StatsLoading>());
-        expect(c.notice, SnapshotStaleness.fresh);
-        expect(snapshots.captures, hasLength(1));
-        expect(snapshots.captures.single.filterKey, StatsRange.last7Days);
-        expect(repo.loads, isEmpty, reason: 'load waits for the token');
-      },
-    );
+    test('starts loading the 7-day range, with the four presets', () {
+      expect(c.ranges, [
+        StatsRange.last7Days,
+        StatsRange.last30Days,
+        StatsRange.thisUtcYear,
+        StatsRange.allTime,
+      ]);
+      expect(c.range, StatsRange.last7Days);
+      expect(c.state, isA<StatsLoading>());
+      expect(c.notice, SnapshotStaleness.fresh);
+      expect(snapshots.captures, hasLength(1));
+      expect(snapshots.captures.single.filterKey, StatsRange.last7Days);
+      expect(repo.loads, isEmpty, reason: 'load waits for the token');
+    });
 
     test('loads with the token\'s boundary and captured now', () async {
       snapshots.captures.single.done.complete(
@@ -110,7 +107,7 @@ void main() {
     });
 
     test('ready carries the snapshot\'s pending listens, counted at the '
-        'token\'s boundary (review r1 F2)', () async {
+        'token\'s boundary', () async {
       repo.pendingResult = 4;
       await complete(0, boundary: 77);
       expect((c.state as StatsReady).pendingListens, 4);

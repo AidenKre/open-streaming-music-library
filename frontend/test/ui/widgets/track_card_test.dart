@@ -1,18 +1,40 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/ui/get_info_page.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
+import '../../helpers/devices.dart';
+import '../../helpers/fake_library_actions.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
-import '../fake_library_actions.dart';
+
+const _tracks = [
+  SeedTrack(
+    uuid: 'r',
+    title: 'Remote Song',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 1,
+    album: 'X',
+  ),
+  SeedTrack(
+    uuid: 'd',
+    title: 'Local Song',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 1,
+    album: 'X',
+    trackNumber: 2,
+    downloaded: true,
+  ),
+];
 
 void main() {
   late AppDatabase db;
@@ -24,26 +46,7 @@ void main() {
 
   setUp(() async {
     db = testDatabase();
-    await seedLibrary(db, const [
-      SeedTrack(
-        uuid: 'r',
-        title: 'Remote Song',
-        artistId: 1,
-        artist: 'Ann',
-        albumId: 1,
-        album: 'X',
-      ),
-      SeedTrack(
-        uuid: 'd',
-        title: 'Local Song',
-        artistId: 1,
-        artist: 'Ann',
-        albumId: 1,
-        album: 'X',
-        trackNumber: 2,
-        downloaded: true,
-      ),
-    ]);
+    await seedLibrary(db, _tracks);
     harness = await BrowseHarness.create(db);
     addTearDown(harness.dispose);
     actions = FakeLibraryActions();
@@ -53,16 +56,19 @@ void main() {
     };
   });
 
-  tearDown(() async {
-    debugDefaultTargetPlatformOverride = null;
-  });
-
-  Widget host(Widget card, {bool offline = false}) => harness.wrap(
+  Widget host(
+    Widget card, {
+    bool offline = false,
+    Capabilities device = androidDevice,
+  }) => harness.wrapSignedIn(
     Scaffold(
       body: Center(child: SizedBox(width: 160, height: 260, child: card)),
     ),
     offline: offline,
-    overrides: [libraryActionsProvider.overrideWithValue(actions)],
+    overrides: [
+      capabilitiesProvider.overrideWithValue(device),
+      libraryActionsProvider.overrideWithValue(actions),
+    ],
   );
 
   testWidgets('shows title and artist; the surface supplies the tap', (
@@ -133,22 +139,23 @@ void main() {
   testWidgets('desktop: a visible overflow button opens the same menu', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    await tester.pumpWidget(host(TrackCard(track: tracks['r']!, onTap: () {})));
+    await tester.pumpWidget(
+      host(
+        TrackCard(track: tracks['r']!, onTap: () {}),
+        device: macDevice,
+      ),
+    );
     await tester.pump();
     await tester.tap(find.byTooltip('More actions'));
     await tester.pumpAndSettle();
     expect(find.text('Get Info'), findsOneWidget);
-    debugDefaultTargetPlatformOverride = null;
     await teardownTree(tester);
   });
 
   testWidgets('touch: no overflow button (long-press menu)', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     await tester.pumpWidget(host(TrackCard(track: tracks['r']!, onTap: () {})));
     await tester.pump();
     expect(find.byTooltip('More actions'), findsNothing);
-    debugDefaultTargetPlatformOverride = null;
     await teardownTree(tester);
   });
 

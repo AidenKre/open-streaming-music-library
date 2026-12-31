@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import AppClient
+from tests.sqlite_helpers import sqlite_error
 
 
 def _client_with_failing_connection(
@@ -45,7 +46,7 @@ def test_a_busy_sync_read_answers_503_and_logs_no_error(
     app_client: AppClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     client = _client_with_failing_connection(
-        app_client, monkeypatch, sqlite3.OperationalError("database is locked")
+        app_client, monkeypatch, sqlite_error("database is locked")
     )
 
     with caplog.at_level(logging.DEBUG):
