@@ -171,6 +171,7 @@ def test_two_users_identical_staged_items_and_tracks_never_pair(
     assert (
         must(report_of(db, alexs))["exact"]["library_pending"] == 0
     )  # sam's library is not even counted
+    assert must(report_of(db, alexs))["fingerprint"]["library_pending"] == 0
 
 
 def test_without_the_fingerprint_tool_the_layer_is_unavailable_and_the_item_reviewable(

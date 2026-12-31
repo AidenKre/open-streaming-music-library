@@ -39,7 +39,7 @@ class ConversionDraft {
   final String uuidId;
   final String? sourceCodec;
   final double? sourceBitrateKbps;
-  final int? revision;
+  final int revision;
   final List<ConversionTargetInfo> allowedTargets;
   final List<int> bitratePresets;
 

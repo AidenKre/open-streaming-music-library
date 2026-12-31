@@ -60,12 +60,12 @@ class ListeningStatsRepository {
         .customSelect(
           'SELECT COUNT(*) AS n FROM history_events '
           'WHERE $_baseFilter AND pending_upload = 1 AND $_inRange',
-          // ?1..?4 of the shared fragments (?5 is not referenced here).
+          // ?1..?3 of the shared fragments (?4 is not referenced here).
           variables: _vars(
             range,
             boundaryLocalId,
             capturedNowUtcMs,
-          ).sublist(0, 4),
+          ).sublist(0, 3),
           readsFrom: {_db.historyEvents},
         )
         .getSingle();
@@ -79,10 +79,7 @@ class ListeningStatsRepository {
         .customSelect(
           'SELECT EXISTS(SELECT 1 FROM history_events '
           'WHERE $_baseFilter) AS present',
-          variables: [
-            Variable.withInt(boundaryLocalId),
-            Variable.withReal(double.maxFinite),
-          ],
+          variables: [Variable.withInt(boundaryLocalId)],
           readsFrom: {_db.historyEvents},
         )
         .getSingle();
@@ -100,10 +97,9 @@ class ListeningStatsRepository {
         .customSelect(
           "SELECT DISTINCT CAST(strftime('%Y', occurred_at / 1000, "
           "'unixepoch') AS INTEGER) AS y FROM history_events "
-          'WHERE $_baseFilter AND occurred_at < ?3 ORDER BY y DESC',
+          'WHERE $_baseFilter AND occurred_at < ?2 ORDER BY y DESC',
           variables: [
             Variable.withInt(boundaryLocalId),
-            Variable.withReal(double.maxFinite),
             Variable.withInt(capturedNowUtcMs),
           ],
           readsFrom: {_db.historyEvents},
@@ -197,7 +193,7 @@ class ListeningStatsRepository {
     );
   }
 
-  /// The positional variables ?1..?5 of the shared fragments.
+  /// The positional variables ?1..?4 of the shared fragments.
   List<Variable> _vars(
     StatsRange range,
     int boundaryLocalId,
@@ -206,7 +202,6 @@ class ListeningStatsRepository {
     final window = range.resolve(capturedNowUtcMs, offsetAt: _offsetAt);
     return [
       Variable.withInt(boundaryLocalId),
-      Variable.withReal(double.maxFinite),
       Variable.withInt(window.countedEndUtcMs),
       Variable.withInt(window.startUtcMs ?? _minUtcMs),
       Variable.withInt(capturedNowUtcMs),
@@ -226,7 +221,7 @@ class ListeningStatsRepository {
           'FROM history_events '
           'WHERE $_baseFilter AND $_inRange '
           'GROUP BY occurred_at / $_quarterHourMs ORDER BY instant',
-          variables: vars.sublist(0, 4),
+          variables: vars.sublist(0, 3),
           readsFrom: {_db.historyEvents},
         )
         .get();
@@ -283,7 +278,7 @@ class ListeningStatsRepository {
         'THEN seconds_played END), 0.0) AS u_secs, '
         'COUNT(CASE WHEN $_inRange AND $_qualified AND NOT $_resolvable '
         'THEN 1 END) AS u_q, '
-        'COUNT(CASE WHEN occurred_at >= ?5 THEN 1 END) AS future, '
+        'COUNT(CASE WHEN occurred_at >= ?4 THEN 1 END) AS future, '
         'MIN(CASE WHEN $_inRange THEN occurred_at END) AS earliest '
         'FROM history_events WHERE $_baseFilter',
         variables: vars,
@@ -306,7 +301,7 @@ class ListeningStatsRepository {
         .customSelect(
           'SELECT $keyExpr AS k, SUM(seconds_played) AS secs '
           'FROM history_events '
-          'WHERE $_baseFilter AND $_inRange AND occurred_at >= ?6 '
+          'WHERE $_baseFilter AND $_inRange AND occurred_at >= ?5 '
           'GROUP BY k',
           variables: [...vars, Variable.withInt(plan.spans.first.startUtcMs)],
           readsFrom: {_db.historyEvents},
@@ -363,9 +358,9 @@ class ListeningStatsRepository {
           'FROM history_events WHERE $_baseFilter AND $_inRange '
           'GROUP BY entity_ref) LIMIT -1) '
           'WHERE k IS NOT NULL GROUP BY k '
-          '${after == null ? '' : 'HAVING micros < ?7 OR (micros = ?7 AND '
-                    '(q < ?8 OR (q = ?8 AND k > ?9))) '}'
-          'ORDER BY micros DESC, q DESC, k ASC LIMIT ?6',
+          '${after == null ? '' : 'HAVING micros < ?6 OR (micros = ?6 AND '
+                    '(q < ?7 OR (q = ?7 AND k > ?8))) '}'
+          'ORDER BY micros DESC, q DESC, k ASC LIMIT ?5',
           variables: [
             ...vars,
             // SQLite reads a negative LIMIT as "no limit".
@@ -596,21 +591,16 @@ String _monthKey(int utcMs) {
 }
 
 // SQL fragments shared by the aggregates. Positional variables: ?1 boundary
-// local_id, ?2 double.maxFinite (SQLite stores +Infinity, so "finite" is
-// `<= maxFinite`; the fragment itself bounds seconds by [maxListenSeconds],
-// ?2 remains for the track-length checks), ?3 counted end, ?4 start (all
-// time binds _minUtcMs), ?5 now.
+// local_id, ?2 counted end, ?3 start (all time binds _minUtcMs), ?4 now.
 
 /// Listens within the insertion boundary, whatever their seconds.
 const _playRows = '$listenPredicate AND local_id <= ?1';
 
 /// Finalized positive play events of tracks within the insertion boundary,
-/// whose seconds are above zero and at most [maxListenSeconds]. The `?2`
-/// (finite) check is implied by the bound; it stays so every statement using
-/// this fragment keeps referencing ?2 and callers keep binding both variables.
+/// whose seconds are above zero and at most [maxListenSeconds].
 const _baseFilter =
     '$_playRows AND seconds_played > 0 '
-    'AND seconds_played <= $maxListenSeconds AND seconds_played <= ?2';
+    'AND seconds_played <= $maxListenSeconds';
 
 /// Listening time summed as integer microseconds, so equal recorded time
 /// ties exactly whatever the split.
@@ -618,18 +608,18 @@ const _listeningMicros =
     'SUM(CAST(ROUND(seconds_played * 1000000) AS INTEGER))';
 
 /// The event started inside the range's counted window.
-const _inRange = '(occurred_at >= ?4 AND occurred_at < ?3)';
+const _inRange = '(occurred_at >= ?3 AND occurred_at < ?2)';
 
 const _quarterHourMs = 15 * Duration.millisecondsPerMinute;
 
-/// DateTime's minimum: stands in for "no start" so ?4 stays a plain bound
+/// DateTime's minimum: stands in for "no start" so ?3 stays a plain bound
 /// the `(kind, occurred_at)` index can use.
 const _minUtcMs = -8640000000000000;
 
-/// Seconds reach min(30, length / 2); an unknown, non-positive or infinite
-/// length requires the full 30 seconds.
+/// Seconds reach min(30, length / 2); an unknown or non-positive length
+/// requires the full 30 seconds.
 const _qualified =
-    'seconds_played >= CASE WHEN track_length > 0 AND track_length <= ?2 '
+    'seconds_played >= CASE WHEN track_length > 0 '
     'THEN MIN(30.0, track_length / 2.0) ELSE 30.0 END';
 
 /// The event's track still resolves (same join as `getTracksByUuids`).
@@ -648,8 +638,8 @@ final listeningStatsRepositoryProvider = Provider<ListeningStatsRepository>(
 
 // Public aliases of the fragments above for other history readers (the
 // suggestion pools). Positional-variable contract: bind ?1 = boundary
-// local_id (Variable.withInt) and ?2 = double.maxFinite (Variable.withReal);
-// any further variables of the caller start at ?3.
+// local_id (Variable.withInt); any further variables of the caller start at
+// ?2.
 
 /// [_baseFilter]: finalized positive play events of tracks within the boundary.
 const playRowFilterSql = _baseFilter;

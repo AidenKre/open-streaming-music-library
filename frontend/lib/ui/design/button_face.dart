@@ -168,11 +168,12 @@ class ButtonFace extends StatelessWidget {
 
   OsmlColor get _signInk => lettering._signsStandOut ? _standOutInk : ink;
 
-  /// Whether [sign] leads to another page, and so is set like the letters.
-  bool get _isLetter => switch (sign) {
-    .back || .closeDown || .forward => true,
-    _ => false,
-  };
+  /// Whether [sign] leads to another page or closes one, and so is set like
+  /// the letters.
+  bool get _isLetter => _isLastLetter || sign == .back || sign == .closeDown;
+
+  /// Whether [sign] is such a letter and stands after the label.
+  bool get _isLastLetter => sign == .forward || sign == .closeRight;
 
   /// How wide it is at [context] with its label in one line.
   double widthAt(BuildContext context) {
@@ -246,16 +247,19 @@ class ButtonFace extends StatelessWidget {
 
   /// The label, with [sign] in the same line where it is set like the letters.
   TextSpan _wordsIn(OsmlTokens osml) {
+    final typed = sign?.characters;
     final letter = TextSpan(
-      text: (isBusy ? OsmlSign.pending : sign)?.characters,
+      text: isBusy
+          ? OsmlSign.pending.characters.padLeft(typed?.length ?? 0)
+          : typed,
       style: TextStyle(color: osml.color(_signInk)),
     );
     const twoLetters = TextSpan(text: '  ');
     return TextSpan(
       children: [
-        if (_isLetter && sign != .forward) ...[letter, twoLetters],
+        if (_isLetter && !_isLastLetter) ...[letter, twoLetters],
         TextSpan(text: lettering._inCapitals ? label.toUpperCase() : label),
-        if (sign == .forward) ...[twoLetters, letter],
+        if (_isLastLetter) ...[twoLetters, letter],
       ],
     );
   }

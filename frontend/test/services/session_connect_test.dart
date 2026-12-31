@@ -44,7 +44,7 @@ void main() {
     Object? auth = const {'version': 1, 'signup_enabled': true},
   }) => {
     if (instanceId != null) 'server': {'instance_id': instanceId},
-    if (auth != null) 'auth': auth,
+    'auth': ?auth,
   };
 
   setUp(() {
@@ -240,11 +240,7 @@ void main() {
     test(
       'the same instance saves the URL and leaves the row as it was',
       () async {
-        await repo().ensureProvisional(
-          'http://a',
-          userId: 7,
-          instanceId: 'inst-1',
-        );
+        await repo().ensureBinding('http://a', userId: 7, instanceId: 'inst-1');
         final before = (await repo().current())!;
         final c = scope();
         final outcome = await c
@@ -269,11 +265,7 @@ void main() {
     test(
       'a different instance is the different-server sheet; nothing saved',
       () async {
-        await repo().ensureProvisional(
-          'http://a',
-          userId: 7,
-          instanceId: 'inst-1',
-        );
+        await repo().ensureBinding('http://a', userId: 7, instanceId: 'inst-1');
         appInfo = info(instanceId: 'inst-2');
         final c = scope();
         final outcome = await c
@@ -289,11 +281,7 @@ void main() {
     );
 
     test('a pre-M server is rejected even with a row', () async {
-      await repo().ensureProvisional(
-        'http://a',
-        userId: 7,
-        instanceId: 'inst-1',
-      );
+      await repo().ensureBinding('http://a', userId: 7, instanceId: 'inst-1');
       appInfo = info(auth: null);
       final c = scope();
       expect(

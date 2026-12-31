@@ -24,6 +24,7 @@ from app.services.upload_validation import (
     ValidationInterrupted,
     probe_upload,
 )
+from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import no_room_question
 from tests.rows import must
@@ -385,8 +386,6 @@ def test_a_corrupted_report_reads_as_a_failed_check(env: Env, report: dict) -> N
     assert item.json()["duplicate_check"]["status"] == "failed"
     assert item.json()["duplicate_check"]["no_duplicates_found"] is False
 
-
-from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork  # noqa: E402
 
 UNRECORDED_CHECK_LINE = (
     "An upload's file check could not be recorded now (the disk is full); it is tried again later."
