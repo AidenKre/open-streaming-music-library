@@ -849,15 +849,6 @@
    "cyclomatic-complexity": 16
   }
  },
- "frontend/lib/ui/widgets/full_player.dart": {
-  "_NowPlayingViewState.build": {
-   "cyclomatic-complexity": 21,
-   "source-lines-of-code": 207
-  },
-  "_QueueViewState.build": {
-   "source-lines-of-code": 112
-  }
- },
  "frontend/lib/ui/widgets/library_card.dart": {
   "LibraryCard.build": {
    "source-lines-of-code": 88
