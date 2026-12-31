@@ -556,8 +556,13 @@ const soleImporters = [
     because: 'the app opens links through ExternalBrowser',
   ),
   (
-    importers: {'services/lastfm/lastfm_links.dart'},
+    importers: {'services/external_links.dart'},
     target: 'services/external_browser.dart',
+    because: 'the app opens links through ExternalLinks',
+  ),
+  (
+    importers: {'services/lastfm/lastfm_links.dart'},
+    target: 'services/external_links.dart',
     because: 'the only links the app opens are the checked Last.fm ones',
   ),
   (

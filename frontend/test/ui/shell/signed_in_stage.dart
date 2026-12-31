@@ -105,6 +105,20 @@ class SignedInStage {
       ),
   ]);
 
+  /// 'Long Album' (30) of 'Long Artist' (3), higher than any window.
+  Future<void> addLongAlbum() => seedLibrary(_db, [
+    for (var i = 1; i <= 40; i++)
+      SeedTrack(
+        uuid: 'l$i',
+        title: 'Long Song $i',
+        artistId: 3,
+        artist: 'Long Artist',
+        albumId: 30,
+        album: 'Long Album',
+        trackNumber: i,
+      ),
+  ]);
+
   /// Shows the [app] in a window of [size], and draws until nothing changes any
   /// more. Once the app is out of the tree it can be shown again, with a new
   /// [harness] over the same library.
