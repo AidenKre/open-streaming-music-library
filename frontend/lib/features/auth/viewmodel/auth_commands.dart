@@ -14,6 +14,8 @@ abstract interface class AuthCommands {
   /// Creates an account on the server and signs in.
   Future<void> register(String username, String password, String confirmation);
 
+  /// Opens Create account, and asks the server whether it takes new accounts
+  /// when that is not known.
   void pressCreateAccount();
 
   void pressHaveAccount();

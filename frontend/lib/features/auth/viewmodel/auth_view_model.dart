@@ -5,6 +5,7 @@ import 'package:frontend/database/database.dart' show databaseVersionRefusalIn;
 import 'package:frontend/features/auth/viewmodel/auth_commands.dart';
 import 'package:frontend/features/auth/viewmodel/auth_questions.dart';
 import 'package:frontend/features/auth/viewmodel/auth_state.dart';
+import 'package:frontend/features/auth/viewmodel/server_facts.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/known_server.dart';
 import 'package:frontend/models/app/view_model.dart';
@@ -16,7 +17,9 @@ import 'package:riverpod/riverpod.dart';
 
 /// The session before the app is open, and what ends or blocks it. The rules
 /// are those of `SessionService`; this calls them and says where they lead.
-class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
+class AuthViewModel extends ViewModel<AuthState>
+    with ServerFacts
+    implements AuthCommands {
   /// A command, or its question, is not finished.
   bool _isBusy = false;
   String? _serverUrl;
@@ -29,6 +32,7 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
     ref.listen(serverBlockedProvider, (_, _) {
       if (_isOpen) state = _openState();
     });
+    startServerFacts();
     unawaited(_launch());
     return const AuthStarting();
   }
@@ -71,6 +75,10 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
     address: address,
     error: error,
     isConnecting: isConnecting,
+    server: switch (state) {
+      AuthConnect(:final server) => server,
+      _ => null,
+    },
   );
 
   AuthState _openState() {
@@ -107,11 +115,9 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
   }
 
   @override
-  void typeAddress(String address) => throw UnimplementedError();
-
-  @override
   Future<void> connect(String address) => _oneAtATime(() async {
     if (state is! AuthConnect || address.trim().isEmpty) return;
+    typeAddress(address);
     state = _connectState(address: address, isConnecting: true);
     final ConnectOutcome outcome;
     try {
@@ -128,7 +134,10 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
     switch (outcome) {
       case ConnectSucceeded(:final url):
         _serverUrl = url;
-        state = AuthSignIn(serverUrl: url);
+        state = AuthSignIn(
+          serverUrl: url,
+          server: (state as AuthConnect).server,
+        );
       case ConnectFailed(:final message):
         state = _connectState(address: address, error: message);
       case ConnectDifferentServer(:final url):
@@ -151,9 +160,14 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
     String confirmation,
   ) => _send(
     username,
-    newAccountInputProblem(username, password, confirmation),
+    _closedNotice ?? newAccountInputProblem(username, password, confirmation),
     () => _service.register(username, password),
   );
+
+  String? get _closedNotice => switch (state) {
+    final AuthSignIn page => page.closedNotice,
+    _ => null,
+  };
 
   /// One sign-in or registration: [problem] with the input ends it before
   /// anything is sent.
@@ -164,11 +178,13 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
   ) => _oneAtATime(() async {
     final page = state;
     if (page is! AuthSignIn) return;
+    // The server's answer about itself can arrive while this is out.
     AuthSignIn answered([String? error]) => AuthSignIn(
       serverUrl: page.serverUrl,
       username: username,
       error: error,
       isCreatingAccount: page.isCreatingAccount,
+      server: (state as AuthSignIn).server,
     );
     if (problem != null) {
       state = answered(problem);
@@ -179,6 +195,7 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
       username: username,
       isCreatingAccount: page.isCreatingAccount,
       isSending: true,
+      server: page.server,
     );
     final SignInOutcome outcome;
     try {
@@ -206,7 +223,13 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
   });
 
   @override
-  void pressCreateAccount() => _showSignIn(isCreatingAccount: true);
+  void pressCreateAccount() {
+    if (_isBusy) return;
+    _showSignIn(isCreatingAccount: true);
+    if (state case AuthSignIn(server: null, :final serverUrl?)) {
+      unawaited(askServer(serverUrl));
+    }
+  }
 
   @override
   void pressHaveAccount() => _showSignIn(isCreatingAccount: false);
@@ -218,6 +241,7 @@ class AuthViewModel extends ViewModel<AuthState> implements AuthCommands {
       serverUrl: page.serverUrl,
       username: page.username,
       isCreatingAccount: isCreatingAccount,
+      server: page.server,
     );
   }
 

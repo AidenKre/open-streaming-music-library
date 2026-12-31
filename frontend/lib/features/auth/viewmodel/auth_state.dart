@@ -2,6 +2,7 @@ import 'package:frontend/models/app/known_server.dart';
 import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/services/session/session_outcomes.dart';
 
 /// What stands between the user and the app, or that the app is open.
 sealed class AuthState extends ValueEqual {
@@ -41,7 +42,13 @@ final class AuthConnect extends AuthState {
   /// not known, also when it did not answer.
   final ServerAnswered? server;
 
-  AuthConnect withServer(ServerAnswered? server) => throw UnimplementedError();
+  AuthConnect withServer(ServerAnswered? server) => AuthConnect(
+    knownServers: knownServers,
+    address: address,
+    error: error,
+    isConnecting: isConnecting,
+    server: server,
+  );
 
   @override
   List<Object?> get fields => [
@@ -77,9 +84,17 @@ final class AuthSignIn extends AuthState {
   final ServerAnswered? server;
 
   /// What Create account says in place of its form; null where it keeps it.
-  String? get closedNotice => throw UnimplementedError();
+  String? get closedNotice =>
+      server?.signupEnabled == false ? newAccountsClosedMessage : null;
 
-  AuthSignIn withServer(ServerAnswered? server) => throw UnimplementedError();
+  AuthSignIn withServer(ServerAnswered? server) => AuthSignIn(
+    serverUrl: serverUrl,
+    username: username,
+    error: error,
+    isCreatingAccount: isCreatingAccount,
+    isSending: isSending,
+    server: server,
+  );
 
   @override
   List<Object?> get fields => [
