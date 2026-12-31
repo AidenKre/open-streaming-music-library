@@ -264,17 +264,20 @@ class RankingRowView extends StatelessWidget {
   }
 
   /// A row that left the library keeps the room.
-  Widget _play(_Places places) {
-    if (row.isGone) return SizedBox(width: places.playWidth ?? 68);
-    return SizedBox(
-      width: places.playWidth,
-      height: 44,
+  Widget _play(_Places places) => SizedBox(
+    width: places.playWidth,
+    height: 44,
+    child: Visibility(
+      visible: !row.isGone,
+      maintainSize: true,
+      maintainAnimation: true,
+      maintainState: true,
       child: Button(
         label: 'Play',
         spokenLabel: 'Play $_name',
         enabled: row.canPlay,
         onTap: () => commands.pressRowPlay(row.id),
       ),
-    );
-  }
+    ),
+  );
 }

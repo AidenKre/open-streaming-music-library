@@ -1,5 +1,4 @@
 import 'package:frontend/features/stats/viewmodel/period_state.dart';
-import 'package:frontend/features/stats/viewmodel/stats_state.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/value_equal.dart';

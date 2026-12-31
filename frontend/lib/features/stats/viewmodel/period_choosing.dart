@@ -1,6 +1,5 @@
 import 'package:frontend/features/stats/viewmodel/period_state.dart';
 import 'package:frontend/features/stats/viewmodel/stats_picker_page.dart';
-import 'package:frontend/features/stats/viewmodel/stats_state.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/first_weekday.dart';
 import 'package:frontend/models/listening_stats.dart';

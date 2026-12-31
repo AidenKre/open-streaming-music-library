@@ -1,8 +1,8 @@
 // The Listening stats entry is a `HomeEntryPoint(listening_stats)` appended
-// to the Home entry-point list (a page of the shown tab; Year in music is
-// pushed from it): it is appended after the four original entries, opens
-// the page on the Home tab, and the page lists the links other features
-// register (the recap's "Year in music" is one line in that list).
+// to the Home entry-point list: it is appended after the four original entries
+// and opens the statistics page on the Home tab. The old Listening stats page
+// lists the links other features register (the recap's "Year in music" is one
+// line in that list).
 import 'dart:async';
 
 import 'package:flutter/material.dart';

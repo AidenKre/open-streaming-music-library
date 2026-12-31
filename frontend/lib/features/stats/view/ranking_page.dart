@@ -17,6 +17,7 @@ import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
 import 'package:frontend/ui/design/told_when_built.dart';
+import 'package:frontend/ui/design/toner_patch.dart';
 
 /// The whole ranking of the tracks, artists or albums of a period, with Play
 /// and Shuffle above it.
@@ -40,6 +41,9 @@ class RankingPage extends ConsumerWidget {
           PageSpec(
             title: PageTitle(state.title, lineBelow: state.summary),
             exit: .back,
+            tonerPatch: layout.atLeast(.wide)
+                ? const TonerPatch(slide: Size(6, 3))
+                : null,
             refresh: RefreshButton(
               enabled: state.canRefresh,
               onRefresh: commands.pressRefresh,
@@ -109,8 +113,6 @@ class RankingPage extends ConsumerWidget {
     ),
     sliver: SliverToBoxAdapter(
       child: PlayShuffleRow(
-        playLabel: 'Play',
-        shuffleLabel: 'Shuffle',
         enabled: state.canPlay,
         disabledBecause: state.playOffReason,
         isBusy: state.isBusy,

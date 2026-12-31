@@ -9,12 +9,12 @@ typedef RankingRows = SnapshotPageResult<RankedEntry<Object>, Object>;
 
 /// Reads the whole rankings of a period, in pages of one snapshot.
 class RankingService {
-  RankingService(this.snapshots, this.tracks, this.artists, this.albums);
+  RankingService(this._snapshots, this._tracks, this._artists, this._albums);
 
-  final HistorySnapshotService snapshots;
-  final TopTracksPager tracks;
-  final TopArtistsPager artists;
-  final TopAlbumsPager albums;
+  final HistorySnapshotService _snapshots;
+  final TopTracksPager _tracks;
+  final TopArtistsPager _artists;
+  final TopAlbumsPager _albums;
 
   /// A new snapshot of [range], the first [limit] rows of the ranking of
   /// [kind] in it, and how many rows the whole ranking has.
@@ -23,7 +23,7 @@ class RankingService {
     StatsRange range,
     int limit,
   ) async {
-    final (token, (rows, size)) = await snapshots.captureWith(
+    final (token, (rows, size)) = await _snapshots.captureWith(
       range,
       attribution: true,
       (token) async => (
@@ -48,16 +48,16 @@ class RankingService {
     Object? after,
     int limit,
   ) => switch (kind) {
-    ItemKind.track => _read(tracks, token, after, limit),
-    ItemKind.artist => _read(artists, token, after, limit),
-    ItemKind.album => _read(albums, token, after, limit),
+    ItemKind.track => _read(_tracks, token, after, limit),
+    ItemKind.artist => _read(_artists, token, after, limit),
+    ItemKind.album => _read(_albums, token, after, limit),
   };
 
   Future<List<Object>> _keys(ItemKind kind, HistorySnapshotToken token) =>
       switch (kind) {
-        ItemKind.track => tracks.allKeys(token),
-        ItemKind.artist => artists.allKeys(token),
-        ItemKind.album => albums.allKeys(token),
+        ItemKind.track => _tracks.allKeys(token),
+        ItemKind.artist => _artists.allKeys(token),
+        ItemKind.album => _albums.allKeys(token),
       };
 
   static Future<RankingRows> _read<E extends Object, K extends Object>(

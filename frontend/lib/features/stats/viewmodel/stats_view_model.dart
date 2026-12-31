@@ -17,11 +17,10 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_item.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/clock.dart';
-import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/library_refresh.dart';
 import 'package:frontend/services/listening_stats_service.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -30,6 +29,14 @@ class StatsViewModel extends ViewModel<StatsState>
     with PeriodChoosing<StatsState>
     implements StatsCommands {
   late final _runner = LibraryActionRunner(() => ref, onBusy: (_) => _show());
+  late final _refresh = LibraryRefresh(
+    () => ref,
+    withHistory: true,
+    // A sync that did not end well leaves the numbers as they are.
+    onEnd: (end) {
+      if (end is NoSyncLine) unawaited(_takeSnapshot());
+    },
+  );
   late StatsReading _reading;
   bool _isOpened = false;
 
@@ -42,7 +49,6 @@ class StatsViewModel extends ViewModel<StatsState>
 
   /// How many snapshots were asked for: only the last one may be shown.
   int _asked = 0;
-  bool _isRefreshing = false;
 
   @override
   StatsState build() {
@@ -145,26 +151,7 @@ class StatsViewModel extends ViewModel<StatsState>
 
   @override
   Future<void> pressRefresh() async {
-    if (state.canRefresh && !_isRefreshing) await _refresh();
-  }
-
-  Future<void> _refresh() async {
-    _isRefreshing = true;
-    // The listens of other devices come with the history, not the library.
-    final history = ref.read(historyRunnerProvider)
-      ..request('refresh', bypassBackoff: true);
-    try {
-      final end = await ref
-          .read(trackSyncProvider.notifier)
-          .syncFreshForUserAction();
-      if (end is! NoSyncLine) return;
-      await history.whenIdle();
-      if (ref.mounted) unawaited(_takeSnapshot());
-    } catch (error) {
-      _log('The library sync ended', error);
-    } finally {
-      _isRefreshing = false;
-    }
+    if (state.canRefresh) await _refresh.press();
   }
 
   @override

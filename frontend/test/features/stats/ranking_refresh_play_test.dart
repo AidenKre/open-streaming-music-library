@@ -7,6 +7,7 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/playable_list.dart';
+import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/track_sync.dart';
 
@@ -59,6 +60,8 @@ void _refreshTests() {
       unawaited(h.rankingCommands.pressRefresh());
       h.sync.set(TrackSyncState(library: line));
       h.sync.userSyncs.single.complete(end);
+      await turnsUntil(() => h.historyPasses.isNotEmpty, reason: 'a pass');
+      h.historyPasses.single.complete(const PassDone());
       await pumpEventQueue();
 
       expect(h.ranking.syncLine, line);
@@ -109,6 +112,15 @@ void _playTests() {
       expect(await h.startedTracks(), ['z1', 'm1', 'a1']);
     });
   }
+
+  test('a Play refused because the history changed takes a new '
+      'snapshot', () async {
+    final h = await RankingHarness.create(_ranked());
+    await h.openPlayable(ItemKind.track);
+    h.actions.scopeOutcome = const RejectedExpiredSnapshot();
+    h.rankingCommands.pressPlay();
+    await turnsUntil(() => h.rankings.firsts.length == 2, reason: 'a read');
+  });
 
   test('a second press while the list starts does nothing', () async {
     final h = await RankingHarness.create(_ranked());

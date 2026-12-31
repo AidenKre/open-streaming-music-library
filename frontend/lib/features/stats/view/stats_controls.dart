@@ -35,7 +35,7 @@ class StatsControls extends StatelessWidget {
   final Key buttonsKey;
 
   /// Whether the header of a wide page has a line below its title, which takes
-  /// of the room above the frames.
+  /// part of the room above the frames.
   final bool hasLineInHeader;
 
   /// The room above the frames of a wide page below such a line.

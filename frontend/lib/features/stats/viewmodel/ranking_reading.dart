@@ -1,3 +1,4 @@
+import 'package:frontend/features/stats/viewmodel/current_entities.dart';
 import 'package:frontend/features/stats/viewmodel/listen_dates.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/item_kind.dart';
@@ -64,7 +65,7 @@ final rankingReadingProvider = Provider.autoDispose
         syncLine: ref.watch(syncLineProvider),
         isOffline: ref.watch(offlineModeProvider),
         today: ref.watch(todayProvider),
-        items: rows == null ? null : _watchItems(ref, kind, rows),
+        items: rows == null ? null : _watchItems(ref, rows),
         play: token == null
             ? (canPlay: false, offReason: null)
             : watchPlayOfList(ref, RankingList(kind, token)),
@@ -79,37 +80,20 @@ final rankingReadingProvider = Provider.autoDispose
       );
     });
 
-typedef _Current = ({ItemKind kind, List<RankedEntry<Object>> rows});
-
 final _currentProvider = StreamProvider.autoDispose
-    .family<CurrentStatsEntities, _Current>((ref, asked) {
-      final entities = [for (final entry in asked.rows) entry.entity];
-      return ref
-          .watch(listeningStatsRepositoryProvider)
-          .watchCurrent(
-            trackUuids: [
-              for (final track in entities.whereType<TrackUI>()) track.uuidId,
-            ],
-            artistIds: [
-              for (final artist in entities.whereType<ArtistUI>()) artist.id,
-            ],
-            albumIds: [
-              for (final album in entities.whereType<AlbumUI>()) album.id,
-            ],
-          );
-    });
+    .family<CurrentStatsEntities, List<RankedEntry<Object>>>(
+      (ref, rows) => watchCurrentOf(
+        ref.watch(listeningStatsRepositoryProvider),
+        [for (final entry in rows) entry.entity],
+      ),
+    );
 
-List<RankedItem> _watchItems(
-  Ref ref,
-  ItemKind kind,
-  List<RankedEntry<Object>> rows,
-) {
-  final current = ref.watch(_currentProvider((kind: kind, rows: rows))).value;
+List<RankedItem> _watchItems(Ref ref, List<RankedEntry<Object>> rows) {
+  final current = ref.watch(_currentProvider(rows)).value;
   final found = [
     for (final RankedEntry(:entity, :listeningSeconds, :qualifiedPlays) in rows)
       () {
-        // Until the library has been asked, the item is the one just ranked.
-        final now = current == null ? entity : current.currentOf(entity);
+        final now = currentOrRanked(current, entity);
         return (
           item: _itemOf(now ?? entity),
           seconds: listeningSeconds,

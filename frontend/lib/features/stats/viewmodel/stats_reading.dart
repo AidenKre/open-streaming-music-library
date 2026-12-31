@@ -1,3 +1,4 @@
+import 'package:frontend/features/stats/viewmodel/current_entities.dart';
 import 'package:frontend/features/stats/viewmodel/listen_dates.dart';
 import 'package:frontend/features/stats/viewmodel/stats_state.dart';
 import 'package:frontend/models/app/sync_line.dart';
@@ -103,8 +104,7 @@ Map<ItemKind, List<StatsItem>> _watchItems(Ref ref, StatsSnapshot snapshot) {
     for (final RankedEntry<T>(:entity, :listeningSeconds, :qualifiedPlays)
         in _shown(entries))
       () {
-        // Until the library has been asked, the item is the one just ranked.
-        final now = current == null ? entity : current.currentOf(entity) as T?;
+        final now = currentOrRanked(current, entity);
         return (
           item: itemOf(now ?? entity),
           seconds: listeningSeconds,
@@ -133,17 +133,9 @@ Iterable<RankedEntry<T>> _shown<T>(List<RankedEntry<T>> entries) =>
 final _currentItemsProvider = StreamProvider.autoDispose
     .family<CurrentStatsEntities, StatsSnapshot>((ref, snapshot) {
       final stats = snapshot.stats;
-      return ref
-          .watch(listeningStatsRepositoryProvider)
-          .watchCurrent(
-            trackUuids: [
-              for (final entry in _shown(stats.topTracks)) entry.entity.uuidId,
-            ],
-            artistIds: [
-              for (final entry in _shown(stats.topArtists)) entry.entity.id,
-            ],
-            albumIds: [
-              for (final entry in _shown(stats.topAlbums)) entry.entity.id,
-            ],
-          );
+      return watchCurrentOf(ref.watch(listeningStatsRepositoryProvider), [
+        for (final entry in _shown(stats.topTracks)) entry.entity,
+        for (final entry in _shown(stats.topArtists)) entry.entity,
+        for (final entry in _shown(stats.topAlbums)) entry.entity,
+      ]);
     });

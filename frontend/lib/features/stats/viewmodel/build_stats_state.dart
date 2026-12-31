@@ -1,6 +1,6 @@
 import 'dart:math' show min;
-
 import 'package:frontend/features/stats/viewmodel/period_choosing.dart';
+
 import 'package:frontend/features/stats/viewmodel/stats_picker_page.dart';
 import 'package:frontend/features/stats/viewmodel/stats_reading.dart';
 import 'package:frontend/features/stats/viewmodel/stats_state.dart';
@@ -145,9 +145,9 @@ StatsNumbers _numbersOf(
     ],
     chart: _chartOf(frame, stats, place),
     topLists: [
-      _topListOf(ItemKind.artist, 'Top artists', items),
-      _topListOf(ItemKind.album, 'Top albums', items),
-      _topListOf(ItemKind.track, 'Top tracks', items),
+      _topListOf(ItemKind.artist, items),
+      _topListOf(ItemKind.album, items),
+      _topListOf(ItemKind.track, items),
     ],
   );
 }
@@ -208,28 +208,25 @@ StatsBar _barOf(
   );
 }
 
-StatsTopList _topListOf(
-  ItemKind kind,
-  String title,
-  Map<ItemKind, List<StatsItem>> items,
-) => StatsTopList(
-  kind: kind,
-  title: title,
-  rows: [
-    for (final (index, (:item, :seconds, :plays, :isGone, :canTap))
-        in items[kind]!.indexed)
-      StatsRow(
-        id: item.id,
-        rank: index + 1,
-        name: switch (item) {
-          ArtistItem(:final artist) => artist.name,
-          AlbumItem(:final album) => albumDetailTitle(album),
-          TrackItem(:final track) => trackTitleOrUnknown(track.title),
-        },
-        time: formatListeningTime(seconds),
-        plays: playCountText(plays),
-        isGone: isGone,
-        canTap: canTap,
-      ),
-  ],
-);
+StatsTopList _topListOf(ItemKind kind, Map<ItemKind, List<StatsItem>> items) =>
+    StatsTopList(
+      kind: kind,
+      title: topTitleOf(kind),
+      rows: [
+        for (final (index, (:item, :seconds, :plays, :isGone, :canTap))
+            in items[kind]!.indexed)
+          StatsRow(
+            id: item.id,
+            rank: index + 1,
+            name: switch (item) {
+              ArtistItem(:final artist) => artist.name,
+              AlbumItem(:final album) => albumDetailTitle(album),
+              TrackItem(:final track) => trackTitleOrUnknown(track.title),
+            },
+            time: formatListeningTime(seconds),
+            plays: playCountText(plays),
+            isGone: isGone,
+            canTap: canTap,
+          ),
+      ],
+    );

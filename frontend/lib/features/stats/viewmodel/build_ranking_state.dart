@@ -1,4 +1,5 @@
 import 'package:frontend/features/stats/viewmodel/period_choosing.dart';
+import 'package:frontend/features/stats/viewmodel/period_state.dart';
 import 'package:frontend/features/stats/viewmodel/ranking_reading.dart';
 import 'package:frontend/features/stats/viewmodel/ranking_state.dart';
 import 'package:frontend/features/stats/viewmodel/stats_picker_page.dart';
@@ -38,11 +39,7 @@ RankingState buildRankingState(
     firstWeekday: firstWeekday,
   );
   return RankingState(
-    title: switch (kind) {
-      ItemKind.track => 'Top tracks',
-      ItemKind.artist => 'Top artists',
-      ItemKind.album => 'Top albums',
-    },
+    title: topTitleOf(kind),
     summary: _summaryOf(kind, frame, shown, paging.size),
     status: switch (items) {
       null when paging.hasFailed => const ErrorStatus(
@@ -83,8 +80,12 @@ String? _summaryOf(
   int? size,
 ) {
   if (size == null) return null;
-  final noun = kind.name;
-  final count = countText(size, '1 $noun', '${noun}s');
+  final (one, many) = switch (kind) {
+    ItemKind.track => ('1 track', 'tracks'),
+    ItemKind.artist => ('1 artist', 'artists'),
+    ItemKind.album => ('1 album', 'albums'),
+  };
+  final count = countText(size, one, many);
   if (period == null) return '$count played';
   final preposition = frame == StatsFrame.day ? 'on' : 'in';
   return '$count played $preposition ${period.title}';

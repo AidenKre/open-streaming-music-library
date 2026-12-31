@@ -46,6 +46,20 @@ void _pagingTests() {
     expect(all.names.first, 'Song t00');
     expect((h.rankings.pages, h.rankings.firsts.length), (1, 1));
   });
+
+  test('a later page of a history that has changed since takes a new '
+      'snapshot', () async {
+    final h = await RankingHarness.create(_many(51), extra: 51);
+    await h.openRanking(ItemKind.track);
+    await h.removeFromLibrary([extraTrack(50)]);
+    h.rankingCommands.loadMore();
+    final renewed = await h.showsRanking(
+      (state) => state.summary == '50 tracks played in November 2026',
+    );
+
+    expect(h.rankings.firsts, hasLength(2));
+    expect(renewed.moreStatus, const ReadyStatus());
+  });
 }
 
 void _failureTests() {
@@ -107,7 +121,13 @@ void _periodTests() {
     );
     expect(opened.names, ['Fog']);
 
+    h.rankings.holdsUp = true;
     h.rankingCommands.pressNext();
+    await turnsUntil(() => h.rankings.gates.length == 1, reason: 'a read');
+    final reading = h.ranking;
+    expect((reading.status, reading.rows.length), (const LoadingStatus(), 0));
+    h.rankings.holdsUp = false;
+    h.rankings.gates.single.complete();
     final next = await h.showsRanking((state) => state.rows.length == 2);
     expect(next.summary, '2 tracks played in November 2026');
     expect(next.period?.title, 'November 2026');

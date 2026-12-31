@@ -17,6 +17,13 @@ const historyNotSyncedYetMessage = 'Your listening history has not synced yet.';
 /// Shown at a row whose item has left the library.
 const rowGoneMessage = 'No longer available';
 
+/// The name of the list of the most listened of [kind].
+String topTitleOf(ItemKind kind) => switch (kind) {
+  ItemKind.track => 'Top tracks',
+  ItemKind.artist => 'Top artists',
+  ItemKind.album => 'Top albums',
+};
+
 final class StatsState extends ValueEqual implements PeriodState {
   const StatsState({
     required this.status,
@@ -81,30 +88,6 @@ final class StatsState extends ValueEqual implements PeriodState {
     isOffline,
     isBusy,
   ];
-}
-
-final class StatsPeriod extends ValueEqual {
-  const StatsPeriod({
-    required this.title,
-    required this.shortTitle,
-    required this.canGoNext,
-    required this.canGoToCurrent,
-  });
-
-  /// '23 - 29 Nov 2026'.
-  final String title;
-
-  /// '23-29 Nov', where there is little room.
-  final String shortTitle;
-
-  /// Off when the next period has not begun.
-  final bool canGoNext;
-
-  /// Off while the current period is shown.
-  final bool canGoToCurrent;
-
-  @override
-  List<Object?> get fields => [title, shortTitle, canGoNext, canGoToCurrent];
 }
 
 /// All that the page shows of one snapshot of the listening history.
@@ -270,69 +253,4 @@ final class StatsRow extends ValueEqual {
 
   @override
   List<Object?> get fields => [id, rank, name, time, plays, isGone, canTap];
-}
-
-/// One page of the picker: the days of a month, the months of a year, or some
-/// years.
-final class StatsPicker extends ValueEqual {
-  StatsPicker({
-    required this.title,
-    required List<String> weekdays,
-    required List<StatsPickerCell> cells,
-    required this.canGoNext,
-  }) : weekdays = List.unmodifiable(weekdays),
-       cells = List.unmodifiable(cells);
-
-  /// 'November 2026', '2026', '2021 - 2026'.
-  final String title;
-
-  /// What stands above the days, from the first day of the week. Empty for
-  /// months and years.
-  final List<String> weekdays;
-
-  final List<StatsPickerCell> cells;
-
-  /// Off when the next page has not begun.
-  final bool canGoNext;
-
-  @override
-  List<Object?> get fields => [title, weekdays, cells, canGoNext];
-}
-
-final class StatsPickerCell extends ValueEqual {
-  const StatsPickerCell({
-    required this.date,
-    required this.label,
-    required this.isChosen,
-    required this.isInFuture,
-    required this.isOutside,
-    required this.hasListens,
-  });
-
-  /// Its first day, for `StatsCommands.pickPeriod`.
-  final DateTime date;
-
-  final String label;
-
-  /// Whether it is in the period on screen.
-  final bool isChosen;
-
-  /// It cannot be picked then.
-  final bool isInFuture;
-
-  /// Whether it is a day of the month before or after.
-  final bool isOutside;
-
-  /// Whether listens are known of it. Never told of one that [isOutside].
-  final bool hasListens;
-
-  @override
-  List<Object?> get fields => [
-    date,
-    label,
-    isChosen,
-    isInFuture,
-    isOutside,
-    hasListens,
-  ];
 }
