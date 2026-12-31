@@ -81,15 +81,19 @@ void _changedTests() {
         () => (
           redownloads: count('Re-download'),
           dismisses: count('Dismiss'),
+          requested: find
+              .textContaining('New download requested')
+              .evaluate()
+              .length,
           isEmpty: find.text('Nothing to review').evaluate().isNotEmpty,
         ),
       ),
       const [
-        (redownloads: 0, dismisses: 0, isEmpty: false),
-        (redownloads: 3, dismisses: 3, isEmpty: false),
-        (redownloads: 2, dismisses: 3, isEmpty: false),
-        (redownloads: 1, dismisses: 2, isEmpty: false),
-        (redownloads: 0, dismisses: 0, isEmpty: true),
+        (redownloads: 0, dismisses: 0, requested: 0, isEmpty: false),
+        (redownloads: 3, dismisses: 3, requested: 0, isEmpty: false),
+        (redownloads: 3, dismisses: 3, requested: 1, isEmpty: false),
+        (redownloads: 2, dismisses: 2, requested: 1, isEmpty: false),
+        (redownloads: 0, dismisses: 0, requested: 0, isEmpty: true),
       ],
     );
   });
