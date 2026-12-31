@@ -37,7 +37,6 @@ import 'package:frontend/services/settings_service.dart'
     show settingsUnreadableMessage;
 import 'package:riverpod/riverpod.dart';
 
-export 'package:frontend/models/app/server_answer.dart';
 export 'package:frontend/models/server_blocked_reason.dart';
 export 'package:frontend/services/session/session_outcomes.dart';
 
