@@ -145,8 +145,8 @@ class IdentityPart(DatabaseCore):
         "AND NOT EXISTS (SELECT 1 FROM edit_journal j WHERE j.uuid_id = i.uuid_id) "
         "AND EXISTS (SELECT 1 FROM live_tracks lt WHERE lt.uuid_id = i.uuid_id) "
         # A user being deleted gets no more work.
-        "AND NOT EXISTS (SELECT 1 FROM tracks t JOIN users u ON u.id = t.owner_id "
-        "WHERE t.uuid_id = i.uuid_id AND u.deleting_at IS NOT NULL) "
+        "AND EXISTS (SELECT 1 FROM tracks t JOIN live_users u ON u.id = t.owner_id "
+        "WHERE t.uuid_id = i.uuid_id) "
     )
     # The skips, then idx_tai_work's order.
     _IDENTITY_QUEUE_SKIPS = _IDENTITY_SKIP_CONDITIONS + "ORDER BY priority, next_attempt_at, rowid"

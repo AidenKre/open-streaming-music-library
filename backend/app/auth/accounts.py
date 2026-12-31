@@ -20,6 +20,7 @@ from app.auth.passwords import (
 from app.auth.sessions import SessionTokens, new_session_tokens
 from app.auth.usernames import is_reserved_username, is_valid_username, username_key
 from app.config import Settings
+from app.database import is_being_deleted
 from app.database.database import Database
 from app.library_folders import FolderChoice, choose_library_folder
 from app.services.user_delete import (
@@ -168,7 +169,7 @@ def login(database: Database, settings: Settings, username: str, password: str) 
         verify_against_dummy(settings, password)
         raise InvalidCredentials("invalid credentials")
     ok = verify_password(settings, user["password_hash"], password)
-    if not ok or user["disabled_at"] is not None or user["deleting_at"] is not None:
+    if not ok or user["disabled_at"] is not None or is_being_deleted(user):
         raise InvalidCredentials("invalid credentials")
     new_hash = None
     if needs_rehash(settings, user["password_hash"]):
@@ -204,7 +205,7 @@ def request_deletion(
     for the same account is still being checked."""
     if user["is_master_admin"]:
         raise _refuse_deletion(user, "the master admin is managed through .env")
-    if user["deleting_at"] is not None:  # its password hash is cleared
+    if is_being_deleted(user):  # its password hash is cleared
         raise SignInEnded("the account is already closed")
     with _one_check_at_a_time(user["id"]):
         _check_and_close(database, settings, user, typed_password, session_hash=session_hash)

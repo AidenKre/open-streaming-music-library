@@ -17,7 +17,7 @@ from typing import Protocol
 
 from app.core.disk_full import is_disk_full
 from app.core.operator_log import operator_logger
-from app.database import DatabaseError
+from app.database import DatabaseError, is_being_deleted
 from app.database.database import Database
 from app.library_folders import FolderChoice, matching_import_dirs
 from app.services.file_watcher import under_dot_folder
@@ -63,7 +63,7 @@ def ensure_user_import_folders(user_import_dir: Path, users: list[dict]) -> list
     returns."""
     disk_full = []
     for user in users:
-        if user.get("deleting_at") is not None:
+        if is_being_deleted(user):
             continue
         try:
             ensure_user_import_folder(user_import_dir, user["library_folder"])
@@ -175,7 +175,7 @@ def _scan_later(watcher: _Watcher, folder: Path, name: str) -> None:
 
 def _still_owns(database: Database, owner_id: int, folder: str) -> bool:
     user = database.get_user(owner_id)
-    return user is not None and user.get("deleting_at") is None and user["library_folder"] == folder
+    return user is not None and not is_being_deleted(user) and user["library_folder"] == folder
 
 
 def _prepare_again(
@@ -326,7 +326,7 @@ class ImportDispatcher:
             self._warn_once(("unknown", rel.parts[0]), _UNKNOWN_FOLDER_LINE, rel.parts[0])
             return None
 
-        if user.get("deleting_at") is not None:
+        if is_being_deleted(user):
             logger.info(
                 "Ignoring %s: user folder %s is being deleted", path, user["library_folder"]
             )

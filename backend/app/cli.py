@@ -19,7 +19,7 @@ from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
 from app.core.invariant import not_none
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.storage_limit import StorageLimitKind
-from app.database import DatabaseError
+from app.database import DatabaseError, is_being_deleted
 from app.database.database import Database, server_database
 from app.database.lastfm import (
     LastfmPurgeBusy,
@@ -672,7 +672,7 @@ def _run(
     if user["is_master_admin"] and args.command != "set-storage-limit":
         print(f"{name} is the master admin; it is managed through .env", file=err)
         return 1
-    if user["deleting_at"] is not None and args.command != "delete":
+    if is_being_deleted(user) and args.command != "delete":
         print(f"{name} is being deleted; run `users delete {name}` to finish", file=err)
         return 1
     now = int(time.time())

@@ -21,6 +21,7 @@ from typing import Self
 from app.config import Settings
 from app.core.internal_dirs import DELETING, IMPORT_UNPACK_DIR, STAGING, UPLOADS
 from app.core.operator_log import operator_logger
+from app.database import is_being_deleted
 from app.database.database import Database
 from app.database.table_registry import delete_order
 from app.library import library_root
@@ -291,7 +292,7 @@ def resume_user_deletes(db: Database, paths: DeletePaths) -> None:
         # Checked with no delete waiting too, so every start says so.
         require_disk_marks(db, paths)
         for user in db.list_user_folders():
-            if user["deleting_at"] is None:
+            if not is_being_deleted(user):
                 continue
             try:
                 run_user_delete(db, user["id"], paths)

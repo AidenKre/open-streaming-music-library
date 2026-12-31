@@ -5,7 +5,7 @@ core and never another part.
 """
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
@@ -16,6 +16,11 @@ from app.database.table_registry import REGISTRY, owner_predicate
 
 class UsernameTaken(Exception):
     """Another user already owns the requested username key."""
+
+
+def is_being_deleted(user: Mapping[str, object] | sqlite3.Row) -> bool:
+    """Of a loaded ``users`` row. Queries read the ``live_users`` view instead."""
+    return user["deleting_at"] is not None
 
 
 # A cover no track and no unfinished upload import names.
@@ -112,7 +117,7 @@ class UsersPart(DatabaseCore):
                 row is None
                 or row["password_hash"] != verified_hash
                 or row["disabled_at"] is not None
-                or row["deleting_at"] is not None
+                or is_being_deleted(row)
             ):
                 return False
             if new_hash is not None:
@@ -223,9 +228,9 @@ class UsersPart(DatabaseCore):
         still live."""
         with self._connection(commit=True, immediate=True) as conn:
             live = conn.execute(
-                "SELECT 1 FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+                "SELECT 1 FROM auth_sessions s JOIN live_users u ON u.id = s.user_id "
                 "WHERE s.token_hash = ? AND u.id = ? AND s.revoked_at IS NULL "
-                "AND u.disabled_at IS NULL AND u.deleting_at IS NULL AND u.is_master_admin = 0",
+                "AND u.disabled_at IS NULL AND u.is_master_admin = 0",
                 (session_hash, user_id),
             ).fetchone()
             if live is None:
@@ -354,12 +359,11 @@ class UsersPart(DatabaseCore):
             row = conn.execute(
                 # Reason: The column is checked above against two literal names; the value is bound.
                 "SELECT auth_sessions.token_hash AS session_hash, "  # noqa: S608
-                "users.id AS user_id, users.is_admin, users.is_master_admin, "
-                "users.library_folder "
-                "FROM auth_sessions JOIN users ON users.id = auth_sessions.user_id "
+                "u.id AS user_id, u.is_admin, u.is_master_admin, u.library_folder "
+                "FROM auth_sessions JOIN live_users u ON u.id = auth_sessions.user_id "
                 f"WHERE auth_sessions.{column} = ? "
                 "AND auth_sessions.revoked_at IS NULL "
-                "AND users.disabled_at IS NULL AND users.deleting_at IS NULL",
+                "AND u.disabled_at IS NULL",
                 (value,),
             ).fetchone()
         return dict(row) if row else None

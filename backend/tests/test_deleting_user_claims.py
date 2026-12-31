@@ -62,3 +62,16 @@ def test_the_identity_queue_skips_a_user_being_deleted(db: OwnedTestDatabase) ->
             db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=fingerprint)
             == theirs
         )
+
+
+def test_a_session_of_an_account_being_deleted_cannot_close_it(db: OwnedTestDatabase) -> None:
+    sam = add_test_user(db, "sam")
+    sql(
+        db,
+        "INSERT INTO auth_sessions (token_hash, media_hash, user_id, created_at)"
+        " VALUES ('token', 'media', ?, 0)",
+        (sam,),
+    )
+    _deleting(db, sam)  # the mark alone: the sign-in row is still there
+
+    assert db.close_account(sam, NOW, session_hash="token") is False

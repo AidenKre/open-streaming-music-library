@@ -17,6 +17,7 @@ from concurrent.futures import Future
 from contextlib import AbstractContextManager
 
 from app.core.operator_log import operator_logger
+from app.database import is_being_deleted
 from app.database.database import Database
 from app.database.table_registry import delete_order
 from app.services.encoded_cache import TrackCaches
@@ -155,7 +156,7 @@ class AccountRemovalWorker(WorkerThread):
     def _remove(self, user_id: int, drop_empty_row: bool) -> int:
         database, paths = self._database, self._paths
         user = database.get_user(user_id)
-        if user is None or user["deleting_at"] is None:
+        if user is None or not is_being_deleted(user):
             return 0
         self._check_disk()
         check_delete_guards(database, user, paths)
