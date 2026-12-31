@@ -7,19 +7,19 @@ import 'package:frontend/features/queue/view/queue_current_track.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart' show ShellTab;
 import 'package:frontend/models/app/toast_message.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/common/track_row.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/mouse.dart';
+import '../../../ui/design/buttons.dart' show buttonNamed;
 import '../../../ui/shell/sample_app_frame.dart';
 import '../../library/view/library_page_stage.dart'
     show libraryFakes, libraryState;
 import '../../library/view/library_render_stage.dart' show approvedAlbums;
 import 'queue_stage.dart';
+import 'sample_queue.dart';
 
 /// The queue in the frame of the app, with the sample content of the approved
 /// pages and its parts at the places that they have there. In the tab they
@@ -28,78 +28,13 @@ void main() {
   setUpAll(loadAppFonts);
 
   _approvedTests();
+  _panelTests();
   _playerTests();
   _scrolledTests();
   _changedTests();
   _statusTests();
   _largeTextTests();
 }
-
-/// The queue of the approved pages.
-final _sample = _sampleOf([
-  sampleLibrary.playing,
-  ...sampleLibrary.queue,
-], current: 0);
-
-QueueState _sampleOf(
-  List<TrackUI> tracks, {
-  required int current,
-  bool Function(TrackUI track)? canPlay,
-  LoadStatus afterStatus = const ReadyStatus(),
-  int queuedCount = 7,
-  Duration queuedLength = const Duration(minutes: 28),
-  QueuePlace? place,
-}) {
-  bool isAdded(int index) =>
-      index > current && sampleLibrary.addedByListener.contains(tracks[index]);
-  final added = [
-    for (var index = 0; index < tracks.length; index++)
-      if (isAdded(index)) index,
-  ];
-  final source = [
-    for (var index = current + 1; index < tracks.length; index++)
-      if (!isAdded(index)) index,
-  ];
-  return queueOf(
-    [
-      for (final (index, track) in tracks.indexed)
-        QueueRow(
-          entryId: entryAt(index),
-          stage: switch (index - current) {
-            < 0 => .played,
-            0 => .current,
-            _ => .toCome,
-          },
-          number: index > current ? index - current : null,
-          title: track.title!,
-          artist: track.artist,
-          coverArtId: track.albumId! - 1,
-          length: Duration(seconds: track.duration!.round()),
-          isAddedByHand: isAdded(index),
-          canPlay: canPlay?.call(track) ?? true,
-        ),
-    ],
-    place: place ?? QueuePlace(current, 0),
-    afterStatus: afterStatus,
-    headings: [
-      if (added.isNotEmpty)
-        QueueHeading('Added by you (${added.length})', index: added.first),
-      if (source.isNotEmpty)
-        QueueHeading(
-          'From Salt and Signal · shuffled (${source.length})',
-          index: source.first,
-        ),
-    ],
-    queuedCount: queuedCount,
-    queuedLength: queuedLength,
-    canClear: added.isNotEmpty,
-  );
-}
-
-Set<int> _coversOf(QueueState state) => {
-  0,
-  for (final row in state.rows) ?row.coverArtId,
-};
 
 /// Draws the Queue tab of a phone as `queue_<name>_390w_<textScale>x.png`.
 Future<void> _drawTab(
@@ -125,7 +60,7 @@ Future<void> _drawTab(
   queueCount: queueCount,
   toast: toast,
   isOffline: isOffline,
-  covers: _coversOf(state),
+  covers: coversOfQueue(state),
   expectDrawn: (_) => expectDrawn(),
 );
 
@@ -134,6 +69,7 @@ Future<void> _drawDocked(
   WidgetTester tester,
   QueueState state, {
   required String name,
+  String theme = 'dark',
   int queueCount = 7,
   Future<void> Function()? prepare,
   required VoidCallback expectDrawn,
@@ -147,44 +83,38 @@ Future<void> _drawDocked(
     ...QueueStage(tester, state, placement: .docked).stateOverrides,
   ],
   windows: const [wideWindow],
+  theme: theme,
   isQueueOpen: true,
   queueCount: queueCount,
-  dockedQueue: const _Panel(),
-  covers: {..._coversOf(state), for (var album = 0; album < 23; album++) album},
+  dockedQueue: const QueueDockedPanel(),
+  covers: {
+    ...coversOfQueue(state),
+    for (var album = 0; album < 23; album++) album,
+  },
   prepare: prepare == null ? null : (_) => prepare(),
   expectDrawn: (_) => expectDrawn(),
 );
-
-class _Panel extends StatelessWidget {
-  const _Panel();
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: context.osml.color(.panelAlt),
-    child: const CustomScrollView(slivers: [QueueSection(placement: .docked)]),
-  );
-}
 
 void _approvedTests() {
   for (final theme in ['dark', 'light']) {
     testWidgets('the $theme Queue tab', (tester) async {
       await _drawTab(
         tester,
-        _sample,
+        sampleQueue,
         name: 'both_groups_$theme',
         theme: theme,
         expectDrawn: () {
           expectTextsAt(tester, {
             'QUEUE': const Offset(18, 15.4),
-            'NOW PLAYING': const Offset(24, 102),
-            'Night Drive': const Offset(76, 127),
+            'NOW PLAYING': const Offset(18, 102),
+            'Night Drive': const Offset(70, 127),
           });
           expectButtonsAt(tester, {
             'Clear': const Rect.fromLTWH(288.8, 180, 77.2, 44),
           });
           _expectRows(
             tester,
-            left: 94,
+            left: 88,
             tops: const [232, 282, 332, 382, 432, 526, 576],
             remove: 338,
           );
@@ -196,14 +126,18 @@ void _approvedTests() {
   testWidgets('the docked queue', (tester) async {
     await _drawDocked(
       tester,
-      _sample,
+      sampleQueue,
       name: 'docked_dark',
       expectDrawn: () {
+        expect(tester.getSize(find.byType(LibraryPage)).width, 866);
         expectTextsAt(tester, {
+          'Hide  >>': const Offset(1168, 100),
+          '7 tracks  ·  28 min': const Offset(900, 138),
           'NOW PLAYING': const Offset(900, 174),
           'Night Drive': const Offset(952, 199),
         });
         expectButtonsAt(tester, {
+          'Hide': const Rect.fromLTWH(1168, 87, 72, 44),
           'Clear': const Rect.fromLTWH(1158.6, 254, 81.4, 44),
         });
         _expectRows(
@@ -212,6 +146,36 @@ void _approvedTests() {
           tops: const [306, 350, 394, 438, 482, 570, 614],
           remove: 1212,
         );
+      },
+    );
+  });
+}
+
+void _panelTests() {
+  testWidgets('the docked queue in the light theme', (tester) async {
+    await _drawDocked(
+      tester,
+      sampleQueue,
+      name: 'docked_light',
+      theme: 'light',
+      expectDrawn: () => expect(buttonNamed('Hide'), findsOneWidget),
+    );
+  });
+
+  testWidgets('the docked queue scrolled up to what has played', (
+    tester,
+  ) async {
+    await _drawDocked(
+      tester,
+      sampleQueueOf(
+        [..._played, sampleLibrary.playing, ...sampleLibrary.queue],
+        current: 6,
+        place: const QueuePlace(1, 20),
+      ),
+      name: 'docked_played',
+      expectDrawn: () {
+        expect(buttonNamed('Hide').hitTestable(), findsOneWidget);
+        expect(rowOf(_played[2].title!).hitTestable(), findsOneWidget);
       },
     );
   });
@@ -251,7 +215,7 @@ void _playerTests() {
     testWidgets('the queue in the player at ${window.width} px', (
       tester,
     ) async {
-      final state = _sampleOf(
+      final state = sampleQueueOf(
         sampleLibrary.queue,
         current: -1,
         place: const QueuePlace(0, 0),
@@ -282,7 +246,7 @@ void _playerTests() {
           placement: .player,
         ).stateOverrides,
         windows: [window],
-        covers: _coversOf(state),
+        covers: coversOfQueue(state),
         expectDrawn: (_) {
           for (final (index, top) in tops.indexed) {
             final title = sampleLibrary.queue[index].title!;
@@ -313,7 +277,7 @@ void _scrolledTests() {
   testWidgets('the Queue tab scrolled up to what has played', (tester) async {
     await _drawTab(
       tester,
-      _sampleOf(
+      sampleQueueOf(
         [..._played, sampleLibrary.playing, ...sampleLibrary.queue],
         current: 6,
         place: const QueuePlace(1, 20),
@@ -330,7 +294,7 @@ void _scrolledTests() {
   testWidgets('a mouse over a row of the docked queue', (tester) async {
     await _drawDocked(
       tester,
-      _sample,
+      sampleQueue,
       name: 'hovered',
       prepare: () async {
         final mouse = await mouseAt(
@@ -351,7 +315,7 @@ void _changedTests() {
   ) async {
     await _drawTab(
       tester,
-      _sampleOf(
+      sampleQueueOf(
         [sampleLibrary.playing, ...sampleLibrary.queue],
         current: 0,
         canPlay: (track) => sampleLibrary.queue.indexOf(track).isEven,
@@ -371,7 +335,7 @@ void _changedTests() {
   testWidgets('the Queue tab after Clear, with the toast', (tester) async {
     await _drawTab(
       tester,
-      _sampleOf(
+      sampleQueueOf(
         [sampleLibrary.playing, ...sampleLibrary.restOfAlbum],
         current: 0,
         queuedCount: 2,
@@ -384,7 +348,7 @@ void _changedTests() {
         action: ToastAction(.undo, onPressed: () {}),
       ),
       expectDrawn: () {
-        expect(find.text('2 tracks · 8 min'), findsOneWidget);
+        expect(find.text('2 tracks  ·  8 min'), findsOneWidget);
         expect(find.textContaining('cleared'), findsWidgets);
         expect(rowOf('Second Sky'), findsOneWidget);
         expect(rowOf('Tidewater'), findsNothing);
@@ -395,7 +359,7 @@ void _changedTests() {
   testWidgets('the Queue tab when more rows could not be read', (tester) async {
     await _drawTab(
       tester,
-      _sampleOf(
+      sampleQueueOf(
         [sampleLibrary.playing, ...sampleLibrary.queue.take(6)],
         current: 0,
         queuedCount: 300,
@@ -448,7 +412,7 @@ void _largeTextTests() {
   testWidgets('the Queue tab with large text', (tester) async {
     await _drawTab(
       tester,
-      _sample,
+      sampleQueue,
       name: 'both_groups',
       textScale: 1.3,
       expectDrawn: () => expect(rowOf('Glass Harbour'), findsOneWidget),

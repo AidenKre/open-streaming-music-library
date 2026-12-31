@@ -26,7 +26,9 @@ class QueueMeasures {
       // The column of a wide player has margins of its own, but for the room in
       // which a row reaches past what it says.
       .player when isWide => (8.0, 16.0),
-      .tab || .player => (24.0, 24.0),
+      // Where the page head has its title and the line below it.
+      .tab => (PageMargins.compact.left, 24.0),
+      .player => (24.0, 24.0),
     };
     return QueueMeasures._(
       left: left,

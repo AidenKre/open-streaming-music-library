@@ -45,12 +45,12 @@ void _runTests() {
   testWidgets('the run queue_tab takes one track out, clears those that were '
       'added and puts them back', (tester) async {
     expect(await _shots(tester, 'queue_tab'), [
-      '7 tracks · 28 min, 1 Glass Harbour, 2 Static Bloom, 3 Tidewater, '
+      '7 tracks  ·  28 min, 1 Glass Harbour, 2 Static Bloom, 3 Tidewater, '
           '4 Quiet Machines, 5 Amber Lines, 6 Second Sky, 7 Soft Moon',
-      '6 tracks · 24 min, 1 Glass Harbour, 2 Static Bloom, 3 Quiet Machines, '
+      '6 tracks  ·  24 min, 1 Glass Harbour, 2 Static Bloom, 3 Quiet Machines, '
           '4 Amber Lines, 5 Second Sky, 6 Soft Moon',
-      '2 tracks · 8 min, 1 Second Sky, 2 Soft Moon, a toast',
-      '6 tracks · 24 min, 1 Glass Harbour, 2 Static Bloom, 3 Quiet Machines, '
+      '2 tracks  ·  8 min, 1 Second Sky, 2 Soft Moon, a toast',
+      '6 tracks  ·  24 min, 1 Glass Harbour, 2 Static Bloom, 3 Quiet Machines, '
           '4 Amber Lines, 5 Second Sky, 6 Soft Moon, a toast',
     ]);
   });

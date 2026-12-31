@@ -22,7 +22,6 @@ import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/startup_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,7 +32,6 @@ import '../helpers/no_recovery.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart' show teardownTree;
-import 'fake_player_controls.dart';
 import 'fake_session_controls.dart';
 
 const alice = Credentials(
@@ -99,7 +97,6 @@ void main() {
         (ref) => FakeSessionControls(phase: SessionPhase.starting),
       ),
       recoveryServiceProvider.overrideWith(NoRecovery.new),
-      playerControlsProvider.overrideWithValue(FakePlayerControls()),
       ...extraOverrides,
     ],
     capabilities: macDevice,

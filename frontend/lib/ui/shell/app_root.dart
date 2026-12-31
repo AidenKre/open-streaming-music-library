@@ -359,8 +359,8 @@ class _Look extends ConsumerWidget {
 
 /// What opens the destinations for an [AppRoot].
 abstract interface class DestinationOpener {
-  /// Whether [destination] takes the place of what is on screen, as a page, a
-  /// tab and the full player do. A sheet, a menu and an external link do not.
+  /// Whether [destination] takes the place of what is on screen, as a page
+  /// and a tab do. A sheet, a menu and an external link do not.
   bool takesPlaceOfScreen(Destination destination);
 
   void open(Destination destination);

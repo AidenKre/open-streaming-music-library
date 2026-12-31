@@ -58,7 +58,7 @@ class _ReleaseOptions(TypedDict, total=False):
 
 class _ReleaseArgs(_ReleaseOptions):
     item_uuid: str
-    path: Path | str | None
+    path: Path | None
     files: ReceiptFiles
     within: Path
     now: int
@@ -95,7 +95,7 @@ def release(
     root: Path,
     staged: dict,
     *,
-    path: Path | str | None = "recorded",
+    path: Path | Literal["recorded"] | None = "recorded",
     from_states: tuple[str, ...] = ("failed",),
     **kwargs: Unpack[_ReleaseOptions],
 ) -> bool | None:
