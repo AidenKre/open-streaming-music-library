@@ -1225,8 +1225,7 @@ class UploadManager {
     if (token == null) return ReselectOutcome.notNeeded;
     final intent = await _intents.find(token, itemUuid);
     if (intent == null ||
-        (intent.state != UploadItemState.needsReselect &&
-            intent.state != UploadItemState.sourceChanged)) {
+        !UploadStateGroup.toBePickedAgain.contains(intent.state)) {
       return ReselectOutcome.notNeeded;
     }
     final (file, outcome) = await describeSameFile(intent, () async => source);
@@ -1240,10 +1239,7 @@ class UploadManager {
       transferOperationUuid: Value(_newUuid()),
       // Only over the state it read: a Cancel tapped while the file was
       // hashed is never written over.
-      onlyIfStateIn: const {
-        UploadItemState.needsReselect,
-        UploadItemState.sourceChanged,
-      },
+      onlyIfStateIn: UploadStateGroup.toBePickedAgain.states,
     );
     _runner.request('reselect', bypassBackoff: true);
     return outcome;
@@ -1415,7 +1411,7 @@ class UploadManager {
       try {
         item = await _api.getItem(itemUuid, abortTrigger: _closing.future);
       } on ApiException catch (e) {
-        if (e.statusCode == 404 && e.errorCode == 'upload_item_not_found') {
+        if (e.statusCode == 404 && e.errorCode == itemForgottenCode) {
           throw const UploadIntentMissing();
         }
         rethrow;
@@ -2112,8 +2108,7 @@ class UploadManager {
   /// The states no poll reads, of rows the server can end all the same.
   static final _standing = {
     UploadItemState.failed,
-    UploadItemState.needsReselect,
-    UploadItemState.sourceChanged,
+    ...UploadStateGroup.toBePickedAgain.states,
     ...UploadStateGroup.reviewable.states,
   };
 
@@ -2167,15 +2162,11 @@ class UploadManager {
       // pass lists again.
       if (incomplete) return const _StepRetry();
       // A row that stands still, of a batch the listing left out: the server
-      // may have forgotten that batch (retention). Read it once to tell. The
-      // files of an unpacked archive are found through it, which stays.
-      for (final batch in await _intents.topLevelBatches(token, {
-        ..._standing,
-        UploadItemState.expanded,
-      })) {
+      // may have forgotten that batch (retention). Read it once to tell.
+      final standing = await _intents.batchStates(token, _standing);
+      for (final batch in standing.keys) {
         if (listed.contains(batch)) continue;
         final rows = await _intents.forBatches(token, {batch}, _standing);
-        if (rows.isEmpty) continue;
         try {
           await _api.getBatch(batch, abortTrigger: _closing.future);
         } catch (e) {

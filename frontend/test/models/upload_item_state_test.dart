@@ -91,6 +91,7 @@ const _groups = <UploadStateGroup, Set<String>>{
     'source_changed',
   },
   .pending: {'allocating', 'allocated', 'transferring', 'cancelling'},
+  .toBePickedAgain: {'needs_reselect', 'source_changed'},
   .quarantined: {'needs_reselect', 'source_changed', 'rejected'},
   .attention: {
     'failed',

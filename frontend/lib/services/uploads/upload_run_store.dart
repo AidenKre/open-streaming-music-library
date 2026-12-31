@@ -284,8 +284,7 @@ class UploadRunStore {
   static final String hiddenActiveSql = _activeStatement({
     ...finishedStates,
     ...UploadStateGroup.reviewable.states,
-    UploadItemState.needsReselect,
-    UploadItemState.sourceChanged,
+    ...UploadStateGroup.toBePickedAgain.states,
   });
 
   /// The statement of [activeSql], over the intent states in [leftOut].

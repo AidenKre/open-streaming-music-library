@@ -260,6 +260,10 @@ void _readRaceTests() {
       await h.settlePass();
 
       expect((await h.states())['u-2'], 'review_ready');
+
+      h.clock.advance(const Duration(minutes: 5));
+      h.timers.fire(const Duration(minutes: 5));
+      await h.api.putEntered(itemUuid: 'u-3', count: 2);
     });
   });
 }
@@ -298,6 +302,17 @@ void _retryTests() {
 
       expect(await h.manager.retry('u-2'), RetryOutcome.accepted);
       expect(await h.states(), {'u-2': 'validating'});
+    });
+
+    test('a second Retry after a lost answer accepts a file the server has '
+        'already checked', () async {
+      final h = await failed();
+      h.api.onGetItem = (item) async => _item(item, 'review_ready', version: 1);
+      h.api.onRetry = (_, _) async =>
+          throw apiError(409, 'upload_item_not_retryable', retryable: false);
+
+      expect(await h.manager.retry('u-2'), RetryOutcome.accepted);
+      expect(await h.states(), {'u-2': 'review_ready'});
     });
 
     test('a refused Retry is not offered again, whatever a later listing says '

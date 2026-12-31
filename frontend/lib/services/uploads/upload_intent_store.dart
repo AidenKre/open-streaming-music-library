@@ -367,8 +367,7 @@ class UploadIntentStore {
         if (ended || failedAgain) ...UploadStateGroup.reviewable.states,
         if (ended) ...{
           UploadItemState.expanded,
-          UploadItemState.needsReselect,
-          UploadItemState.sourceChanged,
+          ...UploadStateGroup.toBePickedAgain.states,
         },
         if (!waitsForBytes) ...{
           UploadItemState.onOtherDevice,
@@ -582,21 +581,6 @@ class UploadIntentStore {
       (batches[batch] ??= {}).add(UploadItemState.of(r.read(t.lastState)!));
     }
     return batches;
-  }
-
-  Future<Set<String>> topLevelBatches(
-    String bindingToken,
-    Set<UploadItemState> states,
-  ) async {
-    final t = _db.uploadIntents;
-    final query = _db.selectOnly(t, distinct: true)
-      ..addColumns([t.batchUuid])
-      ..where(
-        t.localBindingId.equals(bindingToken) &
-            t.parentItemUuid.isNull() &
-            t.lastState.isIn(states.wireNames),
-      );
-    return {for (final r in await query.get()) r.read(t.batchUuid)!};
   }
 
   /// The rows of this binding's run [runId], in the display order, read

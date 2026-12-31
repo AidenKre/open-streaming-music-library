@@ -144,7 +144,14 @@ enum UploadItemState {
   sourceChanged(
     'source_changed',
     chip: .failed,
-    groups: {.cancellable, .unsent, .heldUnsent, .quarantined, .attention},
+    groups: {
+      .cancellable,
+      .unsent,
+      .heldUnsent,
+      .toBePickedAgain,
+      .quarantined,
+      .attention,
+    },
   ),
   needsReselect(
     'needs_reselect',
@@ -155,6 +162,7 @@ enum UploadItemState {
       .cancellable,
       .unsent,
       .heldUnsent,
+      .toBePickedAgain,
       .quarantined,
       .attention,
     },
@@ -278,6 +286,9 @@ enum UploadStateGroup {
 
   /// The uploads diagnostics row counts the item as pending.
   pending,
+
+  /// The file on this device is missing or changed: the person picks it again.
+  toBePickedAgain,
 
   /// A file held back until the user acts (the diagnostics row's quarantined
   /// count).

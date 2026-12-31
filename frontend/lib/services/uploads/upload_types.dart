@@ -1,6 +1,6 @@
-// The values the upload manager answers with: why files were left
-// out, what a reselect or retry came to, and the unavailable error. Pure
-// model types: no I/O, nothing from ui/.
+// The values the upload manager answers with (why files were left out, what
+// a reselect or retry came to, the unavailable error) and the upload error
+// codes it decides by. Pure model types: no I/O, nothing from ui/.
 import 'package:frontend/api/api_client.dart' show ApiException;
 import 'package:frontend/models/library_permission_text.dart'
     show libraryPermissionDeniedCode;
@@ -31,9 +31,12 @@ const appCancelledCodes = [
   libraryPermissionDeniedCode,
 ];
 
+/// The server no longer knows an upload item.
+const itemForgottenCode = 'upload_item_not_found';
+
 /// The server's codes for an upload it no longer has: the one file, or its
 /// batch.
-const forgottenUploadCodes = {'upload_item_not_found', batchForgottenCode};
+const forgottenUploadCodes = {itemForgottenCode, batchForgottenCode};
 
 /// Whether [error] says the server forgot the upload batch: it kept the
 /// record for its retention time, then removed it.
