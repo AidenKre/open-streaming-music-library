@@ -51,8 +51,19 @@ class FakeSessionService implements SessionService {
   Completer<void>? connectGate;
   int connects = 0;
 
+  /// The addresses that were asked for their public information, in order.
+  final asked = <String>[];
+  final _answers = <String, Completer<ServerAnswer?>>{};
+
+  /// The answer of [address], which the test completes.
+  Completer<ServerAnswer?> answerOf(String address) =>
+      _answers.putIfAbsent(address, Completer.new);
+
   @override
-  Future<ServerAnswer?> askServer(String typed) async => null;
+  Future<ServerAnswer?> askServer(String typed) {
+    asked.add(typed);
+    return answerOf(typed).future;
+  }
 
   @override
   Future<ConnectOutcome> connect(String url) async {

@@ -112,7 +112,8 @@ bool isDatabaseRefusal(Object error) => databaseVersionRefusalIn(error) != null;
 /// - [_SessionLaunch] (`session_launch.dart`): the saved-session launch.
 /// - [_ManualConnect] (`manual_connect.dart`): the manual connect.
 ///
-/// [_askServer] (`typed_server.dart`) asks an address that is not saved.
+/// [_askServer] (`typed_server.dart`) asks an address for its public
+/// information.
 class SessionService {
   SessionService(this._ref) {
     _resetCheck = _PendingResetCheck(_ref);
@@ -150,7 +151,7 @@ class SessionService {
   Future<ConnectOutcome> connect(String url) =>
       _namingRefusal(() => _connect.connect(url));
 
-  /// Asks a typed address whether its server answers ([_askServer]).
+  /// Asks an address whether its server answers ([_askServer]).
   Future<ServerAnswer?> askServer(String typed) => _askServer(_ref, typed);
 
   /// A database of another schema version fails launch and connect; the
