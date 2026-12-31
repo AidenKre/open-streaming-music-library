@@ -15,7 +15,8 @@ abstract interface class RecentlyAddedCommands {
   /// with the same filter. Only on a page.
   void pressTab(MediaKind? tab);
 
-  /// Shows the tab of the section [kind] of All.
+  /// Shows the tab of the section [kind] of All, or opens the page from Home's
+  /// section, with its filter.
   void pressSeeAll(MediaKind kind);
 
   /// Orders the shown tab by [sort], one of `RecentlyAddedList.sorts`. The

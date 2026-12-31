@@ -9,6 +9,10 @@ import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/snapshot_paging_controller.dart';
 import 'package:riverpod/riverpod.dart';
 
+/// The syncs that have to end before a list shows what was played: the listens,
+/// and the library they are of.
+const playedSyncJobs = [SyncJob.history, SyncJob.library];
+
 /// The Downloaded filter of one place, and a snapshot of every kind it lists.
 /// All kinds take a new one together, also when only one of them has expired.
 class PlayedLists {
@@ -102,19 +106,22 @@ class PlayedLists {
   void setOffline(bool isOffline) =>
       _setFilters(isOffline ? _filters.wentOffline() : _filters.cameOnline());
 
-  /// Takes new snapshots after a sync that can have brought the first rows:
-  /// one that ended while nothing is shown, and the first one on this device.
-  /// The oldest listens come first, so a list read during that has only those.
+  /// Takes new snapshots after a sync that ended: a section after each, so
+  /// that it takes in newer listens. A page keeps its order, and takes them
+  /// only for a sync that can have brought the first rows: one that ended while
+  /// nothing is shown, and the first one on this device. The oldest listens
+  /// come first, so a list read during that has only those.
   void setLastSyncs(LastSyncs now) {
     final before = _syncs;
     _syncs = now;
     if (before == null) return;
     final ended = [
-      for (final job in const [SyncJob.history, SyncJob.library])
+      for (final job in playedSyncJobs)
         if (now.endedAt[job] != before.endedAt[job]) job,
     ];
     final isFirst = ended.any((job) => before.endedAt[job] == null);
-    if (isFirst || ended.isNotEmpty && _isEmpty) renew();
+    final takesLater = _place is RecentlyPlayedSectionPlace || _isEmpty;
+    if (isFirst || ended.isNotEmpty && takesLater) renew();
   }
 
   bool get _isEmpty =>

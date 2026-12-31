@@ -85,7 +85,10 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
   }
 
   @override
-  void pressSeeAll(MediaKind kind) => pressTab(kind);
+  void pressSeeAll(MediaKind kind) {
+    if (_isPage) return pressTab(kind);
+    goTo(OpenRecentlyAdded(downloadedOnly: state.isDownloadedOnly));
+  }
 
   @override
   void chooseSort(LibrarySort sort) {

@@ -457,9 +457,9 @@ String? playOffReasonOf(
     : _onlyDownloadsPlayMessage(isOffline: isOffline);
 
 /// Why playing a whole list is off, where [canPlay] is that of
-/// `canPlayListProvider`; null when it is on, when the list has no tracks, or
-/// when that is not known yet. [onlyDownloadsPlay] is true offline and while
-/// the server could not be checked, [isOffline] only offline.
+/// `canPlayListProvider`; null when it is on, while streams are, or when that
+/// is not known yet. [onlyDownloadsPlay] is true offline and while the server
+/// could not be checked, [isOffline] only offline.
 String? playOffReasonOfList({
   required bool isOffline,
   required bool onlyDownloadsPlay,

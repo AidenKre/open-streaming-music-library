@@ -12,6 +12,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/today.dart';
 import 'package:frontend/services/track_marks.dart';
@@ -41,6 +42,10 @@ typedef RecentlyPlayedReading = ({
   bool isDownloadedOnly,
   Map<MediaKind, PlayedPages> pages,
 
+  /// Whether every one of [playedSyncJobs] has ended on this device. Null while
+  /// that is not known.
+  bool? hasSynced,
+
   /// Everything the lists of a page stand for. Null until every one of them has
   /// its snapshot, and for a section.
   RecentlyPlayedList? playable,
@@ -66,12 +71,16 @@ final recentlyPlayedReadingProvider = Provider.autoDispose
       final playable = _playableOf(place, lists);
       // The words for a time change with the day.
       ref.watch(todayProvider);
+      final endedAt = ref.watch(lastSyncsProvider).value?.endedAt;
       return (
         lists: lists,
         isDownloadedOnly: lists.isDownloadedOnly,
         pages: {
           for (final kind in place.kinds) kind: _readPages(ref, lists, kind),
         },
+        hasSynced: endedAt == null
+            ? null
+            : playedSyncJobs.every(endedAt.containsKey),
         playable: playable,
         canPlay: playable == null
             ? null

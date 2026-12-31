@@ -3,6 +3,7 @@ import 'package:frontend/features/recently_played/viewmodel/recently_played_plac
 import 'package:frontend/features/recently_played/viewmodel/recently_played_reading.dart';
 import 'package:frontend/features/recently_played/viewmodel/recently_played_state.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/services/browse/library_rows.dart';
@@ -22,7 +23,7 @@ RecentlyPlayedState buildRecentlyPlayedState(
     for (final MapEntry(key: kind, value: pages) in reading.pages.entries)
       PlayedList(
         kind: kind,
-        status: _statusOf(pages, isDownloadedOnly: reading.isDownloadedOnly),
+        status: _statusOf(pages, reading),
         rows: [
           for (final played in pages.items ?? <PlayedItem>[])
             _rowOf(played, pages, nowUtcMs: reading.nowUtcMs),
@@ -31,28 +32,17 @@ RecentlyPlayedState buildRecentlyPlayedState(
       ),
   ],
   canPlay: canPlay ?? false,
-  playOffReason: _playOffReasonOf(reading, canPlay: canPlay),
+  playOffReason: playOffReasonOfList(
+    isOffline: reading.isOffline,
+    onlyDownloadsPlay: reading.onlyDownloadsPlay,
+    canPlay: canPlay,
+  ),
   isBusy: isBusy,
   syncLine: reading.syncLine,
   canRefresh: !reading.isOffline,
 );
 
-String? _playOffReasonOf(
-  RecentlyPlayedReading reading, {
-  required bool? canPlay,
-}) {
-  final hasNothingOnline =
-      !reading.isDownloadedOnly &&
-      reading.pages.values.every((pages) => pages.items?.isEmpty ?? false);
-  if (hasNothingOnline) return null;
-  return playOffReasonOfList(
-    isOffline: reading.isOffline,
-    onlyDownloadsPlay: reading.onlyDownloadsPlay,
-    canPlay: canPlay,
-  );
-}
-
-LoadStatus _statusOf(PlayedPages pages, {required bool isDownloadedOnly}) {
+LoadStatus _statusOf(PlayedPages pages, RecentlyPlayedReading reading) {
   final items = pages.items;
   if (items != null && items.isNotEmpty) return const ReadyStatus();
   if (pages.failed) {
@@ -61,9 +51,15 @@ LoadStatus _statusOf(PlayedPages pages, {required bool isDownloadedOnly}) {
       canRetry: true,
     );
   }
-  if (items == null || pages.hasMore) return const LoadingStatus();
+  final hasSynced = reading.hasSynced;
+  if (items == null || pages.hasMore || hasSynced == null) {
+    return const LoadingStatus();
+  }
+  if (!hasSynced) {
+    return const EmptyStatus(message: historyNeverSyncedMessage);
+  }
   return EmptyStatus(
-    message: isDownloadedOnly
+    message: reading.isDownloadedOnly
         ? noDownloadedRecentsMessage
         : noRecentlyPlayedMessage,
   );

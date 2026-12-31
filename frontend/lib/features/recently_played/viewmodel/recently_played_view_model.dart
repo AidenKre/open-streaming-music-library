@@ -46,9 +46,6 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
   /// go off for a moment with each of them.
   ({bool isDownloadedOnly, bool? canPlay})? _known;
 
-  /// The list that Play was refused for, as a snapshot of it had expired.
-  RecentlyPlayedList? _refused;
-
   PlayedLists get _lists => _reading.lists;
 
   @override
@@ -113,18 +110,11 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
     Future<PlaybackOutcome> Function(LibraryActionControls, PlayableList) start,
   ) async {
     final list = _reading.playable;
-    if (!state.canPlay || list == null || _isRefused(list)) return;
+    if (!state.canPlay || list == null) return;
     final outcome = await _runner.run((actions) => start(actions, list));
     if (outcome is! RejectedExpiredSnapshot || !ref.mounted) return;
-    _refused = list;
     takeSnapshot();
   }
-
-  /// Whether [list] still has a snapshot of the refused one. The new ones of a
-  /// page come in one by one.
-  bool _isRefused(RecentlyPlayedList list) => list.snapshots.any(
-    (shown) => _refused?.snapshots.any((old) => identical(old, shown)) ?? false,
-  );
 
   @override
   void pressSeeAll(MediaKind kind) {
