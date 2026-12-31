@@ -29,11 +29,8 @@ List<DuplicateAnswer> _on(List<DuplicateAnswerButton>? buttons) => [
 void _answerTests() {
   test('the same audio as a track and as another file needs both '
       'answers', () async {
-    final h = UploadReviewHarness(
-      files: [
-        file('u1', matches: [libraryMatchJson('t-1'), stagedMatchJson('u9')]),
-      ],
-    );
+    final matches = [libraryMatchJson('t-1'), stagedMatchJson('u9')];
+    final h = UploadReviewHarness(files: [file('u1', matches: matches)]);
     await h.opens();
     final asked = h.choicesState;
     expect(_on(asked.answers[DuplicateBannerKind.exactLibrary]), [
@@ -65,6 +62,10 @@ void _answerTests() {
     expect(_on(h.choicesState.answers[DuplicateBannerKind.exactStaged]), [
       _cancel,
     ]);
+
+    h.change(file('u1', state: 'committing', matches: matches));
+    await h.shows((state) => state.file!.isImporting);
+    expect(h.choicesState.chosenTexts, isEmpty);
   });
 
   test('using the track in the library closes the file with it, and '

@@ -37,9 +37,10 @@ class DuplicateChoicesViewModel extends ViewModel<DuplicateChoices>
         for (final banner in banners) banner.kind: _answersFor(banner, file!),
       },
       chosenTexts: {
-        for (final banner in banners)
-          if (_groupOf(banner) case final group? when !banner.needsChoice)
-            banner.kind: duplicateChosenText(group),
+        if (file?.isEditable ?? false)
+          for (final banner in banners)
+            if (_groupOf(banner) case final group? when !banner.needsChoice)
+              banner.kind: duplicateChosenText(group),
       },
       conflictAnswers: [
         if (file?.conflict != null) ...[
