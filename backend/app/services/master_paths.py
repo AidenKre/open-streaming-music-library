@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
 from app.core.durable_fs import fsync_dir
 from app.core.internal_dirs import DELETING
@@ -143,7 +144,9 @@ def is_journaled_file(path: str | Path, identity: JournaledFile) -> bool:
     return identity.matches(st)
 
 
-def quarantine_state(quarantine: str | Path, identity: JournaledFile) -> str:
+def quarantine_state(
+    quarantine: str | Path, identity: JournaledFile
+) -> Literal["free", "ours", "other", "unknown"]:
     """ "free", "ours", "other" (proven a different file) or "unknown"."""
     try:
         st = os.lstat(quarantine)

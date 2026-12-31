@@ -2,8 +2,8 @@ import 'package:frontend/providers/providers.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Ids of what the person dismissed, kept on this device so that it stays
-/// dismissed after a restart. The local reset removes every SharedPreferences
-/// key, so a new binding starts with none.
+/// dismissed after a restart. The local reset removes these keys, so a new
+/// binding starts with none.
 class RememberedIds {
   RememberedIds(this._ref, this._key);
 

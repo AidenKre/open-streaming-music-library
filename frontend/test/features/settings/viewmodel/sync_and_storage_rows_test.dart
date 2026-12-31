@@ -234,7 +234,7 @@ void _coversAgainTests() {
       );
       final navigation = page.container.read(navigationCommandsProvider)
         ..open(const OpenSettings());
-      await shows('4 MB');
+      await shows('4.0 MB');
       page.commands.press(_coversId);
       await shows('0 bytes');
 
@@ -244,7 +244,7 @@ void _coversAgainTests() {
       await covers.put('new', 9000000);
       comeBack(navigation);
       page.view.resume();
-      await shows('9 MB');
+      await shows('9.0 MB');
     });
   }
 
@@ -256,7 +256,7 @@ void _coversAgainTests() {
     String? size() => (page.controlOf(_coversId) as ActionControl).value;
     final navigation = page.container.read(navigationCommandsProvider)
       ..open(const OpenSettings());
-    await turnsUntil(() => size() == '4 MB', reason: 'the first size');
+    await turnsUntil(() => size() == '4.0 MB', reason: 'the first size');
 
     navigation.selectTab(ShellTab.library);
     // As the view does while the page is not in front.
@@ -264,7 +264,7 @@ void _coversAgainTests() {
     await covers.put('new', 5000000);
     navigation.open(const OpenSettings());
     final shown = page.container.listen(settingsStateProvider, (_, _) {});
-    await turnsUntil(() => size() == '9 MB', reason: 'the size by now');
+    await turnsUntil(() => size() == '9.0 MB', reason: 'the size by now');
 
     // A third one on the same tab as the second does too.
     navigation.open(const OpenDownloads());
@@ -300,19 +300,19 @@ void _coversAgainTests() {
     await expectLater(covers.clearings.single.future, throwsStateError);
     covers.sizes.last.complete(5000000);
     await covers.sizes.last.future;
-    expect(page.controlOf(_coversId), row('5 MB'));
+    expect(page.controlOf(_coversId), row('5.0 MB'));
 
     await comeBack();
     expect(covers.sizes, hasLength(3));
-    expect(page.controlOf(_coversId), row('5 MB'));
+    expect(page.controlOf(_coversId), row('5.0 MB'));
     covers.sizes.last.complete(6000000);
     await covers.sizes.last.future;
-    expect(page.controlOf(_coversId), row('6 MB'));
+    expect(page.controlOf(_coversId), row('6.0 MB'));
 
     page.commands.press(_coversId);
     await comeBack();
     expect(covers.sizes, hasLength(3));
-    expect(page.controlOf(_coversId), row('6 MB', isRunning: true));
+    expect(page.controlOf(_coversId), row('6.0 MB', isRunning: true));
   });
 }
 

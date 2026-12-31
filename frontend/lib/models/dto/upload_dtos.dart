@@ -402,7 +402,7 @@ class AllocationRequest {
 
   Map<String, dynamic> toJson() => {
     'batch_uuid': batchUuid,
-    if (label != null) 'label': label,
+    'label': ?label,
     if (autoImport) 'auto_import': true,
     if (importDuplicates) 'import_duplicates': true,
     'items': [

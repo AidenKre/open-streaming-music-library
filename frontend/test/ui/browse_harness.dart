@@ -19,6 +19,7 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
@@ -216,7 +217,7 @@ class BrowseHarness {
   );
 
   /// [repository] replaces the real one (e.g. to make search fail), [covers]
-  /// the cover cache that loads nothing.
+  /// the cover cache that loads nothing. The activity feed has no sources.
   Widget wrap(
     Widget child, {
     bool offline = false,
@@ -241,6 +242,7 @@ class BrowseHarness {
           AppLifecycleState.resumed,
         ),
         conversionJobsProvider.overrideWith(EmptyConversionJobs.new),
+        activitySourcesProvider.overrideWithValue(const []),
         queuePlayerProvider.overrideWith(() => audio),
         playbackRequestsProvider.overrideWith(
           (ref) => RecordingRequests(ref, audio),

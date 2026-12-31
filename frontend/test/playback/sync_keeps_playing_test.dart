@@ -189,9 +189,7 @@ void _engineTests() {
     for (var failure = 0; failure < 4; failure++) {
       queue.engine.emitCommandFailure(
         EngineCommandFailure(
-          runtimeId: queue.engine.runtimeId,
           seedRevision: queue.engine.seedRevision,
-          playlistRevision: queue.engine.playlistRevision,
           command: EngineCommand.insert,
           reason: EngineCommandFailureReason.failed,
           diverged: true,

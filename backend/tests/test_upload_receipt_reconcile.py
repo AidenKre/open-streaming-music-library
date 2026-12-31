@@ -11,6 +11,7 @@ non-fatal and idempotent.
 """
 
 import hashlib
+import os
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -531,8 +532,6 @@ def test_a_failing_receipt_reconcile_does_not_stop_startup(
 
 
 # ── leftovers that cannot be removed ────────────────────────────────────────
-
-import os  # noqa: E402
 
 
 def test_r1_1_a_leftover_that_cannot_be_removed_stays_recorded_for_the_next_start(

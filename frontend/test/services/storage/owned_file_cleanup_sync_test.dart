@@ -60,7 +60,7 @@ void main() {
     tracks = Directory(p.join(docs.path, 'tracks'))..createSync();
     token = (await ServerBindingRepository(
       db,
-    ).ensureProvisional('http://test:8080')).localBindingId;
+    ).bind('http://test:8080')).localBindingId;
     unlinkError = null;
     holdResponses = null;
     requestArrived = null;

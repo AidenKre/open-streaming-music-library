@@ -148,8 +148,7 @@ class ApiClient {
   /// connection captured together with its token (`awaitVerified()` then
   /// `verifiedConnection` in the same synchronous segment).
   ///
-  /// No stamp (an older server) means no check; an unbound row or no row
-  /// means no check either.
+  /// No stamp (an older server) means no check; no row means no check either.
   ///
   /// Residual: the check runs on the RESPONSE, so a server that replaced the
   /// bound one between the connection check and the pass still receives the
@@ -519,7 +518,7 @@ class ApiClient {
     final uri = _buildUri(pathSegments);
     final aborted = Completer<void>();
     var wasAborted = false;
-    Object? bodyError;
+    ({Object error, StackTrace stack})? bodyFailure;
     StreamSubscription<List<int>>? inner;
     var sent = 0;
 
@@ -536,7 +535,7 @@ class ApiClient {
             wrapper.add(chunk);
           },
           onError: (Object error, StackTrace stackTrace) {
-            bodyError ??= error;
+            bodyFailure ??= (error: error, stack: stackTrace);
             unawaited(inner?.cancel());
             wrapper.addError(error, stackTrace);
             unawaited(wrapper.close());
@@ -583,9 +582,9 @@ class ApiClient {
         rethrow;
       } catch (_) {
         if (wasAborted) throw const UploadTransferAborted();
-        final failure = bodyError;
+        final failure = bodyFailure;
         if (failure != null) {
-          Error.throwWithStackTrace(failure, StackTrace.current);
+          Error.throwWithStackTrace(failure.error, failure.stack);
         }
         rethrow;
       }
