@@ -30,7 +30,7 @@ final class SuggestionsState extends ValueEqual {
   /// Whether a command that plays or queues is under way.
   final bool isBusy;
 
-  /// Why the rows that cannot play now do not; null while every one can.
+  /// Why a row that cannot play now does not; null while streams do.
   final String? playOffReason;
 
   @override
