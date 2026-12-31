@@ -8,13 +8,15 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 
 /// The pages before the app is open with their real view model.
 ///
-/// - `auth_connect`: two servers used before, a refused address, one that
-///   answered, and the sign-in page of another.
+/// - `auth_connect`: two servers used before, a refused address, and the
+///   sign-in page of another.
+/// - `auth_answered`: a typed address whose server answered.
 /// - `auth_sign_in`: a refused password, and the page for a new account.
 /// - `auth_create_account`: two passwords that differ.
 /// - `auth_closed`: a server that accepts no new accounts.
 List<Scenario> authScenarios() => const [
   Scenario(name: 'auth_connect', open: _connect),
+  Scenario(name: 'auth_answered', open: _answered),
   Scenario(name: 'auth_sign_in', open: _signIn),
   Scenario(name: 'auth_create_account', open: _createAccount),
   Scenario(name: 'auth_closed', open: _closed),
@@ -62,18 +64,29 @@ ScenarioScreen _connect() => _screen(
       press: (commands) => commands.connect('http://music.example.com'),
     ),
     pages.step(
-      'Answered',
+      'Sign in',
       action: 'connect',
+      press: (commands) => commands.connect(scenarioServer),
+    ),
+  ],
+);
+
+ScenarioScreen _answered() => _screen(
+  ScenarioSessionService(
+    start: const SessionStart(
+      SessionStartKind.serverAddress,
+      serverUrl: scenarioServer,
+    ),
+  ),
+  (pages) => [
+    pages.step(
+      'Answered',
+      action: 'type the address',
       press: (commands) async {
-        await commands.connect(scenarioServer);
+        commands.typeAddress(scenarioServer);
         // The view model asks the server once the typing has paused.
         await Future<void>.delayed(const Duration(seconds: 1));
       },
-    ),
-    pages.step(
-      'Sign in',
-      action: 'connect to another server',
-      press: (commands) => commands.connect('https://home.example.org'),
     ),
   ],
 );

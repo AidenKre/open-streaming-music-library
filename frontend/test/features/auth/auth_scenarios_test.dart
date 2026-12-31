@@ -49,21 +49,20 @@ Future<List<String>> _shots(
 }
 
 void _connectTests() {
-  testWidgets('the scripted run of the connect page shows a refused address, '
-      'an answered one and the sign-in page', (tester) async {
-    final shots = await _shots(
-      tester,
-      'auth_connect',
-      pattern: '^Reachable|^Last signed in|^This server stores',
-    );
+  testWidgets('the scripted runs of the connect page show a refused address, '
+      'the sign-in page and an answered address', (tester) async {
+    const pattern = '^Reachable|^Last signed in|^This server stores';
+    final shots = await _shots(tester, 'auth_connect', pattern: pattern);
     expect(shots, [
       'Last signed in 3 Dec; Last signed in 12 Oct',
       'Last signed in 3 Dec; Last signed in 12 Oct; '
           'Use an https:// address. http:// works only for a server on this '
           'computer.',
-      'Reachable; Last signed in 3 Dec; Last signed in 12 Oct; '
-          'This device could not save the server address.',
       'This server stores your music and records what you play.',
+    ]);
+    await tester.pumpWidget(const SizedBox());
+    expect(await _shots(tester, 'auth_answered', pattern: pattern), [
+      'Reachable; Last signed in 3 Dec; Last signed in 12 Oct',
     ]);
   });
 }

@@ -9,9 +9,8 @@ import 'package:frontend/services/session_service.dart';
 
 const scenarioServer = 'https://music.example.net';
 
-/// A session with made-up servers. An `http://` address is refused, the first
-/// server above is reached but not saved, another one signs in, and every
-/// password is wrong.
+/// A session with made-up servers. An `http://` address is refused, any other
+/// leads to the sign-in page, and every password is wrong.
 class ScenarioSessionService implements SessionService {
   ScenarioSessionService({
     this.start = const SessionStart(SessionStartKind.serverAddress),
@@ -30,13 +29,9 @@ class ScenarioSessionService implements SessionService {
   Future<SessionStart> resumeSavedSession() async => start;
 
   @override
-  Future<ConnectOutcome> connect(String url) async => switch (url) {
-    _ when url.startsWith('http://') => const ConnectFailed(
-      httpsRequiredMessage,
-    ),
-    scenarioServer => const ConnectFailed(connectNotSavedMessage),
-    _ => const ConnectSucceeded(scenarioServer),
-  };
+  Future<ConnectOutcome> connect(String url) async => url.startsWith('http://')
+      ? const ConnectFailed(httpsRequiredMessage)
+      : ConnectSucceeded(url);
 
   @override
   Future<ServerAnswer?> askServer(String typed) async => ServerAnswered(
