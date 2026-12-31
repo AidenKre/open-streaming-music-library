@@ -232,6 +232,10 @@ void main() {
     });
   });
 
+  _malformedAnswerTests();
+}
+
+void _malformedAnswerTests() {
   // A malformed answer is a FormatException, the one failure type for bad
   // server data.
   group('JobsApi: a malformed answer is a FormatException', () {
