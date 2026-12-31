@@ -126,11 +126,7 @@ from app.services.track_source import (
 from app.services.transcoder import resolve_default_quality
 from app.services.transfer_count import TransferCount
 from app.services.upload_receipt import ReceiptRuntime
-from app.services.user_delete import (
-    RECORDED_ROOT_KEYS,
-    DeletePaths,
-    resume_user_deletes,
-)
+from app.services.user_delete import start_user_deletes
 from app.services.waiting_work import WaitingWork
 from app.services.warm_up_room import WarmUpRoom
 from app.services.work_monitor import BacklogThresholds, WorkMonitor
@@ -487,10 +483,7 @@ def _open_database() -> Database:
     app.state.music_disk_there = prepare_music_folder(database, settings)
     app.state.server_instance_id = database.get_server_instance_id()
     app.state.admin_user_id = bootstrap_master_admin(database, settings, env_file=Path(ENV_FILE))
-    for key in RECORDED_ROOT_KEYS:
-        database.set_setting(key, str(Path(getattr(settings, key)).resolve()))
-    if app.state.music_disk_there:
-        resume_user_deletes(database, DeletePaths.from_settings(settings))
+    start_user_deletes(database, settings)
     # Build the dummy hash now so the first unknown-user login is not slower.
     prepare_dummy_hash(settings)
     if settings.osml_insecure_fast_password_hashing:

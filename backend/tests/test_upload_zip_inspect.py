@@ -49,11 +49,10 @@ def _fail(
     code: str,
     tmp_path: Path,
     *names: str,
-    **kw: ArchiveLimits,
+    limits: ArchiveLimits | None = None,
 ) -> UploadError:
-    limits = kw.pop("limits", None) or tiny_limits()
     with pytest.raises(ValidationFailed) as ei:
-        inspect_archive(path, limits, **kw)
+        inspect_archive(path, limits or tiny_limits())
     err = ei.value.error
     assert err.code == code
     assert err.retryable is False
@@ -556,7 +555,7 @@ def test_a_member_whose_local_header_size_is_wrong_is_unpacked_by_the_central_di
     assert reserve["nbytes"] + overhead["nbytes"] == disk_blocks.disk_cost(
         80, disk_blocks.block_size(root)
     )
-    assert reserve["counts"] == 80
+    assert reserve.get("counts") == 80
 
 
 def test_a_member_whose_central_directory_size_is_wrong_is_refused_as_corrupt(

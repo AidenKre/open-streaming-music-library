@@ -12,7 +12,7 @@ from app.core.internal_dirs import (
 )
 from app.core.operator_log import operator_logger
 from app.database import Database
-from app.services.disk_marks import MARK_FILE, MARK_KEY, write_disk_marks_once
+from app.services.disk_marks import MARK_FILE, MARK_KEY, create_disk_marks_if_none
 from app.services.import_outcome import open_regular_file
 
 MARK_LENGTH = 32
@@ -46,20 +46,17 @@ def prepare_music_folder(database: Database, settings: Settings) -> bool:
     mark = database.read_setting(MARK_KEY)
     if mark is not None and not _has_mark(folder, mark):
         operator_logger.error(
-            "The music disk is not there: the folder in MUSIC_LIBRARY_DIR has no file %s with "
-            "the text %s. Until the next start nothing is imported, edited, converted or deleted, "
-            "and uploads are refused. Mount the disk and start the server again. If you emptied "
-            "or replaced the folder on purpose, run this in it and start the server again: "
-            "printf %%s %s > %s",
-            MARK_FILE,
-            mark,
-            mark,
+            "The music disk is not there: the file %s in the folder in MUSIC_LIBRARY_DIR is "
+            "missing or different. Until the next start nothing is imported, edited, converted or "
+            "deleted, and uploads are refused. Mount the disk and start the server again. If you "
+            "emptied or replaced the folder on purpose, stop the server, run `library write-marks` "
+            "and start the server again.",
             MARK_FILE,
         )
         return False
     folder.mkdir(parents=True, exist_ok=True)
     ensure_internal_dirs(folder, import_trees=_import_trees(settings))
-    write_disk_marks_once(database, folder, settings.user_import_dir)
+    create_disk_marks_if_none(database, folder, settings.user_import_dir)
     if database.read_setting(MARK_KEY) is None:
         _store_mark_of(folder, database)
     return True

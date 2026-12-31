@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from app.database import Database, DatabaseContext
 from app.services import audio_identity, disk_marks, metadata, music_disk
 from app.services.disk_marks import MARK_FILE, MARK_KEY, disk_mark_problem
+from tests.cli_fixtures import cli_settings, run_cli
 from tests.conftest import ConfigureApp, bearer, log_in
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
@@ -305,19 +306,21 @@ def test_a_missing_music_folder_is_not_made(server: SimpleNamespace) -> None:
     assert not server.music.exists()
 
 
-def test_another_folder_is_used_once_the_command_in_the_log_ran_in_it(
-    server: SimpleNamespace, caplog: pytest.LogCaptureFixture
+def test_another_folder_is_used_once_the_command_in_the_log_ran(
+    server: SimpleNamespace, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    mark = must(server.db.read_setting(MARK_KEY))
     (server.music / MARK_FILE).write_text("0" * 32)
 
     assert not _finds_the_disk(server)
-    [line] = _errors(caplog)
-    assert line.endswith(f"printf %s {mark} > {MARK_FILE}")
-    assert str(server.music) not in line
+    away, no_deletion = _errors(caplog)
+    assert away.startswith("The music disk is not there")
+    assert no_deletion.startswith("Account deletion is stopped")
+    for line in (away, no_deletion):
+        assert "run `library write-marks`" in line
+        assert str(server.music) not in line
 
     caplog.clear()
-    (server.music / MARK_FILE).write_text(mark)
+    assert run_cli(cli_settings(tmp_path), tmp_path, "library", "write-marks").code == 0
     assert _finds_the_disk(server)
     assert _errors(caplog) == []
 
