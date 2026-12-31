@@ -3,12 +3,15 @@ import 'dart:developer' as developer;
 
 import 'package:riverpod/riverpod.dart';
 
-/// Follows what the library says of the picks of a page, for one set of picks
-/// at a time.
+/// Follows what the library says, one stream at a time.
 class LibraryFollower<T> {
-  LibraryFollower(this._onAnswer);
+  LibraryFollower(
+    this._onAnswer, {
+    void Function(Object error, StackTrace stack) onFailure = _logFailure,
+  }) : _onFailure = onFailure;
 
   final void Function(T answer) _onAnswer;
+  final void Function(Object error, StackTrace stack) _onFailure;
   StreamSubscription<T>? _following;
   bool _isPaused = false;
 
@@ -21,16 +24,15 @@ class LibraryFollower<T> {
   }
 
   /// The next change of the library is read again.
-  void _onFailure(Object error, StackTrace stack) {
+  static void _logFailure(Object error, StackTrace stack) {
     // Only the type: an error's text can carry paths or SQL.
     developer.log('${error.runtimeType}', name: 'LibraryFollower');
   }
 
-  /// Rests while nobody listens to the provider of [ref], and ends with it.
+  /// Rests while nobody listens to the provider of [ref]. Its owner ends it.
   void restWith(Ref ref) => ref
     ..onCancel(pause)
-    ..onResume(resume)
-    ..onDispose(dispose);
+    ..onResume(resume);
 
   void pause() {
     if (_isPaused) return;

@@ -46,6 +46,8 @@ PlayerState playerWith({
   NextTrack? next = sampleNext,
   bool canGoToAlbum = true,
   bool canGoToArtist = true,
+  double volume = 1,
+  String? unsupportedCodec,
 }) => _player(
   track: PlayerTrack(
     title: title,
@@ -53,7 +55,7 @@ PlayerState playerWith({
     album: album,
     coverArtId: coverArtId,
     length: length,
-    unsupportedCodec: null,
+    unsupportedCodec: unsupportedCodec,
     canGoToAlbum: canGoToAlbum,
     canGoToArtist: canGoToArtist,
   ),
@@ -64,6 +66,7 @@ PlayerState playerWith({
   loading: loading,
   shuffleOn: shuffleOn,
   repeatMode: repeatMode,
+  volume: volume,
 );
 
 /// The player without a track, saying [hint].
@@ -79,6 +82,7 @@ PlayerState _player({
   bool loading = false,
   bool shuffleOn = false,
   QueueRepeatMode repeatMode = .off,
+  double volume = 1,
 }) => PlayerState(
   track: track,
   source: source,
@@ -89,7 +93,7 @@ PlayerState _player({
   loading: loading,
   shuffleOn: shuffleOn,
   repeatMode: repeatMode,
-  volume: 1,
+  volume: volume,
   visualizerRuns: false,
 );
 
@@ -97,11 +101,14 @@ PlayerState _player({
 /// commands in [commands].
 List<Override> playerOverrides(
   PlayerState state, {
-  Duration position = samplePosition,
+  Duration? position,
   PlayerCommands? commands,
 }) => [
   playerStateProvider.overrideWithBuild((_, _) => state),
-  playerPositionProvider.overrideWithBuild((_, _) => position),
+  playerPositionProvider.overrideWithBuild(
+    (_, _) =>
+        position ?? (state.track == null ? Duration.zero : samplePosition),
+  ),
   playerCommandsProvider.overrideWithValue(commands ?? FakePlayerCommands()),
 ];
 

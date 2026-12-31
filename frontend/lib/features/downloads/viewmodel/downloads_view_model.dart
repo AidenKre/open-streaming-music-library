@@ -15,6 +15,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/run_or_tell.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -94,10 +95,12 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
   void pressDismissAllChanged() =>
       _dismiss([for (final row in state.changed) row.id]);
 
-  void _dismiss(List<String> ids) => _run(() async {
-    await ref.read(dismissStaleDownloadsProvider)(ids);
-    return null;
-  }, failure: _dismissFailedMessage(ids.length));
+  void _dismiss(List<String> ids) => unawaited(
+    ref.read(runOrTellProvider)(
+      () => ref.read(dismissStaleDownloadsProvider)(ids),
+      failure: _dismissFailedMessage(ids.length),
+    ),
+  );
 
   @override
   void pressRedownloadDamaged(String id) =>
@@ -117,10 +120,12 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
   @override
   void pressDeleteDamaged(String id) {
     for (final track in _withIds(_reading.damaged, {id})) {
-      _run(() async {
-        await _downloads.deleteDownload(id);
-        return null;
-      }, failure: deleteDownloadsFailedMessage(TrackScope(track)));
+      unawaited(
+        ref.read(runOrTellProvider)(
+          () => _downloads.deleteDownload(id),
+          failure: deleteDownloadsFailedMessage(TrackScope(track)),
+        ),
+      );
     }
   }
 
@@ -152,16 +157,13 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
   /// only before it first waits.
   void _run(Future<String?> Function() action, {required String failure}) {
     final effects = ref.read(effectsCommandsProvider);
-    unawaited(() async {
-      String? outcome;
-      final failed = await failureMessageOf(
-        () async => outcome = await action(),
-        failure,
-      );
-      if (failed ?? outcome case final message?) {
-        effects.showToast(ToastMessage(message));
-      }
-    }());
+    unawaited(
+      ref.read(runOrTellProvider)(() async {
+        if (await action() case final outcome?) {
+          effects.showToast(ToastMessage(outcome));
+        }
+      }, failure: failure),
+    );
   }
 }
 

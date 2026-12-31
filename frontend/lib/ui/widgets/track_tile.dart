@@ -38,7 +38,7 @@ class TrackTile extends StatelessWidget {
   final String? unsupportedCodec;
 
   /// The row's action menu (from `buildLibraryActionMenu`), behind the
-  /// overflow button. Empty: no overflow button (e.g. full-player queue rows).
+  /// overflow button. Empty: no overflow button.
   final List<LibraryMenuEntry> menu;
 
   const TrackTile({
