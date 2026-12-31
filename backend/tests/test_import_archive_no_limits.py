@@ -253,7 +253,13 @@ def test_the_reservation_covers_a_block_and_an_entry_per_file(
 
 
 def _ingestor(
-    db: OwnedTestDatabase, tmp_path: Path, owner: int, *, free: int, floor: int
+    db: OwnedTestDatabase,
+    tmp_path: Path,
+    owner: int,
+    *,
+    free: int,
+    floor: int,
+    organize: MagicMock | None = None,
 ) -> Ingestor:
     ledger = StorageLedger(
         db,
@@ -266,7 +272,7 @@ def _ingestor(
     return Ingestor(
         IngestorContext(
             workspace_dir=tmp_path / "workspace" / f"u{owner}",
-            organize_function=MagicMock(return_value=ImportOutcome.IMPORTED),
+            organize_function=organize or MagicMock(return_value=ImportOutcome.IMPORTED),
             archives=ArchiveUnpacker(owner_id=owner, ledger=ledger, limits=_defaults),
         )
     )
@@ -318,9 +324,8 @@ def test_a_zip_that_changes_while_it_is_unpacked_imports_nothing_until_looked_at
     folder = tmp_path / "import-users" / "sam"
     folder.mkdir(parents=True)
     archive = build_zip(folder / "album.zip", [Entry("a.mp3", b"a")])
-    ingestor = _ingestor(db, tmp_path, owner, free=10**12, floor=0)
     organize = MagicMock(return_value=ImportOutcome.IMPORTED)
-    monkeypatch.setattr(ingestor.ctx, "organize_function", organize)
+    ingestor = _ingestor(db, tmp_path, owner, free=10**12, floor=0, organize=organize)
     real_inspect: Callable[..., ArchivePlan] = import_archive.inspect
 
     def inspect_while_the_file_is_written(
