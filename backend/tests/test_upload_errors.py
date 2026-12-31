@@ -45,4 +45,4 @@ def test_a_library_already_past_its_limit_has_nothing_left() -> None:
 
     assert (refusal.available, refusal.left) == (0, 0)
     message = upload_archive_over_limit(refusal, unpacked_bytes=2000).to_http().detail
-    assert "0 B left of 1000 B" in str(message)
+    assert "0 bytes left of 1,000 bytes" in str(message)

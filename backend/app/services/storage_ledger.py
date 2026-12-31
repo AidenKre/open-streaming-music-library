@@ -54,25 +54,12 @@ logger = logging.getLogger(__name__)
 
 
 class InsufficientStorage(Exception):
-    def __init__(
-        self,
-        code: str,
-        message: str,
-        *,
-        needed: int,
-        available: int | None,
-        limit: int | None = None,
-        used: int | None = None,
-        sizes_unknown: int | None = None,
-    ) -> None:
+    def __init__(self, code: str, message: str, *, needed: int, available: int | None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.needed = needed
         self.available = available
-        self.limit = limit
-        self.used = used
-        self.sizes_unknown = sizes_unknown
 
 
 class StorageLimitExceeded(InsufficientStorage):
@@ -81,7 +68,16 @@ class StorageLimitExceeded(InsufficientStorage):
     left: int  # of the limit; 0 when the library is already past it
 
     def __init__(self, *, needed: int, used: int, limit: int, sizes_unknown: int) -> None:
-        raise NotImplementedError
+        self.left = max(0, limit - used)
+        super().__init__(
+            "storage_limit_exceeded",
+            "This upload would take your library past its storage limit.",
+            needed=needed,
+            available=self.left,
+        )
+        self.used = used
+        self.limit = limit
+        self.sizes_unknown = sizes_unknown
 
 
 def _non_negative_int(name: str, value: object) -> None:
@@ -154,14 +150,11 @@ class StorageLedger:
                 )
                 # While sizes are unknown, only the known bytes are checked against the limit.
                 if limit is not None and used is not None and used + counts > limit:
-                    raise InsufficientStorage(
-                        "storage_limit_exceeded",
-                        "This upload would take your library past its storage limit.",
+                    raise StorageLimitExceeded(
                         needed=counts,
-                        available=max(0, limit - used),
                         limit=limit,
                         used=used,
-                        sizes_unknown=owner.sizes_unknown,
+                        sizes_unknown=not_none(owner.sizes_unknown, "sizes_unknown"),
                     )
             # What the live reservations hold is asked for with the bytes: one subtraction.
             answer = room_for(
@@ -243,7 +236,13 @@ class StorageLedger:
     def release_or_leave(self, reservation_id: int) -> bool:
         """``release`` for work whose outcome is already decided: a failure is logged,
         never raised, and answers False. The next start releases what stayed held."""
-        raise NotImplementedError
+        try:
+            self.release(reservation_id)
+        # Reason: A failed release never replaces the outcome of the work it was held for.
+        except Exception as e:  # noqa: BLE001
+            operator_logger.warning("storage reservation not released (%s)", type(e).__name__)
+            return False
+        return True
 
     def reconcile(self) -> int:
         """Startup: release every reservation leased by a previous server run."""

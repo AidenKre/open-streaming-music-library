@@ -104,7 +104,7 @@ def test_an_expanded_archive_stays_expanded(
     assert set(_release_lines(caplog)) == {LINE}
 
 
-def test_a_failed_import_still_returns_to_review(
+def test_an_import_whose_failure_is_not_recorded_still_gives_its_lease_back(
     db: OwnedTestDatabase,
     music: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -116,11 +116,11 @@ def test_a_failed_import_still_returns_to_review(
     writer.raises = TagWriteError("ffmpeg exited 1")
     worker = make_commit_worker(db, music, tag_writer=writer)
     _busy_release(db, monkeypatch)
+    monkeypatch.setattr(db, "fail_upload_commit", lambda **kwargs: False)
 
     with caplog.at_level(logging.INFO):
-        assert worker.process_one() == "failed"
+        assert worker.process_one() == "error"
 
-    assert item_row(db, commit)["state"] == "review_ready"
     assert journal(db, commit)["lease_boot_id"] is None
     assert _release_lines(caplog) == [LINE]
 
