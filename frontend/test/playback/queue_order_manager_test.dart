@@ -7,6 +7,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 
 import '../helpers/first_pick_random.dart';
 import '../helpers/library_fixture.dart';
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
@@ -66,7 +67,7 @@ void main() {
         isShuffleOn: false,
       );
 
-      final entries = await repo.getSessionTracksInPlayOrder(sessionId);
+      final entries = await repo.tracksInPlayOrder(sessionId);
       expect(entries.map((entry) => entry.uuidId), ['a', 'b', 'c', 'd', 'e']);
     });
 
@@ -87,11 +88,10 @@ void main() {
         sessionId,
         currentItemId: currentItemId,
         preserveShuffledMainFuture: false,
-        shuffleMainFuture: true,
-        isShuffleOn: false,
+        isShuffleOn: true,
       );
 
-      final entries = await repo.getSessionTracksInPlayOrder(sessionId);
+      final entries = await repo.tracksInPlayOrder(sessionId);
       expect(entries.first.uuidId, 'track-1');
       expect(entries.map((e) => e.uuidId).toSet(), hasLength(20));
       final future = entries.skip(1).map((e) => e.uuidId).toList();
@@ -101,7 +101,7 @@ void main() {
     });
   });
 
-  group('6A.1b initializeShuffled (spec §5 Shuffle, SC-27)', () {
+  group('initializeShuffled', () {
     late AppDatabase db;
     setUp(() => db = testDatabase());
     QueueOrderManager managerWith(Random random) =>
@@ -162,7 +162,7 @@ void main() {
     });
   });
 
-  group('6A.1b played-prefix rule (O1/DEV-6-01, spec §5)', () {
+  group('played-prefix rule', () {
     late AppDatabase db;
     late QueueRepository repo;
     late LibraryFixture fixture;
@@ -189,7 +189,7 @@ void main() {
       );
       if (manual.isNotEmpty) await repo.appendManualItems(sessionId, manual);
       final ids = <String, int>{};
-      final entries = await repo.getSessionTracksInPlayOrder(sessionId);
+      final entries = await repo.tracksInPlayOrder(sessionId);
       final counts = <String, int>{};
       for (final u in uuids) {
         counts[u] = (counts[u] ?? 0) + 1;
@@ -213,7 +213,7 @@ void main() {
     Future<List<String>> orderOf(int sessionId, Map<String, int> ids) async {
       final byId = {for (final e in ids.entries) e.value: e.key};
       return [
-        for (final id in await repo.getPlayOrderItemIds(sessionId)) byId[id]!,
+        for (final id in await repo.itemIdsInPlayOrder(sessionId)) byId[id]!,
       ];
     }
 
@@ -227,8 +227,7 @@ void main() {
       sessionId,
       currentItemId: ids[current]!,
       preserveShuffledMainFuture: false,
-      shuffleMainFuture: on,
-      isShuffleOn: !on,
+      isShuffleOn: on,
     );
 
     test('off keeps the played prefix and puts every unplayed main item in '
@@ -302,7 +301,7 @@ void main() {
     // Turning shuffle off puts the whole queue back in its original order,
     // behind and ahead of the current track; each queued item stays right
     // after the track it followed.
-    group('restoreCanonicalOrder (DEV-6-01, shuffle off)', () {
+    group('restoreCanonicalOrder (shuffle off)', () {
       Future<bool> restart(int sessionId) =>
           QueueOrderManager(repo, Random(0)).restoreCanonicalOrder(sessionId);
 
@@ -318,7 +317,7 @@ void main() {
       });
 
       test('a played queued item whose track lies ahead of the current one '
-          'is kept, after that track (Phase 5 dropped it)', () async {
+          'is kept, after that track', () async {
         await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'x', 'y']);
         final (s, ids) = await sessionWith(
           ['a', 'b', 'c', 'd', 'e'],
@@ -410,9 +409,9 @@ void main() {
             order: ['a', 'x', 'b', 'c'],
             current: 'c',
           );
-          final before = await repo.getPlayOrderItemIds(s);
+          final before = await repo.itemIdsInPlayOrder(s);
           expect(await restart(s), isFalse);
-          expect(await repo.getPlayOrderItemIds(s), before);
+          expect(await repo.itemIdsInPlayOrder(s), before);
           expect(await orderOf(s, ids), ['a', 'x', 'b', 'c']);
         },
       );

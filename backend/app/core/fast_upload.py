@@ -1,7 +1,7 @@
 """The two types the database and the checker share for an upload that is
 imported without review. A leaf: imports only ``HoldReason`` from
 ``app/core/upload_states.py``, so that ``database/uploads.py`` and
-``services/upload_validation.py`` can both name them (a database module may not
+``services/fast_upload.py`` can both name them (a database module may not
 import ``app.services``)."""
 
 from dataclasses import dataclass
@@ -24,8 +24,8 @@ class ExactMatchTags:
 @dataclass(frozen=True)
 class FastDecision:
     """What the server does with a file of an Import without review upload:
-    skip it as a copy of ``track_uuid``, hold it for review for ``hold_reason``,
-    or import it at once."""
+    skip it as a copy of ``track_uuid``, hold it for review for ``hold_reason``
+    (None: only because the person decides it), or import it at once."""
 
     outcome: Literal["skip", "hold", "commit"]
     hold_reason: HoldReason | None = None

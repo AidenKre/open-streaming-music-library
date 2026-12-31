@@ -24,6 +24,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.recovery_steps import capture_steps, named
 from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
+from tests.sqlite_helpers import sqlite_error
 
 
 def _ledger(db: OwnedTestDatabase, tmp_path: Path, boot_id: str, free: int = 1000) -> StorageLedger:
@@ -138,7 +139,7 @@ def test_the_reservation_reconcile_is_a_non_fatal_step_after_the_identity_reconc
     at = names.index(("storage reservations", False))
     assert names.index(("audio identity", True)) < at
     assert names[at - 1 : at + 2] == [
-        ("deletion jobs", False),
+        ("batch edits", False),
         ("storage reservations", False),
         ("upload janitor", False),
     ]
@@ -177,7 +178,7 @@ def test_a_failing_reservation_reconcile_does_not_stop_startup(
     main = configure_app()
 
     def boom(self: StorageLedger) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(StorageLedger, "reconcile", boom)
 
