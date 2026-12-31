@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- The hole of the A runs the other way round, which leaves it open. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M1,19 L5,5 L8,5 L12,19 L9.2,19 L8.4,16 L4.6,16 L3.8,19 Z M5.2,13.5 L7.8,13.5 L6.5,8.5 Z M13,19 L13,5 L16,5 L18,12.5 L20,5 L23,5 L23,19 L20.4,19 L20.4,10 L19,15 L17,15 L15.6,10 L15.6,19 Z" />
+</vector>

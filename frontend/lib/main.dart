@@ -49,6 +49,7 @@ const audioServiceConfig = AudioServiceConfig(
   androidNotificationChannelId: 'com.osml.audio',
   androidNotificationChannelName: 'Audio playback',
   androidNotificationOngoing: true,
+  androidNotificationIcon: 'drawable/ic_notification',
 );
 
 Future<void> main() async {
