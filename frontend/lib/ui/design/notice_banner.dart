@@ -51,6 +51,7 @@ class NoticeBanner extends StatelessWidget {
     required this.title,
     this.detail,
     this.progress,
+    this.onTap,
     required this.onDismiss,
   }) : assert(title != '', 'A notice needs a title.');
 
@@ -63,6 +64,10 @@ class NoticeBanner extends StatelessWidget {
   /// How far the work is that the notice is about, as a [ProgressBar] below the
   /// texts. Null when nothing is under way: then there is no bar.
   final WorkProgress? progress;
+
+  /// Called for a press on the paper outside the x; null for a banner that only
+  /// tells.
+  final VoidCallback? onTap;
 
   /// Called for a press on the x. The parent then takes the banner away.
   final VoidCallback onDismiss;

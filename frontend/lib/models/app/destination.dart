@@ -110,6 +110,11 @@ final class OpenEditConflict extends Destination {
   const OpenEditConflict();
 }
 
+/// The pop-up that lists every notification.
+final class OpenNotifications extends Destination {
+  const OpenNotifications();
+}
+
 final class OpenPlayer extends Destination {
   const OpenPlayer();
 }

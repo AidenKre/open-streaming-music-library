@@ -85,9 +85,8 @@ typedef PlayerPartBuilder =
 /// hidden and the page area ends at the keyboard. The top bar goes too where it
 /// would leave no room for a line of input below it. The banners take at most
 /// 30% of the height of the frame, and in a low one only what is left beside a
-/// line of input in the page; when they need more they scroll, and a line above
-/// them says how many there are. The keyboard of a panel changes none of this,
-/// as [PageKeyboard] says.
+/// line of input in the page; when they need more they scroll. The keyboard of
+/// a panel changes none of this, as [PageKeyboard] says.
 ///
 /// While a panel is open, all but the bars at the bottom is covered. A press on
 /// a tab, on 'Now playing' or on 'Queue' and a tap that opens the player first
@@ -107,7 +106,7 @@ class AppFrame extends ConsumerStatefulWidget {
     this.bell,
     this.shuffleButton,
     this.connection,
-    this.banners = const [],
+    this.banners,
     required this.miniPlayer,
     required this.playerControls,
     required this.onOpenPlayer,
@@ -149,9 +148,9 @@ class AppFrame extends ConsumerStatefulWidget {
   /// Says whether the server is reached. Only a wide frame shows it.
   final Widget? connection;
 
-  /// The top one first. One that has nothing to say has no height, and is not
-  /// counted. Two of the same type need keys.
-  final List<Widget> banners;
+  /// What stands above the bars at the bottom. Takes no room while it has no
+  /// height.
+  final Widget? banners;
 
   /// Takes no room while what it builds has no height.
   final PlayerPartBuilder miniPlayer;

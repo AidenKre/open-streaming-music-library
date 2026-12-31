@@ -27,6 +27,9 @@ final class NotificationsState extends ValueEqual {
   /// The number on the bell; null when there is none to show.
   int? get bellCount => rows.isEmpty ? null : rows.length;
 
+  /// How many of [rows] there are, as a sentence.
+  String get attentionText => throw UnimplementedError();
+
   @override
   List<Object?> get fields => [isPopupOpen, rows, banner, moreBanners];
 }

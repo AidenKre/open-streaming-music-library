@@ -146,7 +146,7 @@ class _SceneFrame extends StatelessWidget {
         markLabel: 'Aiden Music',
         topBarActions: sampleActions,
         bell: const SampleBell(count: 3),
-        banners: [if (scene.hasBanner) const SampleBanner()],
+        banners: scene.hasBanner ? const SampleBanner() : null,
         miniPlayer: (_, _) => SampleMiniPlayer(cover: cover),
         playerControls: (_, _) => const SizedBox(),
         onOpenPlayer: () {},

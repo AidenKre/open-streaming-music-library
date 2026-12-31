@@ -193,11 +193,15 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
           topBarActions: _buildTopBarActions(),
           shuffleButton: const ShuffleLibraryButton(),
           connection: const ConnectionText(),
-          banners: const [
-            PendingEditsBanner(),
-            StaleDownloadsBanner(),
-            _NoServerBanner(),
-          ],
+          banners: const Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PendingEditsBanner(),
+              StaleDownloadsBanner(),
+              _NoServerBanner(),
+            ],
+          ),
           miniPlayer: (_, openPlayer) =>
               MiniPlayerSection(onOpenPlayer: openPlayer),
           playerControls: (_, openPlayer) =>

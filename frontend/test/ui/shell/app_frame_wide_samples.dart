@@ -231,19 +231,23 @@ class SampleDockedQueue extends StatelessWidget {
 }
 
 /// The banners of the right column: the first is that of a lost connection.
-List<Widget> sampleBanners(int count) => [
-  for (final (index, (title, detail)) in const [
-    ('Offline', 'Only 70 downloaded tracks play'),
-    ('2 uploads need review', 'Their tags are not complete'),
-    ('1 edit was not saved', 'It was changed on the server too'),
-  ].take(count).indexed)
-    SampleBanner(
-      key: ValueKey('sample banner $index'),
-      title: title,
-      detail: detail,
-      margin: const EdgeInsets.only(bottom: 6),
-    ),
-];
+Widget sampleBanners(int count) => Column(
+  mainAxisSize: MainAxisSize.min,
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    for (final (index, (title, detail)) in const [
+      ('Offline', 'Only 70 downloaded tracks play'),
+      ('2 uploads need review', 'Their tags are not complete'),
+      ('1 edit was not saved', 'It was changed on the server too'),
+    ].take(count).indexed)
+      SampleBanner(
+        key: ValueKey('sample banner $index'),
+        title: title,
+        detail: detail,
+        margin: const EdgeInsets.only(bottom: 6),
+      ),
+  ],
+);
 
 /// A page with a [title] and as many covers in a row as its width has room for.
 class SampleWidePage extends StatelessWidget {

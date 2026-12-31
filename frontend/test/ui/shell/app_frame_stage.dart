@@ -188,14 +188,18 @@ class FrameStage {
     bell: _button('bell', size: Size(bellWidth, 44)),
     shuffleButton: _button('shuffle', size: const Size(201, 44)),
     connection: _button('connection', size: const Size(171, 18)),
-    banners: [
-      for (final (index, height) in banners.indexed)
-        _Strip(
-          key: ValueKey('banner $index'),
-          height: height,
-          buttons: [_button('dismiss $index')],
-        ),
-    ],
+    banners: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, height) in banners.indexed)
+          _Strip(
+            key: ValueKey('banner $index'),
+            height: height,
+            buttons: [_button('dismiss $index')],
+          ),
+      ],
+    ),
     miniPlayer: (_, openPlayer) => _Strip(
       key: const ValueKey('mini player'),
       height: miniPlayer,

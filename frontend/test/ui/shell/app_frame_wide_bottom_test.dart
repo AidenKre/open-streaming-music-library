@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/button.dart';
-import 'package:frontend/ui/shell/shell_banner_region.dart';
+import 'package:frontend/ui/shell/frame_banner_column.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
@@ -187,7 +187,7 @@ void _bannerTests() {
     setWindow(tester, _desktop);
     final stage = FrameStage(tester, banners: [58, 0, 44]);
     await stage.show();
-    final region = find.byType(ShellBannerRegion);
+    final region = find.byType(FrameBannerColumn);
 
     expect(stage.placeOf('banner 0'), const Rect.fromLTRB(880, 636, 1216, 694));
     expect(stage.placeOf('banner 2'), const Rect.fromLTRB(880, 694, 1216, 738));
@@ -204,11 +204,10 @@ void _bannerTests() {
   });
 
   testWidgets('the banners take at most 240 of 800 pixels, and beyond that '
-      'they scroll below the number of those that show', (tester) async {
+      'they scroll', (tester) async {
     setWindow(tester, _desktop);
     final fitting = FrameStage(tester, banners: [100, 0, 140]);
     await fitting.show();
-    expect(find.textContaining('Notifications'), findsNothing);
     expect(fitting.placeOf('banner 0').top, 498);
     expect(fitting.bottomHeights.last, 302);
 
@@ -216,7 +215,6 @@ void _bannerTests() {
     await tester.pumpWidget(const SizedBox());
     final full = FrameStage(tester, banners: [100, 0, 71, 70]);
     await full.show();
-    expect(find.text('Notifications (3)').hitTestable(), findsOneWidget);
     expect(full.bottomHeights.last, closeTo(302, 0.01));
     expect(full.placeOf('page').bottom, closeTo(498, 0.01));
 
@@ -224,7 +222,7 @@ void _bannerTests() {
       named('dismiss 3'),
       20,
       scrollable: find.descendant(
-        of: find.byType(ShellBannerRegion),
+        of: find.byType(FrameBannerColumn),
         matching: find.byType(Scrollable),
       ),
     );
@@ -309,7 +307,6 @@ void _roomTests() {
     await stage.show();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Notifications (3)').hitTestable(), findsOneWidget);
     expect(stage.placeOf('page').height, greaterThanOrEqualTo(48));
     expect(await stage.press('bell'), ['bell']);
     expect(await _press(tester, stage, 'Now playing'), ['now playing']);

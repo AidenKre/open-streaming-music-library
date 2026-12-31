@@ -130,6 +130,7 @@ final List<_Case> _cases = [
     others: [OpenGetInfo(_track('b')), OpenGetInfo(_album())],
   ),
   _plain(OpenEditConflict.new),
+  _plain(OpenNotifications.new),
   _plain(OpenPlayer.new),
   _plain(OpenQueue.new),
   _plain(OpenSettings.new),

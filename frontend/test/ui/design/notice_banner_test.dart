@@ -56,6 +56,7 @@ void main() {
   _severityTests();
   _progressTests();
   _bannerPressTests();
+  _bannerTapTests();
   _bannerLayoutTests();
   _rowPressTests();
   _rowWordTests();
@@ -188,6 +189,36 @@ void _bannerPressTests() {
       await tester.tapAt(corner + place);
       expect((behind, dismissed), (0, 0), reason: '$place');
     }
+  });
+}
+
+void _bannerTapTests() {
+  testWidgets('a banner that leads on is one button for all but its x', (
+    tester,
+  ) async {
+    var (taps, dismissed) = (0, 0);
+    await showPressables(tester, [
+      SizedBox(
+        width: 370,
+        child: NoticeBanner(
+          severity: .warning,
+          title: 'Offline',
+          detail: 'Only downloads play',
+          onTap: () => taps++,
+          onDismiss: () => dismissed++,
+        ),
+      ),
+    ]);
+
+    const spoken = 'Warning\nOffline\nOnly downloads play';
+    expect(spokenNode(spoken), isSemantics(isButton: true));
+    await tester.tapAt(tester.getTopLeft(_banner) + const Offset(3, 29));
+    await tester.tap(find.text('Offline', findRichText: true));
+    expect((taps, dismissed), (2, 0));
+    await tester.tap(find.byType(DismissButton));
+    expect((taps, dismissed), (2, 1));
+    tester.semantics.tap(find.semantics.byLabel(spoken));
+    expect((taps, dismissed), (3, 1));
   });
 }
 

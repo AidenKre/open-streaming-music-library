@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/design/pressable.dart';
-import 'package:frontend/ui/shell/shell_banner_region.dart';
+import 'package:frontend/ui/shell/frame_banner_column.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
@@ -105,14 +105,12 @@ void _bannerTests() {
     (_short, [40.0, 0.0, 55.0], [40.0, 0.0, 28.0, 29.0], 96.0),
   ]) {
     testWidgets('in a window ${window.height} high the banners take at most '
-        '$limit, and beyond that they scroll below the number of those that '
-        'show', (tester) async {
+        '$limit, and beyond that they scroll', (tester) async {
       setWindow(tester, window);
       final barTop = window.height - 112;
 
       final stage = FrameStage(tester, banners: fitting)..showsTopBar = true;
       await stage.show();
-      expect(find.textContaining('Notifications'), findsNothing);
       expect(stage.placeOf('banner 0').height, fitting.first);
       expect(stage.placeOf('banner 2').top, stage.placeOf('banner 0').bottom);
       expect(stage.placeOf('banner 2').bottom, barTop);
@@ -120,7 +118,6 @@ void _bannerTests() {
 
       final full = FrameStage(tester, banners: tooHigh)..showsTopBar = true;
       await full.show();
-      expect(find.text('Notifications (3)'), findsOneWidget);
       expect(full.placeOf('page').bottom, closeTo(barTop - limit, 0.01));
       expect(full.placeOf('mini player').top, barTop);
 
@@ -128,7 +125,7 @@ void _bannerTests() {
         named('dismiss 3'),
         20,
         scrollable: find.descendant(
-          of: find.byType(ShellBannerRegion),
+          of: find.byType(FrameBannerColumn),
           matching: find.byType(Scrollable),
         ),
       );
@@ -162,7 +159,6 @@ void _shortWindowTests() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(stage.placeOf('page').height, greaterThanOrEqualTo(48));
-      expect(find.text('Notifications (3)').hitTestable(), findsOneWidget);
       for (final name in ['settings', 'bell', 'add']) {
         expect(await stage.press(name), [name]);
       }

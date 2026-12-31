@@ -67,6 +67,7 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenRanking() => OpensPage(RankingPage(destination)),
   OpenQueue() => const ShowsTabRoot(ShellTab.queue),
   OpenPlayer() => const OpensPage(PlayerPage()),
+  OpenNotifications() => RunsAction((_, _) => throw UnimplementedError()),
   OpenEditConflict() => _above((above, _) => showEditIssues(above)),
   OpenSettings() => const OpensAboveFrame(SettingsPage()),
   OpenChangeServer() => const OpensAboveFrame(BlockedServerPage()),

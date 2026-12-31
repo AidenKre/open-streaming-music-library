@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/notifications/notifications.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/top_bar/top_bar.dart';
@@ -33,7 +34,9 @@ import 'app_frame_wide_samples.dart' show SampleDockedQueue;
 /// covers are there and [prepare] is done, [time] goes by and [expectDrawn]
 /// looks at it. Where it [rains], nothing waits for the page to stand still.
 /// [toast] is shown over the frame where the app shows one. Without [hasBell]
-/// the frame has no bell, as on some approved pages. [dockedQueue] is what
+/// the frame has no bell, as on some approved pages. With [hasNotifications]
+/// the bell and the banners are those of the notifications, over the activity
+/// feed that [overrides] give. [dockedQueue] is what
 /// stands in the panel for the queue while [isQueueOpen].
 Future<void> drawInSampleFrame(
   WidgetTester tester,
@@ -52,6 +55,7 @@ Future<void> drawInSampleFrame(
   Widget dockedQueue = const SampleDockedQueue(),
   bool isOffline = false,
   bool hasBell = true,
+  bool hasNotifications = false,
   Set<int> covers = const {0},
   CoverStyle coverStyle = .asciiFullColor,
   bool motion = false,
@@ -91,6 +95,7 @@ Future<void> drawInSampleFrame(
                 isQueueOpen: isQueueOpen,
                 dockedQueue: dockedQueue,
                 hasBell: hasBell,
+                hasNotifications: hasNotifications,
                 onBottomHeightChanged: onHeight,
                 child: child,
               ),
@@ -159,6 +164,7 @@ class _SampleFrame extends StatelessWidget {
     required this.isQueueOpen,
     required this.dockedQueue,
     required this.hasBell,
+    required this.hasNotifications,
     required this.onBottomHeightChanged,
     required this.child,
   });
@@ -168,6 +174,7 @@ class _SampleFrame extends StatelessWidget {
   final bool isQueueOpen;
   final Widget dockedQueue;
   final bool hasBell;
+  final bool hasNotifications;
   final ValueChanged<double> onBottomHeightChanged;
   final Widget child;
 
@@ -180,7 +187,12 @@ class _SampleFrame extends StatelessWidget {
     queueCount: queueCount,
     markLettering: 'aiden music',
     markLabel: 'Aiden Music',
-    bell: hasBell ? const SampleBell(count: 3) : null,
+    bell: hasNotifications
+        ? const BellSection()
+        : hasBell
+        ? const SampleBell(count: 3)
+        : null,
+    banners: hasNotifications ? const BannerRegion() : null,
     shuffleButton: const ShuffleLibraryButton(),
     connection: const ConnectionText(),
     miniPlayer: (_, openPlayer) => MiniPlayerSection(onOpenPlayer: openPlayer),
