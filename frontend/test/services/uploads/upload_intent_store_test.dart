@@ -1737,7 +1737,7 @@ void main() {
       expect(await store.selfCancelledCounts(token, 'r1'), (all: 1, failed: 1));
     });
 
-    test('mirrorReviewStates keeps a row refused by permission failed with '
+    test('mirrorServerStates keeps a row refused by permission failed with '
         'its code when the server reports it cancelled', () async {
       await put(
         'a',
@@ -1746,7 +1746,7 @@ void main() {
         state: 'failed',
         code: 'permission_refused',
       );
-      await store.mirrorReviewStates(token, [
+      await store.mirrorServerStates(token, [
         UploadItem.fromJson(
           itemJson(
             'a',

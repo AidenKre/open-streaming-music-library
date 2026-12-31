@@ -2168,7 +2168,7 @@ class UploadManager {
           _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
           await _intents.adoptListedItems(token, items);
           await _intents.storeRetryable(token, items);
-          await _intents.mirrorReviewStates(token, items);
+          await _intents.mirrorServerStates(token, items);
         }
       }
       // Only a complete list can tell that a batch was left out; the next
@@ -2329,7 +2329,7 @@ class UploadManager {
           await _intents.adoptListedChildren(token, items);
           await _intents.storeRetryable(token, items);
           // A waiting row whose file arrived takes the server's state.
-          await _intents.mirrorReviewStates(token, [
+          await _intents.mirrorServerStates(token, [
             for (final item in items)
               if (waiting.containsKey(item.itemUuid)) item,
           ]);

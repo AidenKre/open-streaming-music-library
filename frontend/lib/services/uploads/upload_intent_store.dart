@@ -342,70 +342,19 @@ class UploadIntentStore {
     });
   }
 
-  /// The one mirror rule for a fresh server read: a row still
-  /// `review_ready`, `duplicate_conflict`, `on_other_device`, `failed` or
-  /// `expanded` locally takes
-  /// the state and error code of an item the server now reports differently.
-  /// A read that agrees never touches the row; submitted or committing rows
-  /// are never written, and an `on_other_device` row is not flipped back by a
-  /// read that still waits for bytes (allocated, receiving, transferring).
-  /// Over a reviewable row only an ended state (imported, duplicate,
-  /// cancelled, expired) or `failed` is mirrored, never one reviewable state
-  /// over the other (reads are not ordered against local writes). A `failed`
-  /// row takes any other state that does not wait for bytes (a retry, cancel
-  /// or expiry done elsewhere), never one that does: this device writes
-  /// `failed` over a refused send the server still waits for. Between
-  /// `failed` and a reviewable state the read that lands last wins, so a
-  /// late read (also one that began before a retry) is taken back by the
-  /// next read. An unpacked archive (`expanded`) takes only an ended state.
-  Future<void> mirrorReviewStates(
+  /// Writes what the server says about [item] to its row.
+  Future<void> takeServerState(
+    String bindingToken,
+    UploadItem item, {
+    Set<UploadItemState>? onlyIfStateIn,
+    String? code,
+  }) => throw UnimplementedError();
+
+  /// Takes a fresh server read over into the rows it may overwrite.
+  Future<void> mirrorServerStates(
     String bindingToken,
     List<UploadItem> items,
-  ) => _binding.runFenced(bindingToken, () async {
-    for (final item in items) {
-      final ended = UploadStateGroup.ended.contains(item.state);
-      final waitsForBytes = UploadStateGroup.awaitingOrReceivingBytes.contains(
-        item.state,
-      );
-      final from = {
-        if (ended || item.state == UploadItemState.failed)
-          ...UploadStateGroup.reviewable.states,
-        if (ended) UploadItemState.expanded,
-        if (!waitsForBytes) ...{
-          UploadItemState.onOtherDevice,
-          UploadItemState.failed,
-        },
-      }.difference({item.state});
-      if (from.isEmpty) continue;
-      // A file the app cancelled itself after a 413 or a permission refusal
-      // at content stays failed with its code: the server's cancelled is not
-      // a cancel the person made.
-      final keepsRefusal = item.state == UploadItemState.cancelled;
-      await (_db.update(_db.uploadIntents)..where(
-            (t) =>
-                t.itemUuid.equals(item.itemUuid) &
-                t.localBindingId.equals(bindingToken) &
-                t.lastState.isIn(from.wireNames) &
-                (keepsRefusal
-                    ? (t.lastState.equals(UploadItemState.failed.wireName) &
-                              t.lastErrorCode.isNotNull() &
-                              t.lastErrorCode.isIn(const [
-                                storageLimitExceededCode,
-                                uploadTooLargeCode,
-                                libraryPermissionDeniedCode,
-                              ]))
-                          .not()
-                    : const Constant(true)),
-          ))
-          .write(
-            UploadIntentsCompanion(
-              lastState: Value(item.rawState),
-              lastErrorCode: Value(item.error?.code),
-              updatedAt: Value(_clock.nowUtcMs()),
-            ),
-          );
-    }
-  });
+  ) => throw UnimplementedError();
 
   /// Stores the server's `retryable` flag of each listed item: the flag of
   /// an item the server holds as `failed`, null for any other item (the
