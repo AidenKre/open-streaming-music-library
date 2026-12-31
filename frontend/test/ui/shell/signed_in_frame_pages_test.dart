@@ -14,6 +14,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/search_page.dart';
+import 'package:frontend/ui/shell/blocked_server_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
@@ -58,6 +59,7 @@ void _oneTopBarTests() {
         const newPages = [
           AlbumPage,
           ArtistPage,
+          BlockedServerPage,
           DownloadsPage,
           GetInfoPage,
           PlayerPage,

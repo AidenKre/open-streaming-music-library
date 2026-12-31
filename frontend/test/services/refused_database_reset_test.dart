@@ -15,6 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/auth/auth_viewmodel.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
@@ -31,11 +33,11 @@ import 'package:frontend/services/recap_export_files.dart';
 import 'package:frontend/services/recap_export_platform.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:frontend/ui/session_controller.dart';
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/auth/auth_harness.dart' show launched, nextQuestion;
 import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/test_credentials.dart';
@@ -240,28 +242,23 @@ void main() {
     );
   }
 
-  // The whole path through the real controller, on the app's own
+  // The whole path through the auth view model, on the app's own
   // connection setup (the refusal arrives wrapped from the background
   // isolate): the refusal screen, Reset, then the server-address screen.
-  test('the controller: launch shows the refusal; Reset ends at the server '
-      'address with nothing to report', () async {
+  test('the auth view model: launch shows the refusal; Reset ends at '
+      'the server address with nothing to report', () async {
     await device.fill();
     await _writeOtherBuild(device.dbFile);
     final (c, _) = await launch(
       open: backgroundExecutor,
       credentials: await device.credentials().read(),
     );
-    final controls = c.read(sessionControlsProvider);
+    expect(await launched(c), const AuthDatabaseNewer());
 
-    await controls.start();
-    expect(controls.phase, SessionPhase.credentialsUnavailable);
-    expect(controls.databaseRefused, isTrue);
-
-    await controls.disconnect();
-    expect(controls.phase, SessionPhase.resetComplete);
-    expect(controls.resetFailure, isNull);
-    await controls.acknowledgeReset();
-    expect(controls.phase, SessionPhase.serverAddress);
+    final reset = c.read(authCommandsProvider).reset();
+    c.read(promptCommandsProvider).confirm(await nextQuestion(c));
+    await reset;
+    expect(c.read(authStateProvider), isA<AuthConnect>());
     await device.expectClean();
   });
 

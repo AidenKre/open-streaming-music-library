@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.database import Database, DatabaseContext
+from app.library import library_root
 from app.services import audio_identity, disk_marks, metadata
 from app.services.disk_marks import MARK_FILE, MARK_KEY, disk_mark_problem
 from tests.cli_fixtures import cli_settings, run_cli
@@ -48,7 +49,7 @@ def server(
     with TestClient(main.app):
         state = main.app.state
         path, owner = state.database.context.database_path, state.admin_user_id
-        root = state.admin_library.root
+        root = library_root(main.settings.music_library_dir, state.database.get_user(owner))
     db = Database(DatabaseContext(database_path=path, init_sql_path=INIT_SQL))
     music = tmp_path / "music"
     return SimpleNamespace(

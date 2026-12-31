@@ -1,11 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/session/go_back_on_escape.dart';
-import 'package:frontend/ui/session_controller.dart';
 
 /// The pages that the old pages open with [openSession].
 enum SessionDestination {
@@ -39,7 +37,7 @@ Destination _destinationOf(SessionDestination destination) =>
 /// the live-session scope. The old pages that cover the whole frame and the old
 /// sheets are above that; system back reaches them first, then what [root] does
 /// with it.
-class SessionHost extends ConsumerStatefulWidget {
+class SessionHost extends StatefulWidget {
   const SessionHost({super.key, required this.root, required this.pageOf});
 
   /// The frame with the tabs.
@@ -102,7 +100,7 @@ class SessionHost extends ConsumerStatefulWidget {
       true;
 
   @override
-  ConsumerState<SessionHost> createState() => _SessionHostState();
+  State<SessionHost> createState() => _SessionHostState();
 }
 
 /// Asks for [destination] through the effects queue, from anywhere in the
@@ -110,22 +108,8 @@ class SessionHost extends ConsumerStatefulWidget {
 void openSession(BuildContext context, SessionDestination destination) =>
     askForDestination(context, _destinationOf(destination));
 
-class _SessionHostState extends ConsumerState<SessionHost> {
+class _SessionHostState extends State<SessionHost> {
   final _navigatorKey = GlobalKey<NavigatorState>(debugLabel: 'session');
-
-  @override
-  void initState() {
-    super.initState();
-    // One named step of the session host: the initial sync. After
-    // this build (the sync publishes provider state immediately).
-    unawaited(
-      Future.microtask(() {
-        if (mounted) {
-          unawaited(ref.read(sessionControlsProvider).onSessionActivated());
-        }
-      }),
-    );
-  }
 
   void _goBack() => unawaited(_navigatorKey.currentState?.maybePop());
 
