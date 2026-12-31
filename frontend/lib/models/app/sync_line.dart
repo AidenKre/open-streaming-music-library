@@ -18,6 +18,9 @@ sealed class SyncLine extends ValueEqual {
     ListensRestoredLine() => true,
   };
 
+  /// Whether only a reset of this device can help.
+  bool get needsReset => throw UnimplementedError();
+
   @override
   List<Object?> get fields => [message];
 }

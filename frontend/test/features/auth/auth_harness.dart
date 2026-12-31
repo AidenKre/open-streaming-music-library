@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
@@ -34,13 +35,17 @@ class AuthHarness {
     String? error,
     Object? startError,
     ServerBlockedReason blocked = ServerBlockedReason.none,
+    List<Override> overrides = const [],
   }) async {
     final service = FakeSessionService(
       start: SessionStart(kind, serverUrl: serverUrl, error: error),
     )..startError = startError;
     service.blocked.value = blocked;
     final container = testContainer(
-      overrides: [sessionServiceProvider.overrideWithValue(service)],
+      overrides: [
+        sessionServiceProvider.overrideWithValue(service),
+        ...overrides,
+      ],
     );
     await launched(container);
     return AuthHarness._(service, container);

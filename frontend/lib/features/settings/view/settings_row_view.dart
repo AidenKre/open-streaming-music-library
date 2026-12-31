@@ -85,6 +85,8 @@ class SettingsRowView extends StatelessWidget {
         );
       case ValueControl():
         return _value(control, isWide: isWide);
+      case ServerControl():
+        throw UnimplementedError();
     }
   }
 

@@ -98,6 +98,7 @@ class FakeSessionService implements SessionService {
     if (signInThrows != null) {
       Error.throwWithStackTrace(signInThrows!, StackTrace.current);
     }
+    if (outcome is SignInSucceeded) onRebuild?.call();
     return outcome;
   }
 
@@ -174,12 +175,14 @@ class FakeSessionService implements SessionService {
     if (logoutError != null) {
       Error.throwWithStackTrace(logoutError!, StackTrace.current);
     }
+    onRebuild?.call();
   }
 
   @override
   Future<void> reloadSession() async {
     calls.add('reloadSession');
     reloads++;
+    onRebuild?.call();
   }
 
   @override
@@ -224,6 +227,10 @@ class FakeSessionService implements SessionService {
   Completer<void>? syncGate;
   int activations = 0;
   int unauthorized = 0;
+
+  /// Run when the model would build the app's providers anew: at a log-out, a
+  /// reload and a sign-in that succeeded.
+  void Function()? onRebuild;
 
   @override
   ValueListenable<ServerBlockedReason> get serverBlocked => blocked;
