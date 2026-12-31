@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -21,6 +20,7 @@ import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import '../repositories/catalog_seed.dart';
 import 'activity_fakes.dart';
 import 'fake_library_actions.dart';
+import 'queued_destinations.dart';
 import 'recording_queue_player.dart';
 import 'run_async_until.dart';
 import 'server_binding.dart';
@@ -128,10 +128,7 @@ abstract class LibraryHarness {
     (await container.read(browseRepositoryProvider).getTrack(uuid))!,
   );
 
-  List<Destination> get destinations => [
-    for (final queued in container.read(effectsQueueProvider))
-      if (queued.effect case DestinationEffect(:final destination)) destination,
-  ];
+  List<Destination> get destinations => queuedDestinations(container);
 
   /// The tracks of the list that was started last, in its order.
   Future<List<String>?> startedTracks() => container

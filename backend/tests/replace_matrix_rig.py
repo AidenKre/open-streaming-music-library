@@ -9,7 +9,7 @@ reads the result back with plain SQL and plain file reads.
 
 What is real: ``TrackEditor``, ``ConversionOrchestrator``, ``Database``, the file
 helpers, the track locks, the storage ledger, ``reconcile_journal`` (start-up),
-``reconcile_conversion_jobs``, ``finish_kept_journal_rows`` (the idle pass) and
+``reconcile_conversion_jobs``, ``finish_kept_journal_rows`` (the regular pass) and
 the fence of the next edit or conversion.
 
 What is faked, and only that: the media tools. A file's bytes are
@@ -85,6 +85,7 @@ from app.services.conversion import (
     reconcile_conversion_jobs,
 )
 from app.services.encoded_cache import evict_track_caches
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.keyed_locks import KeyedLocks
 from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, AudioReading
 from app.services.storage_ledger import StorageLedger
@@ -93,7 +94,6 @@ from app.services.track_editor import (
     MasterWriteError,
     PendingOldMasters,
     TrackEditor,
-    finish_kept_journal_rows,
     reconcile_journal,
 )
 from app.services.track_locks import TrackLocks
@@ -1144,8 +1144,8 @@ class World:
         assert self.orchestrator.cancel(self.library(), job_id)
         return "accepted"
 
-    def idle_pass(self) -> int:
-        """The identity worker's idle pass over kept journal rows."""
+    def regular_pass(self) -> int:
+        """The journal finisher's pass over kept journal rows."""
         return finish_kept_journal_rows(
             self.db,
             self.music,
@@ -1626,10 +1626,10 @@ RUNTIME_PATHS = ("edit", "conversion", "idle")
 
 def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) -> tuple:
     """One runtime recovery path over the rows the writer left: the same track's
-    next edit that writes the file, its next conversion request, or the idle
+    next edit that writes the file, its next conversion request, or the regular
     pass. ``held`` says the rows must wait for the next start: then the edit and
     the request are refused and every row stays. Otherwise the edit and the
-    request are accepted with no row left, and the idle pass finishes exactly
+    request are accepted with no row left, and the regular pass finishes exactly
     the rows whose staged copy is gone, and an in-place edit's row (it replays
     the staged copy). Returns (the rows were finished by the running server, the revision
     numbers a next edit took: its own, and one per file of an earlier edit it put in place)."""
@@ -1664,7 +1664,7 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
             finished = True
     else:
         assert path == "idle"
-        count = world.idle_pass()
+        count = world.regular_pass()
         assert count == (0 if held else len(finishable)), (count, finishable)
         finished = not held and finishable == rows
         if not held:
@@ -1683,7 +1683,7 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
         for r in world.journal()
         if r["intent"] == "inplace" or not (r["temp_path"] and Path(r["temp_path"]).exists())
     ]
-    assert world.idle_pass() == (0 if held else len(left)), "the second idle pass"
+    assert world.regular_pass() == (0 if held else len(left)), "the second regular pass"
     if held or not left:
         after = world.snapshot()
         assert after == before, [(k, before[k], after[k]) for k in before if before[k] != after[k]]

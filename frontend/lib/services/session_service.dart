@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/auth_api.dart';
+import 'package:frontend/api/same_host_redirects.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart'
     show DatabaseVersionRefused, databaseVersionRefusalIn;
@@ -13,6 +14,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart'
     show ServerBindingRecord;
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
 import 'package:frontend/services/download/track_downloader.dart'
@@ -23,6 +25,8 @@ import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/session/app_update_check.dart';
+import 'package:frontend/services/session/server_address.dart';
 import 'package:frontend/services/session/session_outcomes.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_readiness.dart';
@@ -49,6 +53,16 @@ void _logDatabaseRefusal(Ref ref, Object e) {
     'Database not opened: reason=version_refused found=${refusal.found} '
     'expected=${refusal.expected}',
   );
+}
+
+/// The addresses [text] can mean that this platform may use, in the order to
+/// ask them.
+List<String> _usableAddresses(Ref ref, String text) {
+  final requiresHttps = ref.read(capabilitiesProvider).requiresHttps;
+  return [
+    for (final address in addressesToAsk(text))
+      if (mayUseAddress(address, requiresHttps: requiresHttps)) address,
+  ];
 }
 
 /// Whether [error] is this device's database refused for being of another

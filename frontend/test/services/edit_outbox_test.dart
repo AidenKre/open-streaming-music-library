@@ -2319,7 +2319,7 @@ void main() {
       try {
         before = await state(f.db);
         await ServerBindingRepository(f.db).fence();
-        await seedTestBinding(f.db); // the rebuilt scope's provisional row
+        await seedTestBinding(f.db); // the rebuilt scope's row
       } finally {
         f.answer.complete(_ok());
         await f.flush;

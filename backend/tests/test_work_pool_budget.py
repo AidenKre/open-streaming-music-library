@@ -141,8 +141,6 @@ def _adaptive_pool(hard_maximum: int, base: int, probe: "_SetProbe | _FailingPro
 class _FailingProbe(LoadProbe):
     """A load probe that cannot read the load: it answers 0.0 and says it does not work."""
 
-    works = False
-
     def other_load(self, own: float, hard_max: int) -> float:
         self.works = False
         return 0.0
@@ -379,10 +377,11 @@ def test_a_stream_at_budget_zero_still_gets_its_audio(
 
 
 def test_a_stream_is_counted_as_playback_while_its_encode_runs(
-    open_app_client: OpenAppClient, tmp_path: Path
+    open_app_client: OpenAppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with open_app_client() as client:
         pool = client.app.state.work_pool
+        monkeypatch.setattr(pool, "_load_probe", _Probe())
         track = _add_track_with_file(client, tmp_path)
         coordinator = _install_fake_coordinator(
             client, payload_for_quality=lambda bitrate: b"ENCODED" * 10

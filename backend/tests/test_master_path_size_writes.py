@@ -49,7 +49,10 @@ MASTER_PATH_CALLS: dict[tuple[str, str], str] = {
     ("master_replace.py", "move_all_to_new_paths"): (
         "none here: the caller's commit callable writes the size"
     ),
-    ("organizer.py", "_move_and_add"): "add_track (_insert_track_in) writes the stat's size",
+    ("organizer.py", "_move_and_add"): (
+        "add_track (_insert_track_in), or refresh_track_audio_properties for a track whose file "
+        "was lost, writes the stat's size"
+    ),
     (
         "upload_publish.py",
         "_move",

@@ -48,6 +48,22 @@ class _SignInFlow {
     if (held != null) unawaited(revokeSignIn(held));
   }
 
+  /// The saved address as a sign-in may use it, or why there is none.
+  Future<({String? url, String failure})> _signInAddress() async {
+    final prefs = await _ref.read(sharedPreferencesProvider.future);
+    final saved = prefs.getString(SessionService.serverUrlKey);
+    if (saved == null) {
+      return (
+        url: null,
+        failure: 'No server is set. Enter the server address.',
+      );
+    }
+    return (
+      url: _usableAddresses(_ref, saved).firstOrNull,
+      failure: httpsRequiredMessage,
+    );
+  }
+
   /// The shared login/register flow, in this order: the saved URL,
   /// any pending reset finished first, authentication through the unhooked
   /// client, then the (instance, user) pair compared with the binding row
@@ -62,11 +78,8 @@ class _SignInFlow {
   ) async {
     // A sign-in still held from an earlier attempt is revoked and dropped.
     await cancelPendingSignIn();
-    final prefs = await _ref.read(sharedPreferencesProvider.future);
-    final url = prefs.getString(SessionService.serverUrlKey);
-    if (url == null) {
-      return const SignInFailed('No server is set. Enter the server address.');
-    }
+    final (:url, :failure) = await _signInAddress();
+    if (url == null) return SignInFailed(failure);
     switch (await _resetCheck.completePendingReset()) {
       case _PendingResetFailed(:final message):
         return SignInFailed(message);
@@ -111,11 +124,9 @@ class _SignInFlow {
       await revokeSignIn(held);
       return const SignInFailed(SignInNotSavedFailure.message);
     }
-    // The same (instance, user) pair as the binding row, or no row. Every
-    // row carries both ids ([persistSignIn], its one writer, stores them), so
-    // a row lacking one is never the same pair. Exact on purpose: this
-    // decides a reset, and both ids come from the server's own answers.
-    // Only the header stamp is compared leniently.
+    // The same (instance, user) pair as the binding row, or no row. Exact on
+    // purpose: this decides a reset, and both ids come from the server's own
+    // answers. Only the header stamp is compared leniently.
     final sameInstance = row?.instanceId == session.serverInstanceId;
     if (row == null || (sameInstance && row.userId == session.user.id)) {
       try {
@@ -167,7 +178,7 @@ class _SignInFlow {
       // An existing row is returned unchanged: it is this same pair.
       await _ref
           .read(serverBindingRepositoryProvider)
-          .ensureProvisional(
+          .ensureBinding(
             h.url,
             userId: h.session.user.id,
             instanceId: h.session.serverInstanceId,

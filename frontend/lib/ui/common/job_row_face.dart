@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/design/keeps_focus_within.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/rule.dart';
@@ -31,50 +32,52 @@ class JobRowFace extends StatelessWidget {
   int get _ruleSeed => row.title.codeUnits.fold(0, (sum, unit) => sum + unit);
 
   @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      if (row.cover case final cover?)
-        ExcludeSemantics(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(2, 2, 12, 0),
-            child: SizedBox.square(dimension: 40, child: cover),
-          ),
-        )
-      else
-        SizedBox(width: _inset),
-      if (row.status case final status? when !_hasSignInDetails)
-        _signColumn(context, status),
-      Expanded(
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Padding(
-              padding: EdgeInsets.only(bottom: isWide ? 12 : 0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _textsAndButtons(context),
-                  if (_hasLineAtBottom)
-                    Padding(
-                      padding: EdgeInsets.only(right: _inset),
-                      child: _progressLine(),
-                    ),
-                ],
-              ),
+  Widget build(BuildContext context) => KeepsFocusWithin(
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (row.cover case final cover?)
+          ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(2, 2, 12, 0),
+              child: SizedBox.square(dimension: 40, child: cover),
             ),
-            if (!_hasLineAtBottom)
-              Positioned(
-                left: 0,
-                right: _inset,
-                bottom: isWide ? 6 : -4,
-                child: Rule(seed: _ruleSeed),
+          )
+        else
+          SizedBox(width: _inset),
+        if (row.status case final status? when !_hasSignInDetails)
+          _signColumn(context, status),
+        Expanded(
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(bottom: isWide ? 12 : 0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _textsAndButtons(context),
+                    if (_hasLineAtBottom)
+                      Padding(
+                        padding: EdgeInsets.only(right: _inset),
+                        child: _progressLine(),
+                      ),
+                  ],
+                ),
               ),
-          ],
+              if (!_hasLineAtBottom)
+                Positioned(
+                  left: 0,
+                  right: _inset,
+                  bottom: isWide ? 6 : -4,
+                  child: Rule(seed: _ruleSeed),
+                ),
+            ],
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
 
   /// The sign beside both lines of the texts.
@@ -122,7 +125,11 @@ class JobRowFace extends StatelessWidget {
             ? _wideTexts(context, percentSpan)
             : _texts(context, percentSpan),
       ),
-      buttons: row.buttons,
+      buttons: [
+        // The focus of a button that goes must not come to the next one.
+        for (final button in row.buttons)
+          KeyedSubtree(key: ValueKey(button.label), child: button),
+      ],
     );
   }
 

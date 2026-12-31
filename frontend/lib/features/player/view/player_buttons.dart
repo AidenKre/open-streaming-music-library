@@ -7,6 +7,8 @@ import 'package:frontend/ui/design/sign.dart';
 
 enum _Control { shuffle, previous, playOrPause, next, repeat }
 
+typedef _Shown = ({bool playing, bool shuffleOn, QueueRepeatMode repeatMode});
+
 /// The buttons of a player bar while a track plays or is paused, their middles
 /// [apart] pixels from each other.
 class PlayerButtons extends ConsumerWidget {
@@ -38,7 +40,16 @@ class PlayerButtons extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final player = ref.watch(playerStateProvider);
+    // Not the rest of the state: the volume changes all along a drag.
+    final player = ref.watch(
+      playerStateProvider.select<_Shown>(
+        (player) => (
+          playing: player.playing,
+          shuffleOn: player.shuffleOn,
+          repeatMode: player.repeatMode,
+        ),
+      ),
+    );
     final commands = ref.watch(playerCommandsProvider);
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -53,11 +64,7 @@ class PlayerButtons extends ConsumerWidget {
     );
   }
 
-  Widget _button(
-    _Control control,
-    PlayerState player,
-    PlayerCommands commands,
-  ) {
+  Widget _button(_Control control, _Shown player, PlayerCommands commands) {
     final (
       OsmlSign sign,
       String label,

@@ -59,6 +59,7 @@ class FrameStage {
     this._tester, {
     List<double> banners = const [],
     bool allowsRain = false,
+    this.page,
   }) : banners = [for (final height in banners) ValueNotifier(height)],
        container = testContainer(
          settings: const AppSettings().withValue(Setting.rain, allowsRain),
@@ -70,6 +71,9 @@ class FrameStage {
   final WidgetTester _tester;
 
   final ProviderContainer container;
+
+  /// Stands in the place of the page that is found as 'page'.
+  final Widget? page;
   int? queueCount;
   bool showsTopBar = false;
   bool isPlaying = true;
@@ -226,10 +230,12 @@ class FrameStage {
       bottomHeights.add(height);
       _toastInset.value = height;
     },
-    child: ValueListenableBuilder(
-      valueListenable: isPageOpen,
-      builder: (_, isOpen, _) => isOpen ? _Page(this) : const SizedBox(),
-    ),
+    child:
+        page ??
+        ValueListenableBuilder(
+          valueListenable: isPageOpen,
+          builder: (_, isOpen, _) => isOpen ? _Page(this) : const SizedBox(),
+        ),
   );
 
   List<Widget> _playerButtons(VoidCallback openPlayer) => [

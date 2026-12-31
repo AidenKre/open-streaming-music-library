@@ -94,6 +94,7 @@ from app.services.import_folders import (
     prepare_signup_import_folder,
 )
 from app.services.ingestion import IMPORTED_DIR_NAME
+from app.services.journal_finisher import JournalFinisher
 from app.services.lastfm_accounts import build_lastfm_accounts
 from app.services.lastfm_client import LastfmClient
 from app.services.lastfm_outbox import (
@@ -106,7 +107,6 @@ from app.services.load_probe import LoadProbe, read_cpu_max
 from app.services.matching_helper import MatchingHelper
 from app.services.metadata import tool_options
 from app.services.music_disk import check_folders, prepare_music_folder
-from app.services.organizer import name_attempts
 from app.services.pipeline import make_pipeline
 from app.services.settle_check import SettleCheck, make_settle_refresh
 from app.services.size_pass import SizePass
@@ -115,7 +115,6 @@ from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import (
     PendingOldMasters,
     TrackEditor,
-    finish_kept_journal_rows,
     reconcile_journal,
 )
 from app.services.track_locks import TrackLocks
@@ -127,11 +126,7 @@ from app.services.track_source import (
 from app.services.transcoder import resolve_default_quality
 from app.services.transfer_count import TransferCount
 from app.services.upload_receipt import ReceiptRuntime
-from app.services.user_delete import (
-    RECORDED_ROOT_KEYS,
-    DeletePaths,
-    resume_user_deletes,
-)
+from app.services.user_delete import start_user_deletes
 from app.services.waiting_work import WaitingWork
 from app.services.warm_up_room import WarmUpRoom
 from app.services.work_monitor import BacklogThresholds, WorkMonitor
@@ -471,6 +466,7 @@ def _start_library_work(
         _start_deletion_worker(database)
     if settings.enable_batch_edit_worker:
         _start_batch_edit_workers(database)
+    _start_journal_finisher(database)
     # Last, and outside the watcher block, with its own stop flag.
     _start_identity_workers()
     # The size pass: runs whenever a size is unknown, takes no pool slot.
@@ -487,10 +483,7 @@ def _open_database() -> Database:
     app.state.music_disk_there = prepare_music_folder(database, settings)
     app.state.server_instance_id = database.get_server_instance_id()
     app.state.admin_user_id = bootstrap_master_admin(database, settings, env_file=Path(ENV_FILE))
-    for key in RECORDED_ROOT_KEYS:
-        database.set_setting(key, str(Path(getattr(settings, key)).resolve()))
-    if app.state.music_disk_there:
-        resume_user_deletes(database, DeletePaths.from_settings(settings))
+    start_user_deletes(database, settings)
     # Build the dummy hash now so the first unknown-user login is not slower.
     prepare_dummy_hash(settings)
     if settings.osml_insecure_fast_password_hashing:
@@ -538,7 +531,7 @@ def _build_shared_services(database: Database, uploads_root: Path, staging_dir: 
         boot_id=app.state.boot_id,
     )
     # Old masters kept after a failed durable point; every runtime journal finisher
-    # (edit, conversion, idle pass) shares this one registry.
+    # (edit, conversion, regular pass) shares this one registry.
     app.state.pending_old_masters = PendingOldMasters()
     app.state.track_editor = TrackEditor(
         music_library_dir=settings.music_library_dir,
@@ -730,7 +723,6 @@ def _start_conversions(database: Database, staging_dir: Path) -> None:
 
 def _prepare_user_import_folders(database: Database) -> list[dict]:
     """Answers the users whose import folder could not be made for want of room."""
-    settings.user_import_dir.mkdir(parents=True, exist_ok=True)
     folders_waiting_for_room = ensure_user_import_folders(
         settings.user_import_dir, database.list_user_folders()
     )
@@ -825,7 +817,7 @@ def _start_import_watchers(
         identity_registry=app.state.identity_registry,
         fingerprinter_present=app.state.fingerprinter is not None,
         pool=app.state.work_pool,
-        name_attempts=name_attempts(app.state.work_pool.hard_maximum),
+        track_locks=app.state.track_locks,
     )
     dispatcher = ImportDispatcher(
         user_import_dir=settings.user_import_dir,
@@ -1013,6 +1005,17 @@ def _start_batch_edit_workers(database: Database) -> None:
     _start_workers(app.state, "batch_edit_worker", lambda n: workers[n], len(workers))
 
 
+def _start_journal_finisher(database: Database) -> None:
+    app.state.journal_finisher = JournalFinisher(
+        database,
+        settings.music_library_dir,
+        app.state.track_locks,
+        identity_signal=app.state.identity_wakeup,
+        pending_old_masters=app.state.pending_old_masters,
+    )
+    app.state.journal_finisher.start()
+
+
 def _start_identity_workers() -> None:
     if settings.enable_identity_worker:
         shared = IdentityWorkerShared()
@@ -1152,18 +1155,6 @@ def _build_identity_worker(
     state: State, instance: int, *, shared: IdentityWorkerShared
 ) -> AudioIdentityWorker:
     database = state.database
-    # The journal finisher runs on one instance only.
-    journal_finisher = None
-    if instance == 0:
-        journal_finisher = functools.partial(
-            finish_kept_journal_rows,
-            database,
-            settings.music_library_dir,
-            state.track_locks,
-            identity_signal=state.identity_wakeup,
-            reported=set(),  # each failing row is logged once per process
-            pending_old_masters=state.pending_old_masters,
-        )
     return AudioIdentityWorker(
         database,
         shared=shared,
@@ -1174,7 +1165,6 @@ def _build_identity_worker(
         params=MatcherParams.from_settings(settings),
         matcher_version=default_matcher_version(),
         fingerprinter=state.fingerprinter,
-        journal_finisher=journal_finisher,
         matching_helper=state.matching_helper,
     )
 
@@ -1203,6 +1193,7 @@ _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
     ("lastfm_sender", None),
     ("deletion_worker", None),
     ("batch_edit_worker", None),
+    ("journal_finisher", None),
     ("upload_janitor_thread", None),
     ("upload_commit_worker", "upload_commit_registry"),
     ("upload_validation_worker", "upload_validation_registry"),

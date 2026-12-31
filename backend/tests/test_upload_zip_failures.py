@@ -250,6 +250,20 @@ def test_a_passing_read_error_while_inspecting_keeps_the_upload_for_a_retry(
     expect_failed(db, root, tmp_path, staged, "upload_validation_failed", True)
 
 
+def test_a_drive_that_drops_out_while_a_zip_is_opened_keeps_the_upload(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staged = stage_zip(db, root, tmp_path, two())
+
+    def stale(fp: IO[bytes]) -> object:
+        raise OSError(errno.ESTALE, "Stale file handle")
+
+    monkeypatch.setattr(zipfile, "_EndRecData", stale)
+    run(db, root, tmp_path, staged=staged)
+
+    expect_failed(db, root, tmp_path, staged, "upload_validation_failed", True)
+
+
 def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(
     db: OwnedTestDatabase, root: Path, tmp_path: Path
 ) -> None:

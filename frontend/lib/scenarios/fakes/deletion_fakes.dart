@@ -75,7 +75,7 @@ class ScenarioDeletions implements DeleteJobsManager {
           for (final target in preview.targets)
             DeletionTargetDto(
               uuidId: target.uuid,
-              baseRevision: target.baseRevision!,
+              baseRevision: target.baseRevision,
             ),
         ],
       ),

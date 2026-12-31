@@ -1,7 +1,7 @@
+import 'package:frontend/features/get_info/viewmodel/get_info_editor.dart';
 import 'package:frontend/features/get_info/viewmodel/get_info_reading.dart';
 import 'package:frontend/features/get_info/viewmodel/get_info_state.dart';
 import 'package:frontend/models/duration_text.dart';
-import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -9,18 +9,11 @@ import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/quality_presets.dart';
 
 /// The state of the Get info page from what the model says ([reading]) and what
-/// the page holds itself. [justSaved] is an edit that is stored already and may
-/// not be in [reading] yet.
-GetInfoState buildGetInfoState(
-  GetInfoReading reading, {
-  required MetadataEdit justSaved,
-  required MetadataEdit edit,
-  required bool isEditing,
-  required TagSuggestions? suggestions,
-  required bool isSaving,
-  required bool writesFile,
-}) {
+/// the page holds itself. An edit that is stored already may not be in
+/// [reading] yet.
+GetInfoState buildGetInfoState(GetInfoReading reading, TagEditing editing) {
   final GetInfoReading(:track, :tags) = reading;
+  final TagEditing(:justSaved, :edit) = editing;
   final saved = withYearAndDate(justSaved.toPayload());
   Object? valueOf(String key) =>
       saved.containsKey(key) ? saved[key] : track.editableValue(key);
@@ -33,11 +26,11 @@ GetInfoState buildGetInfoState(
     tags: tags,
     stored: stored,
     edit: edit,
-    suggestions: isEditing ? suggestions : null,
-    isEditing: isEditing,
-    isSaving: isSaving,
-    hasUnsavedChanges: isEditing && edit.changesFrom(stored).isNotEmpty,
-    writesFile: writesFile,
+    suggestions: editing.suggestions,
+    isEditing: editing.isEditing,
+    isSaving: editing.isSaving,
+    hasUnsavedChanges: edit.changesFrom(stored).isNotEmpty,
+    writesFile: editing.writesFile ?? reading.isFileWriteQueued,
     offersEdit: tags.isNotEmpty,
     offersConvert: reading.offersConvert,
   );

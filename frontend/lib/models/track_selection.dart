@@ -1,13 +1,11 @@
 import 'package:frontend/models/app/value_equal.dart';
 
 /// One selected track: its UUID and the revision it had when selected.
-///
-/// A null [baseRevision] means the revision is unknown; it is never 0.
 class SelectedTrack extends ValueEqual {
   const SelectedTrack({required this.uuid, required this.baseRevision});
 
   final String uuid;
-  final int? baseRevision;
+  final int baseRevision;
 
   @override
   List<Object?> get fields => [uuid, baseRevision];
@@ -39,7 +37,7 @@ class TrackSelection {
 
   /// Removes [uuid] if selected (whatever [baseRevision] is passed);
   /// otherwise appends it with [baseRevision].
-  TrackSelection toggled({required String uuid, required int? baseRevision}) {
+  TrackSelection toggled({required String uuid, required int baseRevision}) {
     if (contains(uuid)) {
       return TrackSelection._([
         for (final e in _entries)

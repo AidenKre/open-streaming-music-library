@@ -78,6 +78,7 @@ OWNED = {
     "settle_swapped_conversion_job",
     "bump_track_revision",
     "refresh_track_audio_properties",
+    "refresh_same_audio_file",
     "list_journal_entries",
     "get_journal_entry",
     "has_journal_entry_for_uuid",
@@ -424,7 +425,7 @@ ANY_OWNER_SITES: set[tuple[str, str]] = {
     # The stop puts every job still running back to queued (each by the row's owner).
     ("services/conversion.py", "ConversionOrchestrator.requeue_running"),
     ("services/journal_settle.py", "reconcile_journal"),
-    # The idle identity worker finishing journal rows kept after a failed mark.
+    # The journal finisher finishing journal rows kept after a failed mark.
     ("services/journal_recovery.py", "finish_kept_journal_rows"),
     # Journal recovery: a master of any owner at new_path is not the row's own copy.
     ("services/journal_recovery.py", "_reconcile_relocate"),
@@ -650,6 +651,9 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         lambda db: Database.set_storage_limit(
             db, StorageLimitKind.NONE, owner_id=_ANY_OWNER_AS_ANY
         ),
+        lambda db: Database.refresh_same_audio_file(
+            db, "u", AudioColumns("flac", 1.0, 1, 1), owner_id=_ANY_OWNER_AS_ANY, file_size=None
+        ),
         lambda db: Database.refresh_track_audio_properties(
             db,
             "u",
@@ -677,6 +681,7 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         "delete_journal_entry",
         "set_user_setting",
         "set_storage_limit",
+        "refresh_same_audio",
         "refresh_audio",
     ],
 )

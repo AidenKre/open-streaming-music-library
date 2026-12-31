@@ -2,7 +2,8 @@
 enum AlbumWideMeasures {
   roomy(cover: 336, besideCover: 74, right: 64, playNext: 136, queue: 120),
 
-  /// For a page beside the docked queue, and one in a narrower window.
+  /// For a page beside the docked queue, and one in a narrower window. A page
+  /// of the medium class has the cover and the gap beside it too.
   narrow(cover: 236, besideCover: 38, right: 50, playNext: 120, queue: 100);
 
   const AlbumWideMeasures({

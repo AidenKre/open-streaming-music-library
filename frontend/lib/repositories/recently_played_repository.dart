@@ -258,8 +258,8 @@ class RecentlyPlayedRepository {
     int? boundaryLocalId,
   ) async {
     if (artistIds.isEmpty) return const {};
-    // ?1 and ?2 belong to the shared fragments.
-    final ids = [for (var i = 0; i < artistIds.length; i++) '?${i + 3}'];
+    // ?1 belongs to the shared fragments.
+    final ids = [for (var i = 0; i < artistIds.length; i++) '?${i + 2}'];
     final rows = await _db
         .customSelect(
           // Grouped by track first, so the artist is looked up once for each
@@ -274,7 +274,6 @@ class RecentlyPlayedRepository {
           'WHERE k IS NOT NULL GROUP BY k',
           variables: [
             Variable.withInt(boundaryLocalId ?? _afterEveryEvent),
-            Variable.withReal(double.maxFinite),
             for (final id in artistIds) Variable.withInt(id),
           ],
           readsFrom: _readsFrom,
@@ -464,7 +463,7 @@ String _recentStage() =>
     'SELECT r.*, '
     'substr(r.entity_ref, length(sb.instance_id) + 2) AS id_part, '
     '(sb.catalog_reconciled_at_binding = 1 '
-    "AND sb.instance_id IS NOT NULL AND sb.instance_id <> '' "
+    "AND sb.instance_id <> '' "
     'AND substr(r.entity_ref, 1, length(sb.instance_id) + 1) '
     "= sb.instance_id || ':') AS bound "
     'FROM ranked r LEFT JOIN server_binding sb ON sb.id = 1 '
