@@ -173,15 +173,23 @@ void _serverTests() {
 
 void _busyCopyTests() {
   group('a copy that the server works on', () {
-    test('is no pair that changed until it changes in the library', () async {
+    test('is no pair that changed unless it changed in the library', () async {
       final h = await DeletionReviewHarness.create();
-      h.serverSays({'k': (sent) => previewTargetJson('k', sent, busy: true)});
-      final review = await h.openReady(_oneCopy);
-      expect(review.state.problem, _busyCopy);
+      h.serverSays({
+        for (final uuid in ['k', 'b'])
+          uuid: (sent) => previewTargetJson(uuid, sent, busy: true),
+      });
+      await h.setRevision('b', 9);
 
-      await h.setRevision('k', 5);
-      final changed = await review.shows((it) => it.problem != _busyCopy);
-      expect(changed.problem, _pairChanged);
+      final asItWas = await h.openReady(_oneCopy);
+      final changed = await h.openReady(
+        requestOf([
+          'c',
+        ], mustRemain: const SelectedTrack(uuid: 'b', baseRevision: 3)),
+      );
+
+      expect(asItWas.state.problem, _busyCopy);
+      expect(changed.state.problem, _pairChanged);
     });
   });
 }
