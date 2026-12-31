@@ -638,17 +638,33 @@ def _permission_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     ]
 
 
-def _placing_refused(monkeypatch: pytest.MonkeyPatch, name: str) -> Callable[[dict], None]:
-    """The placing raises the system's refusal of access naming ``prepared[name]``."""
+def _placing_refused(
+    monkeypatch: pytest.MonkeyPatch, name: str, code: int = errno.EACCES
+) -> Callable[[dict], None]:
+    """The placing raises the system's error ``code`` naming ``prepared[name]``."""
     from app.services import upload_publish
 
     def before(prepared: dict) -> None:
         def refused(*args: object, **kwargs: object) -> NoReturn:
-            raise PermissionError(errno.EACCES, "Permission denied", prepared[name])
+            raise OSError(code, os.strerror(code), prepared[name])
 
         monkeypatch.setattr(upload_publish.organizer, "place_no_replace", refused)
 
     return before
+
+
+def test_an_import_onto_a_read_only_music_disk_logs_the_fault_and_no_path(
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    commit, version = setup(db, music)
+
+    assert run(db, music, _placing_refused(monkeypatch, "final_path", errno.EROFS)) == "failed"
+
+    assert_failed(db, commit, version)
+    assert [r.getMessage() for r in caplog.records] == ["upload publish failed: EROFS"]
 
 
 def test_a_placing_the_system_refuses_by_permission_gives_the_sentence(

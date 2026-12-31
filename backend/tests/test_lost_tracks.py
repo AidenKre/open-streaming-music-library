@@ -1,6 +1,7 @@
 """A track's file is gone from the library folder and the same song is dropped into
 the import folder: the file takes the place of the lost one."""
 
+import errno
 import functools
 import zipfile
 from collections.abc import Callable, Iterator
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 from app.database import DatabaseRefused
 from app.database.track_writes import JournalRow
 from app.models import Track, TrackMetaData
-from app.services import pipeline
+from app.services import lost_tracks, pipeline
 from app.services.cover_art_manager import CoverArtAddResult
 from app.services.import_outcome import ImportOutcome
 from app.services.pipeline import make_pipeline
@@ -27,6 +28,7 @@ from tests.name_clash_rig import META, ImportRig
 from tests.observer_stand_in import InertObserver
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 from tests.rows import must
+from tests.upload_validation_fixtures import every_look_raises
 
 # What the probe says of the song dropped in: other values than the lost file's.
 DROPPED = TrackMetaData(
@@ -335,3 +337,24 @@ def test_the_servers_imports_wait_for_the_locks_its_deletions_hold(
         locks = app.state.track_locks
 
     assert [call.kwargs["track_locks"] for call in spy.call_args_list] == [locks]
+
+
+def test_a_file_is_missing_only_when_no_regular_file_is_proven_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "uploads"
+    (root / "folder").mkdir(parents=True)
+    file = root / "folder" / "source"
+    file.write_bytes(b"audio")
+    away = tmp_path / "away"
+
+    assert not lost_tracks.is_file_missing(file, root)
+    assert lost_tracks.is_file_missing(root / "folder", root)
+    assert lost_tracks.is_file_missing(root / "folder" / "other", root)
+    assert lost_tracks.is_file_missing(file / "below a file", root)
+    with pytest.raises(lost_tracks.LossUnknown):
+        lost_tracks.is_file_missing(away / "source", away)
+    every_look_raises(monkeypatch, file, OSError(errno.EIO, "Input/output error"))
+    with pytest.raises(OSError) as raised:
+        lost_tracks.is_file_missing(file, root)
+    assert raised.value.errno == errno.EIO

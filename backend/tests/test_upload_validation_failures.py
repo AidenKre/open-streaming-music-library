@@ -6,6 +6,7 @@ item can be retried explicitly only when its source and retryability exist, and
 the worker re-runs `find_duplicates` on the stored staged identity without
 re-hashing."""
 
+import errno
 import os
 import sqlite3
 from pathlib import Path
@@ -28,12 +29,14 @@ from tests.upload_validation_fixtures import (
     FakeCompute,
     FakeProbe,
     detected,
+    every_look_raises,
     exact_for,
     identity_row,
     item_row,
     make_worker,
     report_of,
     source_rows,
+    stage_archive_file,
     stage_item,
 )
 
@@ -116,6 +119,27 @@ def test_a_missing_source_fails_retryably(db: OwnedTestDatabase, root: Path) -> 
 
     assert _error(item_row(db, staged)) == ("failed", "upload_source_missing", 1)
     assert probe.calls == []
+
+
+def test_a_file_from_an_archive_that_cannot_be_looked_at_is_kept_for_a_retry(
+    db: OwnedTestDatabase,
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    staged = stage_archive_file(db, root, content=b"abc")
+    fault = OSError(errno.EIO, "Input/output error", str(staged["source"]))
+
+    with monkeypatch.context() as failing:
+        every_look_raises(failing, staged["source"], fault)
+        make_worker(db, root).process_one()
+
+    row = item_row(db, staged)
+    assert _error(row) == ("failed", "upload_validation_failed", 1)
+    assert staged["source"].read_bytes() == b"abc"
+    assert row["source_path"] == str(staged["source"])
+    assert source_rows(db, staged) == [{"purpose": UPLOAD_SOURCE, "bytes": 3}]
+    assert [r.getMessage() for r in caplog.records] == ["upload validation step failed: EIO"]
 
 
 def test_a_recorded_source_outside_the_uploads_tree_is_never_read_or_removed(

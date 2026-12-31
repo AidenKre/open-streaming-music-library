@@ -58,7 +58,7 @@ from tests.upload_commit_fixtures import (
 )
 from tests.upload_publish_fixtures import make_publisher, prepared_commit
 from tests.upload_recovery_fixtures import WITH_ART
-from tests.upload_validation_fixtures import BOOT, DEAD_BOOT, item_row
+from tests.upload_validation_fixtures import BOOT, DEAD_BOOT, every_look_raises, item_row
 
 
 def _ready(db: OwnedTestDatabase, music: "Path", **kwargs: object) -> dict:
@@ -212,6 +212,40 @@ def test_a_missing_staged_source_fails_the_item_for_a_new_transfer(
         "upload_source_missing",
     )
     assert not commit["work"].exists()
+
+
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_a_staged_source_that_cannot_be_looked_at_returns_the_item_to_review(
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    commit = accept(db, _ready(db, music))
+    fault = OSError(errno.EIO, "Input/output error", str(commit["source"]))
+
+    with monkeypatch.context() as failing:
+        every_look_raises(failing, commit["source"], fault)
+        assert make_commit_worker(db, music).process_one() == "failed"
+
+    _assert_back_to_review(db, commit, "upload_commit_failed")
+    assert _warnings(caplog) == ["upload commit step failed: EIO"]
+
+
+def test_a_hand_over_that_fails_on_the_disk_logs_the_fault_and_no_path(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    accept(db, _ready(db, music))
+
+    def publisher(prepared: dict) -> NoReturn:
+        raise OSError(errno.EROFS, "Read-only file system", prepared["final_path"])
+
+    assert make_commit_worker(db, music, after_prepared=publisher).process_one() == "error"
+
+    assert _warnings(caplog) == ["upload commit hand-over failed: EROFS"]
 
 
 def test_a_work_path_outside_the_owners_stage_is_never_written(

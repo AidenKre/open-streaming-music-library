@@ -13,7 +13,7 @@ non-fatal and idempotent.
 import hashlib
 import os
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import NoReturn
@@ -27,6 +27,7 @@ from tests.conftest import ConfigureApp, bearer, log_in
 from tests.database_fixtures import plain_database
 from tests.owned_database import add_test_user
 from tests.sqlite_helpers import SqlParams, sql_rows, sqlite_error
+from tests.upload_validation_fixtures import every_look_raises
 
 DEAD = "boot-of-a-killed-server"
 
@@ -847,32 +848,12 @@ def test_a_renamed_source_that_cannot_be_removed_stays_recorded_and_counted_unti
 # ── a source that cannot be inspected stays counted ─────────────────────────
 
 
-def _lstat_answering(
-    monkeypatch: pytest.MonkeyPatch, path: Path, error: PermissionError | FileNotFoundError
-) -> None:
-    """Every look at ``path`` (``os.lstat`` and ``os.stat``) raises ``error``."""
-    for name in ("lstat", "stat"):
-        current = getattr(os, name)
-
-        def look(
-            target: object,
-            *args: object,
-            _real: Callable[..., os.stat_result] = current,
-            **kwargs: object,
-        ) -> os.stat_result:
-            if str(target) == str(path):
-                raise error
-            return _real(target, *args, **kwargs)
-
-        monkeypatch.setattr(os, name, look)
-
-
 def test_a_live_items_source_that_cannot_be_inspected_stays_counted(
     receipt_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _staged(receipt_world, 0, state="review_ready")
     source = item_dir(receipt_world, receipt_world.items[0]) / "source"
-    _lstat_answering(monkeypatch, source, PermissionError("not readable now"))
+    every_look_raises(monkeypatch, source, PermissionError("not readable now"))
 
     reconcile(receipt_world)
 
@@ -886,7 +867,7 @@ def test_a_live_items_source_that_is_missing_is_released(
 ) -> None:
     _staged(receipt_world, 0, state="review_ready")
     source = item_dir(receipt_world, receipt_world.items[0]) / "source"
-    _lstat_answering(monkeypatch, source, FileNotFoundError("gone"))
+    every_look_raises(monkeypatch, source, FileNotFoundError("gone"))
 
     reconcile(receipt_world)
 

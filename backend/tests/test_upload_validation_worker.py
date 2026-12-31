@@ -48,6 +48,7 @@ from tests.upload_validation_fixtures import (
     make_worker,
     report_of,
     source_rows,
+    stage_archive_file,
     stage_item,
 )
 
@@ -153,19 +154,7 @@ def _assert_kept_for_a_retry(db: OwnedTestDatabase, staged: dict) -> None:
 def test_a_file_from_an_archive_checked_while_the_uploads_folder_is_away_keeps_its_source(
     db: OwnedTestDatabase, root: Path
 ) -> None:
-    archive = stage_item(db, root, state="review_ready")
-    sql(
-        db,
-        "UPDATE upload_items SET state = 'expanded', kind = 'zip' WHERE item_uuid = ?",
-        (archive["item_uuid"],),
-    )
-    child = stage_item(db, root, content=b"audio-A", batch_uuid=archive["batch_uuid"])
-    sql(
-        db,
-        "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = 'a.flac' "
-        "WHERE item_uuid = ?",
-        (archive["item_uuid"], child["item_uuid"]),
-    )
+    child = stage_archive_file(db, root)
     root.rename(root.with_name("away"))
     probe = FakeProbe()
 

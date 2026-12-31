@@ -173,6 +173,21 @@ def test_a_file_still_there_after_the_removal_is_not_released(
     assert_kept(db, staged, staged["source"])
 
 
+def test_a_source_is_not_released_while_the_uploads_folder_is_away(
+    db: OwnedTestDatabase, root: Path
+) -> None:
+    staged = staged_in(db, root, "failed")
+    away = root.rename(root.with_name("away"))
+
+    assert release(db, root, staged) is None
+
+    assert_kept(db, staged, staged["source"])
+    away.rename(root)
+    assert release(db, root, staged) is True
+    assert not staged["source"].exists()
+    assert source_rows(db, staged) == []
+
+
 def test_an_item_no_longer_in_the_sites_states_keeps_its_row(
     db: OwnedTestDatabase, root: Path
 ) -> None:

@@ -51,6 +51,12 @@ def is_gone(path: Path, root: Path) -> bool:
     return False
 
 
+def is_file_missing(path: Path, root: Path) -> bool:
+    """Whether no regular file is at ``path``, inside the folder ``root``. A look that
+    fails for any other reason raises: ``OSError``, or ``LossUnknown`` without ``root``."""
+    raise NotImplementedError
+
+
 class LostTracks:
     def __init__(
         self, library: "Library", track_locks: TrackLocks, identity_signal: Notifier | None

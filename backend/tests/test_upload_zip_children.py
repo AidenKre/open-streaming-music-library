@@ -633,6 +633,33 @@ def test_retry_of_a_failed_archive_whose_failed_child_s_file_cannot_be_removed_i
     assert env.row(uid)["source_path"] == str(held) and held.exists()
 
 
+def test_retry_of_a_failed_archive_keeps_a_failed_child_s_file_while_the_uploads_folder_is_away(
+    env: Env,
+) -> None:
+    """A file on a disk that is away only looks gone: it stays recorded and counted."""
+    _fail_parent(env)
+    uid = env.child("failed", source=True, error="upload_validation_failed", retryable=0)
+    child = {"owner_id": env.owner, "item_uuid": uid}
+    before = env.row(uid)
+    held = Path(before["source_path"])
+    url = f"/tracks/uploads/items/{env.parent['item_uuid']}/retry"
+    away = env.root.rename(env.root.with_name("away"))
+
+    refused = env.client.post(url, json={"expected_review_version": 0})
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["error"] == "upload_archive_children_held"
+    assert env.row(uid) == before
+    assert source_rows(env.db, child) == [{"purpose": "upload_source", "bytes": 11}]
+
+    away.rename(env.root)
+    accepted = env.client.post(url, json={"expected_review_version": 0})
+
+    assert accepted.status_code == 200, accepted.text
+    assert env.row(uid)["source_path"] is None and not held.exists()
+    assert source_rows(env.db, child) == []
+
+
 def _refuse_to_list_every_child(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.database import Database
 

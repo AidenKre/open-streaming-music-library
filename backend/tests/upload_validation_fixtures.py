@@ -10,10 +10,13 @@ quota row.
 import hashlib
 import itertools
 import json
+import os
 import uuid as uuid_mod
 from collections.abc import Callable, Hashable, Iterable, Mapping
 from pathlib import Path
 from typing import Required, TypedDict, Unpack
+
+import pytest
 
 from app import config
 from app.config import Settings
@@ -156,6 +159,42 @@ def stage_item(
             (owner, UPLOAD_SOURCE, item, len(content)),
         )
     return {"owner_id": owner, "item_uuid": item, "batch_uuid": batch, "source": source}
+
+
+def stage_archive_file(db: Database, uploads_root: Path, *, content: bytes = b"audio-A") -> dict:
+    """A staged item that came out of an unpacked archive, itself without a source."""
+    archive = stage_item(db, uploads_root, state="review_ready", record_source=False)
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'expanded', kind = 'zip' WHERE item_uuid = ?",
+        (archive["item_uuid"],),
+    )
+    staged = stage_item(db, uploads_root, content=content, batch_uuid=archive["batch_uuid"])
+    sql(
+        db,
+        "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = 'a.flac' "
+        "WHERE item_uuid = ?",
+        (archive["item_uuid"], staged["item_uuid"]),
+    )
+    return staged
+
+
+def every_look_raises(monkeypatch: pytest.MonkeyPatch, path: Path, error: OSError) -> None:
+    """Every look at ``path`` (``os.lstat`` and ``os.stat``) raises ``error``."""
+    for name in ("lstat", "stat"):
+        current = getattr(os, name)
+
+        def look(
+            target: object,
+            *args: object,
+            _real: Callable[..., os.stat_result] = current,
+            **kwargs: object,
+        ) -> os.stat_result:
+            if str(target) == str(path):
+                raise error
+            return _real(target, *args, **kwargs)
+
+        monkeypatch.setattr(os, name, look)
 
 
 def item_row(db: Database, staged: dict) -> dict:
