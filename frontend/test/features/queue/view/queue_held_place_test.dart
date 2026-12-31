@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/queue/queue.dart';
 import 'package:frontend/features/queue/view/queue_current_track.dart';
+import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/track_row.dart';
+import 'package:frontend/ui/design/page_frame_scope.dart';
 
 import '../../../helpers/fake_covers.dart';
 import '../../../helpers/osml_app.dart';
@@ -23,6 +25,7 @@ void main() {
   _changeTests();
   _orderTests();
   _tabTests();
+  _pressTests();
   _manyStepsTests();
 }
 
@@ -34,10 +37,17 @@ class _HeldStage {
   final WidgetTester tester;
   final QueueHarness queue;
 
-  static Future<_HeldStage> show(WidgetTester tester) async {
+  /// Rises with each press on the shown tab.
+  final toTopCount = ValueNotifier(0);
+
+  static Future<_HeldStage> show(
+    WidgetTester tester, {
+    int songs = 90,
+    int at = 40,
+  }) async {
     final queue = await tester.runAsync(() async {
-      final queue = await QueueHarness.create(songs: 90);
-      await queue.play(at: 40);
+      final queue = await QueueHarness.create(songs: songs);
+      await queue.play(at: at);
       await queue.showsRead();
       return queue;
     });
@@ -49,7 +59,12 @@ class _HeldStage {
   Future<void> open() async {
     await pumpApp(
       tester,
-      const QueuePage(),
+      ValueListenableBuilder(
+        valueListenable: toTopCount,
+        builder: (_, count, page) =>
+            PageFrameScope(toTopCount: count, child: page!),
+        child: const QueuePage(),
+      ),
       surface: compactWindow,
       wrap: (page, _) => UncontrolledProviderScope(
         container: queue.container,
@@ -200,6 +215,28 @@ void _tabTests() {
     );
     await stage.open();
     expect(tester.getTopLeft(row).dy, closeTo(top, 0.1));
+    await teardownTree(tester);
+  });
+}
+
+void _pressTests() {
+  testWidgets('a press on the tab of a queue of 200 songs ends at the title, '
+      'also once the rows before are read', (tester) async {
+    final stage = await _HeldStage.show(tester, songs: 200, at: 150);
+    expect(stage._scroll.pixels, greaterThan(0));
+
+    stage.toTopCount.value++;
+    await tester.pump();
+    await runAsyncUntil(tester, () {
+      final state = stage.queue.listen();
+      return state.rows.first.title == 'Song 1' &&
+          state.beforeStatus == const ReadyStatus();
+    }, reason: 'all rows before to be read');
+    await tester.pump();
+    await tester.pump();
+
+    expect(stage._scroll.pixels, 0);
+    expect(find.text('Queue').hitTestable(), findsOneWidget);
     await teardownTree(tester);
   });
 }

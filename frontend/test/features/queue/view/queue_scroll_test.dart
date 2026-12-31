@@ -7,6 +7,7 @@ import 'queue_stage.dart';
 
 void main() {
   _openingTests();
+  _newQueueTests();
   _reportTests();
   _toTopTests();
   _loadTests();
@@ -96,13 +97,36 @@ void _openingTests() {
     final stage = QueueStage(tester, _long(33, 12));
     await stage.show();
     stage.hand(
-      queueOf([
-        for (var index = 200; index < 240; index++)
-          queueRow(index, current: 200),
-      ], place: const QueuePlace(0, 0)),
+      queueOf(
+        [
+          for (var index = 200; index < 240; index++)
+            queueRow(index, current: 200),
+        ],
+        place: const QueuePlace(0, 0),
+        queueId: 2,
+      ),
     );
     await tester.pump();
     expect(stage.scroll.pixels, 0);
+  });
+}
+
+/// The queue [id] as a new album starts it: at its first track.
+QueueState _album(int id) => queueWith(added: 0, source: 40, queueId: id);
+
+void _newQueueTests() {
+  testWidgets('a tab that was left far down opens at its title and count for '
+      'another queue, and keeps its place for the same one', (tester) async {
+    final stage = QueueStage(tester, _album(8));
+    final told = <Object?>[];
+    await stage.show(startOffset: 900, startQueueId: 7, onListValue: told.add);
+    expect(stage.scroll.pixels, 0);
+    expect(find.text('Queue').hitTestable(), findsOneWidget);
+    expect(find.textContaining('40 tracks').hitTestable(), findsOneWidget);
+    expect(told.last, 8);
+
+    await stage.show(startOffset: 900, startQueueId: 8);
+    expect(stage.scroll.pixels, greaterThan(0));
   });
 }
 

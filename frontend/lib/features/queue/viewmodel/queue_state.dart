@@ -1,5 +1,6 @@
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/ui/queue_origin.dart';
 
 /// Shown when the rows of the queue could not be read, or not read again.
 const queueLoadFailedMessage = "Couldn't load the queue.";
@@ -37,6 +38,8 @@ final class QueueState extends ValueEqual {
     required this.queuedCount,
     required this.queuedLength,
     required this.canClear,
+    this.queueId,
+    this.waitingFrom,
   }) : rows = List.unmodifiable(rows),
        headings = List.unmodifiable(headings);
 
@@ -78,6 +81,14 @@ final class QueueState extends ValueEqual {
   /// Whether a track added by hand is still to come.
   final bool canClear;
 
+  /// The same for one queue and another for the next. Null while nothing
+  /// plays. Never shown.
+  final int? queueId;
+
+  /// Where the tracks of a stored queue come from that is not shown because
+  /// streams cannot be played. Null when there is none.
+  final QueueOrigin? waitingFrom;
+
   /// This state with the list standing at [place].
   QueueState standingAt(QueuePlace? place, {required bool scrolledToCurrent}) =>
       QueueState(
@@ -91,6 +102,8 @@ final class QueueState extends ValueEqual {
         queuedCount: queuedCount,
         queuedLength: queuedLength,
         canClear: canClear,
+        queueId: queueId,
+        waitingFrom: waitingFrom,
       );
 
   @override
@@ -105,6 +118,8 @@ final class QueueState extends ValueEqual {
     queuedCount,
     queuedLength,
     canClear,
+    queueId,
+    waitingFrom,
   ];
 }
 

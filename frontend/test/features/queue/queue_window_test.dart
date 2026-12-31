@@ -92,6 +92,23 @@ void _stretchTests() {
     expect(state.stretch, ('Song 152', 'Song 291', 140));
   });
 
+  test('in the full player a new track is never shown as the current one, also '
+      'before its rows are read', () async {
+    final h = await QueueHarness.create(songs: 12);
+    await h.play(at: 5);
+    final first = (await h.showsRead(_player)).entryIds.first;
+    final gate = h.facts.gate = Completer<void>();
+    await h.moveTo(first);
+    final held = h.listen(_player);
+    expect(held.titles.first, 'Song 6');
+    expect(held.rows.map((row) => row.stage).toSet(), {QueueRowStage.toCome});
+    gate.complete();
+    await h.shows(
+      (state) => state.rows.first.title == 'Song 7',
+      placement: _player,
+    );
+  });
+
   test(
     'in the full player a new order counts from the current track before the '
     'player has told its place',
