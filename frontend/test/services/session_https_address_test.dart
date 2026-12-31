@@ -62,9 +62,11 @@ void main() {
 ProviderContainer _scope({
   Credentials? credentials,
   ServerBindingRepository? binding,
+  bool serverAnswers = true,
 }) {
   final transport = MockClient((req) async {
     _requests.add(req);
+    if (!serverAnswers) throw const SocketException('Connection refused');
     return switch (req.url.path) {
       '/app/info' => http.Response(
         jsonEncode({
@@ -127,6 +129,14 @@ void _connectTests() {
       expect((outcome as ConnectFailed).message, httpsRequiredMessage);
       expect(_requests, isEmpty);
       expect(await _savedUrl(), isNull);
+    });
+
+    test('without a scheme and an answer, http is not asked', () async {
+      final outcome = await _scope(
+        serverAnswers: false,
+      ).read(sessionServiceProvider).connect('music.example.com');
+      expect((outcome as ConnectFailed).message, 'Could not reach the server.');
+      expect(_requests.map((r) => r.url.origin), ['https://music.example.com']);
     });
 
     test('saves the cleaned address', () async {

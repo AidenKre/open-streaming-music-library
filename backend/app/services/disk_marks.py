@@ -38,23 +38,26 @@ def _write_file(path: Path, value: str) -> None:
 
 
 def overwrite_disk_marks(db: Database, music_library_dir: Path, user_import_dir: Path) -> None:
-    """Replace any marks with a new value, whatever disk is there: both files,
-    then the setting. A crash or an error before the setting is stored leaves
-    the marks not proven. Creates no folder."""
+    """Replace any marks with a new value, whatever disk is there. The import
+    folder goes first: when it cannot be marked, the next start still finds the
+    old mark in the music folder. Creates no folder."""
     value = secrets.token_hex(16)
-    for _, folder in _folders(music_library_dir, user_import_dir):
-        _write_file(folder / MARK_FILE, value)
+    _write_file(user_import_dir / MARK_FILE, value)
+    mark_music_folder(db, music_library_dir, value)
+
+
+def mark_music_folder(db: Database, music_library_dir: Path, value: str) -> None:
+    _write_file(music_library_dir / MARK_FILE, value)
     db.set_setting(MARK_KEY, value)
 
 
 def create_disk_marks_if_none(db: Database, music_library_dir: Path, user_import_dir: Path) -> None:
     """Make the first marks; does nothing once a value is stored. A file that
-    cannot be written never stops the start-up; the next start tries again."""
+    cannot be written never stops the start-up."""
     # read_setting raises: a failed read must never count as "not stored".
     if db.read_setting(MARK_KEY) is not None:
         return
     try:
-        user_import_dir.mkdir(parents=True, exist_ok=True)
         overwrite_disk_marks(db, music_library_dir, user_import_dir)
     except OSError as exc:
         operator_logger.error(

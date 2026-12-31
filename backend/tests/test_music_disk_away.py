@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.database import Database, DatabaseContext
-from app.services import audio_identity, disk_marks, metadata, music_disk
+from app.services import audio_identity, disk_marks, metadata
 from app.services.disk_marks import MARK_FILE, MARK_KEY, disk_mark_problem
 from tests.cli_fixtures import cli_settings, run_cli
 from tests.conftest import ConfigureApp, bearer, log_in
@@ -71,8 +71,8 @@ def _start(server: SimpleNamespace, **env: str) -> None:
         pass
 
 
-def _finds_the_disk(server: SimpleNamespace) -> bool:
-    main = server.app()
+def _finds_the_disk(server: SimpleNamespace, **env: str) -> bool:
+    main = server.app(**env)
     with TestClient(main.app):
         return main.app.state.music_disk_there
 
@@ -265,7 +265,6 @@ def test_a_mark_that_cannot_be_written_does_not_stop_the_work(
 
     with monkeypatch.context() as patch:
         patch.setattr(disk_marks, "fsync_file", fails)
-        patch.setattr(music_disk, "fsync_file", fails)
         assert _finds_the_disk(server)
         assert server.db.read_setting(MARK_KEY) is None
 
@@ -323,6 +322,35 @@ def test_another_folder_is_used_once_the_command_in_the_log_ran(
     assert run_cli(cli_settings(tmp_path), tmp_path, "library", "write-marks").code == 0
     assert _finds_the_disk(server)
     assert _errors(caplog) == []
+
+
+def test_marking_that_fails_at_the_import_folder_leaves_the_music_disk_accepted(
+    server: SimpleNamespace, tmp_path: Path
+) -> None:
+    import_mark = tmp_path / "import-users" / MARK_FILE
+    import_mark.unlink()
+    import_mark.mkdir()
+
+    assert run_cli(cli_settings(tmp_path), tmp_path, "library", "write-marks").code == 1
+
+    assert _finds_the_disk(server)
+
+
+def test_a_new_disk_without_an_import_folder_is_used_after_a_start_and_the_command(
+    server: SimpleNamespace, tmp_path: Path
+) -> None:
+    """The README's steps for a moved library, on a copy that left the mark file out."""
+    music, imports = tmp_path / "new" / "music", tmp_path / "new" / "import-users"
+    music.mkdir(parents=True)
+    env = {"MUSIC_LIBRARY_DIR": str(music), "USER_IMPORT_DIR": str(imports)}
+    settings = cli_settings(tmp_path, music_library_dir=music, user_import_dir=imports)
+
+    assert not _finds_the_disk(server, **env)
+    marked = run_cli(settings, tmp_path, "library", "write-marks")
+
+    assert marked.code == 0, marked.err
+    assert _finds_the_disk(server, **env)
+    assert disk_mark_problem(server.db, music, imports) is None
 
 
 def test_a_music_folder_that_is_a_link_is_accepted(server: SimpleNamespace) -> None:

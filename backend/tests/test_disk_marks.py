@@ -36,6 +36,7 @@ def _marks(settings: Settings) -> tuple[Path, Path]:
 def marked(tmp_path: Path) -> tuple[Settings, Database]:
     settings = cli_settings(tmp_path)
     settings.music_library_dir.mkdir()
+    settings.user_import_dir.mkdir()
     db = open_server_database(settings)
     create_disk_marks_if_none(db, settings.music_library_dir, settings.user_import_dir)
     return settings, db
@@ -82,6 +83,7 @@ def test_each_value_is_random(tmp_path: Path) -> None:
     for name in ("one", "two"):
         settings = cli_settings(tmp_path / name)
         settings.music_library_dir.mkdir(parents=True)
+        settings.user_import_dir.mkdir()
         db = open_server_database(settings)
         create_disk_marks_if_none(db, settings.music_library_dir, settings.user_import_dir)
         values.add(db.read_setting(MARK_KEY))

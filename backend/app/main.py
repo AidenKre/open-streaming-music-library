@@ -723,7 +723,6 @@ def _start_conversions(database: Database, staging_dir: Path) -> None:
 
 def _prepare_user_import_folders(database: Database) -> list[dict]:
     """Answers the users whose import folder could not be made for want of room."""
-    settings.user_import_dir.mkdir(parents=True, exist_ok=True)
     folders_waiting_for_room = ensure_user_import_folders(
         settings.user_import_dir, database.list_user_folders()
     )

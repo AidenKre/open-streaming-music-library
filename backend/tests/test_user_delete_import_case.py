@@ -36,6 +36,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Setup:
     add_user(db, ADMIN, master=True)
     sam = add_user(db, "sam")  # library_folder "sam"
     settings.music_library_dir.mkdir()
+    settings.user_import_dir.mkdir()
     create_disk_marks_if_none(db, settings.music_library_dir, settings.user_import_dir)
     removed = []
     real_rmtree = shutil.rmtree
