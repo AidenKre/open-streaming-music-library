@@ -108,8 +108,10 @@ def _settle(db: OwnedTestDatabase, uuid_id: str) -> int | None:
 
 
 def _conversion_recovered(db: OwnedTestDatabase, uuid_id: str) -> bool:
-    """Journal recovery after an in-place conversion (journal_recovery.mark_identity_stale)."""
-    return db.mark_audio_identity_stale(uuid_id, audio_unchanged=False, owner_id=db.owner_id)
+    """Journal recovery after an in-place conversion; whether it marked the track."""
+    before = identity(db, uuid_id)
+    _recover(db, uuid_id, "convert")
+    return identity(db, uuid_id) != before
 
 
 AUDIO_CHANGED = {"settle": _settle, "conversion": _conversion_recovered}
@@ -175,7 +177,7 @@ WAYS_A_FILE_CHANGES: dict[str, Callable[[OwnedTestDatabase, str], object]] = {
     "put back": _put_back,
     "changed by somebody": _settle,
     "converted": _convert_in_place,
-    "converted, recovered": lambda db, uuid_id: _recover(db, uuid_id, "convert"),
+    "converted, recovered": _conversion_recovered,
     "conversion taken back": _convert_and_take_it_back,
 }
 

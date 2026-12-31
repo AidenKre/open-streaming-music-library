@@ -1,7 +1,7 @@
 """The master writers as identity writers.
 
 A writer bumps ``generation`` only after the new bytes are at the master
-path. The relocating write marks ``tag_write`` in its commit
+path. The relocating write marks the audio unchanged in its commit
 (``master_rewritten=True`` only from ``_relocate``); the in-place write marks
 in a short transaction after ``os.replace`` and before the journal row is
 deleted; journal recovery marks by intent. A DB-only edit, a WAV or a missing
@@ -269,7 +269,7 @@ def _recovery_world(tmp_path: Path) -> tuple[OwnedTestDatabase, Path, Path, Path
 
 
 def _conversion_marked(row: dict) -> bool:
-    # A 'conversion' mark means the audio changed, so the old digest is cleared
+    # A mark for changed audio clears the old digest
     # (unknown until re-hashed); every layer is still pending.
     return (
         row["generation"],

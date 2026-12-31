@@ -67,8 +67,8 @@ class IdentityPart(DatabaseCore):
     def mark_audio_identity_stale(
         self, uuid_id: str, *, audio_unchanged: bool, owner_id: int
     ) -> bool:
-        """Owner-scoped mark; used by the in-place edit after ``os.replace`` and by
-        journal recovery. False (nothing changed) for a track the owner lacks."""
+        """Owner-scoped mark of a track whose file changed. False (nothing changed)
+        for a track the owner lacks."""
         _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
             owned = conn.execute(

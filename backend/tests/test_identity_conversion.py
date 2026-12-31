@@ -403,7 +403,7 @@ def test_an_in_place_commit_marks_the_identity_stale_before_the_replace(
 ) -> None:
     """The in-place commit runs before ``os.replace``: no identity yet. The old
     digest describes audio about to be replaced, so the commit marks the row
-    stale ('conversion': digest cleared, every layer pending)."""
+    stale for changed audio: digest cleared, every layer pending."""
     uuid_id = _track(db)
     before = must(_settled(db, uuid_id))
     job_id = running_conversion_job(db, uuid_id)
@@ -454,7 +454,7 @@ def test_no_conversion_identity_writer_opens_a_connection_inside_its_transaction
 # The job computes the identity of the converted file and stores it once the new bytes
 # are at the master path: in the relocating commit, or (in place) in a short
 # transaction after ``os.replace`` and before the journal row is deleted. A failure or
-# crash after the replace converges through journal recovery ('conversion' mark).
+# crash after the replace converges through journal recovery, which marks changed audio.
 
 
 def _conversion_world(
@@ -541,7 +541,7 @@ def test_an_in_place_conversion_stores_the_identity_after_the_replace_and_signal
     assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert at_write == [(True, 1)]  # new bytes in place, journal row not yet deleted
     row = must(_identity(db, track.uuid_id))
-    # Two bumps: the commit's 'conversion' mark, then the write.
+    # Two bumps: the commit's mark, then the write.
     assert (row["generation"], row["exact_state"], row["exact_kind"]) == (
         must(before)["generation"] + 2,
         "current",
@@ -576,7 +576,7 @@ def test_an_in_place_identity_write_that_fails_keeps_the_job_done_and_recovery_m
     assert source.read_bytes() != original
     assert [e["intent"] for e in db.list_journal_entries()] == ["convert"]
     assert wakeup.seen == []
-    # The commit already marked the identity stale ('conversion'),
+    # The commit already marked the identity stale for changed audio,
     # so the old digest of the replaced audio is not left 'current'.
     row = must(_identity(db, track.uuid_id))
     assert (
@@ -703,7 +703,7 @@ def test_a_crash_after_the_relocating_commit_converges_through_recovery(
         must(before)["generation"] + 1,
         "current",
     )
-    # Recovery's 'conversion' mark clears the digest (unknown until
+    # Recovery's mark for changed audio clears the digest (unknown until
     # the worker hashes the master again), never a digest it cannot vouch for.
     assert (recovered["generation"], recovered["exact_state"], recovered["exact_digest"]) == (
         must(before)["generation"] + 2,

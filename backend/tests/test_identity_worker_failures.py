@@ -334,7 +334,7 @@ def test_a_step_never_raises(
 def test_a_changed_digest_is_logged_even_without_a_fingerprinter(
     db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # A tag_write mark keeps the fingerprint state; with no fingerprinter that
+    # A mark for unchanged audio keeps the fingerprint state; with no fingerprinter that
     # state is 'unavailable', and the "a tag write did not change the audio"
     # check must still speak up. It never claims a fingerprinter exists.
     path = _file(music, "a.flac")
