@@ -5,12 +5,11 @@ A caller is a network address, never a username, so nobody can lock another
 person out of a name, and known and unknown names count alike.
 """
 
-import ipaddress
 import math
 import threading
 import time
 from collections import OrderedDict, deque
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from fastapi import Request
@@ -91,35 +90,6 @@ class LoginLimit:
                 del self._callers[caller]
 
 
-def _is_this_computer(address: str) -> bool:
-    try:
-        ip = ipaddress.ip_address(address)
-    except ValueError:
-        return False
-    mapped = getattr(ip, "ipv4_mapped", None)
-    return (mapped or ip).is_loopback
-
-
-def caller_address(connection: str | None, forwarded_for: Sequence[str]) -> str:
-    """The key an attempt is counted against: an address, cut to a bounded length."""
-    return _address(connection, forwarded_for)[:MAX_CALLER_LENGTH]
-
-
-def _address(connection: str | None, forwarded_for: Sequence[str]) -> str:
-    """``X-Forwarded-For`` is believed
-    only from a connection made by this computer (a proxy), and only its last
-    entry, which that proxy wrote; whatever precedes it came from the client."""
-    if connection is None:
-        return "unknown"
-    if not _is_this_computer(connection):
-        return connection
-    last = ",".join(forwarded_for).rsplit(",", 1)[-1].strip()
-    try:
-        return str(ipaddress.ip_address(last))
-    except ValueError:
-        return connection
-
-
 _creation_lock = threading.Lock()
 
 
@@ -134,7 +104,7 @@ def _limit_of(request: Request) -> LoginLimit:
 @contextmanager
 def limited(request: Request, *, counts: Callable[[Exception | None], bool]) -> Iterator[None]:
     """:meth:`LoginLimit.attempt` for the caller of ``request``."""
-    connection = request.client.host if request.client else None
-    caller = caller_address(connection, request.headers.getlist("x-forwarded-for"))
+    # Behind a proxy on this computer, uvicorn has already put the X-Forwarded-For address here.
+    caller = (request.client.host if request.client else "unknown")[:MAX_CALLER_LENGTH]
     with _limit_of(request).attempt(caller, counts=counts):
         yield
