@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
@@ -18,6 +19,7 @@ import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_manager.dart';
@@ -25,7 +27,6 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/convert_flow.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
@@ -34,6 +35,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/pump_app.dart';
+import '../helpers/signed_in_app.dart';
 import '../helpers/spy_inner_client.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
@@ -56,11 +58,13 @@ class _StubTrackSync extends TrackSyncNotifier {
   final int? bumpRevisionTo;
   final bool result;
 
-  /// When set, [syncFresh] doesn't complete until this does (a slow pull).
+  /// When set, [syncFreshForUserAction] doesn't complete until this does (a
+  /// slow pull).
   final Completer<void>? gate;
   int syncFreshCalls = 0;
 
-  /// Completes when [syncFresh] is entered, before it waits on [gate].
+  /// Completes when [syncFreshForUserAction] is entered, before it waits on
+  /// [gate].
   final Completer<void> entered = Completer<void>();
 
   @override
@@ -70,16 +74,22 @@ class _StubTrackSync extends TrackSyncNotifier {
   Future<void> sync() async {}
 
   @override
-  Future<bool> syncFresh() async {
+  Future<SyncLine?> syncFreshForUserAction() async {
     syncFreshCalls++;
     if (!entered.isCompleted) entered.complete();
     if (gate != null) await gate!.future;
     if (db != null && bumpUuid != null && bumpRevisionTo != null) {
-      await db!.updateTrackRevision(bumpUuid!, bumpRevisionTo!);
+      await db!.setRevision(bumpUuid!, bumpRevisionTo!);
     }
-    return result;
+    return result ? const NoSyncLine() : const SyncFailedLine();
   }
 }
+
+/// Conversion jobs that are only noted, and an activity feed without sources.
+final _onlyRecordedJobs = [
+  conversionJobsProvider.overrideWith(_RecordingConversionJobs.new),
+  activitySourcesProvider.overrideWithValue(const []),
+];
 
 class _RecordingConversionJobs extends ConversionJobsNotifier {
   _RecordingConversionJobs({this.error});
@@ -197,7 +207,7 @@ Future<void> _markPending(AppDatabase db, String uuid) async {
       .into(db.pendingEdits)
       .insert(
         PendingEditsCompanion.insert(
-          uuidId: uuid,
+          uuidId: Value(uuid),
           writeMode: 'db_only',
           status: const Value('pending'),
           valuesJson: '{}',
@@ -211,6 +221,7 @@ TrackUI _loadedTrack(String uuid) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   codec: 'flac',
   duration: 60,
   bitrateKbps: 900,
@@ -370,11 +381,8 @@ void main() {
       expect(jobs.enqueueCalls, isEmpty);
     });
 
-    // Temporary guard (see _isLoadedInPlayer): the track loaded in the
-    // player can't be converted.
-    testWidgets('the track loaded in the player is refused before any sync', (
-      tester,
-    ) async {
+    testWidgets('the track loaded in the player is converted like any '
+        'other', (tester) async {
       await _insertTrack(db, uuid: 'abc');
       final jobs = _RecordingConversionJobs();
       final sync = _StubTrackSync();
@@ -389,30 +397,10 @@ void main() {
       );
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
+      await pickAac192AndConfirm(tester);
 
-      expect(find.text(convertWhilePlayingMessage), findsOneWidget);
-      expect(sync.syncFreshCalls, 0);
-      expect(jobs.enqueueCalls, isEmpty);
-    });
-
-    testWidgets('a different track loaded in the player does not block', (
-      tester,
-    ) async {
-      await _insertTrack(db, uuid: 'abc');
-      final jobs = _RecordingConversionJobs();
-
-      await tester.pumpWidget(
-        harness(
-          uuidId: 'abc',
-          jobsNotifier: jobs,
-          playing: _loadedTrack('other'),
-        ),
-      );
-      await tester.tap(find.text('Start'));
-      await tester.pumpAndSettle();
-
-      expect(find.text(convertWhilePlayingMessage), findsNothing);
-      expect(find.text('Convert to'), findsOneWidget);
+      expect(sync.syncFreshCalls, 1);
+      expect(jobs.enqueueCalls.single['uuidId'], 'abc');
     });
 
     testWidgets('a server without the convert action aborts', (tester) async {
@@ -810,13 +798,13 @@ void main() {
             headers: {'content-type': 'application/json'},
           );
         });
-        // 'aaa' sorts first (equal artist/album/disc/track; uuid tiebreak).
+        // 'Target' is first: all else is equal, and the title decides.
         final rows = [
           _trackRows(uuid: 'aaa', title: 'Target', revision: 4),
           for (var i = 0; i < 20; i++)
             _trackRows(
               uuid: 'u${i.toString().padLeft(2, '0')}',
-              title: 'Other $i',
+              title: 'Track $i',
             ),
         ];
         await db.batch((batch) {
@@ -1019,7 +1007,7 @@ void main() {
 
         // The poll scheduled by refreshAll fires once, finds nothing active,
         // and stops.
-        await tester.pump(ConversionJobsNotifier.pollInterval);
+        await tester.pump(const Duration(seconds: 3));
         await teardownTree(tester);
       },
     );
@@ -1077,10 +1065,10 @@ void main() {
               CoverArtCacheManager.noop(),
             ),
             currentTrackProvider.overrideWithValue(null),
-            conversionJobsProvider.overrideWith(_RecordingConversionJobs.new),
+            ..._onlyRecordedJobs,
           ],
           child: MaterialApp(
-            home: SessionHost(
+            home: signedInApp(
               root: Builder(
                 builder: (context) => Consumer(
                   builder: (context, ref, _) => Scaffold(

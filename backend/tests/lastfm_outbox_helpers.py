@@ -22,7 +22,7 @@ from app.models.history import HistoryEvent
 from app.services import history_hooks
 from app.services.lastfm_outbox import HOOK_NAME, install_scrobble_outbox, uninstall_scrobble_outbox
 from tests.database_fixtures import make_db
-from tests.lastfm_routes import OpenAppClient, Rig, admin_id, open_rig, rows, seed_connection
+from tests.lastfm_routes import OpenAppClient, Rig, open_rig, rows, seed_connection
 from tests.lastfm_sender_rig import DatabaseRig, SenderRig, make_rig
 from tests.sqlite_helpers import sql_exec
 
@@ -178,30 +178,6 @@ def hook_failures(rig: DatabaseRig) -> list:
     return rows(rig, "SELECT subscriber, event_uuid FROM history_hook_failures")
 
 
-def queue(
-    open_app_client: OpenAppClient,
-    tmp_path: Path,
-    *,
-    tags: Mapping[str, str | None] | None = None,
-    occurred_at: int = OCCURRED_AT,
-    **event: object,
-) -> dict[str, Any] | None:
-    """Posts one listen of a fresh track with ``tags``; returns its payload, or
-    None when no row was made (the history row is always stored)."""
-    with outbox_rig(open_app_client) as rig:
-        owner = admin_id(rig)
-        seed_connection(rig, owner, opted_in=True)
-        track = add_catalog_track(rig, tmp_path / "m", owner, **(tags or {}))
-        sent = listen(track, occurred_at, **event)
-
-        post(rig, [sent])
-
-        assert sent["event_uuid"] in history_uuids(rig)
-        found = outbox(rig)
-        assert len(found) <= 1
-        return found[0]["payload"] if found else None
-
-
 def queue_direct(
     rig: SenderRig,
     tmp_path: Path,
@@ -210,7 +186,7 @@ def queue_direct(
     occurred_at: int = OCCURRED_AT,
     **event: object,
 ) -> dict[str, Any] | None:
-    """``queue`` without HTTP, on a ``direct_matrix`` rig: clears the last case's
+    """Without HTTP, on a ``direct_matrix`` rig: clears the last case's
     rows, stores one listen of a fresh track with ``tags`` for the rig's owner and
     returns the one outbox payload, or None when no row was made (the history row
     is always stored)."""

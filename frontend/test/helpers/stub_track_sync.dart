@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/providers.dart';
 
 /// A catalog sync that never runs: an empty state, and [sync] does nothing.
@@ -12,7 +15,8 @@ class StubTrackSync extends TrackSyncNotifier {
 
 /// A catalog sync the test steers: it starts in [initial], [set] moves it to
 /// another state, and every call of [sync] and [syncFresh] is counted apart.
-/// [onFresh] answers [syncFresh] (true when not given).
+/// [onFresh] answers [syncFresh] (true when not given). A call of
+/// [syncFreshForUserAction] is out until the test completes it.
 class RecordingTrackSync extends TrackSyncNotifier {
   RecordingTrackSync({this.initial = const TrackSyncState(), this.onFresh});
 
@@ -24,6 +28,9 @@ class RecordingTrackSync extends TrackSyncNotifier {
 
   /// Calls of [syncFresh].
   int freshSyncs = 0;
+
+  /// Calls of [syncFreshForUserAction], oldest first.
+  final userSyncs = <Completer<SyncLine?>>[];
 
   @override
   Future<TrackSyncState> build() async => initial;
@@ -37,5 +44,12 @@ class RecordingTrackSync extends TrackSyncNotifier {
   Future<bool> syncFresh() async {
     freshSyncs++;
     return onFresh?.call() ?? true;
+  }
+
+  @override
+  Future<SyncLine?> syncFreshForUserAction() {
+    final call = Completer<SyncLine?>();
+    userSyncs.add(call);
+    return call.future;
   }
 }

@@ -1,12 +1,12 @@
 import 'dart:convert';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Entities per ranking page behind "See all" (the top lists show 10).
 const rankingPageSize = 50;
@@ -20,6 +20,14 @@ typedef _RankingFetch<E, K> =
       RankCursor<K>? after,
       required int limit,
     });
+
+/// The keys of a whole ranking for a range, boundary and captured now.
+typedef _RankingKeys<K> =
+    Future<List<K>> Function(
+      StatsRange range,
+      int boundaryLocalId,
+      int capturedNowUtcMs,
+    );
 
 /// A ranking behind "See all": keyset pages of [rankingPageSize] on the rank
 /// tuple (seconds, qualified plays, key), all bound to one
@@ -37,20 +45,16 @@ typedef _RankingFetch<E, K> =
 /// throws [RankingOrderError], so no caller can spin on a broken keyset.
 abstract base class _RankingPager<E, K extends Object>
     implements SnapshotPager<RankedPageEntry<E, K>, RankCursor<K>> {
-  _RankingPager(this._snapshots, this._fetch);
+  _RankingPager(this._snapshots, this._fetch, this._fetchKeys);
 
   final HistorySnapshotService _snapshots;
   final _RankingFetch<E, K> _fetch;
+  final _RankingKeys<K> _fetchKeys;
 
-  /// Fails with [ArgumentError] for a token whose filter key is not a
-  /// [StatsRange] or that was captured without the attribution counter
-  /// (attribution expiry could not be decided).
-  @override
-  Future<SnapshotPageResult<RankedPageEntry<E, K>, RankCursor<K>>> page(
-    HistorySnapshotToken token,
-    RankCursor<K>? after,
-    int limit,
-  ) async {
+  /// The range [token] was captured for. Fails with [ArgumentError] for a
+  /// token whose filter key is not a [StatsRange] or that was captured without
+  /// the attribution counter (attribution expiry could not be decided).
+  static StatsRange _rangeOf(HistorySnapshotToken token) {
     final range = token.filterKey;
     if (range is! StatsRange) {
       throw ArgumentError.value(
@@ -66,6 +70,27 @@ abstract base class _RankingPager<E, K extends Object>
         'must be captured with the catalog attribution counter',
       );
     }
+    return range;
+  }
+
+  /// The keys of the whole ranking of [token], the first rank first. It does
+  /// not ask whether [token] has expired: read it under
+  /// [HistorySnapshotService.readUnder] for that. Fails with [ArgumentError]
+  /// for a token that is not one of a ranking.
+  Future<List<K>> allKeys(HistorySnapshotToken token) async => _fetchKeys(
+    _rangeOf(token),
+    token.boundaryLocalId,
+    token.capturedNowUtcMs,
+  );
+
+  /// Fails with [ArgumentError] for a token that is not one of a ranking.
+  @override
+  Future<SnapshotPageResult<RankedPageEntry<E, K>, RankCursor<K>>> page(
+    HistorySnapshotToken token,
+    RankCursor<K>? after,
+    int limit,
+  ) async {
+    final range = _rangeOf(token);
     final result = await _snapshots
         .readPage<RankedPageEntry<E, K>, RankCursor<K>>(
           token,
@@ -158,7 +183,7 @@ final class TopTracksPager extends _RankingPager<TrackUI, String> {
   TopTracksPager(
     HistorySnapshotService snapshots,
     ListeningStatsRepository stats,
-  ) : super(snapshots, stats.trackRanking);
+  ) : super(snapshots, stats.trackRanking, stats.rankedTrackUuids);
 }
 
 /// The top-artists ranking (rank key: current artist id ascending on ties).
@@ -166,7 +191,7 @@ final class TopArtistsPager extends _RankingPager<ArtistUI, int> {
   TopArtistsPager(
     HistorySnapshotService snapshots,
     ListeningStatsRepository stats,
-  ) : super(snapshots, stats.artistRanking);
+  ) : super(snapshots, stats.artistRanking, stats.rankedArtistIds);
 }
 
 /// The top-albums ranking (rank key: current album id ascending on ties).
@@ -174,7 +199,7 @@ final class TopAlbumsPager extends _RankingPager<AlbumUI, int> {
   TopAlbumsPager(
     HistorySnapshotService snapshots,
     ListeningStatsRepository stats,
-  ) : super(snapshots, stats.albumRanking);
+  ) : super(snapshots, stats.albumRanking, stats.rankedAlbumIds);
 }
 
 final topTracksPagerProvider = Provider<TopTracksPager>(

@@ -9,6 +9,7 @@ TrackUI _track(String uuid, {String? filePath, String? damagedFilePath}) =>
       damagedFilePath: damagedFilePath,
       createdAt: 0,
       lastUpdated: 0,
+      revision: 1,
       duration: 1,
       bitrateKbps: null,
       sampleRateHz: 44100,
