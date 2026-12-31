@@ -21,13 +21,14 @@ from app.services import audio_identity
 from app.services import fingerprinter as fingerprinter_mod
 from app.services import identity_worker as identity_worker_mod
 from app.services import pipeline as pipeline_mod
+from app.services.file_watcher import FileWatcher
 from app.services.identity_worker import AudioIdentityWorker
 from app.services.ingestion import Ingestor
 from app.services.organizer import Organizer
 from tests.conftest import ConfigureApp
 from tests.identity_worker_fakes import FakeFingerprinter
 from tests.import_stand_ins import ImportProbes, write_import_mp3
-from tests.import_startup_fixtures import _drain_imports, admin_pipeline
+from tests.import_startup_fixtures import admin_pipeline
 from tests.observer_stand_in import InertObserver
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
@@ -134,12 +135,19 @@ def test_the_detected_fingerprinter_is_stored_once_before_reconcile_and_pipeline
 ) -> None:
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg 9.0.2")
     found, calls = fake_detect
-    # The start-up scan takes the file up, so a pipeline is built while the server starts.
+    real_scan = FileWatcher.scan_existing
+
+    def scan_and_finish(watcher: FileWatcher, directory: Path | None = None) -> None:
+        real_scan(watcher, directory)
+        watcher.executor.shutdown(wait=True)
+
+    # The start-up scan takes the file up and finishes it before start-up goes on, so a
+    # reconcile placed after the watchers would come second.
+    monkeypatch.setattr(FileWatcher, "scan_existing", scan_and_finish)
     waiting = write_import_mp3(tmp_path / "import" / "Airbag.mp3")
     os.utime(waiting, (0, 0))
     with TestClient(configure_app(env=WATCH).app) as c:
         assert c.app.state.fingerprinter is found
-        _drain_imports(c)
         settings = c.app.state.settings
     assert calls == [settings]
     [kwargs] = spies["reconcile"]
