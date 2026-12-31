@@ -78,7 +78,7 @@ from app.services.conversion_texts import (
 from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
-from app.services.file_ops import flush_move, read_to_end
+from app.services.file_ops import flush_move, reads_to_end
 from app.services.identity_reasons import REASON_KILLED, REASON_RUN_FAILED, is_content_failure
 from app.services.import_outcome import FileSignature, file_signature, is_replaced
 from app.services.journal_recovery import (
@@ -355,12 +355,12 @@ def _probe_intrinsic_fields(
 
 
 def _cut_short(original: Path, converted: Path) -> bool | None:
-    """Whether the converted file is more than a second shorter than its lossless
-    original: a read error can end a transcode early without an error. False when a
-    length is not certain: a lossy file may state an estimate, and of several audio
-    streams another one may have been converted. None when a probe gave no answer."""
+    """Whether the converted file is more than a second shorter than its lossless original: a read
+    error can end a transcode early without an error. False when a length is not certain: a lossy
+    file may state an estimate, and of several audio streams another one may have been converted.
+    None when a probe gave no answer or the original does not read to its end."""
     raw = ffprobe_for_metadata(original)
-    if raw is None:
+    if raw is None or not reads_to_end(original):
         return None
     if _audio_stream_count(raw) != 1:
         return False
@@ -946,10 +946,6 @@ class ConversionOrchestrator:
             self._clean_up(run, reservation)
 
     def _refuse_cut_short(self, original: Path, converted: Path) -> None:
-        try:
-            read_to_end(original)  # a lossy original's length does not show a missing end
-        except OSError as e:
-            raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR) from e
         short = _cut_short(original, converted)
         if short is False:
             return

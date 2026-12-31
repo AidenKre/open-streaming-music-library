@@ -308,6 +308,14 @@ def read_to_end(path: Path, *, opener: Callable[[str, int], int] | None = None) 
             pass
 
 
+def reads_to_end(path: Path) -> bool:
+    try:
+        read_to_end(path)
+    except OSError:
+        return False
+    return True
+
+
 def same_bytes(a: Path, b: Path) -> bool:
     """True when both files hold the same bytes (size first, then SHA-256);
     False when either is gone. Any other read error (``OSError``) propagates."""

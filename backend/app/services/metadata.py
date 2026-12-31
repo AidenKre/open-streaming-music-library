@@ -28,7 +28,7 @@ from app.services.ffmpeg_runner import (
     scaled_timeout,
     thread_args,
 )
-from app.services.file_ops import OpenedSource, left_its_path, read_to_end
+from app.services.file_ops import OpenedSource, left_its_path, read_to_end, reads_to_end
 from app.services.identity_reasons import CaptureFailed, is_content_failure
 from app.services.import_outcome import tell_operator
 from app.services.media_input import ffmpeg_input_args
@@ -83,11 +83,7 @@ def build_ffmpeg_tags(fields: dict) -> dict[str, str | None]:
 
 def _are_in_reach(source: Path, dest: Path) -> bool:
     """Whether ``source`` can be read to its end and a file can be made beside ``dest``."""
-    try:
-        read_to_end(source)
-    except OSError:
-        return False
-    return os.access(dest.parent, os.W_OK)
+    return reads_to_end(source) and os.access(dest.parent, os.W_OK)
 
 
 def is_wav(file_path: Path) -> bool:

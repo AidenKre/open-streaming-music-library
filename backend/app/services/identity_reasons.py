@@ -16,7 +16,7 @@ from app.services.ffmpeg_runner import (
     FfmpegError,
     describe_tool_error,
 )
-from app.services.file_ops import read_to_end
+from app.services.file_ops import reads_to_end
 
 REASON_MASTER_MISSING = "master_missing"
 REASON_TOOL_MISSING = "tool_missing"
@@ -64,11 +64,8 @@ def require_whole_run(path: Path, returncode: int) -> None:
     """Raises ``CaptureFailed`` unless ffmpeg ended well and read all of ``path``. Only an exit
     of ``CONTENT_EXITS`` blames the file, and it counts, like a good end, only for a file that
     reads to its end: ffmpeg takes a read error for the end of the file."""
-    if returncode in CONTENT_EXITS:
-        try:
-            read_to_end(path)
-        except OSError as e:
-            raise CaptureFailed(REASON_RUN_FAILED, returncode) from e
+    if returncode in CONTENT_EXITS and not reads_to_end(path):
+        raise CaptureFailed(REASON_RUN_FAILED, returncode)
     if returncode == 0:
         return
     reason = reason_for_exit(returncode)
