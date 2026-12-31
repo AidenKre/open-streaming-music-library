@@ -67,8 +67,13 @@ typedef RecentlyAddedReading = ({
 
 extension RecentlyAddedPlayed on RecentlyAddedReading {
   /// The list that Play and Shuffle take.
-  ListQuery get playedQuery => lists[shown.tab ?? MediaKind.tracks]!.key.query;
+  ListQuery get playedQuery => _playedQueryOf(lists, shown.tab);
 }
+
+ListQuery _playedQueryOf(
+  Map<MediaKind, RecentlyAddedListReading> lists,
+  MediaKind? tab,
+) => lists[tab ?? MediaKind.tracks]!.key.query;
 
 /// The view model watches this and [recentlyAddedOfflineProvider] only, so that
 /// no change reaches it while its page is not drawn (see `keepWhileOpen`).
@@ -103,7 +108,7 @@ final recentlyAddedReadingProvider = Provider.autoDispose
         hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
         play: watchPlayOfList(
           ref,
-          QueryList(lists[tab ?? MediaKind.tracks]!.key.query.unordered),
+          QueryList(_playedQueryOf(lists, tab).unordered),
         ),
         isOffline: ref.watch(recentlyAddedOfflineProvider),
         syncLine: ref.watch(syncLineProvider),

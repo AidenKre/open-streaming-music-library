@@ -67,12 +67,7 @@ Stream<List<LibraryItem>> _watchRows(
 /// [ref] built again when it changes.
 bool? watchIsHiddenByFilter(Ref ref, ListQuery query) {
   if (query.filter != LibraryFilter.downloaded) return false;
-  final unfiltered = ListQuery(
-    kind: query.kind,
-    artistId: query.artistId,
-    searchText: query.searchText,
-  );
-  final count = ref.watch(listCountProvider(unfiltered));
+  final count = ref.watch(listCountProvider(query.unfiltered.unordered));
   return switch (count.value) {
     final value? => value > 0,
     null => count.hasError ? false : null,

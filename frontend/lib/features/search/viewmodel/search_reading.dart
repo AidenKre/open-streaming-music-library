@@ -119,7 +119,7 @@ SearchReading watchSearchReading(
     libraryCount: ref.watch(libraryTrackCountProvider).value,
     downloadedCount: ref.watch(downloadedTrackCountProvider).value,
     hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
-    isHiddenByFilter: _watchAreHidden(ref, lists.values),
+    isHiddenByFilter: _watchAreHiddenByFilter(ref, lists.values),
     isOffline: ref.watch(offlineModeProvider),
     alwaysShowsRowMenu: ref
         .watch(capabilitiesProvider)
@@ -149,7 +149,7 @@ SearchListReading _readList(Ref ref, SearchListKey key) {
 
 /// [watchIsHiddenByFilter] of all [lists] together, once none has a row. One
 /// that hides rows settles it, whatever is not known of the others.
-bool? _watchAreHidden(Ref ref, Iterable<SearchListReading> lists) {
+bool? _watchAreHiddenByFilter(Ref ref, Iterable<SearchListReading> lists) {
   if (!lists.every((list) => list.rows.isSettledEmpty)) return false;
   final hidden = [
     for (final list in lists) watchIsHiddenByFilter(ref, list.key.query),

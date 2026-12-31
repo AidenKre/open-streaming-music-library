@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/providers/providers.dart';
@@ -38,6 +39,7 @@ ProviderContainer _container(Stream<int> Function() count) => testContainer(
 void main() {
   _numberTests();
   _otherFilterTest();
+  _albumTest();
 }
 
 void _numberTests() {
@@ -79,5 +81,25 @@ void _otherFilterTest() {
       );
       expect(container.read(_isHidden(query)), isFalse, reason: filter.name);
     }
+  });
+}
+
+void _albumTest() {
+  test('the list of an album is told from the tracks of that album', () async {
+    const album = AlbumScope(artistId: 7, albumId: 9);
+    final every = ListQuery.album(album).unordered;
+    final container = testContainer(
+      overrides: [
+        listCountProvider.overrideWith(
+          (ref, query) => Stream.value(query == every ? 2 : 0),
+        ),
+      ],
+    );
+    final heard = container.listen(
+      _isHidden(ListQuery.album(album, filter: LibraryFilter.downloaded)),
+      (_, _) {},
+    );
+    await turnsUntil(() => heard.read() != null, reason: 'the number');
+    expect(heard.read(), isTrue);
   });
 }
