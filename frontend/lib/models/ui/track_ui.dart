@@ -59,6 +59,9 @@ class TrackUI {
   // is skipped offline until it is re-downloaded.
   final String? damagedFilePath;
 
+  /// Whether this is a later version of the track than [revision] names.
+  bool isNewerThan(int revision) => this.revision > revision;
+
   /// A usable download: a recorded file that is not marked damaged. Dart
   /// mirror of `usableDownloadPredicate` (database.dart).
   bool get isDownloaded => filePath != null && damagedFilePath == null;

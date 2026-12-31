@@ -39,7 +39,7 @@ class ReviewedLibrary {
   /// Whether the library has [uuid] at a newer revision than [revision]. One
   /// that is not known is not newer.
   bool isAheadOf(String uuid, int? revision) {
-    final now = _tracks[uuid]?.revision;
-    return now != null && revision != null && now > revision;
+    if (revision == null) return false;
+    return _tracks[uuid]?.isNewerThan(revision) ?? false;
   }
 }

@@ -72,26 +72,26 @@ class DuplicatesListing {
       _pairs.isNotEmpty && compareDuplicatePairs(pair, _pairs.last) <= 0;
 }
 
-/// The revisions that the library on this device has of copies, and those of
-/// them that a list was read again for.
+/// The copies as the library on this device has them, and the revisions of
+/// them that a list was to be read again for.
 class LibraryRevisions {
-  final _held = <String, int>{};
-  final _askedFor = <(String, int)>{};
+  final _held = <String, TrackUI>{};
+  final _claimed = <(String, int)>{};
 
   void hear(Map<String, TrackUI?> copies) {
     for (final track in copies.values.nonNulls) {
-      _held[track.uuidId] = track.revision;
+      _held[track.uuidId] = track;
     }
   }
 
-  /// Whether the library has a copy of [pair] newer than it is listed, at a
-  /// revision that this did not answer true for yet.
-  bool askFor(DuplicatePairDto pair) {
+  /// Whether the list has to be read again because the library has a copy of
+  /// [pair] newer than it is listed. True once for a revision.
+  bool claimReread(DuplicatePairDto pair) {
     var isNews = false;
     for (final listed in [pair.trackA, pair.trackB]) {
       final held = _held[listed.uuidId];
-      if (held == null || held <= listed.revision) continue;
-      isNews |= _askedFor.add((listed.uuidId, held));
+      if (held == null || !held.isNewerThan(listed.revision)) continue;
+      isNews |= _claimed.add((listed.uuidId, held.revision));
     }
     return isNews;
   }
@@ -100,18 +100,23 @@ class LibraryRevisions {
 /// The pair of a list that the user went to, and whether the one after it was
 /// asked for and is not read yet.
 class ChosenPair {
-  /// Null for the first one. It may have left the list.
-  DuplicatePairDto? pair;
+  DuplicatePairDto? _pair;
 
   bool _isNextAwaited = false;
 
+  /// Null for the first one. It may have left the list.
+  DuplicatePairDto? get pair => _pair;
+
+  /// So that a list read again is searched for [shown], the pair on screen.
+  void keep(DuplicatePairDto? shown) => _pair = shown ?? _pair;
+
   void choose(DuplicatePairDto? chosen) {
-    pair = chosen;
+    _pair = chosen;
     _isNextAwaited = false;
   }
 
   void awaitNextAfter(DuplicatePairDto chosen) {
-    pair = chosen;
+    _pair = chosen;
     _isNextAwaited = true;
   }
 
@@ -120,7 +125,7 @@ class ChosenPair {
     if (!_isNextAwaited) return;
     _isNextAwaited = false;
     final place = _placeIn(shown, skipsChosen: true);
-    if (place != null) pair = shown[place];
+    if (place != null) _pair = shown[place];
   }
 
   bool isThereToShow(List<DuplicatePairDto> shown) =>

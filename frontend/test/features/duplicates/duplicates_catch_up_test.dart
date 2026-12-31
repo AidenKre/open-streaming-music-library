@@ -64,7 +64,9 @@ void _editTests() {
       'list read again', () async {
     final h = await DuplicatesHarness.opened();
     h.hideCopies();
-    h.container.listen(libraryTrackProvider('m1'), (_, _) {});
+    for (final uuid in ['m1', 'm2']) {
+      h.container.listen(libraryTrackProvider(uuid), (_, _) {});
+    }
     h.library = [libraryTrack('m1', revision: 2)];
     await h.container.pump();
     await _expectReads(h, 1);
@@ -117,6 +119,26 @@ void _onceTests() {
     await _expectReads(h, 3);
   });
 
+  test('two copies that changed while the list was read have it read once more '
+      'while the server still gives the old versions', () async {
+    final h = await DuplicatesHarness.opened();
+    h.server.held.add(DuplicatesCall.list);
+    h
+      ..coverWith(const OpenStats())
+      ..goBack();
+    h.library = [
+      libraryTrack('m1', revision: 2),
+      libraryTrack('m2', revision: 2),
+    ];
+    await _hears(h, 'm1', 2);
+    await _hears(h, 'm2', 2);
+    await _expectReads(h, 2);
+
+    await h.release(DuplicatesCall.list);
+    await h.release(DuplicatesCall.list);
+    await _expectReads(h, 3);
+  });
+
   test('a change that comes while the list is read is asked for after that '
       'read', () async {
     final h = await DuplicatesHarness.opened();
@@ -136,8 +158,8 @@ void _onceTests() {
     await _expectReads(h, 3);
   });
 
-  test('offline a newer version reads nothing, and the list is read for the '
-      'next one once online', () async {
+  test('offline a newer version reads nothing, and the list is read for it '
+      'once online', () async {
     final h = await DuplicatesHarness.opened();
     h.goOffline();
     h.library = [libraryTrack('m1', revision: 2)];

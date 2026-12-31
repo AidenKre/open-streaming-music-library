@@ -229,7 +229,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
             );
         if (!ref.mounted || number != _listReads) return;
         next = next.withPage(page);
-        if (again) _keepShownPair();
+        if (again) _chosen.keep(shownPair);
       } while (next.hasMore && !_hasPairToShow(next));
       _takeListing(next);
     } catch (error) {
@@ -240,9 +240,6 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     }
     _show();
   }
-
-  /// So that a list read again is searched for the pair on screen.
-  void _keepShownPair() => _chosen.pair = shownPair ?? _chosen.pair;
 
   void _takeListing(DuplicatesListing next) {
     _listing = next;
@@ -281,7 +278,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     final listing = _listing;
     if (listing == null || _isReading || _reading.isOffline) return;
     final pair = shownPair;
-    if (pair != null && _revisions.askFor(pair)) {
+    if (pair != null && _revisions.claimReread(pair)) {
       unawaited(_readList(again: true));
     } else if (listing.hasMore &&
         _listError == null &&
