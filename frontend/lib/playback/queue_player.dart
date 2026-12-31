@@ -78,8 +78,6 @@ import 'package:riverpod/riverpod.dart';
 ///    session and `_recoveryExhausted` check, `_attemptedSources` and a drop
 ///    of the suspicion in [DownloadFaults]; after them, behind the session and
 ///    `_failureRun` re-check, that suspicion and `_transientStreamFailure`.
-///  * `_rescueStreamFailureOffline` (offline listener): clears
-///    `_transientStreamFailure`, no guard.
 ///  * The command-failure listener: `_engineDiverged`, only for the current
 ///    seed's revision.
 ///  * The stream-quality, download-status and binding-gate listeners:
@@ -237,8 +235,8 @@ class QueuePlayer extends Notifier<AudioState>
 
     // When a track is downloaded or deleted while it's already in the loaded
     // player window, its in-flight just_audio source still points at the old
-    // stream/file URI. Refresh metadata and rebuild any source whose local
-    // file vs streaming availability changed. Skip the synthetic
+    // stream/file URI. Refresh metadata and rebuild those sources, but not a
+    // current stream that works. Skip the synthetic
     // AsyncLoading → AsyncData(initial) transition that fires once on build —
     // there's no real download-state change to reconcile yet.
     ref.listen<AsyncValue<int>>(downloadStatusVersionProvider, (
@@ -285,14 +283,7 @@ class QueuePlayer extends Notifier<AudioState>
       _player.sourceFailures.listen(
         (failure) => _offLaneTask(
           'source failure',
-          () => _onSourceFailure(
-            itemId: failure.source?.itemId,
-            trackUuid: failure.source?.trackUuid,
-            source: failure.source,
-            sourceKey: failure.source?.sourceId,
-            uncertain: failure.uncertain,
-            errorCode: failure.errorCode,
-          ),
+          () => _onSourceFailure(failure.source, errorCode: failure.errorCode),
         ),
       ),
     );
@@ -1857,12 +1848,14 @@ class QueuePlayer extends Notifier<AudioState>
     PlaybackTransitionCause cause, {
     required bool wantPlay,
     bool takeFocus = false,
+    PlaybackSourceKind? sourceKind,
   }) async {
     await _ensureItemLoaded(
       sessionId,
       entry,
       cause: cause,
       reseed: true,
+      sourceKind: sourceKind,
       initialPosition: position,
     );
     if (wantPlay && (takeFocus || !_focus.yieldedBy(AudioOutput.queue))) {
@@ -2149,29 +2142,48 @@ class QueuePlayer extends Notifier<AudioState>
       _recoveryExhausted;
 
   void _rescueStreamFailureOffline() {
-    final failure = _transientStreamFailure;
-    if (failure == null) return;
-    _transientStreamFailure = null;
     _runTask('offline stream rescue', () async {
-      if (_recoveryIsStale(failure.sessionId, failure.itemId)) return;
-      await _skipFailedItem(failure.sessionId, failure.itemId);
+      final failure = _transientStreamFailure;
+      if (failure == null) return;
+      _transientStreamFailure = null;
+      final (:sessionId, :itemId) = failure;
+      await _recover(sessionId, itemId, SourceFailureKind.transient);
     });
+  }
+
+  /// The song goes on where it stands from its download, if it has one by now.
+  Future<bool> _goOnFromDownload(int sessionId, int itemId) async {
+    final resolution = await _publishIssuesOf(
+      await _targetResolver.resolveStart(
+        sessionId: sessionId,
+        preferredItemId: itemId,
+        totalCount: state.queue.totalCount,
+        offline: false,
+      ),
+    );
+    final target = resolution.target;
+    if (target?.sourceKind != PlaybackSourceKind.local) return false;
+    _transientStreamFailure = null;
+    await _reseedCurrent(
+      sessionId,
+      target!.entry,
+      state.playback.position,
+      PlaybackTransitionCause.reconcileContinuation,
+      sourceKind: PlaybackSourceKind.local,
+      wantPlay: state.playback.playWhenReady,
+    );
+    return true;
   }
 
   void _onLoadFailure(EngineLoadFailure failure) {
     // A load belongs to its seed; later structural bumps (a refresh, a
     // quality rebuild) do not make its failure stale, a newer seed does.
     if (failure.seedRevision != _seedRevision) return;
-    // What the engine built, not the catalog plan.
-    final source = failure.source;
     _offLaneTask(
       'load failure',
       () => _onSourceFailure(
-        itemId: source.itemId,
-        trackUuid: source.trackUuid,
-        source: source,
+        failure.source, // what the engine built, not the catalog plan
         sourceKey: -failure.seedRevision,
-        uncertain: false,
         errorCode: failure.errorCode,
       ),
     );
@@ -2182,25 +2194,22 @@ class QueuePlayer extends Notifier<AudioState>
   /// recovery in the lane only if the same item is still current. It is
   /// classified by what the failing source loaded ([source]: its local
   /// file, null for a stream), not the catalog's current path, which may
-  /// have changed since (a download committed meanwhile). A confirmed
-  /// missing or damaged file (the damaged one is kept) falls
-  /// back to the stream online (never the same missing URI) or is skipped
-  /// offline; a confirmed gone track is skipped; a transient stream failure
-  /// is skipped offline (now, or once the app goes offline); other transient
-  /// and unknown failures never skip. A file replaced on the server is loaded
-  /// anew, whatever is current by then. A failure run that would return to an
-  /// item it already skipped stops instead of looping.
-  Future<void> _onSourceFailure({
-    required int? itemId,
-    required String? trackUuid,
-    required EngineSourceIdentity? source,
-    required int? sourceKey,
-    required bool uncertain,
+  /// have changed since (a download committed meanwhile). A confirmed missing
+  /// or damaged file (the damaged one is kept) falls back to the stream online
+  /// (never the same missing URI) or is skipped offline; a confirmed gone track
+  /// is skipped; a transient or unknown stream failure goes on from the
+  /// download if there is one by now, else a transient one is skipped offline
+  /// (now, or once the app goes offline). A file replaced on the server is
+  /// loaded anew, whatever is current by then. A failure run that would return
+  /// to a skipped item stops instead of looping.
+  Future<void> _onSourceFailure(
+    EngineSourceIdentity? source, {
+    int? sourceKey,
     int? errorCode,
   }) async {
     final sessionId = state.queue.sessionId;
     if (sessionId == null || _recoveryExhausted) return;
-    if (uncertain || itemId == null) {
+    if (source == null) {
       _issues.publish(
         PlaybackSourceFailed(
           null,
@@ -2211,19 +2220,19 @@ class QueuePlayer extends Notifier<AudioState>
       return;
     }
     // A source reported again is not classified (or probed) again.
-    if (sourceKey != null && !_attemptedSources.add(sourceKey)) return;
-    final sourcePath = source?.localPath;
-    if (sourcePath == null) _downloadFaults.streamFailed(sessionId, itemId);
+    if (!_attemptedSources.add(sourceKey ?? source.sourceId)) return;
+    final EngineSourceIdentity(:itemId, localPath: sourcePath) = source;
+    final standsIn =
+        sourcePath == null && _downloadFaults.streamFailed(sessionId, itemId);
     final run = _failureRun;
     // The entry joins the catalog: a tombstoned track has none, but the
     // failing source's identity still names it.
     final entry = await _queueRepo.getPlaybackEntryForItem(sessionId, itemId);
-    final uuid = entry?.uuidId ?? trackUuid;
-    if (uuid == null) return;
+    final uuid = entry?.uuidId ?? source.trackUuid;
     final (:kind, :newFile) = await _classifier.classify(
       trackUuid: uuid,
       filePath: sourcePath,
-      streamedVersion: source?.fileVersion,
+      streamedVersion: source.fileVersion,
     );
     // Stopped or moved on meanwhile: the old source would still play later.
     if (newFile != null) return _loadNewFile(uuid, newFile);
@@ -2245,44 +2254,34 @@ class QueuePlayer extends Notifier<AudioState>
       _downloadFaults.suspect(sessionId, itemId, uuid, sourcePath!);
     }
     _issues.publish(PlaybackSourceFailed(uuid, kind, errorCode: errorCode));
-    // A stream (no recorded download) that fails transiently: offline, it is
-    // unavailable like any streaming item and is skipped to the next
-    // downloaded one; online it never skips, but going offline
-    // later still rescues it. The classifier's own track check may be what
-    // took the app offline, so offline is read after classifying.
-    final streamed = sourcePath == null;
-    if (kind == SourceFailureKind.transient && streamed) {
-      if (_isOffline) {
-        _runTask('source recovery', () async {
-          if (_recoveryIsStale(sessionId, itemId)) return;
-          await _skipFailedItem(sessionId, itemId);
-        });
-      } else {
-        _transientStreamFailure = (sessionId: sessionId, itemId: itemId);
-      }
-      return;
+    if (kind == SourceFailureKind.transient) {
+      _transientStreamFailure = (sessionId: sessionId, itemId: itemId);
     }
-    if (kind == SourceFailureKind.transient ||
-        kind == SourceFailureKind.unknown) {
-      return;
-    }
-    _runTask('source recovery', () async {
-      if (_recoveryIsStale(sessionId, itemId)) return;
-      await _recover(sessionId, itemId, entry, kind);
-    });
+    _runTask(
+      'source recovery',
+      () => _recover(sessionId, itemId, kind, entry: entry, standsIn: standsIn),
+    );
   }
 
+  /// [standsIn] tells that the stream that broke stood in for the download,
+  /// which had failed before it.
   Future<void> _recover(
     int sessionId,
     int itemId,
+    SourceFailureKind kind, {
     QueuePlaybackEntry? entry,
-    SourceFailureKind kind,
-  ) async {
+    bool standsIn = false,
+  }) async {
+    if (_recoveryIsStale(sessionId, itemId)) return;
     switch (kind) {
       case SourceFailureKind.replacedOnServer:
+        return;
       case SourceFailureKind.transient:
       case SourceFailureKind.unknown:
-        return;
+        if (!standsIn && await _goOnFromDownload(sessionId, itemId)) return;
+        if (kind == SourceFailureKind.transient && _isOffline) {
+          await _skipFailedItem(sessionId, itemId);
+        }
       case SourceFailureKind.missingLocalFile ||
               SourceFailureKind.damagedLocalFile
           when !_isOffline && entry != null:

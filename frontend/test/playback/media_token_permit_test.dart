@@ -276,7 +276,7 @@ void main() {
         await pumpEventQueue();
         expect(seeded, hasLength(1));
         expect(removed, [0]);
-        expect(inserted.single.$1, 0);
+        expect(inserted.single.$1, 1);
         expect(_uri(inserted.single.$2).queryParameters['quality'], '256');
       },
     );
@@ -323,10 +323,10 @@ void main() {
       await pumpEventQueue();
 
       expect(removed.toSet(), {0, 1, 3}, reason: 'items 1, 2 and 4');
-      expect(inserted.map((i) => i.$1).toSet(), {0, 1, 3});
+      expect(inserted.map((i) => i.$1), [1, 1, 3]);
       expect(inserted.every((i) => _tokened(i.$2)), isTrue);
       verify(
-        () => player.seek(const Duration(seconds: 42), index: 0),
+        () => player.seek(const Duration(seconds: 42), index: 1),
       ).called(1);
     });
 
@@ -359,7 +359,7 @@ void main() {
       await e.rebuildCurrentSource('256', Duration.zero);
       await pumpEventQueue();
       expect(removed, [0]);
-      expect(inserted.single.$1, 0);
+      expect(inserted.single.$1, 1);
       expect(_tokened(inserted.single.$2), isTrue);
 
       // ...and a download that finishes for item 2 replaces its native
@@ -439,10 +439,10 @@ void main() {
 
       expect(stops, 0, reason: 'the queue player stops, in its lane');
       expect(removed.toSet(), {0, 2});
-      expect(inserted.map((i) => i.$1).toSet(), {0, 2});
+      expect(inserted.map((i) => i.$1), [1, 2]);
       expect(inserted.any((i) => _tokened(i.$2)), isFalse);
       verify(
-        () => player.seek(const Duration(seconds: 42), index: 0),
+        () => player.seek(const Duration(seconds: 42), index: 1),
       ).called(1);
     });
 

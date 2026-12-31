@@ -309,7 +309,8 @@ abstract interface class PlaybackEngine {
   void replaceLoadedEntriesMetadata(List<QueuePlaybackEntry> updatedEntries);
 
   /// Rebuilds sources whose local-file vs. stream availability changed, and
-  /// streams of a file the server has replaced, except the current one.
+  /// streams of a file the server has replaced. A current stream that works is
+  /// left as it is.
   Future<void> refreshLoadedSourcesForAvailabilityChanges(
     List<QueuePlaybackEntry> updatedEntries,
   );
