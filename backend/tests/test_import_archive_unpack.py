@@ -745,9 +745,8 @@ def test_r1_10_a_failed_release_does_not_replace_the_outcome(
         files = unpacked.files
 
     assert len(files) == 2
-    assert any(
-        "RuntimeError" in r.getMessage() for r in caplog.records if r.name == "uvicorn.error"
-    )
+    lines = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
+    assert lines == ["storage reservation not released (RuntimeError)"]
 
 
 # --- a read error that can pass is not a remembered refusal ------------

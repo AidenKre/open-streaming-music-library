@@ -75,6 +75,15 @@ class InsufficientStorage(Exception):
         self.sizes_unknown = sizes_unknown
 
 
+class StorageLimitExceeded(InsufficientStorage):
+    """The bytes would take the owner's library past the owner's own storage limit."""
+
+    left: int  # of the limit; 0 when the library is already past it
+
+    def __init__(self, *, needed: int, used: int, limit: int, sizes_unknown: int) -> None:
+        raise NotImplementedError
+
+
 def _non_negative_int(name: str, value: object) -> None:
     if isinstance(value, bool) or not isinstance(value, int):
         raise TypeError(f"{name} must be an int")
@@ -230,6 +239,11 @@ class StorageLedger:
 
     def release(self, reservation_id: int) -> bool:
         return self._database.release_storage(reservation_id)
+
+    def release_or_leave(self, reservation_id: int) -> bool:
+        """``release`` for work whose outcome is already decided: a failure is logged,
+        never raised, and answers False. The next start releases what stayed held."""
+        raise NotImplementedError
 
     def reconcile(self) -> int:
         """Startup: release every reservation leased by a previous server run."""
