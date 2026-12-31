@@ -30,20 +30,22 @@ import pytest
 
 import tests.conversion_fixtures as conv
 from app.models import Track
+from app.models.write_mode import WriteMode
 from app.services import metadata, track_editor
 from app.services.conversion import ConversionOrchestrator, PendingRecovery
-from app.services.track_edit import WriteMode
+from app.services.journal_finisher import JournalFinisher
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.track_editor import (
     MasterWriteError,
     PendingOldMasters,
     TrackEditor,
-    finish_kept_journal_rows,
 )
 from app.services.track_locks import TrackLocks
 from tests.conversion_stand_ins import _write_tags, install_conversion_tools, write_master
-from tests.identity_editor_fixtures import _settle
+from tests.identity_editor_fixtures import SpyWakeup, _settle
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
@@ -141,7 +143,7 @@ def _flush_failed_edit(
 
 @pytest.mark.parametrize(
     "failure",
-    [False, sqlite3.OperationalError("database is locked")],
+    [False, sqlite_error("database is locked")],
     ids=["answers-false", "raises"],
 )
 def test_a_failed_flush_keeps_the_old_master_and_the_row_and_the_edit_succeeds(
@@ -169,7 +171,7 @@ def test_a_failed_flush_keeps_the_old_master_and_the_row_and_the_edit_succeeds(
     assert str(tmp_path) not in line and audio.name not in line
 
 
-# --- a later edit, conversion or idle pass settles it ---------------------------------------------
+# --- a later edit, conversion or regular pass settles it ------------------------------------------
 
 
 def test_the_next_edit_of_the_track_deletes_the_old_master_once_a_flush_succeeds(
@@ -186,6 +188,27 @@ def test_the_next_edit_of_the_track_deletes_the_old_master_once_a_flush_succeeds
     final = library / "owner" / "Newer" / audio.name
     assert db.get_track_file_path(track.uuid_id) == str(final)
     assert final.exists() and not dest.exists() and not audio.exists()
+    assert db.list_journal_entries() == []
+
+
+def test_the_running_finisher_deletes_the_old_master_once_a_flush_succeeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library, audio, original, dest, db, track, pending, _, _ = _flush_failed_edit(
+        tmp_path, monkeypatch
+    )
+    assert audio.read_bytes() == original
+    _durable(monkeypatch, db, [True])
+
+    JournalFinisher(
+        db,
+        library,
+        TrackLocks(),
+        identity_signal=SpyWakeup(db, track.uuid_id),
+        pending_old_masters=pending,
+    ).run_step()
+
+    assert dest.exists() and not audio.exists()
     assert db.list_journal_entries() == []
 
 

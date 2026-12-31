@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/providers/providers.dart';
@@ -122,7 +123,7 @@ void main() {
       );
       final state = c.read(trackSyncProvider).value!;
       expect(state.isSyncing, isFalse);
-      expect(state.libraryError, isNull);
+      expect(state.library, const NoSyncLine());
       expect(state.error ?? '', isNot(contains(_other)));
       expect(state.error ?? '', isNot(contains(_bound)));
     },
@@ -132,7 +133,7 @@ void main() {
     await c.read(trackSyncProvider.notifier).sync();
 
     expect(controlled.gate.state, isA<BindingVerified>());
-    expect(c.read(trackSyncProvider).value!.libraryError, isNull);
+    expect(c.read(trackSyncProvider).value!.library, const NoSyncLine());
   });
 
   test(

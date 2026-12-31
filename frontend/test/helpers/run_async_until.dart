@@ -1,37 +1,60 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/clock.dart';
+
+/// How long [runAsyncUntil] and [turnsUntil] wait, by default, before they
+/// fail.
+const turnsUntilLimit = Duration(seconds: 10);
+
+/// Turns after which each further turn also waits a real millisecond, so that
+/// work on other threads gets time without a core spinning; a condition that
+/// holds sooner costs no more than plain turns.
+const _quickTurns = 300;
 
 /// Real event-loop turns, each followed by a frame, until [condition] holds:
 /// a wait on a condition, not on a count of turns. Drift on an in-memory
 /// database needs real turns, which `testWidgets`' fake time does not give.
 /// [condition] runs in real async, so it may read the database; a finder in
-/// it sees the last frame. Fails with [reason] if the condition never holds
-/// within [maxTurns].
+/// it sees the last frame. Fails with [reason] if the condition does not hold
+/// within [limit] of [clock]'s time, for the reason [turnsUntil] gives.
+///
+/// With [progress], which tells after a frame how many of the things waited for
+/// are there and how many are missing, [limit] starts over whenever more are
+/// there than ever before, and the failure says how many are missing.
 Future<void> runAsyncUntil(
   WidgetTester tester,
   FutureOr<bool> Function() condition, {
   required String reason,
-  int maxTurns = 500,
+  Duration limit = turnsUntilLimit,
+  ({int there, int missing}) Function()? progress,
+  Clock clock = const SystemClock(),
 }) async {
-  for (var i = 0; i < maxTurns; i++) {
+  var watch = clock.stopwatch();
+  var most = 0;
+  for (var turn = 0; watch.elapsed < limit; turn++) {
     final done = await tester.runAsync(() async {
       await pumpEventQueue(times: 1);
+      if (turn >= _quickTurns) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
       return condition();
     });
     await tester.pump();
     if (done == true) return;
+    final there = progress?.call().there ?? 0;
+    if (there > most) {
+      most = there;
+      watch = clock.stopwatch();
+    }
   }
-  fail('Waited $maxTurns event-loop turns for: $reason');
+  final missing = progress == null ? '' : '; ${progress().missing} missing';
+  fail('Waited ${limit.inSeconds} s for: $reason$missing');
 }
 
-/// How long [turnsUntil] waits, by default, before it fails.
-const turnsUntilLimit = Duration(seconds: 10);
-
-/// Turns after which each further turn of [turnsUntil] also waits a real
-/// millisecond, so that work on other threads gets time without a core
-/// spinning; a condition that holds sooner costs no more than plain turns.
-const _quickTurns = 300;
+/// Matches the failure of a wait, or of a test, that says [message].
+Matcher failsWith(String message) =>
+    throwsA(isA<TestFailure>().having((f) => f.message, 'message', message));
 
 /// For a plain test (inside `testWidgets` real delays do not run): event-loop
 /// turns until [done] holds; fails with [reason] if it does not within

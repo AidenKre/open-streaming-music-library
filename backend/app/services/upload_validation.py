@@ -17,14 +17,14 @@ from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
 from app.config import Settings
 from app.core.disk_full import is_disk_full
-from app.core.fast_upload import ExactMatchTags, FastDecision
+from app.core.fast_upload import FastDecision
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelToken, CancelTokens
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
-from app.core.upload_states import HoldReason
-from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS, tag_match_key
+from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS
 from app.database.database import Database
+from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.services import audio_identity, upload_errors
 from app.services.audio_identity import (
     AudioIdentity,
@@ -51,6 +51,7 @@ from app.services.duplicate_detection import (
     merge_duplicate_report,
     prepare_fingerprint,
 )
+from app.services.fast_upload import Decide, fast_upload_steps
 from app.services.ffmpeg_runner import (
     NO_OPTIONS,
     CaptureResult,
@@ -71,7 +72,6 @@ from app.services.matching_helper import MatchingHelper, MatchingUnavailable
 from app.services.media_input import UPLOAD_PROBE_ARGS, demuxer_for
 from app.services.metadata import METADATA_PROBE_MAX_STDOUT_BYTES, build_track_metadata
 from app.services.path_sanitize import assert_within
-from app.services.upload_journal import commit_journal_fields, validated_extension
 
 # Importing upload_receipt also registers the upload_items job table.
 from app.services.upload_receipt import (
@@ -162,8 +162,6 @@ class ZipHandler(Protocol):
     ) -> CheckOutcome: ...
 
 
-_Decide = Callable[[Sequence[ExactMatchTags], str], FastDecision]
-_CommitFields = Callable[[dict, str, str], dict]
 _Check = Callable[[sqlite3.Connection, sqlite3.Row, list[sqlite3.Row]], str]
 _ReadRows = Callable[[], list[sqlite3.Row]]
 _Outside = tuple[AudioIdentity, DuplicateReport]
@@ -268,17 +266,7 @@ def probe_upload(
         "sample_rate_hz": meta.sample_rate_hz,
         "channels": meta.channels,
         "has_album_art": bool(meta.has_album_art),
-        "tags": {
-            "title": meta.title,
-            "artist": meta.artist,
-            "album": meta.album,
-            "album_artist": meta.album_artist,
-            "date": meta.date,
-            "year": meta.year,
-            "genre": meta.genre,
-            "track_number": meta.track_number,
-            "disc_number": meta.disc_number,
-        },
+        "tags": {spec.key: getattr(meta, spec.key) for spec in EDIT_FIELD_SPECS},
     }
 
 
@@ -441,37 +429,6 @@ def _fingerprint_second_look(
     return found
 
 
-def decide_fast_upload(
-    *,
-    exact_matches: Sequence[ExactMatchTags],
-    detected_tags: Mapping[str, Any] | None,
-    exact_state: str,
-    report_ok: bool,
-    extension: str | None,
-) -> FastDecision:
-    """What to do with a checked file of an Import without review upload; pure, so a Retry
-    meets the same rules. A library track with the same audio and the same title, artist and
-    album skips it; same audio with other tags, missing tags or an incomplete check holds it
-    (``HoldReason``); anything else is imported."""
-    tags = detected_tags or {}
-    file_key = tuple(tag_match_key(tags.get(name)) for name in ("title", "artist", "album"))
-    for match in exact_matches:
-        if (
-            tuple(tag_match_key(value) for value in (match.title, match.artist, match.album))
-            == file_key
-        ):
-            return FastDecision("skip", track_uuid=match.track_uuid)
-    if exact_matches:
-        return FastDecision("hold", hold_reason=HoldReason.SAME_AUDIO_OTHER_TAGS)
-    if file_key[0] is None or (
-        file_key[1] is None and tag_match_key(tags.get("album_artist")) is None
-    ):
-        return FastDecision("hold", hold_reason=HoldReason.NEEDS_TAGS)
-    if exact_state != "current" or not report_ok or extension is None:
-        return FastDecision("hold", hold_reason=HoldReason.CHECK_INCOMPLETE)
-    return FastDecision("commit")
-
-
 def upload_check_level(database: Database, *, boot_id: str) -> str | None:
     """The check queue's level as the checkers' claim sees it: the ZIPs waiting
     for an unpack slot are passed over."""
@@ -535,7 +492,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         self.waiting_work = waiting_work
         # Failures the full database did not let this worker record, by list key:
         # (claimed, error, path). Only this worker's thread reads or changes it.
-        self._unrecorded = {}
+        self._unrecorded: dict[Hashable, tuple[dict, upload_errors.UploadError, Path | None]] = {}
         self._outcome_waits = False  # this step's failure waits on the list
         self._sources = sources
         self._turns = turns
@@ -547,6 +504,12 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         self._matching_helper = matching_helper
         self._database = database
         self._uploads_root = uploads_root
+        self._fast_upload_steps = partial(
+            fast_upload_steps,
+            database,
+            uploads_root=uploads_root,
+            music_library_dir=settings.music_library_dir,
+        )
         self._boot_id = boot_id
         self._tokens = tokens
         self._registry = registry
@@ -591,40 +554,6 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             return duplicate_report_to_json(merged)
 
         return check
-
-    def _fast_upload(
-        self, claimed: dict, detected_json: str, stored: Mapping[str, Any]
-    ) -> tuple[_Decide, _CommitFields]:
-        """The ``decide`` and ``commit_fields`` handed to
-        ``finish_upload_validation`` for an item of an Import without review
-        upload: ``decide`` runs ``decide_fast_upload`` on the library copies and
-        the report found under the lock, with the file's tags, its exact state
-        and its extension; ``commit_fields`` freezes a server-made commit: empty
-        edits, no tags written, nothing acknowledged."""
-        detected = json.loads(detected_json)
-
-        def decide(exact_matches: Sequence[ExactMatchTags], report_json: str) -> FastDecision:
-            return decide_fast_upload(
-                exact_matches=exact_matches,
-                detected_tags=detected.get("tags"),
-                exact_state=stored["exact_state"],
-                report_ok=json.loads(report_json)["status"] == "complete",
-                extension=validated_extension(detected),
-            )
-
-        def commit_fields(row: dict, operation_uuid: str, new_uuid: str) -> dict:
-            return commit_journal_fields(
-                row,
-                owner_id=claimed["owner_id"],
-                uploads_root=self._uploads_root,
-                operation_uuid=operation_uuid,
-                edits={},
-                write_tags=False,
-                acknowledged={},
-                new_uuid=new_uuid,
-            )
-
-        return decide, commit_fields
 
     def _advisory_report(
         self, claimed: dict, identity: AudioIdentity, conn: sqlite3.Connection, read_rows: _ReadRows
@@ -718,9 +647,8 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             return [], True
 
     def _exact_layer_only(self, claimed: dict) -> bool:
-        """A fast item is checked on its exact layer only, when the identity
-        worker will compute its print later."""
-        return bool(claimed["auto_import"]) and self._identity_worker_enabled
+        """Whether a fast item's print is left to the identity worker."""
+        return bool(claimed["batch_auto_import"]) and self._identity_worker_enabled
 
     def _identity_columns(self, identity: AudioIdentity) -> dict:
         columns = staged_identity_columns(identity)
@@ -980,11 +908,11 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             )
             if (why := self._unfinished(token)) is not None:
                 return why
-            decide, commit_fields = (
-                self._fast_upload(claimed, detected_json, stored)
-                if claimed["auto_import"]
-                else (None, None)
-            )
+            decide, commit_fields = None, None
+            if claimed["batch_auto_import"]:
+                decide, commit_fields = self._fast_upload_steps(
+                    claimed, detected_json, stored, outside
+                )
             done = self._database.finish_upload_validation(
                 owner_id=claimed["owner_id"],
                 item_uuid=claimed["item_uuid"],
@@ -1044,7 +972,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         self,
         claimed: dict,
         path: Path,
-        decide: _Decide | None,
+        decide: Decide | None,
         done: bool | FastDecision | None,
     ) -> CheckOutcome:
         if not done:
