@@ -63,6 +63,7 @@ from tests.conversion_stand_ins import install_conversion_tools, probe_master, w
 from tests.crash import Crash
 from tests.manual_clock import ManualClock
 from tests.owned_database import OwnedTestDatabase, add_test_user
+from tests.refusal_words import CHANGE_FILE_WORDS
 from tests.rows import must
 from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows, sqlite_error
 from tests.tool_call_capture import bound_to, tool_call
@@ -2828,7 +2829,6 @@ class TestSameFileSwapRefused:
             return real_replace(src, dst, *args, **kwargs)
 
         monkeypatch.setattr(conversion_module.os, "replace", replace)
-
         with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
             _run_submitted(coordinator)
 
@@ -2845,7 +2845,7 @@ class TestSameFileSwapRefused:
             if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
         ]
         assert len(lines) == 1, lines
-        assert f"the server tried to {permission_refusal.CHANGE_FILE_HERE}" in lines[0]
+        assert f"the server tried to {CHANGE_FILE_WORDS}" in lines[0]
         assert source.read_bytes() == original
         assert db.list_journal_entries() == []
         assert _catalog_row(db, track.uuid_id) == before

@@ -37,6 +37,7 @@ from app.services.waiting_work import RoomNeeded, WaitingWork
 from tests.chmod_denial import without_access
 from tests.conftest import AppClient, OpenAppClient, bearer
 from tests.database_fixtures import OwnedTestDatabase
+from tests.refusal_words import CHANGE_FILE_WORDS
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error, table_count
 from tests.tool_call_capture import bound_to
@@ -1581,7 +1582,6 @@ def test_a_converted_file_whose_move_the_system_refuses_fails_with_the_permissio
         return real_replace(self, target)
 
     monkeypatch.setattr(pathlib.Path, "replace", replace)
-
     with caplog.at_level(logging.WARNING):
         conv._run_submitted(coordinator)
         track = must(db.get_track_by_uuid(must(db.get_conversion_job(job_id))["uuid_id"]))
@@ -1605,7 +1605,7 @@ def test_a_converted_file_whose_move_the_system_refuses_fails_with_the_permissio
     lines = [r.getMessage() for r in warnings]
     assert len(lines) == 1, lines
     assert warnings[0].name == "uvicorn.error"
-    assert f"the server tried to {permission_refusal.CHANGE_FILE_HERE}" in lines[0]
+    assert f"the server tried to {CHANGE_FILE_WORDS}" in lines[0]
     assert f'on "{shown}" in the music folder' in lines[0]
     assert ".staging" not in lines[0]
     assert str(tmp_path) not in lines[0]
