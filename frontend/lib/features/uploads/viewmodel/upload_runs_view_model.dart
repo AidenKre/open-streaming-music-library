@@ -186,12 +186,11 @@ class UploadRunsViewModel extends ViewModel<UploadRunsState>
     final manager = ref.read(uploadManagerProvider);
     unawaited(
       run(key, () async {
-        final retried = await manager.retryFailedImports(
-          runId: runId,
-          batchUuid: batchUuid,
-        );
-        // Else Retry stays with the old number until the next regular read.
-        manager.pollNow();
+        // Also after a failure, which can follow files already sent: else
+        // Retry stays with the old number until the next regular read.
+        final retried = await manager
+            .retryFailedImports(runId: runId, batchUuid: batchUuid)
+            .whenComplete(manager.pollNow);
         return UploadsNotice(
           retryFailedImportsText(retried.sent, kept: retried.kept),
         );

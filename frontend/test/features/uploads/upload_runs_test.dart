@@ -278,6 +278,14 @@ void _readAgainTests() {
         await h.container.pump();
         expect(h.manager.calls, ['retryFailedImports $sent', 'pollNow']);
       }
+
+      h.manager
+        ..retryGate = null
+        ..retryError = const FormatException('gone')
+        ..calls.clear();
+      h.runs.pressRetryRunImports('run');
+      await h.container.pump();
+      expect(h.manager.calls, ['retryFailedImports run', 'pollNow']);
     });
   });
 }

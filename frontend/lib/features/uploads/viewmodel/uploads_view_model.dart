@@ -133,7 +133,7 @@ class UploadsViewModel extends ViewModel<UploadsState>
 
   /// What [action] does to an upload that offers it. The page can close before
   /// it is called: what is only sent to the model is sent all the same, and
-  /// what the page would show is not shown.
+  /// nothing is opened.
   Future<UploadsNotice?> Function(UploadIntentRecord upload) _actionOf(
     UploadRowAction action,
   ) {
