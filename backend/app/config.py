@@ -20,39 +20,32 @@ class Settings(BaseSettings):
 
     # Feature flags
     enable_file_watcher: bool = True
-    enable_upload_commit_worker: bool = (
-        True  # prepares accepted upload commits; off leaves them committing
-    )
-    enable_upload_validation_worker: bool = (
-        True  # probes and duplicate-checks received uploads; off leaves them validating
-    )
-    enable_upload_janitor: bool = (
-        True  # periodically expires and cleans staged uploads; off leaves them until the next start
-    )
+    # prepares accepted upload commits; off leaves them committing
+    enable_upload_commit_worker: bool = True
+    # probes and duplicate-checks received uploads; off leaves them validating
+    enable_upload_validation_worker: bool = True
+    # periodically expires and cleans staged uploads; off: nothing expires, and ended
+    # uploads are cleaned only at the next start
+    enable_upload_janitor: bool = True
     # seconds between periodic janitor passes
     upload_janitor_interval_s: int = Field(default=3600, ge=1)
-    upload_stage_expiry_s: int = Field(
-        default=7 * 86400, ge=1
-    )  # an unconfirmed staged item expires after this long without progress
+    # an unconfirmed staged item expires after this long without progress
+    upload_stage_expiry_s: int = Field(default=7 * 86400, ge=1)
     # after the server was not running for this long,
     # nothing expires until it has run this long again
     upload_stage_expiry_grace_s: int = Field(default=86400, ge=0)
-    upload_retention_s: int = Field(
-        default=30 * 86400, ge=1
-    )  # ended batch and item records are pruned after this long
-    library_delete_enabled: bool = (
-        False  # operator switch for server-side library delete; off hides it and refuses it
-    )
+    # ended batch and item records are pruned after this long
+    upload_retention_s: int = Field(default=30 * 86400, ge=1)
+    # operator switch for server-side library delete; off hides it and refuses it
+    library_delete_enabled: bool = False
     # executes accepted server deletion jobs; off leaves them pending until a start with it on
     enable_deletion_worker: bool = True
     # runs the batch edits accepted for the background; off leaves them waiting
     enable_batch_edit_worker: bool = True
-    deletion_janitor_interval_s: int = Field(
-        default=3600, ge=1
-    )  # seconds between the deletion worker's retries of pending committed clean-ups
-    enable_identity_worker: bool = (
-        True  # background audio-identity scan; off stops identity backfill and recompute
-    )
+    # seconds between the deletion worker's retries of pending committed clean-ups
+    deletion_janitor_interval_s: int = Field(default=3600, ge=1)
+    # background audio-identity scan; off stops identity backfill and recompute
+    enable_identity_worker: bool = True
     # test seam, not an operator setting (off silently queues listens without sending); listed in
     # the operator guide only to say: leave it on
     enable_lastfm_sender: bool = True
@@ -99,34 +92,14 @@ class Settings(BaseSettings):
     fpcalc_path: Path | None = None
     fpcalc_timeout_s: float = Field(default=60.0, gt=0)
 
-    # Fingerprint matcher. Counts are fingerprint items, not
-    # seconds: fpcalc 1.6.2 gives about 8.08 items per second, less a fixed
-    # edge loss of about 21 items (221 items for 30 s, 948 for 120 s), so 120 items
-    # ~ 17 s and 24 items ~ 3.0 s. fp_max_offset is searched both around 0 and
-    # around the offset the two durations imply.
-    # Thresholds and window were validated on 2026-11-17 on 1,111 compared
-    # tracks of one Creative Commons catalogue (MTG-Jamendo, mono ~100 kbps MP3).
-    # No unrelated pair scored above 0.591, 0.11 below 0.70. That is a zero
-    # count: its 95 % bound still allows about 1 false pair per 1,000 tracks in a
-    # 10,000-track library. Known cost of 0.70: about 1 vocal/instrumental pair
-    # per 1,000 tracks shows as possible. The 7 s window raises the share of
-    # the 2,480 core test copies found at 0.70 from 87.0 % to 99.9 % (lead-ins,
-    # cut starts and tails of 3.5-6 s), for 63 % more pairs compared. Not
-    # covered: about a third of copies 0.5 % faster or slower and most at 1 %; a
-    # copy with a longer lead-in but an earlier ending, which only a wider
-    # fp_max_offset finds (the second range sits at the offset the length
-    # difference implies); differences beyond the window. Re-tune with
-    # backend/scripts/identity_tuning.py. Env vars are FP_*.
+    # Fingerprint matcher. Counts are fingerprint items, not seconds. fp_max_offset is
+    # searched both around 0 and around the offset the two durations imply. The score
+    # formula and the measurements behind these values are in scripts/identity_tuning.py.
     fp_max_offset: int = Field(default=24, ge=0)
     fp_min_overlap: int = Field(default=120, ge=1)
     fp_min_items: int = Field(default=120, ge=1)
     # Fraction of unique top-14-bit keys below which a print is low_information.
     fp_min_diversity: float = Field(default=0.15, ge=0, le=1)
-    # The score is 1 - BER, raised to 8 - 7*D when the less diverse print's
-    # compare2 diversity D is below 1 (fewer than about half distinct coarse
-    # keys). So 0.90 / 0.70 mean BER <= 0.10 / <= 0.30 without that penalty,
-    # and about BER <= 0.031 / <= 0.100 at the low-information cutoff
-    # (exponent 3.38).
     fp_strong: float = Field(default=0.90, gt=0, le=1)
     fp_possible: float = Field(default=0.70, gt=0, le=1)
     fp_duration_tolerance_s: float = Field(default=7.0, ge=0)
@@ -154,7 +127,7 @@ class Settings(BaseSettings):
     # Each user's storage limit unless they have their own: bytes, 200G, 1.5T, or none for
     # no limit (core/byte_sizes.parse_size; zero or nonsense stops the start). A change
     # needs a restart.
-    storage_limit_default_bytes: int | None = 107374182400
+    storage_limit_default_bytes: int | None = 100 * 1024**3
 
     # Work pool. None means the default: the usable cores for the hard maximum,
     # the hard maximum minus one (at least 1) for the base budget. A value above
@@ -171,7 +144,11 @@ class Settings(BaseSettings):
     work_backlog_maintenance_age_s: int = Field(default=604_800, ge=60)
 
     model_config = SettingsConfigDict(
-        env_file=ENV_FILE, env_file_encoding="utf-8", validate_default=True
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8",
+        validate_default=True,
+        # A misspelt name of a secret is refused; its value must not reach the log.
+        hide_input_in_errors=True,
     )
 
     @property

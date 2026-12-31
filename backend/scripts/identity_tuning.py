@@ -8,6 +8,29 @@ composition, per-label score distributions, precision/recall per threshold and t
 suggested FP_STRONG (lowest step no scored negative reaches) and FP_POSSIBLE (highest
 step keeping at least 99% of the positives, capped at FP_STRONG). Pairs are scored
 with the finder's duration-aware search. Never prints a file name or the corpus path.
+
+The values of the fingerprint settings (``FP_*`` in ``app/config.py``)
+------------------------------------------------------------------
+
+Counts are fingerprint items: fpcalc 1.6.2 gives about 8.08 items per second, less a
+fixed edge loss of about 21 items (221 items for 30 s, 948 for 120 s), so 120 items
+~ 17 s and 24 items ~ 3.0 s.
+
+The score is 1 - BER, raised to 8 - 7*D when the less diverse print's compare2
+diversity D is below 1 (fewer than about half distinct coarse keys). So 0.90 / 0.70
+mean BER <= 0.10 / <= 0.30 without that penalty, and about BER <= 0.031 / <= 0.100 at
+the low-information cutoff (exponent 3.38).
+
+Thresholds and window were validated on 2026-11-17 on 1,111 compared tracks of one
+Creative Commons catalogue (MTG-Jamendo, mono ~100 kbps MP3). No unrelated pair scored
+above 0.591, 0.11 below 0.70. That is a zero count: its 95 % bound still allows about
+1 false pair per 1,000 tracks in a 10,000-track library. Known cost of 0.70: about 1
+vocal/instrumental pair per 1,000 tracks shows as possible. The 7 s window raises the
+share of the 2,480 core test copies found at 0.70 from 87.0 % to 99.9 % (lead-ins, cut
+starts and tails of 3.5-6 s), for 63 % more pairs compared. Not covered: about a third
+of copies 0.5 % faster or slower and most at 1 %; a copy with a longer lead-in but an
+earlier ending, which only a wider fp_max_offset finds (the second range sits at the
+offset the length difference implies); differences beyond the window.
 """
 
 from __future__ import annotations

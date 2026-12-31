@@ -499,7 +499,7 @@ Scrobbling is off unless you switch it on. When it is on, each user can connect 
 
 4. Restart the server.
 
-- **Put the secrets in the `_FILE` variants:** a misspelt setting name in `.env` stops the server with an error that prints the line's value. Set a value or its file, not both.
+- Set a value or its file, not both.
 - With `LASTFM_APP_NAME` unset, the consent screen describes the application without naming it; a different name shows the wrong name. An invalid name is ignored with a warning.
 - No Last.fm value stops the server. An unreadable `LASTFM_ENABLED` counts as `false`; other wrong values, except the name, stop scrobbling (see point 5).
 - The server ignores proxy settings (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`) for Last.fm, so a server that reaches the internet only through an HTTP proxy cannot scrobble.
