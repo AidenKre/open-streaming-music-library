@@ -98,7 +98,7 @@ void _playTests() {
     test('${shuffled ? 'Shuffle' : 'Play'} takes the whole ${kind.name} '
         'ranking in rank order', () async {
       final h = await RankingHarness.create(_ranked());
-      await h.openRanking(kind);
+      await h.openPlayable(kind);
       shuffled
           ? h.rankingCommands.pressShuffle()
           : h.rankingCommands.pressPlay();
@@ -112,7 +112,7 @@ void _playTests() {
 
   test('a second press while the list starts does nothing', () async {
     final h = await RankingHarness.create(_ranked());
-    await h.openRanking(ItemKind.track);
+    await h.openPlayable(ItemKind.track);
     final gate = Completer<void>();
     h.actions.startGate = gate.future;
     h.rankingCommands
@@ -133,7 +133,8 @@ void _offPlayTests() {
     final h = await RankingHarness.create([
       listen(winter(2026, 11, 2), track: 'm1'),
     ], offline: true);
-    final state = await h.openRanking(ItemKind.track);
+    await h.openRanking(ItemKind.track);
+    final state = await h.showsRanking((state) => state.playOffReason != null);
 
     expect((state.canPlay, state.canRefresh), (false, false));
     expect(state.playOffReason, 'Nothing here plays offline.');

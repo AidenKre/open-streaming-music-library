@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/item_kind.dart';
+import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/scenarios/fakes/stats_fakes.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
@@ -19,6 +22,13 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// - `stats_offline`: offline, with listens that are not uploaded yet.
 /// - `stats_picker`: the picker of a month, a week and a year, turned, picked
 ///   from and closed.
+/// - `ranking_tracks`: the ranking of a month, its later rows, another month
+///   and all time.
+/// - `ranking_artists` and `ranking_albums`: the other two rankings, played.
+/// - `ranking_failed`: a ranking that cannot be read, and then can.
+/// - `ranking_more_failed`: later rows that cannot be read, and then can.
+/// - `ranking_none`: before the first listen.
+/// - `ranking_offline`: offline, where nothing can play.
 List<Scenario> statsScenarios() => const [
   Scenario(name: 'stats_periods', open: _periods),
   Scenario(name: 'stats_none', open: _none),
@@ -26,6 +36,13 @@ List<Scenario> statsScenarios() => const [
   Scenario(name: 'stats_sync', open: _sync),
   Scenario(name: 'stats_offline', open: _offline),
   Scenario(name: 'stats_picker', open: _picker),
+  Scenario(name: 'ranking_tracks', open: _rankedTracks),
+  Scenario(name: 'ranking_artists', open: _rankedArtists),
+  Scenario(name: 'ranking_albums', open: _rankedAlbums),
+  Scenario(name: 'ranking_failed', open: _rankingFailed),
+  Scenario(name: 'ranking_more_failed', open: _rankingMoreFailed),
+  Scenario(name: 'ranking_none', open: _rankingNone),
+  Scenario(name: 'ranking_offline', open: _rankingOffline),
 ];
 
 typedef _Press = void Function(StatsCommands commands);
@@ -199,3 +216,129 @@ ScenarioScreen _picker() => _screen(
     ),
   ],
 );
+
+typedef _RankingPress = void Function(RankingCommands commands);
+
+/// The ranking of [kind] in November 2026 over [stats], first as it opens, and
+/// then after each of [then].
+ScenarioScreen _rankingScreen(
+  ScenarioStats stats, {
+  required String label,
+  ItemKind kind = ItemKind.track,
+  List<({String label, String action, _RankingPress press})> then = const [],
+}) {
+  final page = OpenRanking(kind, LocalMonthRange(2026, 11));
+  late WidgetRef ref;
+  return ScenarioScreen(
+    home: RankingPage(page),
+    overrides: stats.rankingOverrides,
+    opener: (context, openerRef) {
+      ref = openerRef;
+      return SwitchOpener(context, ref);
+    },
+    steps: [
+      ScenarioStep(label: label, action: 'open'),
+      for (final (:label, :action, :press) in then)
+        ScenarioStep(
+          label: label,
+          action: action,
+          run: () async => press(ref.read(rankingCommandsProvider(page))),
+        ),
+    ],
+  );
+}
+
+ScenarioScreen _rankedTracks() => _rankingScreen(
+  ScenarioStats(),
+  label: 'November',
+  then: [
+    (
+      label: 'All rows',
+      action: 'reach the end',
+      press: (commands) => commands.loadMore(),
+    ),
+    (
+      label: 'October',
+      action: 'go back a month',
+      press: (commands) => commands.pressPrevious(),
+    ),
+    (
+      label: 'All time',
+      action: 'press All time',
+      press: (commands) => commands.setFrame(.allTime),
+    ),
+  ],
+);
+
+ScenarioScreen _rankedArtists() => _rankingScreen(
+  ScenarioStats(),
+  kind: .artist,
+  label: 'Top artists',
+  then: [
+    (
+      label: 'Playing',
+      action: 'press Play',
+      press: (commands) => commands.pressPlay(),
+    ),
+  ],
+);
+
+ScenarioScreen _rankedAlbums() => _rankingScreen(
+  ScenarioStats(),
+  kind: .album,
+  label: 'Top albums',
+  then: [
+    (
+      label: 'Shuffled',
+      action: 'press Shuffle',
+      press: (commands) => commands.pressShuffle(),
+    ),
+  ],
+);
+
+ScenarioScreen _rankingFailed() {
+  final stats = ScenarioStats(fails: true);
+  return _rankingScreen(
+    stats,
+    label: 'Failed',
+    then: [
+      (
+        label: 'Read again',
+        action: 'try again',
+        press: (commands) {
+          stats.fails = false;
+          commands.retry();
+        },
+      ),
+    ],
+  );
+}
+
+ScenarioScreen _rankingMoreFailed() {
+  final stats = ScenarioStats(failsMore: true);
+  return _rankingScreen(
+    stats,
+    label: 'November',
+    then: [
+      (
+        label: 'Later rows failed',
+        action: 'reach the end',
+        press: (commands) => commands.loadMore(),
+      ),
+      (
+        label: 'All rows',
+        action: 'try again',
+        press: (commands) {
+          stats.failsMore = false;
+          commands.retry();
+        },
+      ),
+    ],
+  );
+}
+
+ScenarioScreen _rankingNone() =>
+    _rankingScreen(ScenarioStats(hasListens: false), label: 'No listens');
+
+ScenarioScreen _rankingOffline() =>
+    _rankingScreen(ScenarioStats(isOffline: true), label: 'Offline');

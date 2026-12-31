@@ -1,5 +1,6 @@
 import 'dart:math' show min;
 
+import 'package:frontend/features/stats/viewmodel/period_choosing.dart';
 import 'package:frontend/features/stats/viewmodel/stats_picker_page.dart';
 import 'package:frontend/features/stats/viewmodel/stats_reading.dart';
 import 'package:frontend/features/stats/viewmodel/stats_state.dart';
@@ -62,12 +63,12 @@ StatsState buildStatsState(
     syncLine: reading.syncLine,
     note: _noteOf(reading.diagnostics, snapshot?.pendingListens),
     frame: frame,
-    period: period == null
-        ? null
-        : _periodOf(
-            period,
-            frame.periodOf(reading.today, firstWeekday: place.firstWeekday)!,
-          ),
+    period: periodShown(
+      frame,
+      period,
+      today: reading.today,
+      firstWeekday: place.firstWeekday,
+    ),
     numbers: snapshot == null
         ? null
         : _numbersOf(frame, snapshot.stats, reading.items, place),
@@ -83,14 +84,6 @@ StatsState buildStatsState(
     isBusy: isBusy,
   );
 }
-
-StatsPeriod _periodOf(LocalPeriodRange period, LocalPeriodRange current) =>
-    StatsPeriod(
-      title: period.title,
-      shortTitle: period.shortTitle,
-      canGoNext: period.firstDate.isBefore(current.firstDate),
-      canGoToCurrent: period != current,
-    );
 
 /// [pendingListens] is null while there is no snapshot.
 String? _noteOf(HistoryDiagnostics? diagnostics, int? pendingListens) {

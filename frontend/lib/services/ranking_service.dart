@@ -2,7 +2,6 @@ import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_rank_pagers.dart';
-import 'package:frontend/repositories/listening_stats_repository.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Some rows of a ranking, of tracks, artists or albums.
@@ -23,7 +22,17 @@ class RankingService {
     ItemKind kind,
     StatsRange range,
     int limit,
-  ) => throw UnimplementedError();
+  ) async {
+    final (token, (rows, size)) = await snapshots.captureWith(
+      range,
+      attribution: true,
+      (token) async => (
+        await _rows(kind, token, null, limit),
+        (await _keys(kind, token)).length,
+      ),
+    );
+    return (token, rows, size);
+  }
 
   /// The [limit] rows of [token] that follow [after].
   Future<RankingRows> page(
@@ -31,7 +40,37 @@ class RankingService {
     HistorySnapshotToken token,
     Object? after,
     int limit,
-  ) => throw UnimplementedError();
+  ) => _rows(kind, token, after, limit);
+
+  Future<RankingRows> _rows(
+    ItemKind kind,
+    HistorySnapshotToken token,
+    Object? after,
+    int limit,
+  ) => switch (kind) {
+    ItemKind.track => _read(tracks, token, after, limit),
+    ItemKind.artist => _read(artists, token, after, limit),
+    ItemKind.album => _read(albums, token, after, limit),
+  };
+
+  Future<List<Object>> _keys(ItemKind kind, HistorySnapshotToken token) =>
+      switch (kind) {
+        ItemKind.track => tracks.allKeys(token),
+        ItemKind.artist => artists.allKeys(token),
+        ItemKind.album => albums.allKeys(token),
+      };
+
+  static Future<RankingRows> _read<E extends Object, K extends Object>(
+    SnapshotPager<RankedPageEntry<E, K>, RankCursor<K>> pager,
+    HistorySnapshotToken token,
+    Object? after,
+    int limit,
+  ) async => switch (await pager.page(token, after as RankCursor<K>?, limit)) {
+    SnapshotPage(:final items, :final nextCursor) => SnapshotPage([
+      for (final item in items) item.entry,
+    ], nextCursor),
+    SnapshotExpired() => const SnapshotExpired(),
+  };
 }
 
 final rankingServiceProvider = Provider<RankingService>(

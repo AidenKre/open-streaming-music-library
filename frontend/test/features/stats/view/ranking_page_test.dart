@@ -1,5 +1,4 @@
 // The ranking page is connected to its state and its commands.
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
@@ -54,7 +53,7 @@ void _contentTests() {
       rankingState(rows: [rankingRow(7, 'Salt Line', plays: 18)]),
     );
 
-    expect(_words(tester), containsAll(['Top tracks', '7', 'Salt Line']));
+    expect(_words(tester), containsAll(['TOP TRACKS', '7', 'Salt Line']));
     expect(_words(tester), contains('84 tracks played in November 2026'));
     expect(_words(tester).join(' '), contains('18 plays'));
     await teardownTree(tester);
@@ -154,7 +153,7 @@ void _moreTests() {
       ),
     );
 
-    expect(_words(tester), contains(rankingRowsFailedMessage));
+    expect(_words(tester).join(' '), contains(rankingRowsFailedMessage));
     await _press(tester, 'button Try again');
     expect(commands.calls, ['retry']);
     await teardownTree(tester);

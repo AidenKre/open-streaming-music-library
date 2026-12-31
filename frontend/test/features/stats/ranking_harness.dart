@@ -8,11 +8,13 @@ import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_rank_pagers.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/ranking_service.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/activity_fakes.dart';
 import '../../helpers/fake_clock.dart';
 import '../../repositories/catalog_seed.dart';
 import 'stats_harness.dart';
@@ -68,6 +70,7 @@ class RankingHarness extends StatsHarness {
   @override
   List<Override> get overrides => [
     ...super.overrides,
+    downloadManagerProvider.overrideWithValue(FakeDownloadManager()),
     rankingServiceProvider.overrideWith(
       (ref) => SteeredRankings(
         ref.read(historySnapshotServiceProvider),
@@ -121,6 +124,12 @@ class RankingHarness extends StatsHarness {
     return showsRanking((state) => state.status is! LoadingStatus);
   }
 
+  /// The same, once Play is on.
+  Future<RankingState> openPlayable(ItemKind kind) {
+    pressRanking(kind);
+    return showsRanking((state) => state.canPlay);
+  }
+
   Future<RankingState> showsRanking(
     bool Function(RankingState state) matches,
   ) => firstState(
@@ -143,7 +152,7 @@ class SteeredRankings extends RankingService {
   final firstLimits = <int>[];
 
   /// How often later rows were asked for.
-  var pages = 0;
+  int pages = 0;
 
   /// Set to hold every answer up until the test completes its gate.
   bool holdsUp = false;

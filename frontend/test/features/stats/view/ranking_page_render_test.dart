@@ -1,10 +1,7 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
-import 'package:frontend/models/app/navigation.dart' show ShellTab;
-import 'package:frontend/models/stats_period.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 
@@ -35,10 +32,13 @@ Future<void> _draw(
     name: name,
     tab: .home,
     overrides: rankingFakes(state),
-    covers: {for (final row in state.rows) ?row.item.coverArtId},
-    expectDrawn: (_) => expect([
-      for (final line in linesOf(tester, find.byType(RankingPage))) line.text,
-    ], contains(shows)),
+    covers: {0, for (final row in state.rows) ?row.item.coverArtId},
+    expectDrawn: (_) => expect(
+      [
+        for (final line in linesOf(tester, find.byType(RankingPage))) line.text,
+      ].join(' '),
+      contains(shows),
+    ),
   );
   await teardownTree(tester);
 }

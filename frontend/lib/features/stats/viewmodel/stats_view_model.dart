@@ -3,8 +3,8 @@ import 'dart:developer' as developer;
 import 'dart:ui' show Rect;
 
 import 'package:frontend/features/stats/viewmodel/build_stats_state.dart';
+import 'package:frontend/features/stats/viewmodel/period_choosing.dart';
 import 'package:frontend/features/stats/viewmodel/stats_commands.dart';
-import 'package:frontend/features/stats/viewmodel/stats_picker_page.dart';
 import 'package:frontend/features/stats/viewmodel/stats_reading.dart';
 import 'package:frontend/features/stats/viewmodel/stats_state.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -15,13 +15,9 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/page_arrivals.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/view_model.dart';
-import 'package:frontend/models/first_weekday.dart';
 import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_item.dart';
-import 'package:frontend/models/listening_stats.dart';
-import 'package:frontend/models/stats_period.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
@@ -30,19 +26,14 @@ import 'package:frontend/services/listening_stats_service.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The statistics page. It lives as long as the page is open on some tab.
-class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
+class StatsViewModel extends ViewModel<StatsState>
+    with PeriodChoosing<StatsState>
+    implements StatsCommands {
   late final _runner = LibraryActionRunner(() => ref, onBusy: (_) => _show());
   late StatsReading _reading;
   bool _isOpened = false;
-  StatsFrame _frame = StatsFrame.month;
 
-  /// Null for all time.
-  LocalPeriodRange? _period;
-
-  /// Null while the picker is closed.
-  StatsPickerPage? _pickerPage;
-
-  /// The last one taken of [_range]; null until there is one.
+  /// The last one taken of [range]; null until there is one.
   StatsSnapshot? _snapshot;
   bool _hasFailed = false;
 
@@ -60,12 +51,12 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
     _reading = ref.watch(
       statsReadingProvider((
         snapshot: _snapshot,
-        pickerRange: _pickerPage?.range,
+        pickerRange: pickerPage?.range,
       )),
     );
     if (!_isOpened) {
       _isOpened = true;
-      _period = _periodOf(_frame, _reading.today);
+      startOn(frame, periodOf(frame, today));
       unawaited(_takeSnapshot());
     } else if (!(_snapshot?.hasHistory ?? true) &&
         _reading.historySyncedAt != _snapshotSyncedAt) {
@@ -77,21 +68,22 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
 
   StatsState _currentState() => buildStatsState(
     _reading,
-    (frame: _frame, period: _period, pickerPage: _pickerPage),
-    (offsetAt: ref.read(zoneOffsetProvider), firstWeekday: _firstWeekday),
+    (frame: frame, period: period, pickerPage: pickerPage),
+    (offsetAt: ref.read(zoneOffsetProvider), firstWeekday: firstWeekday),
     hasFailed: _hasFailed,
     isBusy: _runner.busy,
   );
 
   void _show() => state = _currentState();
 
-  int get _firstWeekday =>
-      firstWeekdayOfLocale(ref.read(capabilitiesProvider).localeName);
+  @override
+  DateTime get today => _reading.today;
 
-  StatsRange get _range => _period ?? const LocalAllTimeRange();
-
-  LocalPeriodRange? _periodOf(StatsFrame frame, DateTime date) =>
-      frame.periodOf(date, firstWeekday: _firstWeekday);
+  @override
+  void onPeriodChanged() {
+    _snapshot = null;
+    unawaited(_takeSnapshot());
+  }
 
   Future<void> _takeSnapshot() async {
     final number = ++_asked;
@@ -99,7 +91,7 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
     _hasFailed = false;
     StatsSnapshot? taken;
     try {
-      taken = await ref.read(listeningStatsServiceProvider).snapshot(_range);
+      taken = await ref.read(listeningStatsServiceProvider).snapshot(range);
     } catch (error) {
       _log('The statistics could not be read', error);
     }
@@ -112,75 +104,6 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
   // Only the type: an error's text can carry paths or SQL.
   static void _log(String what, Object error) =>
       developer.log('$what: ${error.runtimeType}', name: 'StatsViewModel');
-
-  void _goTo(StatsFrame frame, LocalPeriodRange? period) {
-    _pickerPage = null;
-    if (frame != _frame || period != _period) {
-      _frame = frame;
-      _period = period;
-      _snapshot = null;
-      unawaited(_takeSnapshot());
-    }
-    ref.invalidateSelf();
-  }
-
-  @override
-  void setFrame(StatsFrame frame) {
-    if (frame == state.frame) return;
-    final today = _reading.today;
-    final last = _period?.lastDate ?? today;
-    _goTo(frame, _periodOf(frame, last.isBefore(today) ? last : today));
-  }
-
-  @override
-  void pressPrevious() {
-    if (_period case final period?) _goTo(_frame, period.previous);
-  }
-
-  @override
-  void pressNext() {
-    if (state.period?.canGoNext ?? false) _goTo(_frame, _period!.next);
-  }
-
-  @override
-  void pressCurrentPeriod() {
-    if (state.period?.canGoToCurrent ?? false) {
-      _goTo(_frame, _periodOf(_frame, _reading.today));
-    }
-  }
-
-  @override
-  void pressPeriod() {
-    if (_period case final period?) {
-      _turnPicker(StatsPickerPage.of(_frame, period, today: _reading.today));
-    }
-  }
-
-  void _turnPicker(StatsPickerPage? page) {
-    _pickerPage = page;
-    ref.invalidateSelf();
-  }
-
-  @override
-  void closePicker() => _turnPicker(null);
-
-  @override
-  void pressPickerPrevious() {
-    if (_pickerPage case final page?) _turnPicker(page.previous);
-  }
-
-  @override
-  void pressPickerNext() {
-    if (state.picker?.canGoNext ?? false) _turnPicker(_pickerPage!.next);
-  }
-
-  @override
-  void pickPeriod(DateTime date) {
-    final cells = state.picker?.cells ?? const [];
-    if (cells.any((cell) => cell.date == date && !cell.isInFuture)) {
-      _goTo(_frame, _periodOf(_frame, date));
-    }
-  }
 
   StatsItem? _find(ItemKind kind, String id) =>
       _reading.items[kind]?.where((shown) => shown.item.id == id).firstOrNull;
@@ -217,7 +140,7 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
 
   @override
   void pressSeeAll(ItemKind kind) {
-    if (state.numbers != null) _open(OpenRanking(kind, _range));
+    if (state.numbers != null) _open(OpenRanking(kind, range));
   }
 
   @override

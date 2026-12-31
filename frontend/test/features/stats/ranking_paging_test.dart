@@ -75,8 +75,8 @@ void _failureTests() {
   test('a ranking that cannot be read says so and is read again by Try '
       'again', () async {
     final h = await RankingHarness.create([listen(winter(2026, 11, 5))]);
-    h.pressRanking(ItemKind.track);
     h.rankings.fails = true;
+    h.pressRanking(ItemKind.track);
     final failed = await h.showsRanking((state) => state.status is ErrorStatus);
     expect(
       failed.status,

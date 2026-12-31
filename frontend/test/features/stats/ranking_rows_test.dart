@@ -2,7 +2,6 @@
 import 'dart:ui' show Rect;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/load_status.dart';
@@ -89,7 +88,8 @@ void _emptyTests() {
     final state = await h.openRanking(ItemKind.track, october);
 
     expect(state.status, const EmptyStatus(message: noListensInPeriodMessage));
-    expect((state.rows, state.canPlay), (isEmpty, false));
+    expect(state.rows, isEmpty);
+    expect(state.canPlay, isFalse);
     h.rankingCommands
       ..pressPlay()
       ..pressShuffle();

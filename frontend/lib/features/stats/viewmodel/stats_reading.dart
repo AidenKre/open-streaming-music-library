@@ -1,3 +1,4 @@
+import 'package:frontend/features/stats/viewmodel/listen_dates.dart';
 import 'package:frontend/features/stats/viewmodel/stats_state.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/item_kind.dart';
@@ -78,8 +79,8 @@ final statsReadingProvider = Provider.autoDispose
             ? const {}
             : ref
                       .watch(
-                        _listenDatesProvider((
-                          snapshot: snapshot,
+                        listenDatesProvider((
+                          token: snapshot.token,
                           range: pickerRange,
                         )),
                       )
@@ -146,15 +147,3 @@ final _currentItemsProvider = StreamProvider.autoDispose
             ],
           );
     });
-
-/// Of the same listens as the numbers of the snapshot.
-final _listenDatesProvider = FutureProvider.autoDispose
-    .family<Set<DateTime>, ({StatsSnapshot snapshot, StatsRange range})>(
-      (ref, asked) => ref
-          .watch(listeningStatsRepositoryProvider)
-          .datesWithListens(
-            asked.range,
-            asked.snapshot.token.boundaryLocalId,
-            asked.snapshot.token.capturedNowUtcMs,
-          ),
-    );
