@@ -289,6 +289,7 @@ def check_strict_decode(
                     if out_us is None:
                         raise CaptureFailed(REASON_OUTPUT_ERROR, result.returncode)
                     if round(out_us * rate / 1_000_000) != total:
+                        require_whole_run(path, result.returncode)
                         raise CaptureFailed(REASON_DECODE_ERROR, result.returncode)
             return None
         code = result.returncode

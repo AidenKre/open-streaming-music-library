@@ -60,7 +60,7 @@ from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 from tests.sqlite_helpers import sql_exec
 from tests.tool_call_capture import bound_to, tool_call
-from tests.tool_stand_ins import copying_tags
+from tests.tool_stand_ins import copying_tags, reads_break_off
 
 LOGGER = "app.services.conversion"
 DAMAGED_TEXT = "Conversion stopped: the original has damaged audio, so it was not converted."
@@ -993,6 +993,18 @@ def test_the_retry_compares_the_decoded_length_with_the_header(
 
     [(cmd, _kwargs)] = fake.calls
     assert cmd[cmd.index("-progress") + 1] == "pipe:1"
+
+
+def test_a_retry_cut_short_by_a_read_error_is_not_called_damaged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "song.flac"
+    path.write_bytes(_flac_header(44100) + b"\x11" * 4000)
+    half = CaptureResult(returncode=0, stdout=b"out_time_us=500000\nprogress=end\n", stderr="")
+    monkeypatch.setattr(audio_identity, "run_capture", _FakeCapture(half))
+    reads_break_off(monkeypatch, path)
+
+    assert check_strict_decode(path, audio_end=3000) == "run_failed"
 
 
 # --- a healthy last frame whose CRC ends in a zero byte ---------------------------

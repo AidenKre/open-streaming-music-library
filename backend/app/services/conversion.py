@@ -1523,8 +1523,8 @@ class ConversionOrchestrator:
         stops it, any other failure only logs (the hash check still runs). A FLAC that fails it is
         decoded once more without a recognised trailing tag or padding (ffmpeg reads FLAC to the end
         of the file); that second result is the verdict when it is one (a pass, damaged, killed or
-        decoded again without a recognised trailing tag or padding (ffmpeg reads FLAC to the end
-        0x00 can read as padding) until one is not damaged."""
+        broken off), else the first stands. The retry tries each candidate audio end (a last CRC
+        byte 0x00 can read as padding) until one is not damaged."""
         options = ToolOptions(registry=self._registry, job_id=job_id, low_priority=True, held=slot)
         reason = self.check_strict_decode(source, options=options)
         if reason == audio_identity.REASON_DECODE_ERROR and codec == "flac":
