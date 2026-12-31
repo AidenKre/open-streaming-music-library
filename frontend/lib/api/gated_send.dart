@@ -30,6 +30,9 @@ enum BindingRefusal {
   noSession,
 }
 
+/// Why [error] says that the server was not reached; null when it does not.
+BindingRefusal? refusalOf(Object? error) => throw UnimplementedError();
+
 /// The one fast-fail rule: throws [BindingNotVerified] unless [gate] is
 /// verified right now and, when a [url] is given, the token client's own rule
 /// allows the token to go there (a verified gate while offline is not

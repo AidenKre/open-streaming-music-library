@@ -94,7 +94,7 @@ void _refreshTests() {
     h.commands.pressRefresh();
     h.sync.userSyncs.single.complete(const NoSyncLine());
     await h.shows((state) => state.moreStatus is ErrorStatus);
-    expect(h.state.moreError, "Couldn't load possible duplicates.");
+    expect(h.state.moreError, "Couldn't update possible duplicates.");
     expect(h.state.summed, 'f 2 of 5, 0 dismissed');
     expect(h.state.summaryStatus, const ReadyStatus());
     h.server.errors.clear();

@@ -12,6 +12,7 @@ void main() {
   _filterTests();
   _countTests();
   _unreachableTests();
+  _droppedConnectionTests();
 }
 
 void _pairTests() {
@@ -300,10 +301,7 @@ void _unreachableTests() {
 
   test('a first page that failed can be tried again', () async {
     final h = DuplicatesHarness();
-    h.server.errors[DuplicatesCall.list] = NetworkException(
-      'timeout',
-      attemptsMade: 1,
-    );
+    h.server.errors[DuplicatesCall.list] = apiError(500, 'boom');
     await h.open();
     await h.shows((state) => state.status is ErrorStatus);
     expect(
@@ -319,3 +317,52 @@ void _unreachableTests() {
     await h.shows((state) => state.letter == 'm');
   });
 }
+
+void _droppedConnectionTests() => group('a read that the network dropped', () {
+  NetworkException dropped() => NetworkException('down', attemptsMade: 1);
+
+  test('the first read needs a connection, is not asked again meanwhile, and '
+      'is read once the app is online again', () async {
+    final h = DuplicatesHarness();
+    h.server.errors.addAll({
+      DuplicatesCall.list: dropped(),
+      DuplicatesCall.summary: dropped(),
+    });
+    await h.open();
+    await h.shows(
+      (state) =>
+          state.status is ErrorStatus && state.summaryStatus is ErrorStatus,
+    );
+    const needsConnection = ErrorStatus(
+      message: 'Possible duplicates needs a connection',
+      canRetry: true,
+    );
+    expect(h.state.status, needsConnection);
+    expect(h.state.summaryStatus, needsConnection);
+    await pumpEventQueue();
+    expect((h.lists.length, h.summaries), (1, 1));
+
+    h.goOffline();
+    h.server.errors.clear();
+    h.goOnline();
+    await h.showsSummed('m 1 of 5, 0 dismissed');
+  });
+
+  test('a further page is read again with the next verdict on the '
+      'server', () async {
+    final h = await DuplicatesHarness.opened();
+    await h.goTo('f');
+    h.server.errors[DuplicatesCall.list] = dropped();
+    h.commands.pressNext();
+    await h.shows((state) => state.moreStatus is ErrorStatus);
+    expect(h.state.moreError, 'Possible duplicates needs a connection');
+
+    h.server.errors.clear();
+    // The summary that a sync reads is refused, and waits for the verdict.
+    h.server.bindingVerified = false;
+    h.runSync();
+    expect(h.lists, hasLength(2));
+    h.server.bindingVerified = true;
+    await h.showsSummed('x 3 of 5, 0 dismissed');
+  });
+});
