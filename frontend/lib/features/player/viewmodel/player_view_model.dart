@@ -189,6 +189,12 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
   };
 }
 
+/// Follows the track that plays now: until its album is read it has nothing of
+/// the album before.
+final playerFactsProvider = Provider.autoDispose<PlayerFacts>(
+  (ref) => throw UnimplementedError(),
+);
+
 final _deviceHasNoTracksProvider = StreamProvider<bool>(
   (ref) => ref
       .watch(databaseProvider)

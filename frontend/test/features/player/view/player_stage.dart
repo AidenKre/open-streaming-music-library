@@ -47,6 +47,7 @@ PlayerState playerWith({
   bool canGoToAlbum = true,
   bool canGoToArtist = true,
   double volume = 1,
+  String? unsupportedCodec,
 }) => _player(
   track: PlayerTrack(
     title: title,
@@ -54,7 +55,7 @@ PlayerState playerWith({
     album: album,
     coverArtId: coverArtId,
     length: length,
-    unsupportedCodec: null,
+    unsupportedCodec: unsupportedCodec,
     canGoToAlbum: canGoToAlbum,
     canGoToArtist: canGoToArtist,
   ),

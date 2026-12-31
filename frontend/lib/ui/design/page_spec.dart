@@ -30,6 +30,7 @@ class PageSpec {
     this.start,
     this.listValue,
     this.returnsToPlace = false,
+    this.firstLineStays = false,
     this.awaitsList = false,
     required this.body,
   }) : assert(
@@ -48,6 +49,10 @@ class PageSpec {
              select != null ||
              slimHead != null,
          'There is no Select for the refresh button to stand beside.',
+       ),
+       assert(
+         !firstLineStays || tools == null,
+         'Tools have lines of their own that may stay.',
        );
 
   final PageTitle? title;
@@ -110,6 +115,11 @@ class PageSpec {
   /// Whether [headerEnd] begins at the top of the page on a wide layout, with
   /// [exit] over its upper left corner.
   final bool headerEndIsBesideExit;
+
+  /// Whether the first line of a page that is not wide stays at the top while
+  /// all below it scrolls away. The [slimHead] then takes its place, with the
+  /// title in the middle between the buttons at both ends.
+  final bool firstLineStays;
 
   /// Takes the place of the mini player, such as the bar of the select mode.
   final Widget? bottomSlot;

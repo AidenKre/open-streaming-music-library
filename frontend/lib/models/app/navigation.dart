@@ -92,6 +92,9 @@ final class NavigationState {
   bool isInSettings(ShellTab tab) =>
       stackOf(tab).contains(const OpenSettings());
 
+  /// Whether the player is the page on top of [tab].
+  bool isPlayerOnTop(ShellTab tab) => throw UnimplementedError();
+
   double offsetOf(OpenPage page) => places[page]?.offset ?? 0;
 
   double rootOffsetOf(ShellTab tab) => rootPlaces[tab]?.offset ?? 0;
