@@ -1045,7 +1045,6 @@ void main() {
       expect(failures.single.source?.itemId, 2);
       expect(failures.single.source?.trackUuid, 'u2');
       expect(failures.single.source?.sessionId, 4);
-      expect(failures.single.uncertain, isFalse);
       expect(failures.single.errorCode, 404);
       // While an edit is being applied the index may name the old playlist.
       final insert = Completer<void>();
@@ -1055,7 +1054,6 @@ void main() {
       await controller!.addEntries([_entry(itemId: 0, playPosition: -1)]);
       errorController.add(ja.PlayerException(404, 'not found', 1));
       await pumpEventQueue();
-      expect(failures.last.uncertain, isTrue);
       expect(failures.last.source, isNull);
       insert.complete();
       await sub.cancel();
@@ -1086,7 +1084,7 @@ void main() {
         ]);
         errorController.add(ja.PlayerException(404, 'not found', 0));
         await pumpEventQueue();
-        expect(failures.single.uncertain, isTrue);
+        expect(failures.single.source, isNull);
         when(() => player.processingState).thenReturn(
           stopped ? ja.ProcessingState.idle : ja.ProcessingState.ready,
         );
@@ -1094,7 +1092,7 @@ void main() {
         await pumpEventQueue();
         if (stopped) {
           expect(failures, hasLength(2), reason: 'settled: re-reported');
-          expect(failures.last.uncertain, isFalse);
+          expect(failures.last.source, isNotNull);
           expect(
             failures.last.source?.itemId,
             1,
@@ -1210,7 +1208,7 @@ void main() {
         await controller!.addEntries([_entry(itemId: 3, playPosition: 2)]);
         errorController.add(ja.PlayerException(404, 'not found', 0));
         await pumpEventQueue();
-        expect(failures.single.uncertain, isTrue);
+        expect(failures.single.source, isNull);
         await controller!.seekToItem(2); // the core moves on to item 2
         when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
         insert.complete();
@@ -1270,7 +1268,7 @@ void main() {
           await pumpEventQueue();
           expect(loads, hasLength(1));
           expect(
-            failures.where((f) => !f.uncertain),
+            failures.where((f) => f.source != null),
             isEmpty,
             reason: 'no second, certain report of the same failure',
           );
@@ -2222,7 +2220,7 @@ void main() {
       await controller!.addEntries([_entry(itemId: 4, playPosition: 8)]);
       errorController.add(ja.PlayerException(404, 'gone', 1));
       await pumpEventQueue();
-      expect(sourceFailures.single.uncertain, isTrue);
+      expect(sourceFailures.single.source, isNull);
       when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
       insert.completeError(StateError('refused'));
       await pumpEventQueue();
@@ -2251,11 +2249,10 @@ void main() {
       await pumpEventQueue();
       expect(sourceFailures, hasLength(1));
       expect(
-        sourceFailures.single.uncertain,
-        isTrue,
+        sourceFailures.single.source,
+        isNull,
         reason: 'the plugin\'s index is not proof while diverged',
       );
-      expect(sourceFailures.single.source, isNull);
 
       // The queue player's rebuild: a new seed around the current item.
       await controller!.setSeed(
@@ -3348,7 +3345,7 @@ void main() {
         await pumpEventQueue();
         errorController.add(ja.PlayerException(404, 'gone', null));
         await pumpEventQueue();
-        expect(sourceFailures.single.uncertain, isTrue);
+        expect(sourceFailures.single.source, isNull);
 
         when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
         pluginStates.add(ja.PlayerState(false, ja.ProcessingState.idle));
@@ -3358,7 +3355,7 @@ void main() {
           hasLength(2),
           reason: 'released when the plugin stops, not held for ever',
         );
-        expect(sourceFailures.last.uncertain, isFalse);
+        expect(sourceFailures.last.source, isNotNull);
         expect(sourceFailures.last.source?.itemId, 2);
       });
 
@@ -3372,8 +3369,8 @@ void main() {
         errorController.add(ja.PlayerException(404, 'gone', null));
         await pumpEventQueue();
         expect(sourceFailures, hasLength(2));
-        expect(sourceFailures.first.uncertain, isTrue);
-        expect(sourceFailures.last.uncertain, isFalse);
+        expect(sourceFailures.first.source, isNull);
+        expect(sourceFailures.last.source, isNotNull);
         expect(sourceFailures.last.source?.itemId, 2);
       });
 
@@ -3385,7 +3382,7 @@ void main() {
         errorController.add(ja.PlayerException(404, 'gone', null));
         await pumpEventQueue();
         expect(sourceFailures, hasLength(1));
-        expect(sourceFailures.single.uncertain, isFalse);
+        expect(sourceFailures.single.source, isNotNull);
         expect(sourceFailures.single.source?.itemId, 2);
         expect(sourceFailures.single.source?.trackUuid, 'b');
       });
@@ -3402,11 +3399,10 @@ void main() {
         await pumpEventQueue();
         expect(sourceFailures, hasLength(1));
         expect(
-          sourceFailures.single.uncertain,
-          isTrue,
+          sourceFailures.single.source,
+          isNull,
           reason: 'index 1 is stale: c must not be blamed',
         );
-        expect(sourceFailures.single.source, isNull);
 
         when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
         report(0); // the plugin's fresh report: b
@@ -3416,7 +3412,7 @@ void main() {
           hasLength(2),
           reason: 'the held failure is released once the plugin is proven',
         );
-        expect(sourceFailures.last.uncertain, isFalse);
+        expect(sourceFailures.last.source, isNotNull);
         expect(sourceFailures.last.source?.itemId, 2);
         expect(sourceFailures.last.errorCode, 404);
       });
@@ -3429,7 +3425,7 @@ void main() {
         await pumpEventQueue();
         errorController.add(ja.PlayerException(404, 'gone', null));
         await pumpEventQueue();
-        expect(sourceFailures.single.uncertain, isTrue);
+        expect(sourceFailures.single.source, isNull);
         report(0);
         await pumpEventQueue();
         expect(sourceFailures, hasLength(1));

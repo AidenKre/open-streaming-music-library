@@ -96,6 +96,12 @@ void _brokenFileTests() {
     );
     expect(queue.engine.seedCalls, hasLength(loads));
     expect(queue.shown, ('b', _place, true));
+
+    queue.goOffline();
+    await queue.container.pump();
+    await queue.settled();
+
+    expect(queue.engine.currentUuid, 'd');
   });
 }
 

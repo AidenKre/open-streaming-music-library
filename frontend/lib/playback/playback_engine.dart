@@ -167,16 +167,10 @@ class EngineLoadFailure {
 /// A raw plugin failure for one source (no HTTP status: classification is
 /// the core's job). [source] is the failing source's identity, mapped through
 /// what the plugin has applied; while a transition is pending the plugin's
-/// index may name the old playlist, so the failure is [uncertain] with no
-/// source.
+/// index may name the old playlist, so there is no source.
 class EngineSourceFailure {
-  const EngineSourceFailure({
-    required this.source,
-    required this.uncertain,
-    this.errorCode,
-  });
+  const EngineSourceFailure({required this.source, this.errorCode});
   final EngineSourceIdentity? source;
-  final bool uncertain;
   final int? errorCode;
 }
 

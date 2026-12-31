@@ -422,7 +422,6 @@ class FakePlaybackEngine implements PlaybackEngine {
         source: uncertain || entry == null
             ? null
             : _sourceOf(entry, sourceId: sourceId, fileVersion: fileVersion),
-        uncertain: uncertain,
         errorCode: code,
       ),
     );

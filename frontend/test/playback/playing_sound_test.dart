@@ -9,41 +9,23 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 
 import '../helpers/follow_stream.dart';
-import '../helpers/resting_audio_plugin.dart';
+import '../helpers/playlist_audio_plugin.dart';
 import '../helpers/server_binding.dart' show SettablePermit;
 
 const _token = 'media-token-A';
 
-/// The plugin's player: it holds a playlist and reports each change of its
-/// index.
-class _Player extends RestingAudioPlugin {
-  final _indices = StreamController<int?>.broadcast(sync: true);
+/// The plugin's player, which also tells its position and its own moves.
+class _Player extends PlaylistAudioPlugin {
   final _positions = StreamController<Duration>.broadcast(sync: true);
   final _jumps = StreamController<ja.PositionDiscontinuity>.broadcast(
     sync: true,
   );
-  final _errors = StreamController<ja.PlayerException>.broadcast(sync: true);
 
-  @override
-  int? currentIndex;
-  @override
-  Duration position = Duration.zero;
-
-  @override
-  Stream<int?> get currentIndexStream => _indices.stream;
   @override
   Stream<Duration> get positionStream => _positions.stream;
   @override
   Stream<ja.PositionDiscontinuity> get positionDiscontinuityStream =>
       _jumps.stream;
-  @override
-  Stream<ja.PlayerException> get errorStream => _errors.stream;
-
-  void moveTo(int? index) {
-    if (index == currentIndex) return;
-    currentIndex = index;
-    _indices.add(index);
-  }
 
   void tick(Duration at) => _positions.add(position = at);
 
@@ -58,38 +40,6 @@ class _Player extends RestingAudioPlugin {
         ja.PlaybackEvent(currentIndex: index),
       ),
     );
-  }
-
-  void fail(String message) =>
-      _errors.add(ja.PlayerException(1, message, currentIndex));
-
-  @override
-  Future<Duration?> setAudioSources(
-    List<ja.AudioSource> audioSources, {
-    bool preload = true,
-    int? initialIndex,
-    Duration? initialPosition,
-    ja.ShuffleOrder? shuffleOrder,
-  }) async {
-    position = initialPosition ?? Duration.zero;
-    moveTo(initialIndex);
-    return null;
-  }
-
-  @override
-  Future<void> insertAudioSource(int index, ja.AudioSource source) async {
-    if (index <= currentIndex!) moveTo(currentIndex! + 1);
-  }
-
-  @override
-  Future<void> removeAudioSourceAt(int index) async {
-    if (index < currentIndex!) moveTo(currentIndex! - 1);
-  }
-
-  @override
-  Future<void> seek(Duration? position, {int? index}) async {
-    this.position = position ?? Duration.zero;
-    if (index != null) moveTo(index);
   }
 }
 

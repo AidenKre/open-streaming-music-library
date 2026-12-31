@@ -77,7 +77,7 @@ import 'package:riverpod/riverpod.dart';
 ///  * `_onSourceFailure` (off-lane task): before its awaits, behind the
 ///    session and `_recoveryExhausted` check, `_attemptedSources` and a drop
 ///    of the suspicion in [DownloadFaults]; after them, behind the session and
-///    `_failureRun` re-check, that suspicion and `_transientStreamFailure`.
+///    `_failureRun` re-check, that suspicion and `_offlineRescue`.
 ///  * The command-failure listener: `_engineDiverged`, only for the current
 ///    seed's revision.
 ///  * The stream-quality, download-status and binding-gate listeners:
@@ -2118,9 +2118,9 @@ class QueuePlayer extends Notifier<AudioState>
   /// still count toward the bound.
   void _startRebuildRun() => _rebuildsInRun = 0;
 
-  /// The current item's stream failed transiently while online: going
-  /// offline skips it. Part of the failure run.
-  ({int sessionId, int itemId})? _transientStreamFailure;
+  /// The recovery of a transient stream failure, run again once the app goes
+  /// offline. Part of the failure run.
+  Future<void> Function()? _offlineRescue;
 
   /// The playlist revision of the latest seed; the failure of its load
   /// carries it.
@@ -2132,7 +2132,7 @@ class QueuePlayer extends Notifier<AudioState>
     _attemptedSources.clear();
     _failedItems.clear();
     _recoveryExhausted = false;
-    _transientStreamFailure = null;
+    _offlineRescue = null;
   }
 
   /// Whether playback went on since the failure of [itemId], or gave up.
@@ -2143,11 +2143,9 @@ class QueuePlayer extends Notifier<AudioState>
 
   void _rescueStreamFailureOffline() {
     _runTask('offline stream rescue', () async {
-      final failure = _transientStreamFailure;
-      if (failure == null) return;
-      _transientStreamFailure = null;
-      final (:sessionId, :itemId) = failure;
-      await _recover(sessionId, itemId, SourceFailureKind.transient);
+      final rescue = _offlineRescue;
+      _offlineRescue = null;
+      await rescue?.call();
     });
   }
 
@@ -2163,7 +2161,7 @@ class QueuePlayer extends Notifier<AudioState>
     );
     final target = resolution.target;
     if (target?.sourceKind != PlaybackSourceKind.local) return false;
-    _transientStreamFailure = null;
+    _offlineRescue = null;
     await _reseedCurrent(
       sessionId,
       target!.entry,
@@ -2255,7 +2253,8 @@ class QueuePlayer extends Notifier<AudioState>
     }
     _issues.publish(PlaybackSourceFailed(uuid, kind, errorCode: errorCode));
     if (kind == SourceFailureKind.transient) {
-      _transientStreamFailure = (sessionId: sessionId, itemId: itemId);
+      _offlineRescue = () =>
+          _recover(sessionId, itemId, kind, standsIn: standsIn);
     }
     _runTask(
       'source recovery',

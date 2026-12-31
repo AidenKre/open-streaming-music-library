@@ -1248,7 +1248,6 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       source: uncertain
           ? null
           : _identityAt(error.index ?? _player.currentIndex),
-      uncertain: uncertain,
       errorCode: error.code,
     );
     _logError('Source failed: ${failure.source} ${error.code}', error);
@@ -1296,11 +1295,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     final source = _settled;
     if (source == null) return;
     _sourceFailuresController.add(
-      EngineSourceFailure(
-        source: source,
-        uncertain: false,
-        errorCode: held.code,
-      ),
+      EngineSourceFailure(source: source, errorCode: held.code),
     );
   }
 

@@ -33,7 +33,8 @@ class PlaylistAudioPlugin extends RestingAudioPlugin {
   Uri get playingAddress => _sources[currentIndex!].uri;
 
   /// The source it stands on breaks.
-  void fail() => _errors.add(ja.PlayerException(0, 'broken', currentIndex));
+  void fail([String message = 'broken']) =>
+      _errors.add(ja.PlayerException(0, message, currentIndex));
 
   Future<void> _told(String call) async {
     calls.add(call);
@@ -42,10 +43,11 @@ class PlaylistAudioPlugin extends RestingAudioPlugin {
 
   void _standOn(int index) {
     heard.add(_sources[index].tag);
-    _report(index);
+    moveTo(index);
   }
 
-  void _report(int index) {
+  /// It is on the source at [index], and says so if it was not.
+  void moveTo(int? index) {
     if (index != currentIndex) _indices.add(currentIndex = index);
   }
 
@@ -68,7 +70,7 @@ class PlaylistAudioPlugin extends RestingAudioPlugin {
   Future<void> insertAudioSource(int index, ja.AudioSource source) async {
     await _told('insert $index');
     _sources.insert(index, source as ja.UriAudioSource);
-    if (index <= currentIndex!) _report(currentIndex! + 1);
+    if (index <= currentIndex!) moveTo(currentIndex! + 1);
   }
 
   @override
@@ -76,7 +78,7 @@ class PlaylistAudioPlugin extends RestingAudioPlugin {
     calls.add('remove $index');
     _sources.removeAt(index);
     if (index < currentIndex!) {
-      _report(currentIndex! - 1);
+      moveTo(currentIndex! - 1);
     } else if (index == currentIndex) {
       position = Duration.zero;
       if (index < _sources.length) {
