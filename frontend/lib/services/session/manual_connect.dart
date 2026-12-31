@@ -47,12 +47,11 @@ class _ManualConnect {
       case _PendingResetDone():
         break;
     }
-    for (final address in usable) {
-      late final SameHostRedirects redirects;
-      final result = await _ref
-          .read(unauthenticatedApiClientProvider)(address)
-          .withTransport((inner) => redirects = SameHostRedirects(inner))
-          .healthCheck(retry: false);
+    final outcome = await _atFirstAnswering<ConnectOutcome>(_ref, usable, (
+      api,
+      redirects,
+    ) async {
+      final result = await api.healthCheck(retry: false);
       if (redirects.refusedTarget case final target?) {
         _log('Connect failed: reason=redirect_not_followed');
         return ConnectFailed(
@@ -60,13 +59,14 @@ class _ManualConnect {
           'If that is your server, enter it instead.',
         );
       }
-      if (result.status == HealthStatus.unreachable) continue;
+      if (result.status == HealthStatus.unreachable) return null;
       if (result.status != HealthStatus.ok) {
         // A server error's message is the app's fixed text with its status.
         return ConnectFailed(result.message ?? _unreachable);
       }
       return _saveAfterIdentity(serverAddressOf(redirects.answeredAt));
-    }
+    });
+    if (outcome != null) return outcome;
     // The transport's own text (a socket error) goes to no screen.
     _log('Connect failed: reason=unreachable');
     return const ConnectFailed(_unreachable);

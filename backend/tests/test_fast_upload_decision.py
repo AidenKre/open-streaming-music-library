@@ -18,13 +18,13 @@ from app.database.core import _track_search_text
 from app.models.uploads import AllocationRequest
 from app.services import upload_validation
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
+from app.services.fast_upload import decide_fast_upload
 from app.services.identity_reasons import REASON_INTERNAL_ERROR
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_validation import (
     UploadValidationWorker,
-    decide_fast_upload,
     duplicate_report_to_json,
     staged_identity_columns,
 )

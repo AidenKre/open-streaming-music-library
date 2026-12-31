@@ -687,8 +687,8 @@ class _UploadRowTile extends StatelessWidget {
     final sizeText = sent == null
         ? row.sizeText
         : total == null
-        ? '${formatBytes(sent)} sent'
-        : '${formatBytes(sent)} of ${formatBytes(total)}';
+        ? '${formatBytesBriefly(sent)} sent'
+        : '${formatBytesBriefly(sent)} of ${formatBytesBriefly(total)}';
     final fraction = sent == null || total == null || total <= 0
         ? null
         : (sent / total).clamp(0.0, 1.0);

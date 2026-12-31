@@ -21,6 +21,7 @@ ServerIdentityApi _api(Object body) => ServerIdentityApi(
 );
 
 void main() {
+  _signupTests();
   test('a server reports its instance id and auth version 1', () async {
     final identity = await _api({
       'server': {'instance_id': 'inst-1'},
@@ -87,6 +88,45 @@ void main() {
         throwsA(isA<FormatException>()),
         reason: '$auth',
       );
+    }
+  });
+}
+
+void _signupTests() {
+  test('whether accounts can be created is read, also without a server '
+      'block', () async {
+    for (final enabled in [true, false]) {
+      final auth = {'version': 1, 'signup_enabled': enabled};
+      final identity = await _api({
+        'server': {'instance_id': 'inst-1'},
+        'auth': auth,
+      }).fetch();
+      expect(identity.signupEnabled, enabled);
+      expect((await _api({'auth': auth}).fetch()).signupEnabled, enabled);
+    }
+  });
+
+  test('a server that does not say whether accounts can be created gives '
+      'unknown', () async {
+    for (final info in <Map<String, Object?>>[
+      {},
+      {'auth': 'v1'},
+      {
+        'auth': {'version': 1},
+      },
+      {
+        'auth': {'version': 1, 'signup_enabled': null},
+      },
+      {
+        'auth': {'version': 1, 'signup_enabled': 'false'},
+      },
+      {
+        'auth': {'version': 1, 'signup_enabled': 0},
+      },
+    ]) {
+      // Without a server block, so that no other rule reads the auth block.
+      final identity = await _api(info).fetch();
+      expect(identity.signupEnabled, isNull, reason: '$info');
     }
   });
 }
