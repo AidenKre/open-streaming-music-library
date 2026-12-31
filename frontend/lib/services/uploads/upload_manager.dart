@@ -40,7 +40,6 @@ import 'package:frontend/services/operations/gate_wait.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart';
-import 'package:frontend/services/uploads/forgotten_uploads.dart';
 import 'package:frontend/services/uploads/transfer_executor.dart';
 import 'package:frontend/services/uploads/upload_allocation.dart';
 import 'package:frontend/services/uploads/upload_anyway.dart';
@@ -240,6 +239,9 @@ class UploadManager {
     _polling.listAgain();
     _runner.request('poll');
   }
+
+  /// Where the next page of the standing batches starts.
+  String _standingAfter = '';
 
   /// Set on page entry, cleared when the server listing finished.
   bool _adoptPending = false;
@@ -2162,17 +2164,20 @@ class UploadManager {
       // pass lists again.
       if (incomplete) return const _StepRetry();
       // A row that stands still, of a batch the listing left out: the server
-      // may have forgotten that batch (retention). Read it once to tell.
-      final standing = await _intents.batchStates(token, _standing);
-      for (final batch in standing.keys) {
+      // may have forgotten that batch (retention). Each listing asks about
+      // the next page of them.
+      final page = await _intents.standingBatches(
+        token,
+        _standing,
+        after: _standingAfter,
+      );
+      _standingAfter = page.next; // a batch that fails never holds it back
+      for (final batch in page.batches) {
         if (listed.contains(batch)) continue;
-        final rows = await _intents.forBatches(token, {batch}, _standing);
         try {
           await _api.getBatch(batch, abortTrigger: _closing.future);
         } catch (e) {
-          if (await _endIfBatchForgotten(token, e, [
-            for (final row in rows) row.itemUuid,
-          ], onlyIfStateIn: _standing)) {
+          if (await _endIfBatchForgotten(token, e, batch, _standing)) {
             continue;
           }
           final failure = _stepFailure(e);
@@ -2339,10 +2344,7 @@ class UploadManager {
         }
         _polling.itemsRead(batch);
       } catch (e) {
-        if (await _endIfBatchForgotten(token, e, [
-          ...local.keys,
-          ...mirrored.keys,
-        ], onlyIfStateIn: _polledStates)) {
+        if (await _endIfBatchForgotten(token, e, batch, _polledStates)) {
           continue;
         }
         if (_endsPass(e)) rethrow;
@@ -2358,20 +2360,19 @@ class UploadManager {
     return retry ?? const _StepDone();
   }
 
-  /// When [e] says the batch ended and the server forgot it, its rows
-  /// [itemUuids] in [onlyIfStateIn] end here as expired; returns whether it
-  /// did.
+  /// When [e] says the batch ended and the server forgot it, its rows in
+  /// [states] end here as expired; returns whether it did.
   Future<bool> _endIfBatchForgotten(
     String token,
     Object e,
-    List<String> itemUuids, {
-    required Set<UploadItemState> onlyIfStateIn,
-  }) async {
+    String batchUuid,
+    Set<UploadItemState> states,
+  ) async {
     if (!isBatchForgotten(e)) return false;
-    await _intents.expireForgotten(
+    await _intents.expireForgottenBatch(
       token,
-      itemUuids,
-      onlyIfStateIn: onlyIfStateIn,
+      batchUuid,
+      onlyIfStateIn: states,
     );
     return true;
   }
