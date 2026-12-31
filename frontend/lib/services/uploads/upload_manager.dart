@@ -1999,8 +1999,8 @@ class UploadManager {
               StatusQueryFailed(:final cause) =>
                 commonFailure(cause) ??
                     SubmissionAmbiguousAs(
-                      cause is ApiException && cause.statusCode == 401
-                          ? cause.errorCode ?? 'http_401'
+                      cause is ApiException && isUnauthorized(cause)
+                          ? cause.codeOrStatus
                           : 'status_unavailable',
                     ),
               // A refused review answer is final whatever `retryable` says.
@@ -2086,7 +2086,7 @@ class UploadManager {
   /// a transport or API error a retry. Null for anything else (the caller
   /// rethrows it).
   static _StepResult? _stepFailure(Object e) => switch (e) {
-    ApiException(statusCode: 401) => const _StepParked(),
+    _ when isUnauthorized(e) => const _StepParked(),
     // A withheld request (the server is not verified; nothing was sent) is
     // retried like a transport failure.
     ApiException() ||

@@ -537,7 +537,7 @@ class DurableSubmission {
   /// anything else. Only the code is kept, never the exception message.
   static (SubmissionState, String)? _classify(Object error) {
     if (error is ApiException) {
-      final code = error.errorCode ?? 'http_${error.statusCode}';
+      final code = error.codeOrStatus;
       return (
         error.isDefinitiveRefusal
             ? SubmissionState.rejected

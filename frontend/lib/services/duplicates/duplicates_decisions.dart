@@ -249,13 +249,7 @@ class DuplicatesDecisions extends Notifier<Map<String, PairDecision>>
   static bool _isLostAnswer(Object error) =>
       error is NetworkException ||
       error is FormatException ||
-      error is MalformedBodyException ||
-      error is ApiException &&
-          error.servedBy == null &&
-          _gatewayFailures.contains(error.statusCode);
-
-  /// What a proxy answers when it got no answer from the server.
-  static const _gatewayFailures = {502, 504};
+      error is ApiException && error.leavesOutcomeOpen;
 
   void _put(String key, PairDecision decision) =>
       state = Map.unmodifiable({...state, key: decision});

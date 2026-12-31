@@ -17,7 +17,7 @@ class HealthResult {
   /// an empty body, and for transport failures.
   final int? statusCode;
 
-  /// The answer was 2xx and its body is not JSON at all (a web page), or is
+  /// The answer was 2xx and its body is no JSON object (a web page), or is
   /// empty (a bare `{}` counts as empty: the client cannot tell the two
   /// apart).
   final bool bodyNotJson;

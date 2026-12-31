@@ -5,7 +5,9 @@ const databaseBusyCode = 'database_busy';
 
 class ApiException implements Exception {
   final int statusCode;
-  final String message;
+
+  /// The raw text of the answer, which a person must not read.
+  final String body;
 
   /// The wait the answer's `Retry-After` header asked for, kept by the client
   /// when it raises; null when the answer had none (unknown).
@@ -18,7 +20,7 @@ class ApiException implements Exception {
 
   ApiException(
     this.statusCode,
-    this.message, {
+    this.body, {
     this.headerRetryAfter,
     this.servedBy,
   });
@@ -27,8 +29,8 @@ class ApiException implements Exception {
 
   Object? _parseDetail() {
     try {
-      final body = jsonDecode(message);
-      return body is Map ? body['detail'] : null;
+      final decoded = jsonDecode(body);
+      return decoded is Map ? decoded['detail'] : null;
     } catch (_) {
       return null;
     }
@@ -44,13 +46,23 @@ class ApiException implements Exception {
     return value is bool ? value : null;
   }
 
-  bool get isRefusal => throw UnimplementedError();
+  /// A 4xx that refuses the request itself: not a missing sign-in (401), a
+  /// timeout (408) or a rate limit (429).
+  bool get isRefusal =>
+      statusCode >= 400 &&
+      statusCode < 500 &&
+      !const {401, 408, 429}.contains(statusCode);
 
-  bool get isDefinitiveRefusal => throw UnimplementedError();
+  /// A refusal the server will answer the same way again: not one it calls
+  /// retryable.
+  bool get isDefinitiveRefusal => isRefusal && retryable != true;
 
-  String get codeOrStatus => throw UnimplementedError();
+  /// The code the answer is kept by: [errorCode], else its status.
+  String get codeOrStatus => errorCode ?? 'http_$statusCode';
 
-  bool get leavesOutcomeOpen => throw UnimplementedError();
+  /// Whether the server may have done the work all the same: a 5xx that is not
+  /// its own answer, such as one of a proxy that got none from it.
+  bool get leavesOutcomeOpen => servedBy == null && statusCode >= 500;
 
   /// Whether the music server itself said that it does not have what was asked
   /// for.
@@ -107,15 +119,22 @@ class ApiException implements Exception {
   }
 
   @override
-  String toString() => 'ApiException($statusCode): $message';
+  String toString() => 'ApiException($statusCode): $body';
 }
 
-bool isUnauthorized(Object cause) => throw UnimplementedError();
+/// A 401 answer: a wait for sign-in, never a refusal or a failure.
+bool isUnauthorized(Object cause) =>
+    cause is ApiException && cause.statusCode == 401;
 
-/// A 2xx answer whose body is not JSON at all, such as a web page.
+/// A 2xx answer whose body the client cannot read: no JSON, such as a web
+/// page, or JSON that is no object.
 class MalformedBodyException extends ApiException {
   MalformedBodyException(int statusCode, String reason)
     : super(statusCode, 'Malformed JSON response: $reason');
+
+  /// The server said it succeeded.
+  @override
+  bool get leavesOutcomeOpen => true;
 }
 
 /// Thrown when the retry helper exhausts attempts on a transport-level error

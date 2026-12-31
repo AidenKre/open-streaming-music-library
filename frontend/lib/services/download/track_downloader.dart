@@ -342,7 +342,7 @@ class TrackDownloader {
     // Reported here too in case ApiClient's own hook was not wired.
     if (error is NetworkException) _onNetworkFailure?.call();
     return switch (error) {
-      ApiException(statusCode: 401) => DownloadOutcome.authRequired,
+      _ when isUnauthorized(error) => DownloadOutcome.authRequired,
       ApiException() => DownloadOutcome.refused(error),
       NetworkException() => DownloadOutcome.networkFailure,
       TokenWithheldException() => DownloadOutcome.notVerified,

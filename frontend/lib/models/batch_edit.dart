@@ -146,5 +146,5 @@ final class BatchEditRefused extends BatchEditStatus {
   final ApiException error;
 
   @override
-  List<Object?> get fields => [error.statusCode, error.message, error.servedBy];
+  List<Object?> get fields => [error.statusCode, error.body, error.servedBy];
 }

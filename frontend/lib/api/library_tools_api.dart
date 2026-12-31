@@ -153,13 +153,9 @@ class LibraryToolsApi implements DuplicateSummaryApi, DuplicatePairsApi {
         'tracks',
         'deletions',
       ], body: jsonDecode(frozenBodyJson) as Map<String, dynamic>);
-    } on ApiException catch (e) {
-      // A 2xx whose body is not JSON / not an object: the job was accepted,
-      // only its receipt is unreadable.
-      if (e.statusCode >= 200 && e.statusCode < 300) {
-        throw const DeletionReceiptUnreadable();
-      }
-      rethrow;
+    } on MalformedBodyException {
+      // The job was accepted, only its receipt is unreadable.
+      throw const DeletionReceiptUnreadable();
     }
     try {
       return DeletionJobDto.fromJson(json);

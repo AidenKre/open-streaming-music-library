@@ -728,7 +728,7 @@ class DeleteJobsManager {
       try {
         dto = await _api.getJob(op, abortTrigger: _closing.future);
       } on ApiException catch (e) {
-        if (e.statusCode == 401) {
+        if (isUnauthorized(e)) {
           _reportFollowFailure(op, FollowFailure.needsConnection);
           return _PollOutcome.parked;
         }
@@ -841,8 +841,8 @@ class DeleteJobsManager {
       StatusQueryFailed(:final cause) =>
         _commonFailure(cause) ??
             SubmissionAmbiguousAs(
-              cause is ApiException && cause.statusCode == 401
-                  ? cause.errorCode ?? 'http_401'
+              cause is ApiException && isUnauthorized(cause)
+                  ? cause.codeOrStatus
                   : 'status_unavailable',
             ),
       // A refused deletion is final whatever `retryable` says.
@@ -858,8 +858,7 @@ class DeleteJobsManager {
     if (e is! ApiException || e.statusCode < 500) return null;
     final sentence = e.finalRefusalMessage;
     if (sentence == null) return null;
-    final code = e.errorCode ?? 'http_${e.statusCode}';
-    return SubmissionTerminal(code, sentence: sentence);
+    return SubmissionTerminal(e.codeOrStatus, sentence: sentence);
   }
 
   void _putJob(DeleteJob job) {

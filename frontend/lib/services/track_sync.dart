@@ -279,8 +279,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       if (!ref.mounted) return null;
       final latest = state.value ?? current;
       final committed = service?.committedChanges ?? const SyncResult();
-      if ((e is ApiException && e.statusCode == 401) ||
-          e is ServerInstanceChangedException) {
+      if (isUnauthorized(e) || e is ServerInstanceChangedException) {
         // A 401, or a page stamped by another server: a wait, not a
         // failure. Back to the pre-run state; the client's 401 hook
         // already withheld the token and handed the 401's stamp to the gate

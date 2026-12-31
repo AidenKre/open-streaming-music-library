@@ -724,16 +724,15 @@ class ApiClient {
   Map<String, dynamic> _handleJsonResponse(http.Response response) {
     if (_isSuccess(response.statusCode)) {
       if (response.body.isEmpty) return {};
+      // Another try won't help: the caller decides what to do.
+      final Object? decoded;
       try {
-        return jsonDecode(response.body) as Map<String, dynamic>;
+        decoded = jsonDecode(response.body);
       } on FormatException catch (e) {
-        // Another try won't help: the caller decides what to do.
         throw MalformedBodyException(response.statusCode, e.message);
-      } on TypeError catch (e) {
-        // jsonDecode produced something other than Map<String, dynamic>
-        // (e.g. a top-level array or string). Same logic: not retryable.
-        throw ApiException(response.statusCode, 'Unexpected JSON shape: $e');
       }
+      if (decoded is Map<String, dynamic>) return decoded;
+      throw MalformedBodyException(response.statusCode, 'not a JSON object');
     }
     throw _refusal(response.statusCode, response.body, response.headers);
   }
