@@ -64,6 +64,24 @@ class HeldAuthViewModel extends AuthViewModel {
   AuthState build() => held;
 }
 
+/// Records the name of each command that is sent.
+class RecordingAuthCommands implements AuthCommands {
+  final calls = <Symbol>[];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    calls.add(invocation.memberName);
+    return Future<void>.value();
+  }
+}
+
+/// [AuthPages] held at [state], still, or with [rain] behind them.
+List<Override> heldAuth(AuthState state, {bool rain = false}) => [
+  authStateProvider.overrideWith(() => HeldAuthViewModel(state)),
+  authRainProvider.overrideWithValue(rain),
+  zoneOffsetProvider.overrideWithValue((_) => Duration.zero),
+];
+
 /// The pages of [AuthPages] with the real view model over a scripted session.
 class AuthStage {
   AuthStage._(this.tester, this.service, this.container);
@@ -82,6 +100,7 @@ class AuthStage {
     bool motion = false,
     Duration zone = Duration.zero,
     List<Override> overrides = const [],
+    Object? startError,
   }) async {
     tester.view
       ..devicePixelRatio = 1
@@ -93,7 +112,7 @@ class AuthStage {
     storedServers(servers);
     final service = FakeSessionService(
       start: SessionStart(kind, serverUrl: serverUrl ?? address, error: error),
-    );
+    )..startError = startError;
     final container = testContainer(
       overrides: [
         sessionServiceProvider.overrideWithValue(service),
