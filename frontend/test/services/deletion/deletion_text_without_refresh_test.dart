@@ -22,11 +22,9 @@ void _wordTests() {
       previewVerdictText(PreviewVerdict.busy, offersRefresh: false),
       previewVerdictText(PreviewVerdict.busy),
     );
-    for (final needsRefresh in [true, false]) {
-      expect(
-        notConfirmableText(needsRefresh: needsRefresh, offersRefresh: false),
-        "This track can't be deleted as it is.",
-      );
-    }
+    expect(
+      notConfirmableText(offersRefresh: false),
+      "This track can't be deleted as it is.",
+    );
   });
 }

@@ -408,7 +408,7 @@ void main() {
 
         final db = testDatabase();
         final repository = ServerBindingRepository(db);
-        await repository.ensureProvisional(
+        await repository.ensureBinding(
           'http://srv:1',
           userId: _alice.userId,
           instanceId: 'inst-1',

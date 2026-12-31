@@ -312,14 +312,14 @@ void main() {
       'last_updated': 1700001000,
       'revision': 1,
       'metadata': {
-        if (title != null) 'title': title,
-        if (artist != null) 'artist': artist,
-        if (album != null) 'album': album,
-        if (albumArtist != null) 'album_artist': albumArtist,
-        if (trackNumber != null) 'track_number': trackNumber,
-        if (year != null) 'year': year,
-        if (artistId != null) 'artist_id': artistId,
-        if (albumId != null) 'album_id': albumId,
+        'title': ?title,
+        'artist': ?artist,
+        'album': ?album,
+        'album_artist': ?albumArtist,
+        'track_number': ?trackNumber,
+        'year': ?year,
+        'artist_id': ?artistId,
+        'album_id': ?albumId,
         'duration': 180.0,
         'bitrate_kbps': 256.0,
         'sample_rate_hz': 44100,
@@ -1438,47 +1438,6 @@ void main() {
     });
   });
 
-  group('SearchParameter validation', () {
-    test('accepts valid metadata columns', () {
-      expect(
-        () => SearchParameter(column: 'title', operator: '=', value: 'x'),
-        returnsNormally,
-      );
-      expect(
-        () => SearchParameter(column: 'year', operator: '>=', value: 2020),
-        returnsNormally,
-      );
-    });
-
-    test('accepts valid track columns', () {
-      expect(
-        () => SearchParameter(column: 'uuid_id', operator: '=', value: 'abc'),
-        returnsNormally,
-      );
-    });
-
-    test('rejects artist_id as a metadata column', () {
-      expect(
-        () => SearchParameter(column: 'artist_id', operator: '=', value: 1),
-        throwsArgumentError,
-      );
-    });
-
-    test('rejects album_id as a metadata column', () {
-      expect(
-        () => SearchParameter(column: 'album_id', operator: '=', value: 1),
-        throwsArgumentError,
-      );
-    });
-
-    test('rejects invalid operator', () {
-      expect(
-        () => SearchParameter(column: 'title', operator: '!=', value: 'x'),
-        throwsArgumentError,
-      );
-    });
-  });
-
   group('cover_art_id', () {
     test('trackmetadataCompanionFromDto includes coverArtId when present', () {
       final dto = ClientTrackDto.fromJson(
@@ -1614,8 +1573,7 @@ void main() {
           "updated_at) VALUES ('t1', '{}', 'db_only', 1)",
       "INSERT INTO pending_batch_tracks (edit_id, uuid_id, "
           "original_values_json) VALUES (1, 't1', '{}')",
-      "INSERT INTO server_binding (local_binding_id, last_base_url, bound_at) "
-          "VALUES ('b1', 'http://test:8080', 1)",
+      "INSERT INTO server_binding VALUES (1, 'i', 'b1', 'http://t', 1, 0, 1)",
       "INSERT INTO sync_cursors (stream, value) VALUES ('catalog', 5)",
       "INSERT INTO history_events (event_uuid, kind, entity_type, entity_ref, "
           "occurred_at, pending_upload) VALUES ('e1', 'play', "

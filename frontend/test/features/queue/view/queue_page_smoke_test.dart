@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/queue/queue.dart';
@@ -18,6 +19,7 @@ import 'queue_stage.dart';
 
 void main() {
   _smokeTests();
+  _panelTests();
 }
 
 void _smokeTests() {
@@ -29,17 +31,34 @@ void _smokeTests() {
       states: _states,
       statusOf: (state) => state.status,
       moreWidths: const [320, 700],
-      overridesFor: (state) => [
-        queueStateProvider(.tab).overrideWithBuild((_, _) => state),
-        queueCommandsProvider(.tab).overrideWithValue(FakeQueueCommands()),
-        playerPositionProvider.overrideWithBuild((_, _) => samplePosition),
-        coverArtCacheProvider.overrideWithValue(FakeCovers()),
-        coverStyleProvider.overrideWithValue(CoverStyle.plain),
-        offlineModeProvider.overrideWith(() => TestOffline(false)),
-      ],
+      overridesFor: (state) => _overridesFor(state, .tab),
     );
   });
 }
+
+void _panelTests() {
+  testWidgets('the docked panel holds in each state of the queue', (
+    tester,
+  ) async {
+    await smokePage<QueueState>(
+      tester,
+      page: const QueueDockedPanel(),
+      states: _states,
+      statusOf: (state) => state.status,
+      moreWidths: const [414],
+      overridesFor: (state) => _overridesFor(state, .docked),
+    );
+  });
+}
+
+List<Override> _overridesFor(QueueState state, QueuePlacement placement) => [
+  queueStateProvider(placement).overrideWithBuild((_, _) => state),
+  queueCommandsProvider(placement).overrideWithValue(FakeQueueCommands()),
+  playerPositionProvider.overrideWithBuild((_, _) => samplePosition),
+  coverArtCacheProvider.overrideWithValue(FakeCovers()),
+  coverStyleProvider.overrideWithValue(CoverStyle.plain),
+  offlineModeProvider.overrideWith(() => TestOffline(false)),
+];
 
 const _pageFailed = ErrorStatus(
   message: queueRowsFailedMessage,

@@ -1,3 +1,8 @@
+const httpsRequiredMessage =
+    'Use an https:// address. http:// is only allowed for localhost.';
+
+const _thisComputer = {'localhost', '127.0.0.1', '::1'};
+
 /// The addresses a person can mean by [typed], in the order to ask them.
 /// Empty when it is no address at all.
 List<String> addressesToAsk(String typed) {
@@ -7,8 +12,18 @@ List<String> addressesToAsk(String typed) {
       : ['https://$text', 'http://$text'];
   return [
     for (final candidate in candidates)
-      if (Uri.tryParse(candidate) case final uri?) serverAddressOf(uri),
+      if (Uri.tryParse(candidate) case final uri? when uri.host.isNotEmpty)
+        serverAddressOf(uri),
   ];
+}
+
+/// Whether [address], one of [addressesToAsk], may be used. With
+/// [requiresHttps], plain http is only for this computer.
+bool mayUseAddress(String address, {required bool requiresHttps}) {
+  final uri = Uri.parse(address);
+  return !requiresHttps ||
+      !uri.isScheme('http') ||
+      _thisComputer.contains(uri.host);
 }
 
 /// The one form in which a server's address is kept: no slash at the end, no
