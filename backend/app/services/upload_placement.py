@@ -131,7 +131,7 @@ def _remove(path: Path) -> tuple[bool, bool]:
         removed = True
     except OSError as e:
         if not _proven_absent(e):
-            log.warning("upload placement file not removed: %s", type(e).__name__)
+            log.warning("upload placement file not removed: %s", error_name(e))
     try:
         os.lstat(path)
     except OSError as e:

@@ -27,6 +27,7 @@ from app.core.disk_blocks import block_size, disk_cost
 from app.core.disk_full import is_disk_full
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelToken
+from app.core.log_text import error_name
 from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS, OTHER_AUDIO_EXTENSIONS
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database.database import Database
@@ -764,7 +765,7 @@ class ZipExpander:
             )
         # Reason: The archive is expanded; a source not released is only logged.
         except Exception as e:  # noqa: BLE001
-            log.warning("expanded archive not released: %s", type(e).__name__)
+            log.warning("expanded archive not released: %s", error_name(e))
 
     def _on_failure(
         self, exc: Exception, run: _ExpandRun, token: CancelToken, stopping: Callable[[], bool]
@@ -811,7 +812,7 @@ class ZipExpander:
             )
         # Reason: Never masks the original failure, which is raised below.
         except Exception as e:  # noqa: BLE001
-            log.warning("archive child files not discarded: %s", type(e).__name__)
+            log.warning("archive child files not discarded: %s", error_name(e))
         mapped = _staging_error(exc)
         if mapped is exc:
             # Reason: Only called from an except block, so this re-raises the step's exception.
@@ -881,9 +882,8 @@ class ZipExpander:
 
 
 def reconcile_expanded_archives(database: Database, uploads_root: Path) -> int:
-    """ZIP startup cleanup: remove leftover archives of expanded parents and
-    fixed-name files of cancelled or failed children. Idempotent; a failing
-    row is logged by type and skipped. Returns how many archives were released."""
+    """Remove leftover archives of expanded ZIPs and fixed-name files of cancelled or failed
+    children. Idempotent; a failing row is logged and skipped. Returns the archives released."""
     files, released = ReceiptFiles(), 0
     for row in database.list_expanded_upload_archives():
         try:
@@ -901,7 +901,7 @@ def reconcile_expanded_archives(database: Database, uploads_root: Path) -> int:
                 released += 1
         # Reason: One archive not released is logged and the start-up pass goes on.
         except Exception as e:  # noqa: BLE001
-            log.warning("expanded archive not released: %s", type(e).__name__)
+            log.warning("expanded archive not released: %s", error_name(e))
     batch_folder_exists: dict[tuple[int, str], bool] = {}
     for row in database.list_ended_upload_children():
         try:
@@ -917,5 +917,5 @@ def reconcile_expanded_archives(database: Database, uploads_root: Path) -> int:
             discard_child_files(files, uploads_root, row["owner_id"], row)
         # Reason: One ended child's files not removed is logged and the pass goes on.
         except Exception as e:  # noqa: BLE001
-            log.warning("ended child files not removed: %s", type(e).__name__)
+            log.warning("ended child files not removed: %s", error_name(e))
     return released

@@ -38,7 +38,7 @@ class LossUnknown(Exception):
 
 
 def is_gone(path: Path, root: Path) -> bool:
-    """Whether nothing lies at ``path``, inside the library folder ``root``. Raises
+    """Whether nothing lies at ``path``, inside the folder ``root``. Raises
     ``LossUnknown`` when that cannot be told now."""
     try:
         os.lstat(path)

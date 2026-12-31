@@ -528,7 +528,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
 
     def fail(self, state: _ClaimState, error: BaseException) -> str:
         if state.resume is not None or state.failure is not None:
-            log.warning("upload commit retry failed: %s", type(error).__name__)
+            log.warning("upload commit retry failed: %s", error_name(error))
             return "error"
         return self._fail(not_none(state.row, "the claimed journal"), error, state)
 
@@ -661,7 +661,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         except Exception as e:
             if is_sqlite_busy(e):
                 raise  # the base gives it back: its time is set a retry time ahead again
-            log.warning("upload commit retry lookup failed: %s", type(e).__name__)
+            log.warning("upload commit retry lookup failed: %s", error_name(e))
             self._keep_unfinished(
                 key, self._resume_at[key].level
             )  # waits: no loop while the read fails
@@ -682,7 +682,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             if is_sqlite_busy(e):
                 raise
             self._keep_unfinished(key, level)
-            log.warning("upload commit retry could not record a placement: %s", type(e).__name__)
+            log.warning("upload commit retry could not record a placement: %s", error_name(e))
             return "error"
         if outcome != "error":
             self._forget(key)
@@ -745,7 +745,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 log.warning("commit work copy not removed")
         # Reason: A work copy not removed is logged and its reservation kept with the failure.
         except Exception as e:  # noqa: BLE001
-            log.warning("commit work copy not removed: %s", type(e).__name__)
+            log.warning("commit work copy not removed: %s", error_name(e))
         return self._record_failure(claimed, exc, error, item_state, removed, state)
 
     def _record_failure(
@@ -791,7 +791,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                     key, None, _UNRECORDED_FAILURE_LINE, functools.partial(self._failure_due, key)
                 )
                 return "error"
-            log.warning("upload commit failure not recorded: %s", type(e).__name__)
+            log.warning("upload commit failure not recorded: %s", error_name(e))
             done = False
         if not done:
             self._give_back(claimed, state)
@@ -826,7 +826,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 )
             # Reason: Artwork not released is logged; the failure is already recorded.
             except Exception as e:  # noqa: BLE001
-                log.warning("commit artwork not released: %s", type(e).__name__)
+                log.warning("commit artwork not released: %s", error_name(e))
         return "failed"
 
     def _name_unusable_library(self, owner_id: int) -> None:
@@ -897,7 +897,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             with self._failures_lock:
                 owed = key in self._releases
             if not owed:  # once per wait, not at each look
-                log.warning("commit lease not released: %s", type(e).__name__)
+                log.warning("commit lease not released: %s", error_name(e))
             if self.waiting_work is not None and is_disk_full(e):
                 with self._failures_lock:
                     self._releases[key] = _UnreleasedLease(claimed, state)
@@ -1121,7 +1121,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         try:
             result = self._cover_art.add_album_art_with_status(data, owner_id=owner)
         except ValueError as e:
-            log.warning("embedded artwork not usable: %s", type(e).__name__)
+            log.warning("embedded artwork not usable: %s", error_name(e))
             return None
         self._at("after_art_registered")
         created = result.was_created or result.cover_art_id == kept
@@ -1157,7 +1157,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
         # Reason: Artwork not released is logged and must not change the commit outcome.
         except Exception as e:  # noqa: BLE001
-            log.warning("unrecorded commit artwork not released: %s", type(e).__name__)
+            log.warning("unrecorded commit artwork not released: %s", error_name(e))
 
     def _verify_digest(
         self, claimed: dict, work: Path, probed: dict, job_id: _Job

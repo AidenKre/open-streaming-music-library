@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from app.core.invariant import not_none
+from app.core.log_text import error_name
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
 from app.database import Database
@@ -106,7 +107,7 @@ def reconcile_upload_commits(
                 )
             # Reason: Failed art recovery is logged; the commit worker resumes it.
             except Exception as e:  # noqa: BLE001
-                log.warning("upload commit art recovery failed: %s", type(e).__name__)
+                log.warning("upload commit art recovery failed: %s", error_name(e))
     # Read first: a journal this pass fails is cleaned by the next one.
     finished = database.list_finished_upload_commit_journals()
     handed = 0
@@ -162,7 +163,7 @@ def reconcile_upload_commits(
                 publisher.fail_recovered(row)
         # Reason: One journal's failed recovery must not stop the start-up pass.
         except Exception as e:  # noqa: BLE001
-            log.warning("upload commit recovery failed: %s", type(e).__name__)
+            log.warning("upload commit recovery failed: %s", error_name(e))
     for row in finished:
         try:
             clean_finished_journal(
@@ -174,7 +175,7 @@ def reconcile_upload_commits(
             )
         # Reason: A journal not cleaned is cleaned by the next pass.
         except Exception as e:  # noqa: BLE001
-            log.warning("upload commit clean-up failed: %s", type(e).__name__)
+            log.warning("upload commit clean-up failed: %s", error_name(e))
     return handed
 
 
@@ -220,7 +221,7 @@ def clean_finished_journal(
     try:
         root = upload_placement.owner_library_root(music_library_dir, database.get_user(owner))
     except PathEscapesRoot as e:
-        log.warning("finished upload journal kept: %s", type(e).__name__)
+        log.warning("finished upload journal kept: %s", error_name(e))
         return False
     if state != "imported":
         clean = _remove_placed_final(database, row, root, files)
@@ -262,7 +263,7 @@ def _release_source(
         owner_id=owner,
         remove=remove_verified,
     )
-    return released is not None  # None: the file is still there
+    return released is not None  # None: not proven gone
 
 
 def _remove_placed_final(database: Database, row: dict, root: Path, files: ReceiptFiles) -> bool:
@@ -303,7 +304,7 @@ def _valid(
         except Exception as e:
             if not is_stored_data_failure(e):
                 raise
-            log.warning("upload commit journal data unusable: %s", type(e).__name__)
+            log.warning("upload commit journal data unusable: %s", error_name(e))
             return False, None
         if checked:
             with open(path, "rb") as f:  # a file that is there but cannot be opened is unknown
@@ -316,7 +317,7 @@ def _valid(
         return False, None
     # Reason: A check that did not finish proves nothing: unknown, never invalid.
     except Exception as e:  # noqa: BLE001
-        log.warning("upload commit validation failed: %s", type(e).__name__)
+        log.warning("upload commit validation failed: %s", error_name(e))
         return None, _failure_words(e)
 
 
@@ -443,7 +444,7 @@ def _adopt_art(
                 )
             # Reason: The original error is re-raised below; a failed release is only logged.
             except Exception as e:  # noqa: BLE001
-                log.warning("upload commit art release failed: %s", type(e).__name__)
+                log.warning("upload commit art release failed: %s", error_name(e))
         raise
 
 

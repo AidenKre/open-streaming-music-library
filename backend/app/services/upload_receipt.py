@@ -25,6 +25,7 @@ from app.core.bounded_body import BodyTooLarge, capped_chunks
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_dir
 from app.core.invariant import not_none
+from app.core.log_text import error_name
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
     MAKE_FOLDER_IN_IT,
@@ -160,7 +161,7 @@ def remove_verified(files: ReceiptFiles, path: Path) -> bool:
         files.remove(path)
     # Reason: A removal that raises is logged by type only; the file's absence decides.
     except Exception as exc:  # noqa: BLE001
-        logger.warning("upload file removal failed (%s)", type(exc).__name__)
+        logger.warning("upload file removal failed (%s)", error_name(exc))
     try:
         os.lstat(path)
     except FileNotFoundError:
@@ -183,7 +184,7 @@ def remove_then_release[T](
     ``within``, the owner's folder (when given; ``ValueError`` otherwise: nothing
     removed, nothing released), remove it verifiably, and only once it is gone call
     ``release()``, the database write that forgets the path and its quota row.
-    A file that is still there, or whose uploads folder is away, stays counted.
+    A file still there or, with ``within``, on an uploads folder that is away stays counted.
 
     ``between`` (a crash seam) runs after the removal attempt, whatever its outcome,
     and before the release. Returns
@@ -497,8 +498,7 @@ class _Receipt:
             or self.current_step is None
         ):
             return
-        name = None if exc.errno is None else errno.errorcode.get(exc.errno)
-        key = (self.current_step, name or "unknown error")
+        key = (self.current_step, error_name(exc))
         if key in self.runtime.write_failures_logged:
             return
         self.runtime.write_failures_logged.add(key)
@@ -542,7 +542,7 @@ class _Receipt:
             await to_thread.run_sync(lambda: function(*args, **kwargs))
         # Reason: A cleanup step's failure of any type is logged and returned to the caller.
         except Exception as exc:  # noqa: BLE001
-            logger.warning("upload receipt cleanup step %s failed (%s)", name, type(exc).__name__)
+            logger.warning("upload receipt cleanup step %s failed (%s)", name, error_name(exc))
             return exc
         return None
 
@@ -552,7 +552,7 @@ class _Receipt:
             return await to_thread.run_sync(remove_verified, self.runtime.files, path)
         # Reason: A removal that fails for any reason is not verifiably gone.
         except Exception as exc:  # noqa: BLE001
-            logger.warning("upload receipt cleanup step %s failed (%s)", name, type(exc).__name__)
+            logger.warning("upload receipt cleanup step %s failed (%s)", name, error_name(exc))
             return False
 
     async def finish(self) -> None:
@@ -736,7 +736,7 @@ class _LateEnd:
             if line is not None:
                 self.wait(line)
                 return
-            logger.warning("upload receipt late closing write failed (%s)", type(exc).__name__)
+            logger.warning("upload receipt late closing write failed (%s)", error_name(exc))
         self._end()
 
 
@@ -1134,7 +1134,7 @@ def reconcile_upload_receipts(
             # Reason: An unreadable source is not a trusted one, and the row must not stall.
             except Exception as exc:  # noqa: BLE001
                 # An unreadable source is not a trusted one; the row must not stall.
-                logger.warning("upload source check failed (%s)", type(exc).__name__)
+                logger.warning("upload source check failed (%s)", error_name(exc))
                 complete = False
             part_gone = remove_owned(row["part_path"], row["owner_id"])
             if complete:
@@ -1171,7 +1171,7 @@ def reconcile_upload_receipts(
                 )
         # Reason: One row's failure must not stop the start-up reconcile of the others.
         except Exception as exc:  # noqa: BLE001
-            logger.warning("upload receipt reconcile of one row failed (%s)", type(exc).__name__)
+            logger.warning("upload receipt reconcile of one row failed (%s)", error_name(exc))
 
     for reservation in database.list_upload_source_reservations(purpose=UPLOAD_SOURCE):
         if not _reservation_kept(reservation, uploads_root):

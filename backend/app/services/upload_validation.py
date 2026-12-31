@@ -406,7 +406,7 @@ def _staged_subjects(rows: Iterable[sqlite3.Row]) -> list[StagedIdentity]:
                 StagedIdentity(StagedRef(row["item_uuid"]), staged_identity_from_row(dict(row)))
             )
         except ValueError as e:
-            log.warning("staged identity unreadable, skipped: %s", type(e).__name__)
+            log.warning("staged identity unreadable, skipped: %s", error_name(e))
     return subjects
 
 
@@ -551,7 +551,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             except Exception as e:
                 if is_sqlite_busy(e):
                     raise
-                log.warning("duplicate finder failed: %s", type(e).__name__)
+                log.warning("duplicate finder failed: %s", error_name(e))
                 merged = None
             return duplicate_report_to_json(merged)
 
@@ -569,7 +569,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         except Exception as e:
             if is_sqlite_busy(e):
                 raise  # a busy database: write nothing
-            log.warning("duplicate finder failed: %s", type(e).__name__)
+            log.warning("duplicate finder failed: %s", error_name(e))
             return None
 
     def _outside_report(
@@ -695,7 +695,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             raise
         # Reason: The identity is advisory: the item stays reviewable.
         except Exception as e:  # noqa: BLE001
-            log.warning("identity computation failed: %s", type(e).__name__)
+            log.warning("identity computation failed: %s", error_name(e))
             return AudioIdentity(
                 exact=ExactUnavailable("failed", REASON_INTERNAL_ERROR),
                 tool_versions=None,
@@ -750,7 +750,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                     )
             # Reason: The failure is recorded either way; files left behind are only logged.
             except Exception as e:  # noqa: BLE001
-                log.warning("failed archive child files not removed: %s", type(e).__name__)
+                log.warning("failed archive child files not removed: %s", error_name(e))
         if not error.retryable and path is not None:
             try:  # the path was checked inside the owner's stage when the step read it
                 release_staged_source(
@@ -766,7 +766,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                 )
             # Reason: The failure is recorded either way; a source not released is only logged.
             except Exception as e:  # noqa: BLE001
-                log.warning("failed upload source not released: %s", type(e).__name__)
+                log.warning("failed upload source not released: %s", error_name(e))
         return CheckOutcome.FAILED
 
     def claim(self, level: WorkLevel | None) -> dict | None:
@@ -1052,7 +1052,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             )
         # Reason: The item is already skipped; a source not released is only logged.
         except Exception as e:  # noqa: BLE001
-            log.warning("skipped upload source not released: %s", type(e).__name__)
+            log.warning("skipped upload source not released: %s", error_name(e))
 
     def _safe_fail(
         self, claimed: dict, error: upload_errors.UploadError, path: Path | None
@@ -1076,7 +1076,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                 return CheckOutcome.ERROR
             if is_sqlite_busy(e):
                 raise  # a busy failure write is a retry: the base gives the lease back
-            log.warning("upload validation failure not recorded: %s", type(e).__name__)
+            log.warning("upload validation failure not recorded: %s", error_name(e))
             outcome = CheckOutcome.ERROR
         if self._unrecorded.pop(key, None) is not None:
             self._waiting().forget(key)

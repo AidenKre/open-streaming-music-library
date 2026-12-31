@@ -25,6 +25,7 @@ from app.core.keyset_cursor import (
     invalid_cursor,
     page_rows,
 )
+from app.core.log_text import error_name
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.upload_states import CANCELLABLE, STAGED_MATCH_STATES, tally
 from app.database.core import AllocationTotals, OwnerUsage
@@ -99,7 +100,7 @@ def _stored_report(stored: str) -> DuplicateReport | None:
         return duplicate_report_from_json(stored)
     # Reason: A corrupted stored report of any shape reads as a failed check.
     except Exception as exc:  # noqa: BLE001
-        logger.warning("stored duplicate report unreadable: %s", type(exc).__name__)
+        logger.warning("stored duplicate report unreadable: %s", error_name(exc))
         return None
 
 
@@ -116,7 +117,7 @@ def _stored_conflicts(row: dict) -> list[str] | None:
         return uuids
     # Reason: A corrupted stored list of any shape reads as no conflicts.
     except Exception as exc:  # noqa: BLE001
-        logger.warning("stored conflict matches unreadable: %s", type(exc).__name__)
+        logger.warning("stored conflict matches unreadable: %s", error_name(exc))
         return None
 
 
@@ -149,7 +150,7 @@ class _PageLookups:
                             staged.add(_staged_key(m.subject.item_uuid))
                 # Reason: A corrupted stored report of any shape reads as a failed check.
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning("stored duplicate report unreadable: %s", type(exc).__name__)
+                    logger.warning("stored duplicate report unreadable: %s", error_name(exc))
                     self.reports[key] = None
                 else:
                     track_uuids.update(tracks)
@@ -188,7 +189,7 @@ def _duplicate_check(lookups: _PageLookups, row: dict) -> DuplicateCheckOut | No
         return _build_check(lookups, report)
     # Reason: A corrupted stored report of any shape reads as a failed check.
     except Exception as exc:  # noqa: BLE001
-        logger.warning("stored duplicate report unreadable: %s", type(exc).__name__)
+        logger.warning("stored duplicate report unreadable: %s", error_name(exc))
         return failed
 
 
@@ -241,7 +242,7 @@ def _conflict_matches(lookups: _PageLookups, row: dict) -> list[DuplicateMatchOu
         ]
     # Reason: A corrupted stored list of any shape reads as no conflicts.
     except Exception as exc:  # noqa: BLE001
-        logger.warning("stored conflict matches unreadable: %s", type(exc).__name__)
+        logger.warning("stored conflict matches unreadable: %s", error_name(exc))
         return None
 
 
@@ -311,7 +312,7 @@ def _item_out_from(row: dict, lookups: _PageLookups) -> UploadItemOut:
             detected = json.loads(row["detected_metadata"])
         # Reason: Corrupt stored metadata of any shape is shown as none.
         except Exception as exc:  # noqa: BLE001
-            logger.warning("stored detected metadata unreadable: %s", type(exc).__name__)
+            logger.warning("stored detected metadata unreadable: %s", error_name(exc))
         else:
             if not isinstance(detected, dict):
                 logger.warning("stored detected metadata is not an object")
@@ -537,7 +538,7 @@ def _release_cancelled_source(
         )
     # Reason: The item is cancelled either way; a source not released is only logged.
     except Exception as exc:  # noqa: BLE001
-        logger.warning("cancelled upload source not released: %s", type(exc).__name__)
+        logger.warning("cancelled upload source not released: %s", error_name(exc))
 
 
 def cancel(
@@ -647,8 +648,8 @@ def _release_failed_children(
 ) -> None:
     """Before a Retry of a failed archive, its failed or cancelled children that
     still record a source give it back (a failure that could not remove a file
-    leaves it recorded). A file that stays is logged by type only; the Retry is
-    then refused, because the new run could not unpack while it is held."""
+    leaves it recorded). A release that raises is logged; while a file is held the
+    Retry is refused, because the new run could not unpack."""
     for child in library.list_upload_children_holding_sources(item_uuid=item_uuid):
         try:
             release_staged_source(
@@ -664,9 +665,7 @@ def _release_failed_children(
         except Exception as exc:
             if is_sqlite_busy(exc):
                 raise
-            logger.warning(
-                "archive child source not released before a retry: %s", type(exc).__name__
-            )
+            logger.warning("archive child source not released before a retry: %s", error_name(exc))
 
 
 def retry(
@@ -757,7 +756,7 @@ def review_source(library: "Library", item_uuid: str, uploads_root: Path) -> tup
 
 
 def _source_unavailable(error: Exception) -> UploadError:
-    logger.warning("upload source unavailable: %s", type(error).__name__)
+    logger.warning("upload source unavailable: %s", error_name(error))
     return upload_item_not_found()
 
 

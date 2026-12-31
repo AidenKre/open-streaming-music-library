@@ -1,8 +1,8 @@
 """The failure paths of the validation worker."""
 
+import errno
 import json
 import logging
-import os
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -36,6 +36,7 @@ from tests.upload_validation_fixtures import (
     CheckPool,
     FakeProbe,
     FakeRegistry,
+    every_look_raises,
     item_row,
     make_worker,
     source_rows,
@@ -273,20 +274,7 @@ def test_a_source_that_cannot_be_inspected_is_not_treated_as_gone(
 ) -> None:
     staged = env.stage()
     env.worker(probe=FakeProbe(ValidationFailed(probe_timeout()))).process_one()
-    real_stat: Callable[..., os.stat_result] = os.stat
-    real_lstat: Callable[..., os.stat_result] = os.lstat
-    target = str(staged["source"])
-
-    def denied(real: Callable[..., os.stat_result]) -> Callable[..., os.stat_result]:
-        def stat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
-            if os.fspath(path) == target:
-                raise PermissionError(13, "denied")
-            return real(path, *args, **kwargs)
-
-        return stat
-
-    monkeypatch.setattr(os, "stat", denied(real_stat))
-    monkeypatch.setattr(os, "lstat", denied(real_lstat))
+    every_look_raises(monkeypatch, staged["source"], PermissionError(errno.EACCES, "denied"))
     response = env.client.post(
         f"/tracks/uploads/items/{staged['item_uuid']}/retry", json={"expected_review_version": 0}
     )

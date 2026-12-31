@@ -13,6 +13,7 @@ from typing import Protocol
 
 import app.database.core as database_core
 from app.core.invariant import not_none
+from app.core.log_text import error_name
 from app.core.operator_log import operator_logger
 from app.database import Database, DatabaseError
 from app.services import upload_recovery
@@ -136,7 +137,7 @@ class UploadJanitor:
                 part(now)
             # Reason: One failed step must not keep the janitor's other steps from running.
             except Exception as e:  # noqa: BLE001
-                log.warning("upload janitor step failed: %s", type(e).__name__)
+                log.warning("upload janitor step failed: %s", error_name(e))
         self._tell_the_operator(now)
 
     def _tell_the_operator(self, now: int) -> None:
@@ -162,7 +163,7 @@ class UploadJanitor:
                 fn(row)
             # Reason: One row's failure is logged by type only and the rest still run.
             except Exception as e:  # noqa: BLE001
-                log.warning("upload janitor row failed: %s", type(e).__name__)
+                log.warning("upload janitor row failed: %s", error_name(e))
 
     def _clean_journals(self, now: int) -> None:
         rows = self._database.list_finished_upload_commit_journals(
@@ -287,7 +288,7 @@ class UploadJanitor:
                 self._count_stuck_file()
         if row["source_path"]:
             try:
-                still_there = (
+                kept = (
                     release_staged_source(
                         self._database,
                         item_uuid=row["item_uuid"],
@@ -301,7 +302,7 @@ class UploadJanitor:
                     )
                     is None
                 )
-                self._count_stuck_file(still_there)
+                self._count_stuck_file(kept)
             # Reason: The first failure is kept and raised once both files were tried.
             except Exception as e:  # noqa: BLE001
                 failure = failure or e
@@ -418,5 +419,5 @@ class UploadJanitorThread(WorkerThread):
             self._janitor.run_once()
         # Reason: A failed pass must not end the janitor thread; it runs again next interval.
         except Exception as e:  # noqa: BLE001
-            log.warning("upload janitor pass failed: %s", type(e).__name__)
+            log.warning("upload janitor pass failed: %s", error_name(e))
         return self._interval_s

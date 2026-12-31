@@ -178,7 +178,7 @@ class UploadPublisher:
         except _MoveFailed as e:
             return self._fail_safely(prepared, None, False, e.error or e)
         except organizer.LinkUnknown as e:  # the conflict proof or an unreadable placement record
-            log.warning("upload commit final name not examined: %s", type(e).__name__)
+            log.warning("upload commit final name not examined: %s", error_name(e))
             return "error"
         except Exception as e:
             if is_sqlite_busy(e):
@@ -216,7 +216,7 @@ class UploadPublisher:
             try:
                 placed = self._final_is_placed(prepared)
             except organizer.LinkUnknown as e:  # unknown, not "not ours": record nothing
-                log.warning("upload commit final name not examined: %s", type(e).__name__)
+                log.warning("upload commit final name not examined: %s", error_name(e))
                 return "error"
         # A library changed outside the server is why the file is missing or
         # invalid: recorded as such, for good, instead of an invalid file.
@@ -238,7 +238,7 @@ class UploadPublisher:
         except Exception as e:  # recording the failure failed too
             if is_sqlite_busy(e):
                 raise  # a retry, never a failure: the database write is its first effect
-            log.warning("upload publish failure not recorded: %s", type(e).__name__)
+            log.warning("upload publish failure not recorded: %s", error_name(e))
             return "error"
 
     def _resume_moved(self, prepared: dict, progress: dict) -> None:
@@ -272,11 +272,11 @@ class UploadPublisher:
                 remove=remove_verified,
                 between=lambda: self._at("after_source_removed"),
             )
-            if released is None:  # the file is still there
+            if released is None:  # not proven gone
                 log.warning("imported source not removed")
         # Reason: The import is done; a source left behind is only logged.
         except Exception as e:  # noqa: BLE001
-            log.warning("imported source cleanup incomplete: %s", type(e).__name__)
+            log.warning("imported source cleanup incomplete: %s", error_name(e))
 
     def _track(
         self, prepared: dict, final: Path, cover_art_id: int | EllipsisType | None = ...
@@ -355,7 +355,7 @@ class UploadPublisher:
         try:
             result = self._cover_art.add_album_art_with_status(data, owner_id=prepared["owner_id"])
         except ValueError as e:
-            log.warning("embedded artwork not usable: %s", type(e).__name__)
+            log.warning("embedded artwork not usable: %s", error_name(e))
             return None
         created = 1 if result.was_created else 0
         try:
@@ -389,7 +389,7 @@ class UploadPublisher:
             )
         # Reason: Artwork not released is logged and must not change the publish outcome.
         except Exception as e:  # noqa: BLE001
-            log.warning("unrecorded publish artwork not released: %s", type(e).__name__)
+            log.warning("unrecorded publish artwork not released: %s", error_name(e))
 
     def _move(self, prepared: dict, progress: dict) -> None:
         """Step 4: place work -> final (an existing final that is this work
@@ -505,7 +505,7 @@ class UploadPublisher:
                 ):
                     final = Path(prepared["final_path"])
             except organizer.LinkUnknown as e:  # unknown, not "not ours": record nothing
-                log.warning("upload commit final name not examined: %s", type(e).__name__)
+                log.warning("upload commit final name not examined: %s", error_name(e))
                 return "error"
         disk_full = is_disk_full(exc)
         library_changed = isinstance(exc, upload_placement.LibraryChanged)
@@ -551,7 +551,7 @@ class UploadPublisher:
                 log.warning("failed commit work copy not removed")
         # Reason: The failure is recorded either way; an incomplete cleanup is only logged.
         except Exception as e:  # noqa: BLE001
-            log.warning("failed commit cleanup incomplete: %s", type(e).__name__)
+            log.warning("failed commit cleanup incomplete: %s", error_name(e))
         self._release_created_art(prepared)
         return "failed"
 
@@ -619,7 +619,7 @@ class UploadPublisher:
         # Reason: Any cleanup failure marks the conflict as not cleaned; the janitor finishes it.
         except Exception as e:  # noqa: BLE001
             cleaned = False
-            log.warning("conflict work copy not removed: %s", type(e).__name__)
+            log.warning("conflict work copy not removed: %s", error_name(e))
         self._at("after_conflict_cleanup")
         self._release_created_art(prepared)
         # After a failed clean-up step the janitor finishes the journal, then gives the source back.
@@ -641,7 +641,7 @@ class UploadPublisher:
             log.warning("conflict final file not removed")
         # Reason: Any failure means the final file may still be there, which is reported as False.
         except Exception as e:  # noqa: BLE001
-            log.warning("conflict final file not removed: %s", type(e).__name__)
+            log.warning("conflict final file not removed: %s", error_name(e))
         return False
 
     def _release_created_art(self, prepared: dict) -> None:
@@ -653,7 +653,7 @@ class UploadPublisher:
                 )
             # Reason: Artwork not released is logged and must not change the outcome.
             except Exception as e:  # noqa: BLE001
-                log.warning("conflict artwork not released: %s", type(e).__name__)
+                log.warning("conflict artwork not released: %s", error_name(e))
 
 
 _PROBE_NAME = re.compile(r"\.link-probe-[0-9a-f]{32}")
@@ -676,7 +676,7 @@ def _probe_folders(users: list[dict], music_library_dir: Path) -> tuple[list[Pat
         # incomplete.
         except Exception as e:  # noqa: BLE001
             complete = False
-            log.warning("upload link probe skipped one library root: %s", type(e).__name__)
+            log.warning("upload link probe skipped one library root: %s", error_name(e))
     if music.is_dir():
         folders.append(music)
     return folders, complete
@@ -715,7 +715,7 @@ def _sweep_probe_leftovers(uploads_root: Path, folders: list[Path], complete: bo
                 scratch.unlink(missing_ok=True)
         # Reason: One leftover that fails for any reason is logged and the sweep goes on.
         except Exception as e:  # noqa: BLE001
-            log.warning("upload link probe sweep failed for one file: %s", type(e).__name__)
+            log.warning("upload link probe sweep failed for one file: %s", error_name(e))
 
 
 def probe_library_links(
@@ -737,13 +737,13 @@ def probe_library_links(
         users = database.list_users()
     # Reason: A start-up probe never raises; with no user list there is nothing to probe.
     except Exception as e:  # noqa: BLE001
-        log.warning("upload link probe could not list users: %s", type(e).__name__)
+        log.warning("upload link probe could not list users: %s", error_name(e))
         return refused
     try:
         _sweep_probe_leftovers(uploads_root, *_probe_folders(users, music_library_dir))
     # Reason: A failed sweep of leftovers must not stop the probe of each user.
     except Exception as e:  # noqa: BLE001
-        log.warning("upload link probe sweep failed: %s", type(e).__name__)
+        log.warning("upload link probe sweep failed: %s", error_name(e))
     for user in users:
         probe = f".link-probe-{uuid.uuid4().hex}"
         scratch = Path(uploads_root) / probe
@@ -783,7 +783,7 @@ def probe_library_links(
                 name.unlink()
         # Reason: Unknown is not a refusal: one user's failure is logged and skipped.
         except Exception as e:  # noqa: BLE001
-            log.warning("upload link probe failed for one user: %s", type(e).__name__)
+            log.warning("upload link probe failed for one user: %s", error_name(e))
         finally:
             try:
                 if name is None or _twin_absent(name.parent, name.name, scratch):

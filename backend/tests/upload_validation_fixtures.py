@@ -162,7 +162,7 @@ def stage_item(
 
 
 def stage_archive_file(db: Database, uploads_root: Path, *, content: bytes = b"audio-A") -> dict:
-    """A staged item that came out of an unpacked archive, itself without a source."""
+    """A staged file out of an unpacked archive; the archive's item records no source."""
     archive = stage_item(db, uploads_root, state="review_ready", record_source=False)
     sql(
         db,
