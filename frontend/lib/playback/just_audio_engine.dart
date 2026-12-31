@@ -1954,10 +1954,7 @@ class JustAudioPreviewEngine implements PreviewEngine {
     ja.AudioPlayer Function({required bool handleInterruptions})? newPlayer,
     void Function(String message)? log,
   }) {
-    final build =
-        newPlayer ??
-        ({required bool handleInterruptions}) =>
-            ja.AudioPlayer(handleInterruptions: handleInterruptions);
+    final build = newPlayer ?? ja.AudioPlayer.new;
     return JustAudioPreviewEngine(build(handleInterruptions: false), log: log);
   }
 
@@ -1992,6 +1989,9 @@ class JustAudioPreviewEngine implements PreviewEngine {
 
   @override
   Future<void> stop() => _attempt('stop', _player.stop);
+
+  @override
+  Future<void> setVolume(double volume) => throw UnimplementedError();
 
   Future<void> _attempt(String name, Future<void> Function() command) async {
     try {

@@ -7,16 +7,21 @@ import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/server_file.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/preview_player.dart';
+import 'package:frontend/services/server_binding_gate.dart';
 
 import 'fake_audio_focus.dart';
 import 'fake_preview_engine.dart';
+import 'recording_queue_player.dart';
 import 'run_async_until.dart';
+import 'server_binding.dart';
 import 'test_container.dart';
 
 /// The real preview player with [focus], a server at `http://srv:1`, and fake
-/// engines that are added to [engines] as they are built.
+/// engines that are added to [engines] as they are built. The app's volume is
+/// that of [queue], and [gate] announces the server check.
 List<Override> previewOverrides({
   required AudioFocus focus,
   required List<FakePreviewEngine> engines,
@@ -25,7 +30,11 @@ List<Override> previewOverrides({
   void Function()? onLoad,
   LocalSourcePolicy? localSources,
   Future<ServerFile?> Function(String trackUuid)? serverFileOf,
+  RecordingQueuePlayer? queue,
+  AnnouncingGate? gate,
 }) => [
+  queuePlayerProvider.overrideWith(() => queue ?? RecordingQueuePlayer()),
+  serverBindingGateProvider.overrideWithValue(gate ?? AnnouncingGate()),
   audioFocusProvider.overrideWithValue(focus),
   previewSourceUrisProvider.overrideWithValue(
     PreviewSourceUris(
@@ -110,7 +119,8 @@ class PreviewHarness {
     this.localSources,
     this.serverFileOf,
     this.overrides = const [],
-  }) {
+    RecordingQueuePlayer? queue,
+  }) : queue = queue ?? RecordingQueuePlayer() {
     addTearDown(focus.dispose);
   }
 
@@ -119,6 +129,12 @@ class PreviewHarness {
   final List<Override> overrides;
 
   final focus = AudioFocus(FakeAudioSessionPort(), timer: FakeTimers().create);
+
+  /// The queue player, whose volume is the app's.
+  final RecordingQueuePlayer queue;
+
+  /// What the server check says.
+  final gate = AnnouncingGate();
 
   /// Every engine the player built, oldest first.
   final engines = <FakePreviewEngine>[];
@@ -134,6 +150,8 @@ class PreviewHarness {
         onLoad: _loadBegan,
         localSources: localSources,
         serverFileOf: serverFileOf,
+        queue: queue,
+        gate: gate,
       ),
       ...overrides,
     ],

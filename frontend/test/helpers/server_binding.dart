@@ -314,6 +314,17 @@ class FixedGate extends Fake implements ServerBindingGate {
   Future<void> verdictSettled() => Future.value();
 }
 
+/// A binding gate that only announces the states that the test hands to
+/// [announce], heard before that returns. Every other member throws.
+class AnnouncingGate extends Fake implements ServerBindingGate {
+  final _states = StreamController<BindingGateState>.broadcast(sync: true);
+
+  void announce(BindingGateState state) => _states.add(state);
+
+  @override
+  Stream<BindingGateState> get states => _states.stream;
+}
+
 /// A binding repository whose fence fails, as a disk error would.
 class FailingFenceRepository extends ServerBindingRepository {
   FailingFenceRepository(super.db, {Object? error})

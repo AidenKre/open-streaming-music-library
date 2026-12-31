@@ -41,6 +41,9 @@ class FakePreviewEngine implements PreviewEngine {
   int pauses = 0;
   int stops = 0;
   final seeks = <Duration>[];
+
+  /// Every volume it was given, oldest first.
+  final volumes = <double>[];
   bool disposed = false;
 
   /// Completes the oldest pending load.
@@ -94,6 +97,9 @@ class FakePreviewEngine implements PreviewEngine {
 
   @override
   Future<void> seek(Duration position) async => seeks.add(position);
+
+  @override
+  Future<void> setVolume(double volume) async => volumes.add(volume);
 
   /// Like just_audio 0.10.5: stopping a finished player reports
   /// `(false, completed)` before it goes idle.

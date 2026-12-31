@@ -89,6 +89,12 @@ void main() {
     verify(() => plugin.dispose()).called(1);
   });
 
+  test('a volume reaches the plugin', () async {
+    when(() => plugin.setVolume(any())).thenAnswer((_) async {});
+    await engine.setVolume(0.2);
+    verify(() => plugin.setVolume(0.2)).called(1);
+  });
+
   test('plugin states map onto the engine transport', () async {
     final seen = <EngineTransportState>[];
     final sub = engine.transportStates.listen(seen.add);

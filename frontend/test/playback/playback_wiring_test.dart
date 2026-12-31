@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
@@ -19,6 +22,7 @@ import 'package:frontend/services/session_readiness.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/preview_harness.dart';
 import '../helpers/recording_queue_player.dart';
 
 late AudioServiceBridge _bridge;
@@ -32,6 +36,7 @@ void main() {
   });
 
   _mediaSessionTests();
+  _soundingPreviewTests();
   _observerTests();
 }
 
@@ -131,6 +136,56 @@ void _mediaSessionTests() {
     await _bridge.play();
     expect(old.calls, isEmpty);
     expect(fresh.calls, ['resume']);
+  });
+}
+
+/// The wiring on [player] with a preview that sounds.
+Future<PreviewHarness> _previewSounding(RecordingQueuePlayer player) async {
+  final preview = PreviewHarness(
+    queue: player,
+    overrides: [audioServiceProvider.overrideWithValue(_bridge)],
+  );
+  preview.container.listen(playbackWiringProvider, (_, _) {});
+  await preview.startPlaying(
+    () => unawaited(preview.player.play(const StagedUploadPreview('i1'))),
+  );
+  return preview;
+}
+
+void _soundingPreviewTests() {
+  group('while a preview sounds', () {
+    test('the headset button pauses it and the queue hears nothing; the next '
+        'press is for the queue', () async {
+      final player = RecordingQueuePlayer();
+      final preview = await _previewSounding(player);
+
+      await _bridge.click(MediaButton.media);
+
+      expect(preview.engine.pauses, 1);
+      expect(preview.playerState.status, PreviewStatus.paused);
+      expect(player.calls, isEmpty);
+
+      await _bridge.click(MediaButton.media);
+      expect(player.calls, ['toggle']);
+    });
+
+    test('Pause from the system pauses it; Play, and a Pause after that, are '
+        'for the queue', () async {
+      final player = RecordingQueuePlayer();
+      final preview = await _previewSounding(player);
+
+      await _bridge.play();
+      expect(player.calls, ['resume']);
+      expect(preview.engine.pauses, 0);
+
+      await _bridge.pause();
+      expect(preview.engine.pauses, 1);
+      expect(preview.playerState.status, PreviewStatus.paused);
+      expect(player.calls, ['resume']);
+
+      await _bridge.pause();
+      expect(player.calls, ['resume', 'pause']);
+    });
   });
 }
 

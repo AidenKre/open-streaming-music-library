@@ -24,6 +24,9 @@ abstract interface class PreviewEngine {
   Future<void> seek(Duration position);
   Future<void> stop();
 
+  /// From 0, silent, to 1, the source's own loudness.
+  Future<void> setVolume(double volume);
+
   /// Desired transport and processing state, as the plugin reports them.
   Stream<EngineTransportState> get transportStates;
 
