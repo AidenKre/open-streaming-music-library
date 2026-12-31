@@ -10,9 +10,10 @@ Map<String, Object?> _track({int revision = 8, bool written = true}) => {
   'master_written': written,
 };
 
-Map<String, Object?> _result(List<Object?> tracks) => {
+Map<String, Object?> _result(List<Object?> tracks, {int filesLeft = 0}) => {
   'batch_id': 'batch-1',
   'changed_count': tracks.length,
+  'files_pending': filesLeft,
   'renamed_albums': const <Object?>[],
   'tracks': tracks,
 };
@@ -22,7 +23,6 @@ const _running = <String, Object?>{
   'status': 'running',
   'track_count': 4,
   'tracks_prepared': 1,
-  'files_pending': null,
   'result': null,
 };
 
@@ -31,8 +31,7 @@ final _saved = <String, Object?>{
   'status': 'saved',
   'track_count': 1,
   'tracks_prepared': 1,
-  'files_pending': 2,
-  'result': _result([_track()]),
+  'result': _result([_track()], filesLeft: 2),
 };
 
 BatchEditAnswer _answer(Map<String, Object?> json) =>
@@ -74,8 +73,9 @@ void _neededFieldTests() {
     _needsEachField(
       _saved,
       batchEditStatusFromJson,
-      fields: ['status', 'files_pending', 'result'],
+      fields: ['status', 'result'],
     );
+    _needsEachField(_result([_track()]), _answer, fields: ['files_pending']);
     _needsEachField(
       {'uuid_id': 'uuid-1', 'current_revision': 9},
       (track) => batchEditConflictsFromJson({
@@ -115,7 +115,7 @@ void _readTests() {
         'result': _result([
           {..._track(revision: 9, written: false), 'uuid_id': 'uuid-2'},
           _track(),
-        ]),
+        ], filesLeft: 2),
       }),
       BatchEditSaved(
         revisions: const {'uuid-1': 8, 'uuid-2': 9},

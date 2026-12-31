@@ -25,6 +25,9 @@ class MarkLine {
     this.inTurn = false,
   });
 
+  /// The faint upright line at the side of a page or a panel.
+  static const sideEdge = MarkLine(":.:'|:", gap: 9, size: 9.5, missing: 0.2);
+
   final String characters;
 
   /// About how far one mark is from the next.

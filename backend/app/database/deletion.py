@@ -11,6 +11,7 @@ from collections.abc import Iterable
 
 from app.core import job_runtime
 from app.core.deletion_states import (
+    DELETION_ITEM_OPEN_STATES,
     DELETION_ITEM_TERMINAL_STATES,
     ITEM_DETAIL_CODES,
     ITEM_ERROR_CODES,
@@ -292,8 +293,8 @@ class DeletionPart(DatabaseCore):
     ) -> None:
         open_items = conn.execute(
             "SELECT 1 FROM deletion_job_items WHERE owner_id = ?"
-            " AND operation_uuid = ? AND status IN ('pending','running') LIMIT 1",
-            (owner, operation_uuid),
+            " AND operation_uuid = ? AND status IN (?, ?) LIMIT 1",
+            (owner, operation_uuid, *DELETION_ITEM_OPEN_STATES),
         ).fetchone()
         if open_items is None:
             conn.execute(
@@ -526,7 +527,8 @@ class DeletionPart(DatabaseCore):
                 " AND NOT EXISTS (SELECT 1 FROM deletion_job_items i"
                 " WHERE i.owner_id = deletion_jobs.owner_id"
                 " AND i.operation_uuid = deletion_jobs.operation_uuid"
-                " AND i.status IN ('pending','running'))"
+                " AND i.status IN (?, ?))",
+                DELETION_ITEM_OPEN_STATES,
             )
             return requeued
 

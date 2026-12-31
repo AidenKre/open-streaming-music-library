@@ -27,6 +27,7 @@ void main() {
   _rainTests();
   _systemTests();
   _manyChangesTest();
+  _searchTest();
 }
 
 Future<SettingsHarness> _pageWith({
@@ -99,8 +100,8 @@ void _shownTests() {
       const SettingsRowState(
         id: 'settings.reduceMotion',
         title: 'Reduce motion',
-        subtitle: 'Stops the drift and the moving bars',
-        compactSubtitle: 'Stops drift and moving bars',
+        subtitle: 'Stops the rain and the moving bars',
+        compactSubtitle: 'Stops rain and moving bars',
         control: SwitchControl(isOn: false),
       ),
       SettingsRowState(
@@ -283,4 +284,26 @@ void _manyChangesTest() {
     }
     expect(differed, greaterThan(20));
   });
+}
+
+void _searchTest() {
+  test(
+    'the longer words for motion and for the theme find their rows',
+    () async {
+      final page = await _pageWith();
+      const moving = ['Reduce motion', 'Rain', 'Battery saver'];
+
+      for (final (word, titles) in const [
+        ('animations', moving),
+        ('dark mode', ['Theme']),
+        ('dark theme', ['Theme']),
+        ('light mode', ['Theme']),
+        ('light theme', ['Theme']),
+      ]) {
+        page.commands.search(word);
+
+        expect(page.shownTitles, titles, reason: word);
+      }
+    },
+  );
 }
