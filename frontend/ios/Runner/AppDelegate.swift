@@ -23,7 +23,7 @@ import UIKit
       result(AppDelegate.excludeFromBackup(path))
     }
     FlutterMethodChannel(
-      name: "osml/screen",
+      name: "aiden_music/screen",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     ).setMethodCallHandler { call, result in
       guard call.method == "keepScreenOn" else {

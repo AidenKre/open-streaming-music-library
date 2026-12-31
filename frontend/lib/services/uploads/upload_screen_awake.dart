@@ -7,7 +7,7 @@ import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:riverpod/riverpod.dart';
 
 @visibleForTesting
-const screenChannel = MethodChannel('osml/screen');
+const screenChannel = MethodChannel('aiden_music/screen');
 
 /// Keeps the screen on while [_sending] lists a file. A failed native call is
 /// logged and never reaches the uploads.
