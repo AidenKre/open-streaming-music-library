@@ -1,5 +1,5 @@
-// A 2xx answer that is no JSON has a type of its own, by which the health
-// check knows it. Its text says nothing about it.
+// A 2xx answer that is no JSON has a type of its own, by which a caller knows
+// it. Its text says nothing about it.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:http/http.dart';
@@ -29,10 +29,7 @@ void _typeTests() {
       ),
     );
     final health = await page.healthCheck(retry: false);
-    expect(
-      (health.status, health.statusCode, health.bodyNotJson),
-      (HealthStatus.serverError, 203, true),
-    );
+    expect((health.status, health.statusCode), (HealthStatus.serverError, 203));
 
     // JSON that is no object, and an error with the words of a broken body.
     for (final (body, status) in [
@@ -48,7 +45,7 @@ void _typeTests() {
         reason: body,
       );
       final health = await api.healthCheck(retry: false);
-      expect((health.statusCode, health.bodyNotJson), (status, false));
+      expect(health.statusCode, status);
     }
   });
 }

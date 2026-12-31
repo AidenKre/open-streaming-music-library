@@ -75,8 +75,12 @@ Future<String?> _savedAddress() async =>
     (await SharedPreferences.getInstance()).getString('serverUrl');
 
 /// A session of its own on [network], with nothing saved. With [boundTo] the
-/// device keeps the data of that server.
-Future<SessionService> _session(_Network network, {String? boundTo}) async {
+/// device keeps the data of that server. [log] takes the session log's lines.
+Future<SessionService> _session(
+  _Network network, {
+  String? boundTo,
+  List<String>? log,
+}) async {
   SharedPreferences.setMockInitialValues({});
   final db = testDatabase();
   final gate = ControlledGate(db);
@@ -94,6 +98,7 @@ Future<SessionService> _session(_Network network, {String? boundTo}) async {
       unauthenticatedApiClientProvider.overrideWithValue(
         (url) => testApiClient(url, network.client),
       ),
+      if (log != null) sessionEventLogProvider.overrideWithValue(log.add),
     ],
   );
   return scope.read(sessionServiceProvider);
@@ -106,6 +111,9 @@ Matcher _failedWith(String message) =>
     isA<ConnectFailed>().having((o) => o.message, 'message', message);
 
 const _unreachable = 'Could not reach the server.';
+const _noMusicServer =
+    'No music server answered at this address. '
+    'Check the address and the port.';
 
 void main() {
   _addressWithoutScheme();
@@ -113,6 +121,56 @@ void main() {
   _redirectOnTheHost();
   _redirectCodes();
   _redirectElsewhere();
+  _noMusicServerThere();
+  _connectionLost();
+}
+
+void _noMusicServerThere() {
+  group('no music server at the address', () {
+    for (final (what, body, code, logged) in [
+      ('a web page', '<html>Router</html>', 200, '200'),
+      ("another app's JSON", '{"message":"Welcome"}', 200, 'unknown'),
+      ('an empty answer', '', 200, 'unknown'),
+      ('a 404', '{"detail":"Not Found"}', 404, '404'),
+    ]) {
+      test('$what gets the one sentence, and the log the status', () async {
+        final network = _Network({
+          'http://nas': (_) => http.Response(body, code),
+        });
+        final log = <String>[];
+        final session = await _session(network, log: log);
+
+        expect(
+          await session.connect('http://nas'),
+          _failedWith(_noMusicServer),
+        );
+        expect(log, [
+          'Connect failed: reason=not_a_music_server status=$logged',
+        ]);
+        expect(network.asked, hasLength(1));
+        expect(await _savedAddress(), isNull);
+      });
+    }
+  });
+}
+
+void _connectionLost() {
+  group('a connection that breaks after the first answer', () {
+    test('is told as a server that could not be reached', () async {
+      final network = _Network({
+        'http://nas': (request) => request.url.path == '/app/info'
+            ? throw const SocketException('Connection reset by peer')
+            : _osml()(request),
+      });
+      final log = <String>[];
+      final session = await _session(network, log: log);
+
+      expect(await session.connect('http://nas'), _failedWith(_unreachable));
+      expect(log, ['Connect failed: reason=unreachable']);
+      expect(network.asked, hasLength(2));
+      expect(await _savedAddress(), isNull);
+    });
+  });
 }
 
 void _addressWithoutScheme() {
@@ -160,7 +218,7 @@ void _addressWithoutScheme() {
       });
       final session = await _session(network);
 
-      expect(await session.connect('nas'), _failedWith('Server error: 502'));
+      expect(await session.connect('nas'), _failedWith(_noMusicServer));
       expect(network.asked, hasLength(1));
     });
   });
@@ -314,10 +372,7 @@ void _redirectElsewhere() {
       });
       final session = await _session(network);
 
-      expect(
-        await session.connect('http://nas'),
-        _failedWith("Could not read the server's identity."),
-      );
+      expect(await session.connect('http://nas'), _failedWith(_noMusicServer));
       expect(network.asked, everyElement(startsWith('GET http://nas')));
       expect(await _savedAddress(), isNull);
     });

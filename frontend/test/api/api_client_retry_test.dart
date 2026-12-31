@@ -1075,7 +1075,6 @@ void main() {
         final result = await api.healthCheck();
 
         expect(result.status, HealthStatus.unreachable);
-        expect(result.message, startsWith('Could not reach server:'));
       },
     );
 
@@ -1089,7 +1088,7 @@ void main() {
       final result = await api.healthCheck();
 
       expect(result.status, HealthStatus.serverError);
-      expect(result.message, 'Server error: 500');
+      expect(result.statusCode, 500);
     });
   });
 

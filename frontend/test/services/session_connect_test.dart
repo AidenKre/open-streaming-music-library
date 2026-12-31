@@ -174,11 +174,13 @@ void main() {
         isA<ConnectFailed>().having(
           (o) => o.message,
           'message',
-          "Could not read the server's identity.",
+          'No music server answered at this address. '
+              'Check the address and the port.',
         ),
       );
       expect(logLines, [
-        'Connect failed: reason=identity_unreadable error=ApiException',
+        'Connect failed: reason=identity_unreadable error=ApiException '
+            'status=500',
       ]);
     });
 
@@ -199,30 +201,9 @@ void main() {
           ),
         );
         expect(logLines, ['Connect failed: reason=unreachable']);
-        expect(requests.where((r) => r.endsWith('/app/info')), isEmpty);
+        expect(requests, ['GET http://x']);
       },
     );
-
-    // Only the launch with a saved sign-in counts a web page at the address as
-    // unreachable. An address typed for the first time that answers with a web
-    // page is not an OSML server: the connect fails as before (its text
-    // unchanged), nothing is saved.
-    test('a web page at a typed address: not saved, the same message as '
-        'before', () async {
-      healthBody = '<html>Wi-Fi: log in</html>';
-      final c = scope();
-      final outcome = await c.read(sessionServiceProvider).connect('http://x');
-      expect(
-        outcome,
-        isA<ConnectFailed>().having(
-          (o) => o.message,
-          'message',
-          'Server error: 200',
-        ),
-      );
-      expect(requests.where((r) => r.endsWith('/app/info')), isEmpty);
-      expect(await savedUrl(), isNull);
-    });
 
     test('an unhealthy server is not probed further', () async {
       healthStatus = 500;
