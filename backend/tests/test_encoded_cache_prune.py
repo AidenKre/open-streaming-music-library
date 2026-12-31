@@ -178,6 +178,23 @@ def test_a_file_removed_beside_a_prune_counts_as_freed(tmp_path: Path) -> None:
     assert kept.exists()  # 300 listed, 100 removed beside the prune: 200 fits the 250 budget
 
 
+def test_a_file_of_others_in_the_folder_is_neither_counted_nor_deleted(tmp_path: Path) -> None:
+    folder = tmp_path / "cache"
+    cache = EncodedCache(EncodedCacheContext(cache_dir=folder, max_size_bytes=250))
+    cached = write(cache.path_for("old", "128"), 100, mtime=2_000)
+    foreign = write(folder / "notes.txt", 500, mtime=1_000)
+
+    inserted = cache.insert("new", "128", write(tmp_path / "encoded.m4a", 100))
+
+    assert inserted == cache.path_for("new", "128")
+    assert cached.exists()  # 200 cached bytes fit: the other file's 500 are not counted
+    assert foreign.exists()
+
+    cache.clear()
+
+    assert list(folder.iterdir()) == [foreign]
+
+
 def test_evicting_one_track_lists_no_folder_and_removes_its_four_encodes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

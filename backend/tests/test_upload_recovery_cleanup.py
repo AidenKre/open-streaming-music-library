@@ -113,6 +113,20 @@ def test_a_crash_after_the_insert_is_cleaned_up_only(
     assert_bystanders_untouched(bystanders)
 
 
+def test_a_restart_removes_the_cover_of_a_finished_import_that_nothing_uses(world: World) -> None:
+    commit = world.crash_at("after_insert_commit")
+    assert len(art_ids(world.db)) == 1
+    sql(
+        world.db,
+        "UPDATE trackmetadata SET cover_art_id = NULL WHERE uuid_id = ?",
+        (commit["track"],),
+    )
+
+    world.recover()
+
+    assert art_ids(world.db) == []
+
+
 def test_a_finished_import_loses_its_journal_row_once_clean(world: World) -> None:
     commit = world.commit()
     assert world.worker().process_one() == "imported"

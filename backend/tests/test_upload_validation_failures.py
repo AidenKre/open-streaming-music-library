@@ -72,6 +72,27 @@ def test_a_probe_timeout_fails_the_item_retryably_and_keeps_its_source(
     assert source_rows(db, staged) == [{"purpose": UPLOAD_SOURCE, "bytes": 3}]
 
 
+def test_a_failed_check_the_busy_database_refused_is_tried_again(
+    db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staged = stage_item(db, root)
+    real = db.fail_upload_validation
+
+    def busy_once(**kwargs: object) -> object:
+        monkeypatch.setattr(db, "fail_upload_validation", real)
+        raise sqlite_error("database is locked")
+
+    monkeypatch.setattr(db, "fail_upload_validation", busy_once)
+    worker = make_worker(db, root, probe=FakeProbe(ValidationFailed(probe_timeout())))
+
+    assert worker.process_one() == "busy"
+
+    row = item_row(db, staged)
+    assert (row["state"], row["lease_boot_id"], row["error_code"]) == ("validating", None, None)
+    assert worker.process_one() == "failed"
+    assert _error(item_row(db, staged)) == ("failed", "probe_timeout", 1)
+
+
 def test_invalid_audio_fails_the_item_for_good_and_gives_its_bytes_back(
     db: OwnedTestDatabase, root: Path
 ) -> None:

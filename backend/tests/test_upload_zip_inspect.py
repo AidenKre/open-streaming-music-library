@@ -226,6 +226,16 @@ def test_regular_and_directory_modes_pass(tmp_path: Path) -> None:
 # --- 6/7. encryption and compression -------------------------------------
 
 
+def test_an_entry_only_its_mode_marks_as_a_folder_is_a_folder(tmp_path: Path) -> None:
+    folder = Entry("disc1", external_attr=(stat.S_IFDIR | 0o755) << 16)
+    p = _zip(tmp_path, [folder, Entry("disc1/a.flac", AUDIO)])
+
+    plan = inspect_archive(p, tiny_limits())
+
+    assert [m.name for m in plan.members] == ["disc1/a.flac"]
+    assert plan.skipped == 0
+
+
 def test_encrypted_rejected(tmp_path: Path) -> None:
     p = _zip(tmp_path, [Entry("s.flac", AUDIO, flag_bits=0x1)])
     assert zipfile.ZipFile(p).infolist()[0].flag_bits & 0x1

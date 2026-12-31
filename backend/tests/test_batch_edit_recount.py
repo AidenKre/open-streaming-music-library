@@ -3,6 +3,7 @@ batch, not once per track, and reads its tracks in one go before it changes the 
 the save holds the database write lock."""
 
 import sqlite3
+import threading
 import uuid
 from collections import Counter
 from collections.abc import Callable
@@ -17,7 +18,7 @@ from app.models.batch_edit import TrackBatchEditRequest
 from tests.batch_edit_rig import Body, Rig
 from tests.conftest import AppClient
 from tests.rows import must, track_of
-from tests.sqlite_helpers import trace_connections
+from tests.sqlite_helpers import sql_rows, trace_connections
 
 
 def test_a_batch_of_many_tracks_reconciles_each_parent_once(
@@ -83,6 +84,29 @@ def _changes_the_library(statement: str) -> bool:
     return writes and "operation_receipts" not in statement
 
 
+class _StatementsOfThisThread(list[str]):
+    """Keeps only what the thread that made the list appends: the app's background
+    threads open connections too."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._thread = threading.get_ident()
+
+    def append(self, statement: str) -> None:
+        if threading.get_ident() == self._thread:
+            super().append(statement)
+
+
+def _read_on_another_thread(rig: Rig, times: int) -> None:
+    def read() -> None:
+        for _ in range(times):
+            sql_rows(rig.db, "SELECT 1")
+
+    other = threading.Thread(target=read)
+    other.start()
+    other.join()
+
+
 @pytest.mark.parametrize(
     "edit",
     [{"genre": "Rock"}, {"album": "OKNOTOK"}, {"new_artist_name": "Zoot"}],
@@ -95,7 +119,7 @@ def test_the_checks_of_a_batch_read_its_tracks_in_one_go(
     theirs = rig.add("Theirs", artist="Zoot", album="Zoot Allures")
     if "new_artist_name" in edit:
         edit = edit | {"expected_merge_artist_id": theirs.metadata.artist_id}
-    statements: list[str] = []
+    statements = _StatementsOfThisThread()
     monkeypatch.setattr(
         "app.database.core.sqlite3.connect", trace_connections(sqlite3.connect, statements)
     )
@@ -106,9 +130,11 @@ def test_the_checks_of_a_batch_read_its_tracks_in_one_go(
         target = {"artist_id": tracks[0].metadata.artist_id} if "new_artist_name" in edit else {}
         request = TrackBatchEditRequest(**rig.body(tracks, **target, **edit))
         statements.clear()
+        _read_on_another_thread(rig, count)
         assert len(rig.db.plan_batch_edit(request, owner_id=rig.owner)) == count
         plan = len(statements)
         statements.clear()
+        _read_on_another_thread(rig, count)
         saved = rig.db.apply_batch_metadata_edit(request, owner_id=rig.owner, now=1)
         assert len(saved.tracks) == count
         return plan, len(list(takewhile(lambda s: not _changes_the_library(s), statements)))

@@ -903,3 +903,31 @@ def test_a_live_items_source_that_is_not_a_regular_file_is_released(
     reconcile(receipt_world)
 
     assert reservations(receipt_world) == []
+
+
+@pytest.mark.parametrize(
+    ("keep_part", "recorded"),
+    [(True, False), (False, True)],
+    ids=["another-part", "part-not-kept"],
+)
+def test_the_room_of_a_part_stays_leased_unless_a_kept_part_was_updated(
+    receipt_world: SimpleNamespace, keep_part: bool, recorded: bool
+) -> None:
+    part = died_while_receiving(receipt_world, 1, part=CONTENTS[1][:4])
+
+    _database(receipt_world).end_upload_receipt(
+        receipt_world.items[1],
+        owner_id=receipt_world.owner,
+        boot_id=DEAD,
+        part_path=str(part if recorded else part.with_name("earlier.part")),
+        to_state="failed",
+        error_code="upload_cleanup_failed",
+        error_message="x",
+        error_retryable=False,
+        now=1,
+        keep_part=keep_part,
+    )
+
+    assert reservations(receipt_world) == [
+        ("upload_receive", receipt_world.items[1], len(CONTENTS[1]), DEAD)
+    ]

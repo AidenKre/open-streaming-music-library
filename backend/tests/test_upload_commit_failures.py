@@ -101,6 +101,18 @@ def test_no_room_for_the_work_copy_returns_the_item_to_review(
     _assert_back_to_review(db, commit, "insufficient_storage")
 
 
+def test_an_import_given_back_to_a_busy_database_frees_the_room_it_reserved(
+    db: OwnedTestDatabase, music: "Path", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit = accept(db, _ready(db, music))
+    worker = make_commit_worker(db, music)
+    _scripted(db, monkeypatch, prepare_upload_commit=["busy"])
+
+    assert worker.process_one() == "busy"
+
+    assert [r["purpose"] for r in reservations(db, commit["owner_id"])] == ["upload_source"]
+
+
 def test_a_failed_tag_write_returns_the_item_to_review(
     db: OwnedTestDatabase, music: "Path"
 ) -> None:

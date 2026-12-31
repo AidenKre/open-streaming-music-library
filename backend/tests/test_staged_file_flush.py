@@ -14,6 +14,7 @@ regular file.
 
 import errno
 import fcntl
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -26,11 +27,15 @@ from app.core import durable_fs
 from app.models.track import Track
 from app.models.write_mode import WriteMode
 from app.services.track_editor import MasterWriteError, reconcile_journal
+from tests import test_journal_settle as settling
 from tests.conversion_fixtures import _FakeCoordinator
 from tests.identity_editor_fixtures import _editor, _world
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db, _lib
+from tests.upload_commit_fixtures import accept, journal, make_commit_worker, ready_item
+from tests.upload_validation_fixtures import FakeProbe
+from tests.upload_zip_fixtures import Entry, stage_zip, zip_worker
 
 # The modules that flush a staged copy: the two writers, and the recovery that
 # replays one (``journal_recovery.replay_staged_copy``).
@@ -285,3 +290,116 @@ def test_recovery_never_replays_a_staged_copy_that_is_not_a_regular_file(
     # itself and the row goes.
     assert not temp.is_symlink() and not temp.exists()
     assert db.list_journal_entries() == []
+
+
+# --- on disk before the database says so ---------------------------------------------------------
+
+type _Inode = tuple[int, int]
+# What had to be flushed, and what already was, both taken as the database was told.
+type _Seen = list[tuple[set[_Inode], set[_Inode]]]
+
+
+def _inode(path: Path | str) -> _Inode:
+    found = os.stat(path)
+    return found.st_dev, found.st_ino
+
+
+def _flushes(monkeypatch: pytest.MonkeyPatch) -> set[_Inode]:
+    """Every file and folder flushed from here on, by either flush call."""
+    flushed: set[_Inode] = set()
+
+    def record(fd: int) -> None:
+        found = os.fstat(fd)
+        flushed.add((found.st_dev, found.st_ino))
+
+    real_fsync, real_fcntl = os.fsync, fcntl.fcntl
+
+    def fsync(fd: int) -> None:
+        record(fd)
+        real_fsync(fd)
+
+    def full_flush(fd: int, op: int, *args: int) -> object:
+        if op == getattr(fcntl, "F_FULLFSYNC", None):
+            record(fd)
+        return real_fcntl(fd, op, *args)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(fcntl, "fcntl", full_flush)
+    return flushed
+
+
+def _when_told(
+    monkeypatch: pytest.MonkeyPatch,
+    db: OwnedTestDatabase,
+    method: str,
+    needed: Callable[[dict], list[Path]],
+) -> _Seen:
+    flushed = _flushes(monkeypatch)
+    seen: _Seen = []
+    real = getattr(db, method)
+
+    def told(*args: object, **kwargs: object) -> object:
+        seen.append(({_inode(p) for p in needed(kwargs)}, set(flushed)))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(db, method, told)
+    return seen
+
+
+def _an_uploads_staged_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase
+) -> _Seen:
+    music = tmp_path / "music"
+    commit = accept(db, ready_item(db, music / ".uploads"))
+
+    def needed(_told: dict) -> list[Path]:
+        work = Path(journal(db, commit)["work_path"])
+        return [work, work.parent]
+
+    seen = _when_told(monkeypatch, db, "prepare_upload_commit", needed)
+    make_commit_worker(db, music).process_one()
+    return seen
+
+
+def _an_unpacked_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase
+) -> _Seen:
+    root = tmp_path / "music" / ".uploads"
+    stage_zip(db, root, tmp_path, [Entry("a.flac", b"A" * 40)])
+
+    def needed(told: dict) -> list[Path]:
+        [(_item, source, _size, _digest)] = told["staged"]
+        return [Path(source), Path(source).parent]
+
+    seen = _when_told(monkeypatch, db, "finish_upload_expansion", needed)
+    zip_worker(db, root, tmp_path, probe=FakeProbe()).process_one()
+    return seen
+
+
+def _a_file_moved_by_an_interrupted_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase
+) -> _Seen:
+    # A relocating edit cut off with only its staged copy left: it is moved back.
+    folder = tmp_path / "world"  # its own database, beside the fixture's
+    folder.mkdir()
+    world = settling.world(folder, intent="relocate", db_at="O", t=1)
+    seen = _when_told(
+        monkeypatch, world.db, "refresh_track_audio_properties", lambda _: [world.paths["O"].parent]
+    )
+    settling.run(world)
+    return seen
+
+
+@pytest.mark.parametrize(
+    "act",
+    [_an_uploads_staged_file, _an_unpacked_file, _a_file_moved_by_an_interrupted_change],
+)
+def test_a_file_and_its_folder_are_flushed_before_the_database_names_them(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    db: OwnedTestDatabase,
+    act: Callable[[Path, pytest.MonkeyPatch, OwnedTestDatabase], _Seen],
+) -> None:
+    [(needed, flushed)] = act(tmp_path, monkeypatch, db)
+
+    assert needed <= flushed

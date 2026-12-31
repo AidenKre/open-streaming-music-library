@@ -16,6 +16,7 @@ import pytest
 from app.config import Settings
 from app.services.audio_identity import ExactAudioHash, FingerprintUnavailable
 from app.services.duplicate_detection import MatcherParams
+from app.services.upload_validation import duplicate_report_from_json
 from tests.database_fixtures import OwnedTestDatabase
 from tests.fingerprint_fixtures import fp_track, noisy, pin_matcher_settings, random_print
 from tests.identity_worker_fixtures import add_track, sql
@@ -346,3 +347,8 @@ def test_a_test_that_imports_the_settings_with_a_refused_value_leaves_the_readab
 
     assert config is sys.modules["app.config"]
     assert config.settings.fp_possible == 0.80
+
+
+def test_a_stored_report_of_an_unknown_version_is_refused() -> None:
+    with pytest.raises(ValueError):
+        duplicate_report_from_json('{"v": 2, "status": "failed"}')

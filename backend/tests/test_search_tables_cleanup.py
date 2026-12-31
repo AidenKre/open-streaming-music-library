@@ -105,6 +105,14 @@ def _terms(db: OwnedTestDatabase, table: str) -> dict[str, tuple[int, int]]:
         conn.close()
 
 
+def _index_totals(db: OwnedTestDatabase, table: str) -> list[int]:
+    """What the index counts for its ranking: the entries added, then the words of
+    each column (one byte each while under 128). The terms do not show an entry
+    that was added twice."""
+    [(totals,)] = _read(db, f"SELECT block FROM {table}_data WHERE id = 1")
+    return list(totals)
+
+
 def _row_ids(db: OwnedTestDatabase, table: str) -> list[int]:
     return sorted(rowid for (rowid,) in _read(db, f"SELECT rowid FROM {table}"))
 
@@ -141,6 +149,16 @@ def test_the_test_data_holds_decomposed_and_precomposed_names(
     # before it calls add_track), so both spellings reach the search tables.
     assert stored == (f"Caf{DECOMPOSED_E} Noir", f"Beyonc{DECOMPOSED_E}")
     assert unicodedata.normalize("NFC", stored[1]) != stored[1]
+
+
+def test_a_second_track_of_an_artist_and_album_adds_no_second_search_entry(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
+    _add(db, tmp_path, "first", "One", "Portishead", "Dummy", None, 1994)
+    _add(db, tmp_path, "second", "Two", "Portishead", "Dummy", None, 1994)
+
+    assert _index_totals(db, "fts_artists") == [1, 1]
+    assert _index_totals(db, "fts_albums") == [1, 1, 1]
 
 
 def test_after_inserts_and_edits_the_search_tables_hold_only_the_current_terms(

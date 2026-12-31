@@ -11,6 +11,7 @@ All data lives under ``tmp_path``.
 
 import shutil
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import NoReturn
 
@@ -140,6 +141,27 @@ def test_guards_refuse_a_folder_that_is_not_one_plain_component(
     bare_user: BareUser, folder: str
 ) -> None:
     sql(bare_user.db, "UPDATE users SET library_folder = ? WHERE id = ?", (folder, bare_user.sam))
+
+    with pytest.raises(DeleteRefused):
+        check_delete_guards(_bare_sam(bare_user), bare_user.paths)
+
+
+def test_guards_refuse_a_user_folder_that_holds_a_configured_folder(bare_user: BareUser) -> None:
+    inside = bare_user.settings.music_library_dir / "Sam" / "import"
+    paths = replace(bare_user.paths, import_dir=inside)
+
+    with pytest.raises(DeleteRefused):
+        check_delete_guards(_bare_sam(bare_user), paths)
+
+
+def test_guards_refuse_a_cover_art_folder_that_is_a_link_to_nothing(
+    bare_user: BareUser, tmp_path: Path
+) -> None:
+    cover = bare_user.paths.cover_art_dir
+    if cover.exists():
+        cover.rmdir()
+    cover.parent.mkdir(parents=True, exist_ok=True)
+    cover.symlink_to(tmp_path / "gone", target_is_directory=True)
 
     with pytest.raises(DeleteRefused):
         check_delete_guards(_bare_sam(bare_user), bare_user.paths)

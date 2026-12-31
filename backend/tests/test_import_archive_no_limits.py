@@ -11,13 +11,15 @@ archive (ARCHIVE_MAX_ENTRIES). Uploaded ZIPs follow the same rule."""
 import contextlib
 import io
 import logging
+import os
 import struct
 import tarfile
 import zipfile
 import zlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
+from typing import BinaryIO
 from unittest.mock import MagicMock
 
 import pytest
@@ -308,6 +310,35 @@ def test_an_archive_that_fits_above_the_floor_is_unpacked(
     )
 
     assert outcome is ImportOutcome.IMPORTED
+
+
+def test_a_zip_that_changes_while_it_is_unpacked_imports_nothing_until_looked_at_again(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "import-users" / "sam"
+    folder.mkdir(parents=True)
+    archive = build_zip(folder / "album.zip", [Entry("a.mp3", b"a")])
+    ingestor = _ingestor(db, tmp_path, owner, free=10**12, floor=0)
+    organize = MagicMock(return_value=ImportOutcome.IMPORTED)
+    monkeypatch.setattr(ingestor.ctx, "organize_function", organize)
+    real_inspect: Callable[..., ArchivePlan] = import_archive.inspect
+
+    def inspect_while_the_file_is_written(
+        source: str | os.PathLike[str] | BinaryIO, limits: ArchiveLimits, **kw: object
+    ) -> ArchivePlan:
+        plan = real_inspect(source, limits, **kw)
+        os.utime(archive, ns=(1, 1))
+        return plan
+
+    with monkeypatch.context() as written:
+        written.setattr(import_archive, "inspect", inspect_while_the_file_is_written)
+        outcome = ingestor.ingest(archive, imported_dir=folder / ".imported")
+
+    assert outcome is ImportOutcome.CHANGED
+    organize.assert_not_called()
+
+    assert ingestor.ingest(archive, imported_dir=folder / ".imported") is ImportOutcome.IMPORTED
+    assert [Path(c.args[0]).name for c in organize.call_args_list] == ["a.mp3"]
 
 
 def test_a_member_writing_more_than_it_declared_is_stopped_and_nothing_is_left(
