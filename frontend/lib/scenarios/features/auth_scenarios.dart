@@ -17,13 +17,11 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// - `auth_sign_in`: a refused password, and the page for a new account.
 /// - `auth_create_account`: two passwords that differ.
 /// - `auth_closed`: a server that accepts no new accounts.
-/// - `auth_unreadable`: a stored sign-in that cannot be read, and Sign in again.
-/// - `auth_old_data`: data from an older build, its reset, and a reset that was
-///   only partly done.
-/// - `auth_new_data`: data from a newer build.
+/// - `auth_unreadable`: a stored sign-in that cannot be read, and signing in
+///   again.
 /// - `auth_signed_out`: an open app that the server signed out, and Sign in.
-/// - `auth_other_server`: an open app in front of another server, and the
-///   question before its reset.
+/// - `auth_other_server`: an open app in front of another server, its reset,
+///   and that reset only partly done.
 List<Scenario> authScenarios() => const [
   Scenario(name: 'auth_connect', open: _connect),
   Scenario(name: 'auth_answered', open: _answered),
@@ -31,8 +29,6 @@ List<Scenario> authScenarios() => const [
   Scenario(name: 'auth_create_account', open: _createAccount),
   Scenario(name: 'auth_closed', open: _closed),
   Scenario(name: 'auth_unreadable', open: _unreadable),
-  Scenario(name: 'auth_old_data', open: _oldData),
-  Scenario(name: 'auth_new_data', open: _newData),
   Scenario(name: 'auth_signed_out', open: _signedOutWhileOpen),
   Scenario(name: 'auth_other_server', open: _otherServer),
 ];
@@ -173,35 +169,6 @@ ScenarioScreen _unreadable() => _screen(
   ],
 );
 
-ScenarioScreen _oldData() => _screen(
-  ScenarioSessionService(
-    databaseVersions: (found: 2, expected: 3),
-    isResetPartial: true,
-  ),
-  (pages) => [
-    const ScenarioStep(label: 'Older data', action: 'open'),
-    pages.step(
-      'Question',
-      action: 'press Reset and disconnect',
-      // The command ends only when its question is answered.
-      press: (commands) async => unawaited(commands.reset()),
-    ),
-    ScenarioStep(
-      label: 'Reset incomplete',
-      action: 'confirm',
-      run: () async {
-        final question = pages.ref.read(activePromptProvider)!;
-        pages.ref.read(promptCommandsProvider).confirm(question);
-      },
-    ),
-  ],
-);
-
-ScenarioScreen _newData() => _screen(
-  ScenarioSessionService(databaseVersions: (found: 8, expected: 3)),
-  (pages) => [const ScenarioStep(label: 'Newer data', action: 'open')],
-);
-
 const _online = SessionStart(
   SessionStartKind.online,
   serverUrl: scenarioServer,
@@ -220,13 +187,26 @@ ScenarioScreen _signedOutWhileOpen() => _screen(
 );
 
 ScenarioScreen _otherServer() => _screen(
-  ScenarioSessionService(start: _online, blocked: .differentServer),
+  ScenarioSessionService(
+    start: _online,
+    blocked: .differentServer,
+    isResetPartial: true,
+  ),
   (pages) => [
     const ScenarioStep(label: 'Different server', action: 'open'),
     pages.step(
       'Question',
       action: 'press Reset and reconnect',
+      // The command ends only when its question is answered.
       press: (commands) async => unawaited(commands.reset()),
+    ),
+    ScenarioStep(
+      label: 'Reset incomplete',
+      action: 'confirm',
+      run: () async {
+        final question = pages.ref.read(activePromptProvider)!;
+        pages.ref.read(promptCommandsProvider).confirm(question);
+      },
     ),
   ],
 );

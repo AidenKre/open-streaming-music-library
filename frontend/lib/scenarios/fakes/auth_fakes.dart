@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
-import 'package:frontend/database/database.dart' show DatabaseVersionRefused;
 import 'package:frontend/models/app/known_server.dart';
 import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/services/clock.dart';
@@ -18,7 +17,6 @@ class ScenarioSessionService implements SessionService {
   ScenarioSessionService({
     this.start = const SessionStart(SessionStartKind.serverAddress),
     this.isAcceptingAccounts = true,
-    this.databaseVersions,
     this.isResetPartial = false,
     ServerBlockedReason blocked = ServerBlockedReason.none,
   }) : serverBlocked = ValueNotifier(blocked);
@@ -26,21 +24,13 @@ class ScenarioSessionService implements SessionService {
   final SessionStart start;
   final bool isAcceptingAccounts;
 
-  /// The version of the database and that of this build, where the launch is to
-  /// refuse the database.
-  final ({int found, int expected})? databaseVersions;
   final bool isResetPartial;
 
   @override
   final ValueNotifier<ServerBlockedReason> serverBlocked;
 
   @override
-  Future<SessionStart> resumeSavedSession() async {
-    if (databaseVersions case (:final found, :final expected)) {
-      throw DatabaseVersionRefused(found, expected);
-    }
-    return start;
-  }
+  Future<SessionStart> resumeSavedSession() async => start;
 
   @override
   Future<List<String>> pendingLossSummaries() async => const [
@@ -48,7 +38,7 @@ class ScenarioSessionService implements SessionService {
   ];
 
   @override
-  Future<LocalResetException?> resetLocalData() async => isResetPartial
+  Future<LocalResetException?> resetForBlockedServer() async => isResetPartial
       ? LocalResetException([
           LocalResetFailure(
             SessionService,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,16 +78,18 @@ Future<void> _draw(
       ),
       beforeCapture: (tester) async {
         if (question != null) {
-          tester
-              .state<NavigatorState>(find.byType(Navigator))
-              .push(
-                ConfirmPromptRoute(
-                  area: PanelArea(),
-                  prompt: question,
-                  onConfirm: () {},
-                  onCancel: () {},
+          unawaited(
+            tester
+                .state<NavigatorState>(find.byType(Navigator))
+                .push(
+                  ConfirmPromptRoute(
+                    area: PanelArea(),
+                    prompt: question,
+                    onConfirm: () {},
+                    onCancel: () {},
+                  ),
                 ),
-              );
+          );
           await tester.pump();
           await tester.pump(const Duration(seconds: 1));
           expect(buttonCalled(question.confirmLabel), findsOneWidget);

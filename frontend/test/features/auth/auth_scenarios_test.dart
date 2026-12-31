@@ -109,8 +109,8 @@ void _stateTests() {
   testWidgets('the scripted runs of the states around sign-in lead from each '
       'to where its button leads', (tester) async {
     const pattern =
-        '^(Sign-in not read|Update needed|Reset and disconnect.|Reset incomplete'
-        r'|Signed out|Different server|Reset for this server.|Sign in)$';
+        '^(Sign-in not read|Signed out|Different server|Sign in'
+        r'|Reset for this server.|Reset incomplete)$';
     Future<List<String>> run(String name) async {
       final shots = await _shots(tester, name, pattern: pattern);
       await tester.pumpWidget(const SizedBox());
@@ -118,16 +118,11 @@ void _stateTests() {
     }
 
     expect(await run('auth_unreadable'), ['Sign-in not read', 'Sign in']);
-    expect(await run('auth_old_data'), [
-      'Reset and disconnect?',
-      'Reset and disconnect?; Reset and disconnect?',
-      'Reset incomplete',
-    ]);
-    expect(await run('auth_new_data'), ['Update needed']);
     expect(await run('auth_signed_out'), ['Signed out', 'Sign in']);
     expect(await run('auth_other_server'), [
       'Different server',
       'Different server; Reset for this server?',
+      'Reset incomplete',
     ]);
   });
 }

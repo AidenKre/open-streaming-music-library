@@ -31,10 +31,26 @@ typedef _Measures = ({
   FontWeight bulletWeight,
 });
 
+const _compactSide = 18.0;
+const _compactTop = 34.0;
+const _compactBottom = 20.0;
+const _wideSide = 40.0;
+
+/// Less than [_wideSide], so that the buttons stand where they are drawn.
+const _wideEnd = 36.0;
+const _wideTop = 40.0;
+const _wideBottom = 40.0;
+const _bulletIndent = 6.0;
+
 const _Measures _onCompact = (
   top: 150,
   height: 520,
-  inCard: EdgeInsets.fromLTRB(18, 34, 18, 20),
+  inCard: EdgeInsets.fromLTRB(
+    _compactSide,
+    _compactTop,
+    _compactSide,
+    _compactBottom,
+  ),
   titleStep: .displaySmall,
   headingStep: .body,
   itemStep: .detail,
@@ -48,7 +64,7 @@ const _Measures _onCompact = (
 const _Measures _onWide = (
   top: 110,
   height: 500,
-  inCard: EdgeInsets.fromLTRB(40, 40, 36, 40),
+  inCard: EdgeInsets.fromLTRB(_wideSide, _wideTop, _wideEnd, _wideBottom),
   titleStep: .displayEmptyCompact,
   headingStep: .title,
   itemStep: .body,
@@ -171,7 +187,7 @@ class AuthStatePage extends StatelessWidget {
             SizedBox(
               width: measures.bulletColumn,
               child: Padding(
-                padding: const EdgeInsets.only(left: 6),
+                padding: const EdgeInsets.only(left: _bulletIndent),
                 child: Text(
                   '·',
                   style: context.osml
