@@ -1282,8 +1282,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// An uncertain failure waiting for its transition to settle.
   ja.PlayerException? _heldFailure;
 
-  /// A source failed since the plugin last became ready: the next seed
-  /// resets the plugin first (see [setSeed]).
+  /// A source failed since the plugin last became ready: the plugin is reset
+  /// before what comes next is loaded ([_resetAfterFailure]).
   bool _failedSinceLoad = false;
 
   /// A pause failed natively: the next seed resets the plugin, whatever it

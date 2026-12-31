@@ -504,6 +504,9 @@ void _startAfterTheCheckTests() {
       expect(song.plugin.sounding, isNull);
       expect(song.transport.last.playing, isTrue, reason: 'shows Pause');
 
+      // Waits on the dead source, ahead of the replacement.
+      await song.engine.seek(const Duration(seconds: 42));
+      await pumpEventQueue();
       await song.verified();
       expect(song.plugin.sounding, '/tracks/u2/stream');
       expect(song.plugin.position, const Duration(seconds: 42));
@@ -557,6 +560,16 @@ void _startAfterTheCheckTests() {
       expect(download.plugin.tokened, [true, true, false]);
       expect(download.plugin.calls, isNot(contains('stop')));
       expect(download.plugin.calls, isNot(contains('play')));
+
+      // The check succeeds while the load still waits for it: what fails then
+      // was loaded with the token.
+      final verdict = Completer<void>();
+      final tokened = await _refusedSong(verdict: verdict);
+      await tokened.verified();
+      verdict.complete();
+      await pumpEventQueue();
+      expect(tokened.plugin.tokened, [true, true, false]);
+      expect(tokened.plugin.calls, ['play']);
     });
 
     test('asks for the audio focus again, and is silent without it', () async {
@@ -585,12 +598,15 @@ void _startAfterTheCheckTests() {
 }
 
 /// Play pressed on [currentItemId] of two streams and a download, loaded
-/// without the token and refused: at once, or when [refusal] completes.
+/// refused: at once, or when [refusal] completes. It is loaded without the
+/// token, unless the load first waits for [verdict].
 Future<_RefusedSong> _refusedSong({
   int currentItemId = 2,
   Completer<void>? refusal,
+  Completer<void>? verdict,
 }) async {
   final song = _RefusedSong(_RefusingPlugin(refusal));
+  song.permit.pending = verdict;
   addTearDown(song.engine.dispose);
   song.engine.transportStateStream.listen(song.transport.add);
   await song.engine.setSeed(
@@ -628,13 +644,14 @@ class _RefusedSong {
   }
 }
 
-/// The plugin's player: a source without the token cannot be loaded, and
-/// after that nothing sounds until a stop has reset the player.
+/// The plugin's player: every load is refused, and after that nothing sounds
+/// and no seek answers until a stop has reset the player.
 class _RefusingPlugin extends RestingAudioPlugin {
   _RefusingPlugin(this._refusal);
   final Completer<void>? _refusal;
   var _sources = <ja.AudioSource>[];
   bool _stuck = false;
+  final _resets = <Completer<void>>[];
 
   /// What was asked of it after the load, oldest first.
   final calls = <String>[];
@@ -683,6 +700,10 @@ class _RefusingPlugin extends RestingAudioPlugin {
   Future<void> stop() async {
     calls.add('stop');
     playing = _stuck = false;
+    for (final reset in _resets) {
+      reset.complete();
+    }
+    _resets.clear();
   }
 
   @override
@@ -700,6 +721,11 @@ class _RefusingPlugin extends RestingAudioPlugin {
   @override
   Future<void> seek(Duration? position, {int? index}) async {
     calls.add('seek');
+    if (_stuck) {
+      final reset = Completer<void>();
+      _resets.add(reset);
+      await reset.future;
+    }
     this.position = position!;
     currentIndex = index ?? currentIndex;
   }
