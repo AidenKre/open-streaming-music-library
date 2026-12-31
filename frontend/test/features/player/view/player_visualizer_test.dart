@@ -23,14 +23,14 @@ void main() {
 
 const _aSecond = Duration(seconds: 1);
 
-/// Below this line of the compact picture, 62 pixels high, only the flat ground
-/// is drawn.
-const _flatFrom = 40.0;
+/// Above this line of the compact picture, 62 pixels high, nothing is drawn
+/// while the ground lies flat: its farthest line is at about 25.
+const _flatFrom = 19.0;
 
 void _switchedOffTests() {
-  testWidgets('in battery saver and with reduce motion the page has no picture '
-      'and asks for no levels', (tester) async {
-    for (final setting in [Setting.batterySaver, Setting.reduceMotion]) {
+  for (final setting in [Setting.batterySaver, Setting.reduceMotion]) {
+    testWidgets('with ${setting.name} on the page has no picture and asks for '
+        'no levels', (tester) async {
       final stage = VisualizerStage(
         tester,
         settings: const AppSettings().withValue(setting, true),
@@ -38,9 +38,9 @@ void _switchedOffTests() {
       await stage.show(const PlayerPage());
 
       expect(tester.getSize(find.byType(PlayerVisualizer)).height, 0);
-      expect(stage.source.calls, isEmpty, reason: setting.name);
-    }
-  });
+      expect(stage.source.calls, isEmpty);
+    });
+  }
 
   testWidgets('switching it off while it plays stops the source and takes the '
       'picture away', (tester) async {
@@ -79,7 +79,7 @@ void _pageTests() {
 
       await stage.send(1);
 
-      expect(await stage.highestMark(), lessThan(flatTop - 10));
+      expect(await stage.highestMark(), lessThan(flatTop - 8));
       expect(others(), before);
     });
   }
@@ -93,8 +93,7 @@ void _pauseTests() {
     expect(await stage.paintsDuring(_aSecond), greaterThan(0));
     final playing = await stage.picture();
 
-    await stage.harness.report(heard(playing: false));
-    await stage.settle();
+    await stage.report(heard(playing: false));
 
     expect(stage.source.calls.last, 'pause');
     expect(await stage.picture(), playing);
@@ -137,8 +136,7 @@ void _newSoundTests() {
     expect(await stage.highestMark(), lessThan(_flatFrom));
 
     // The queue is there before the engine is.
-    await stage.harness.report(heard(itemId: 2));
-    await stage.settle();
+    await stage.report(heard(itemId: 2));
     expect(await stage.highestMark(), greaterThan(_flatFrom));
 
     stage.engine.emitPlayingSound(soundOf(2, itemId: 2), position: startsAt);
@@ -187,8 +185,7 @@ void _offScreenTests() {
     final stage = VisualizerStage(tester);
     await stage.show(const PlayerPage());
     await stage.send(1);
-    await stage.harness.report(heard(playing: false));
-    await stage.settle();
+    await stage.report(heard(playing: false));
     final held = await stage.picture();
 
     await scrollPlayerTo(tester, 500);

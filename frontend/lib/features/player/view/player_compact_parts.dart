@@ -3,13 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/player/view/now_playing_parts.dart';
 import 'package:frontend/features/player/view/now_playing_texts.dart';
+import 'package:frontend/features/player/view/player_marquees.dart';
 import 'package:frontend/features/player/view/player_times_and_slider.dart';
 import 'package:frontend/features/player/view/player_transport.dart';
+import 'package:frontend/features/player/view/player_visualizer.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/ui/common/crossed_cover_place.dart';
 import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/marquee.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -25,6 +28,9 @@ class PlayerCompactHead extends StatelessWidget {
   final NothingPlayingHint? hint;
 
   static const _coverSize = 196.0;
+
+  /// A title too long for the middle scrolls nearer to the edges.
+  static const _besideNames = 18.0;
   static const _aboveCover = 8.0;
   static const _aboveTitle = 22.0;
 
@@ -35,44 +41,60 @@ class PlayerCompactHead extends StatelessWidget {
       track?.artist,
       track?.album,
     ], separator: RowWords.betweenFacts);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: _margin),
-      child: Column(
-        crossAxisAlignment: .stretch,
-        children: [
-          const SizedBox(height: _aboveCover),
-          Center(
-            child: SizedBox.square(
-              dimension: _coverSize,
-              child: track == null
-                  ? const CrossedCoverPlace(size: _coverSize)
-                  : NowPlayingCover(
-                      track.coverArtId,
-                      platesSeed: 4,
-                      platesReach: 0.5,
-                    ),
+    final osml = context.osml;
+    return Column(
+      crossAxisAlignment: .stretch,
+      children: [
+        const SizedBox(height: _aboveCover),
+        Center(
+          child: SizedBox.square(
+            dimension: _coverSize,
+            child: track == null
+                ? const CrossedCoverPlace(size: _coverSize)
+                : NowPlayingCover(
+                    track.coverArtId,
+                    platesSeed: 4,
+                    platesReach: 0.5,
+                  ),
+          ),
+        ),
+        const SizedBox(height: _aboveTitle),
+        if (track == null)
+          const Display(nothingPlayingTitle, step: .display, textAlign: .center)
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _besideNames),
+            child: Center(child: PlayerTitle(track.title, step: .display)),
+          ),
+        if (names != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _besideNames),
+            child: Center(
+              child: Marquee(
+                lines: [
+                  MarqueeLine(
+                    names,
+                    style: osml
+                        .type(.body)
+                        .copyWith(color: osml.color(.textMuted)),
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: _aboveTitle),
-          if (track == null)
-            const Display(
-              nothingPlayingTitle,
-              step: .display,
-              textAlign: .center,
-            )
-          else
-            NowPlayingTitle(track.title, step: .display, textAlign: .center),
-          if (names != null) _CenteredLine(names, step: .body, ink: .textMuted),
-          if (hint case final hint?) NowPlayingHint(hint, textAlign: .center),
-        ],
-      ),
+        if (hint case final hint?)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _margin),
+            child: NowPlayingHint(hint, textAlign: .center),
+          ),
+      ],
     );
   }
 }
 
-/// The format of the [track], the times over the slider, the transport and, for
-/// a track that this device cannot decode, what plays in its place. A rule ends
-/// it.
+/// The format of the [track], the picture of its sound, the times over the
+/// slider, the transport and, for a track that this device cannot decode, what
+/// plays in its place. A rule ends it.
 class PlayerCompactControls extends StatelessWidget {
   const PlayerCompactControls({
     super.key,
@@ -98,6 +120,7 @@ class PlayerCompactControls extends StatelessWidget {
       children: [
         const SizedBox(height: _aboveFormat),
         if (track != null) const _Format(),
+        const Center(child: _Picture()),
         const SizedBox(height: _aboveTimes),
         Center(
           child: ConstrainedBox(
@@ -132,6 +155,20 @@ class PlayerCompactControls extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The picture of the sound, as wide as the controls below it.
+class _Picture extends StatelessWidget {
+  const _Picture();
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: PlayerCompactControls._widest),
+    child: const Padding(
+      padding: EdgeInsets.symmetric(horizontal: _margin),
+      child: PlayerVisualizer(isWide: false),
+    ),
+  );
 }
 
 /// It keeps its room while the format is not known, so that the queue stays

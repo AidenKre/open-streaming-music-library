@@ -133,18 +133,29 @@ class VisualizerStage {
             .first,
       );
 
+  /// The player reports [state].
+  Future<void> report(AudioState state) {
+    harness.player.report(state);
+    return settle();
+  }
+
   /// The bytes of the picture.
   Future<List<int>> picture() async => (await pixels()).bytesIn(await _strip());
 
   /// How far below the top of the picture its highest mark is: near the bottom
   /// while the ground lies flat.
-  Future<double> highestMark() async =>
-      (await pixels()).boundsOf(await _strip(), isInk)!.top;
+  Future<double> highestMark() async => (await pixels())
+      .boundsOf(await _strip(), (color) => color.a > 0 && isInk(color))!
+      .top;
 
-  /// How often the picture is painted while [time] goes by.
+  /// How often the landscape is painted while [time] goes by.
   Future<int> paintsDuring(Duration time) async {
     final painted = await partsPaintedDuring(() => tester.pump(time));
-    final root = tester.renderObject(_visualizer);
-    return painted.where((part) => isWithin(part, root)).length;
+    final landscape = tester.renderObject(
+      find
+          .descendant(of: _visualizer, matching: find.byType(RepaintBoundary))
+          .first,
+    );
+    return painted.where((part) => isWithin(part, landscape)).length;
   }
 }

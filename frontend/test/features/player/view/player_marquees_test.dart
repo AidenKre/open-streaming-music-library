@@ -19,6 +19,9 @@ void main() {
   _fittingTests();
 }
 
+/// Too long for the line under the title of a wide page too.
+const _longerArtist = '$longArtist with the Chamber Choir of the Western Isles';
+
 /// The marquees of the page that are not a row of the queue.
 List<Marquee> _ofTheHead(WidgetTester tester) => tester
     .widgetList<Marquee>(
@@ -49,7 +52,7 @@ Future<PlayerPageStage> _show(
   Size window, {
   required bool motion,
   String title = longTitle,
-  String artist = longArtist,
+  String artist = _longerArtist,
 }) async {
   final stage = PlayerPageStage(
     tester,
@@ -60,12 +63,12 @@ Future<PlayerPageStage> _show(
   return stage;
 }
 
-const _compactLine = '$longArtist  ·  Salt and Signal';
+const _compactLine = '$_longerArtist  ·  Salt and Signal';
 
 void _scrollingTests() {
   for (final (window, below) in [
     (compactWindow, _compactLine),
-    (wideWindow, longArtist),
+    (wideWindow, _longerArtist),
   ]) {
     testWidgets('at ${window.width.round()} px a long title and the line under '
         'it scroll, and nothing else of the head does', (tester) async {

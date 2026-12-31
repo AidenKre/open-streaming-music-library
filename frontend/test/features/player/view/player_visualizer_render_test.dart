@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
+import 'package:frontend/features/player/view/player_visualizer.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/sound_levels.dart';
+import 'package:frontend/ui/design/display.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../ui/design/approved_places.dart' show approvedFrameTimes;
@@ -73,10 +75,10 @@ class _FixedPosition implements VisualizerCommands {
 List<Override> _sound(Duration time, {bool isKnown = true}) {
   final position = samplePosition + time;
   return [
-    visualizerPlayingProvider.overrideWithBuild((_, _) => true),
+    visualizerPlayingProvider.overrideWithValue(true),
     visualizerCommandsProvider.overrideWithValue(_FixedPosition(position)),
-    visualizerLevelsProvider.overrideWithValue(
-      isKnown ? _levelsBefore(position) : const LevelBuffer.empty(),
+    visualizerLevelsProvider.overrideWithBuild(
+      (_, _) => isKnown ? _levelsBefore(position) : const LevelBuffer.empty(),
     ),
   ];
 }
@@ -239,7 +241,12 @@ void _marqueeTests() {
         runs: false,
         motion: false,
         expectDrawn: (window) {
-          expect(find.textContaining('…'), findsWidgets);
+          expect(find.byType(PlayerVisualizer), findsOneWidget);
+          expect(find.text('60 Hz'), findsNothing);
+          final titles = tester
+              .widgetList<Display>(find.byType(Display))
+              .map((display) => display.text);
+          expect(titles.single, endsWith('…'));
         },
       );
     },
