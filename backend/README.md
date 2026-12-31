@@ -74,6 +74,15 @@ About the start command:
 
 **Signup is open by default:** anyone who can reach the port can create an account in the app. Add `OSML_SIGNUP_ENABLED=false` to `.env` if only you should have one.
 
+### Which address the server sees
+
+Sign-in is limited per network address: 20 attempts in 5 minutes, covering log in, sign-up and account deletion. Devices that reach the server from one address share that limit.
+
+- **Directly:** each device has its own address.
+- **Behind a proxy on this computer** (connecting to `127.0.0.1`): the server takes the device's address from the last `X-Forwarded-For` entry that is not `127.0.0.1`, so the proxy must set or append to that header, as an address without a port. A proxy that passes a client's own header on unchanged lets the client choose its address and get past the limit; with no header at all, every device counts as one. Do not set `FORWARDED_ALLOW_IPS=*`: any client could then choose its address.
+- **Behind a proxy on another computer:** every device counts as one.
+- **Docker:** the server can see one address for every device (Docker Desktop on Mac and Windows does this). With a proxy on this computer in front of the container, every device counts as one unless the container uses the host network. On Linux, to have it see each device's own, replace `ports` in `docker-compose.yml` with `network_mode: host`; the server then listens on port 8000, whatever `OSML_PORT` says.
+
 ### Master admin
 
 - `OSML_ADMIN_USERNAME` and one of `OSML_ADMIN_PASSWORD` or `OSML_ADMIN_PASSWORD_FILE` are required on every start.

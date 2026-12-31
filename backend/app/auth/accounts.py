@@ -1,6 +1,7 @@
-"""Account service: register and login. No FastAPI imports."""
+"""Account service: register, login and account deletion. No FastAPI imports."""
 
 import contextlib
+import logging
 import time
 from dataclasses import dataclass
 from typing import TypedDict
@@ -19,6 +20,17 @@ from app.auth.usernames import is_reserved_username, is_valid_username, username
 from app.config import Settings
 from app.database.database import Database
 from app.library_folders import FolderChoice, choose_library_folder
+from app.services.user_delete import (
+    DeletePaths,
+    DeleteRefused,
+    check_delete_guards,
+    require_disk_marks,
+)
+
+logger = logging.getLogger(__name__)
+
+# The limit a deletion request states for the removal of the account's data.
+ERASE_WITHIN_SECONDS = 3600
 
 
 class InvalidUsername(Exception):
@@ -27,6 +39,18 @@ class InvalidUsername(Exception):
 
 class InvalidCredentials(Exception):
     """Unknown, disabled or deleting user, or a wrong password."""
+
+
+class WrongPassword(Exception):
+    """The password given to delete the signed-in account is not its password."""
+
+
+class DeletionRefused(Exception):
+    """The account cannot be deleted now; the reason is in the server log."""
+
+
+class SignInEnded(Exception):
+    """The sign-in that asked for the deletion is no longer live."""
 
 
 @dataclass(frozen=True)
@@ -120,11 +144,12 @@ def login(database: Database, settings: Settings, username: str, password: str) 
     user = None
     if is_valid_username(username):
         user = database.get_user_by_username_key(username_key(username))
-    if user is None:
+    # An account being deleted answers like an unknown one; a closed one has no hash left.
+    if user is None or user["deleting_at"] is not None:
         verify_against_dummy(settings, password)
         raise InvalidCredentials("invalid credentials")
     ok = verify_password(settings, user["password_hash"], password)
-    if not ok or user["disabled_at"] is not None or user["deleting_at"] is not None:
+    if not ok or user["disabled_at"] is not None:
         raise InvalidCredentials("invalid credentials")
     new_hash = None
     if needs_rehash(settings, user["password_hash"]):
@@ -141,3 +166,37 @@ def login(database: Database, settings: Settings, username: str, password: str) 
     ) and not _after_a_concurrent_rehash(database, settings, user, password, session):
         raise InvalidCredentials("invalid credentials")
     return AuthResult(tokens=tokens, user=account_user(user), folder_choice=None)
+
+
+def _refuse_deletion(user: dict, reason: object, *, exc_info: bool = False) -> DeletionRefused:
+    # Not the operator logger: a reason may hold a folder's absolute path.
+    logger.error(
+        "The account of user %s was not deleted: %s", user["username"], reason, exc_info=exc_info
+    )
+    return DeletionRefused("account deletion refused")
+
+
+def request_deletion(
+    database: Database, settings: Settings, user: dict, typed_password: str, *, session_hash: str
+) -> None:
+    """Mark the signed-in ``user``'s account for deletion.
+    ``typed_password`` is the password itself, as at login; only its hash is stored.
+    Nothing is changed unless every check passes. The files and rows go at the next server start."""
+    if user["is_master_admin"]:
+        raise _refuse_deletion(user, "the master admin is managed through .env")
+    if user["deleting_at"] is not None:  # its password hash is cleared
+        raise SignInEnded("the account is already closed")
+    if not verify_password(settings, user["password_hash"], typed_password):
+        raise WrongPassword("wrong password")
+    paths = DeletePaths.from_settings(settings)
+    try:
+        require_disk_marks(database, paths)
+        others = [u for u in database.list_user_folders() if u["id"] != user["id"]]
+        check_delete_guards(user, paths, others=others)
+    except DeleteRefused as exc:
+        raise _refuse_deletion(user, exc) from None
+    # A folder that cannot be examined (RuntimeError: a link loop) is not proven safe.
+    except (OSError, RuntimeError) as exc:
+        raise _refuse_deletion(user, exc, exc_info=True) from None
+    if not database.close_account(user["id"], int(time.time()), session_hash=session_hash):
+        raise SignInEnded("the sign-in ended during the checks")

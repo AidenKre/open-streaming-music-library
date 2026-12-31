@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict
 
 
@@ -25,3 +27,14 @@ class AuthResponse(BaseModel):
 class MeResponse(BaseModel):
     user: AuthUser
     server_instance_id: str
+
+
+class DeleteAccountRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    password: str
+
+
+class DeleteAccountResponse(BaseModel):
+    status: Literal["deleting", "deleted"]
+    within_seconds: int
