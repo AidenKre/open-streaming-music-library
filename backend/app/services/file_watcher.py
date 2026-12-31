@@ -5,7 +5,7 @@ import stat
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import Future, wait
 from pathlib import Path
 from time import time as _wall_clock  # bound at import: a test may replace this module's `time`
 from typing import NamedTuple, TypedDict, TypeGuard
@@ -27,6 +27,7 @@ from app.services.import_outcome import (
     file_signature,
     open_regular_file,
 )
+from app.services.import_turns import Turn, TurnExecutor, file_turn
 from app.services.ingestion import (
     _in_folder,
     is_archive,
@@ -42,8 +43,7 @@ from app.services.worker_thread import WorkerThread
 logger = logging.getLogger(__name__)
 type _Left = FileSignature | None
 
-# The outcomes whose file, left behind unchanged, waits on the list to be fed again (a lack of room
-# only once the room is there; the others, a missing or failing tool too, at the list's interval).
+# A file one of these leaves unchanged waits on the list to be fed again (NO_SPACE: for room).
 _WAITS = frozenset(
     {
         ImportOutcome.NO_SPACE,
@@ -51,6 +51,7 @@ _WAITS = frozenset(
         ImportOutcome.DATABASE_ERROR,
         ImportOutcome.MOVE_FAILED,
         ImportOutcome.TOOL_UNAVAILABLE,
+        ImportOutcome.STILL_ARRIVING,
     }
 )
 
@@ -62,7 +63,6 @@ RESCAN_INTERVAL_S = 60
 RESCAN_MIN_AGE_S = 5
 
 
-# ``_queue`` without a key read beforehand reads it itself.
 class _Unread:
     """``_queue``'s key when the caller has not read it."""
 
@@ -139,11 +139,11 @@ class FileWatcher(FileSystemEventHandler):
         self.quiet_window_s = quiet_window_s
         self.poll_s = poll_s
         self.observer = None
-        self.executor = ThreadPoolExecutor(max_workers=threads)
+        self.executor = TurnExecutor(threads, self._turn_of)
         # Track already-seen paths to avoid double-processing duplicate FS events.
         self.processed: set[Path] = set()
         self._stopping = stop_event or threading.Event()
-        self._futures: set = set()
+        self._futures: set[Future[bool]] = set()
         self._submit_lock = threading.Lock()
         # path -> signature of a file an attempt left in the folder unchanged
         self._left_behind: dict[Path, FileSignature] = {}
@@ -258,18 +258,19 @@ class FileWatcher(FileSystemEventHandler):
             if known is None or known.key != key:
                 self._waiting[path] = _Wait(time.monotonic(), key)
         try:
-            if found_by_scan:
-                future = self.executor.submit(
-                    self.process_file_after_stable, path, found_by_scan=True
-                )
-            else:
-                future = self.executor.submit(self.process_file_after_stable, path)
+            scan = {"found_by_scan": True} if found_by_scan else {}
+            future = self.executor.submit(self.process_file_after_stable, path, **scan)
         except RuntimeError:
             self._end_wait(path)
             return False
         self._futures.add(future)
         future.add_done_callback(self._futures.discard)
         return True
+
+    def _turn_of(self, fn: Callable[..., object], path: object = None, *_: object) -> Turn:
+        if fn != self.process_file_after_stable or not isinstance(path, Path):
+            return Turn()
+        return file_turn(path, self.import_dir if self._follow_folder_links else None)
 
     def scan_existing(self, directory: Path | None = None) -> None:
         """Feed every existing entry but a folder under ``directory`` (default: the import dir)
@@ -401,12 +402,10 @@ class FileWatcher(FileSystemEventHandler):
                 found += 1
         # The record holds only what is in the folder.
         seen = set(paths)
-        for path in list(self._taken_up):
-            if path not in seen and _is_gone(path):
-                self._taken_up.pop(path, None)
-        for path in list(self._told_unreadable):
-            if path not in seen and _is_gone(path):
-                self._told_unreadable.pop(path, None)
+        for record in (self._taken_up, self._told_unreadable):
+            for path in list(record):
+                if path not in seen and _is_gone(path):
+                    record.pop(path, None)
         if found == 1:
             operator_logger.warning(
                 "1 file in the import folder was taken up by the regular look, not by a file event."
@@ -441,7 +440,7 @@ class FileWatcher(FileSystemEventHandler):
             self.observer = observer
             operator_logger.info("File watcher started")
 
-    def stop_file_watcher(self, timeout: float = 30.0) -> set:
+    def stop_file_watcher(self, timeout: float = 30.0) -> set[Future[bool]]:
         return stop_watchers([self], timeout)
 
     def handle_new_file(self, path: Path) -> ImportOutcome | None:
@@ -857,7 +856,7 @@ class ImportFolderLook(WorkerThread):
         return self._interval_s
 
 
-def stop_watchers(watchers: Sequence[FileWatcher], timeout: float = 30.0) -> set:
+def stop_watchers(watchers: Sequence[FileWatcher], timeout: float = 30.0) -> set[Future[bool]]:
     """Stop watchers together: all stop accepting work first, then all running
     ingests are drained against one deadline. Returns the ingests still running."""
     deadline = time.monotonic() + timeout
@@ -875,7 +874,7 @@ def stop_watchers(watchers: Sequence[FileWatcher], timeout: float = 30.0) -> set
             operator_logger.info("File watcher stopped")
         watcher.executor.shutdown(wait=False, cancel_futures=True)
     pending = {f for w in watchers for f in list(w._futures) if not f.done()}
-    not_done: set = set()
+    not_done: set[Future[bool]] = set()
     if pending:
         logger.info("File watcher waiting for %d running ingest(s)", len(pending))
         _, not_done = wait(pending, timeout=max(0.0, deadline - time.monotonic()))
