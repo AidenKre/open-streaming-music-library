@@ -73,40 +73,45 @@ class QueueWarmService {
     required String quality,
   }) async {
     if (sessionId == null) return;
-    // Warming is advisory and pure overhead while the network is down.
-    if (_isOfflineFn()) return;
-    // Advisory, fired from a timer: nothing here may escape it.
-    try {
+    await _send(quality, () async {
       final entries = await _queueRepo.getPlaybackEntries(
         sessionId,
         startPlayPosition: currentPlayPosition,
         limit: _maxTrackUuids,
       );
-      if (entries.isEmpty) return;
-      // A reset's quiet step landed during the queue read: send nothing.
-      if (_quiesced) return;
+      return [for (final entry in entries) entry.uuidId];
+    });
+  }
 
-      final trackUuids = entries.map((e) => e.uuidId).toList(growable: false);
+  /// Asks for the tracks that [read] gives: [wholeBatch] for all of them,
+  /// otherwise the server decides how many. Advisory, fired from a timer:
+  /// nothing here may escape it.
+  Future<void> _send(
+    String quality,
+    FutureOr<List<String>> Function() read, {
+    bool wholeBatch = false,
+  }) async {
+    // Pure overhead while the network is down.
+    if (_isOfflineFn()) return;
+    try {
+      final trackUuids = await read();
+      // A reset's quiet step may have landed during the read.
+      if (trackUuids.isEmpty || _quiesced) return;
       await _apiClient.postJson(
         ['tracks', 'warm'],
         body: {
-          'session_id': sessionId.toString(),
-          'current_index': 0,
           'quality': quality,
           'track_uuids': trackUuids,
+          if (wholeBatch) 'count': trackUuids.length,
         },
       );
-    } on ApiException catch (e) {
-      developer.log('queue warm failed: $e', name: 'QueueWarm');
-    } on NetworkException catch (e) {
-      developer.log('queue warm failed: $e', name: 'QueueWarm');
     } on TokenWithheldException {
       developer.log(
-        'queue warm skipped: the server is not verified',
+        'warm skipped: the server is not verified',
         name: 'QueueWarm',
       );
     } catch (e) {
-      developer.log('queue warm failed: $e', name: 'QueueWarm');
+      developer.log('warm failed: $e', name: 'QueueWarm');
     }
   }
 
@@ -126,45 +131,9 @@ class QueueWarmService {
     final batches = Map<String, Set<String>>.from(_pendingWarmUuids);
     _pendingWarmUuids.clear();
     for (final entry in batches.entries) {
-      unawaited(
-        _warmUuids(entry.value.toList(growable: false), quality: entry.key),
-      );
-    }
-  }
-
-  Future<void> _warmUuids(
-    List<String> trackUuids, {
-    required String quality,
-  }) async {
-    if (trackUuids.isEmpty) return;
-    if (_isOfflineFn()) return;
-    final capped = trackUuids.take(_maxTrackUuids).toList(growable: false);
-    try {
-      await _apiClient.postJson(
-        ['tracks', 'warm'],
-        body: {
-          // session_id is omitted (null) for the download-driven path: the
-          // backend doesn't read this field, and using a magic string here
-          // risked colliding with a real session id.
-          'session_id': null,
-          'current_index': 0,
-          // Warm the whole batch, not just the server's default look-ahead
-          // window. The batch is capped at [_maxTrackUuids]: queued
-          // downloads beyond the first 50 are not warmed by this request.
-          'count': capped.length,
-          'quality': quality,
-          'track_uuids': capped,
-        },
-      );
-    } on ApiException catch (e) {
-      developer.log('queue warm (uuids) failed: $e', name: 'QueueWarm');
-    } on NetworkException catch (e) {
-      developer.log('queue warm (uuids) failed: $e', name: 'QueueWarm');
-    } on TokenWithheldException {
-      developer.log(
-        'queue warm (uuids) skipped: the server is not verified',
-        name: 'QueueWarm',
-      );
+      // Downloads beyond the first [_maxTrackUuids] are not warmed.
+      final capped = entry.value.take(_maxTrackUuids).toList(growable: false);
+      unawaited(_send(entry.key, () => capped, wholeBatch: true));
     }
   }
 

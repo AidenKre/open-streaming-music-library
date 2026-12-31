@@ -23,6 +23,7 @@ DownloadJob trackJob(
     uuidId: uuid,
     createdAt: 0,
     lastUpdated: 0,
+    revision: 1,
     title: title,
     artist: artist,
     albumId: albumId,

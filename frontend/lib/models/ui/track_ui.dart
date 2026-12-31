@@ -8,9 +8,8 @@ class TrackUI {
   final String? filePath;
   final int createdAt;
   final int lastUpdated;
-  // Monotonic server revision (Option A conflict base). Null = "unknown base"
-  // (a row that predates the column) → an edit forces the conflict path.
-  final int? revision;
+  // Monotonic server revision: an edit or a deletion names the one it is of.
+  final int revision;
   final String? title;
   final String? artist;
   final String? album;
@@ -76,12 +75,10 @@ class TrackUI {
   /// rule the banner's SQL query filters on; `track_ui_test.dart` asserts the
   /// two agree over every null/ordering combination.
   bool get isStaleDownload {
-    if (!isDownloaded || revision == null || downloadedAtRevision == null) {
-      return false;
-    }
-    if (revision! <= downloadedAtRevision!) return false;
+    if (!isDownloaded || downloadedAtRevision == null) return false;
+    if (revision <= downloadedAtRevision!) return false;
     if (staleDismissedAtRevision == null) return true;
-    return revision! > staleDismissedAtRevision!;
+    return revision > staleDismissedAtRevision!;
   }
 
   /// [filePath] as shown to the user (a damaged copy keeps its path), or '—'
@@ -112,7 +109,7 @@ class TrackUI {
     this.filePath,
     required this.createdAt,
     required this.lastUpdated,
-    this.revision,
+    required this.revision,
     this.title,
     this.artist,
     this.album,
@@ -155,7 +152,7 @@ class TrackUI {
       filePath: row.readNullable<String>('file_path'),
       createdAt: row.read<int>('created_at'),
       lastUpdated: row.read<int>('last_updated'),
-      revision: row.readNullable<int>('revision'),
+      revision: row.read<int>('revision'),
       title: row.readNullable<String>('title'),
       artist: row.readNullable<String>('artist'),
       album: row.readNullable<String>('album'),

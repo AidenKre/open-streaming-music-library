@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -41,6 +43,20 @@ abstract interface class PromptCommands {
   /// Closes [prompt], then calls its cancel. Does nothing unless it is the
   /// active one.
   void cancel(ConfirmPrompt prompt);
+}
+
+/// Takes the answer to a question: whether the user confirmed it.
+typedef PromptAnswer = void Function(bool isConfirmed);
+
+/// Publishes the prompt that [promptFor] builds and gives its answer, false
+/// also when another prompt replaces it.
+Future<bool> askPrompt(
+  PromptCommands prompts,
+  ConfirmPrompt Function(PromptAnswer onAnswer) promptFor,
+) {
+  final answer = Completer<bool>();
+  prompts.publish(promptFor(answer.complete));
+  return answer.future;
 }
 
 class ActivePrompt extends Notifier<ConfirmPrompt?> implements PromptCommands {

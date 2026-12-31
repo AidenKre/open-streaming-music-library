@@ -161,6 +161,7 @@ TrackUI _kept(
   uuidId: 'a',
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   duration: 240,
   codec: master.$1,
   bitrateKbps: master.$2,
