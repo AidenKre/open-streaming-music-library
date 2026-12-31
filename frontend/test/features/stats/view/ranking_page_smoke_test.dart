@@ -49,7 +49,7 @@ void main() {
           isOffline: true,
         ),
       },
-      overridesFor: rankingFakes,
+      overridesFor: (state) => [...rankingFakes(state), ...plainCovers],
       moreWidths: const [320, 600, 1000],
     );
   });

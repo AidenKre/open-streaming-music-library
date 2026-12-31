@@ -8,8 +8,12 @@ import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/stats_period.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/models/ui/row_download.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
+import 'package:frontend/services/app_settings.dart';
+import 'package:frontend/ui/common/cover.dart';
 
+import '../../../helpers/fake_covers.dart';
 import '../fake_ranking_commands.dart';
 import 'stats_page_stage.dart' show novemberPeriod;
 
@@ -107,3 +111,10 @@ List<Override> rankingFakes(RankingState state, {RankingCommands? commands}) =>
         samplePage,
       ).overrideWithValue(commands ?? FakeRankingCommands()),
     ];
+
+/// Gives the page covers without pictures, for the tests that do not look at
+/// them.
+final plainCovers = [
+  coverArtCacheProvider.overrideWithValue(FakeCovers()),
+  coverStyleProvider.overrideWithValue(CoverStyle.plain),
+];

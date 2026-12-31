@@ -34,7 +34,10 @@ Future<FakeRankingCommands> _show(
     tester,
     RankingPage(samplePage),
     window: window,
-    overrides: rankingFakes(state, commands: commands),
+    overrides: [
+      ...rankingFakes(state, commands: commands),
+      ...plainCovers,
+    ],
   );
   return commands;
 }
