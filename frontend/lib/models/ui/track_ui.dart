@@ -1,14 +1,15 @@
 import 'package:drift/drift.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/known_total.dart';
+import 'package:frontend/models/track_names.dart';
 
 class TrackUI {
   final String uuidId;
   final String? filePath;
   final int createdAt;
   final int lastUpdated;
-  // Monotonic server revision (Option A conflict base). Null = "unknown base"
-  // (a row that predates the column) → an edit forces the conflict path.
-  final int? revision;
+  // Monotonic server revision: an edit or a deletion names the one it is of.
+  final int revision;
   final String? title;
   final String? artist;
   final String? album;
@@ -27,6 +28,12 @@ class TrackUI {
   final double? bitrateKbps;
   final int? sampleRateHz;
   final int? channels;
+  // Bit depth of the file on the server. Null for a lossy file, or while
+  // unknown.
+  final int? bitDepth;
+  // Size in bytes of the file on the server, null while unknown; the size of
+  // this device's download is [fileSizeBytes].
+  final int? masterSizeBytes;
   final bool hasAlbumArt;
   final int? coverArtId;
   // Bitrate of the file actually on disk. Null until a download completes.
@@ -68,13 +75,16 @@ class TrackUI {
   /// rule the banner's SQL query filters on; `track_ui_test.dart` asserts the
   /// two agree over every null/ordering combination.
   bool get isStaleDownload {
-    if (!isDownloaded || revision == null || downloadedAtRevision == null) {
-      return false;
-    }
-    if (revision! <= downloadedAtRevision!) return false;
+    if (!isDownloaded || downloadedAtRevision == null) return false;
+    if (revision <= downloadedAtRevision!) return false;
     if (staleDismissedAtRevision == null) return true;
-    return revision! > staleDismissedAtRevision!;
+    return revision > staleDismissedAtRevision!;
   }
+
+  /// [filePath] as shown to the user (a damaged copy keeps its path), or '—'
+  /// when the track has no local file. Features show this and never read the
+  /// path.
+  String get localPathLabel => filePath ?? '\u2014';
 
   /// The current value of the editable field [key] (a key of
   /// `defaultEditableTrackFields`); null for an unknown key.
@@ -92,14 +102,14 @@ class TrackUI {
   };
 
   String get subtitle =>
-      [artist ?? 'Unknown Artist', album].whereType<String>().join(' \u2014 ');
+      [artist ?? unknownArtistName, album].whereType<String>().join(' \u2014 ');
 
   const TrackUI({
     required this.uuidId,
     this.filePath,
     required this.createdAt,
     required this.lastUpdated,
-    this.revision,
+    required this.revision,
     this.title,
     this.artist,
     this.album,
@@ -116,6 +126,8 @@ class TrackUI {
     required this.bitrateKbps,
     required this.sampleRateHz,
     required this.channels,
+    this.bitDepth,
+    this.masterSizeBytes,
     required this.hasAlbumArt,
     this.coverArtId,
     this.downloadedBitrateKbps,
@@ -140,7 +152,7 @@ class TrackUI {
       filePath: row.readNullable<String>('file_path'),
       createdAt: row.read<int>('created_at'),
       lastUpdated: row.read<int>('last_updated'),
-      revision: row.readNullable<int>('revision'),
+      revision: row.read<int>('revision'),
       title: row.readNullable<String>('title'),
       artist: row.readNullable<String>('artist'),
       album: row.readNullable<String>('album'),
@@ -157,6 +169,8 @@ class TrackUI {
       bitrateKbps: row.readNullable<double>('bitrate_kbps'),
       sampleRateHz: row.readNullable<int>('sample_rate_hz'),
       channels: row.readNullable<int>('channels'),
+      bitDepth: row.readNullable<int>('bit_depth'),
+      masterSizeBytes: row.readNullable<int>('master_size_bytes'),
       hasAlbumArt: row.read<bool>('has_album_art'),
       coverArtId: row.readNullable<int>('cover_art_id'),
       downloadedBitrateKbps: row.readNullable<int>('downloaded_bitrate_kbps'),
@@ -182,3 +196,8 @@ class TrackUI {
     return row.readNullable<String>('damaged_file_path');
   }
 }
+
+/// The size in bytes of the files of [tracks] on the server; null when that of
+/// any of them is unknown.
+int? totalMasterSizeBytes(Iterable<TrackUI> tracks) =>
+    knownTotal(tracks.map((track) => track.masterSizeBytes));

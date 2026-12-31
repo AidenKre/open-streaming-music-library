@@ -5,10 +5,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart'
     show MissingPluginException, PlatformException;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/credential_storage_status.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/local_resettable.dart';
+import 'package:riverpod/riverpod.dart';
 
 export 'package:frontend/models/credential_storage_status.dart';
 
@@ -73,22 +75,22 @@ const _noSecretServiceSentence =
 final _uniqueBusName = RegExp(r'''(^|[\s'"]):\d+\.\d+''');
 
 /// The signed-in session's credentials: immutable, scope-bound.
-@immutable
-class Credentials {
+class Credentials extends ValueEqual {
   const Credentials({
-    required this.token,
+    required String token,
     required this.mediaToken,
     required this.userId,
     required this.username,
-  });
+  }) : sessionToken = token;
 
-  final String token;
+  /// Named apart from every other token, so that each use of it is found.
+  final String sessionToken;
   final String mediaToken;
   final int userId;
   final String username;
 
   Map<String, Object> toJson() => {
-    'token': token,
+    'token': sessionToken,
     'media_token': mediaToken,
     'user_id': userId,
     'username': username,
@@ -124,15 +126,7 @@ class Credentials {
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is Credentials &&
-      other.token == token &&
-      other.mediaToken == mediaToken &&
-      other.userId == userId &&
-      other.username == username;
-
-  @override
-  int get hashCode => Object.hash(token, mediaToken, userId, username);
+  List<Object?> get fields => [sessionToken, mediaToken, userId, username];
 
   /// Never shows either token.
   @override
@@ -197,6 +191,7 @@ class CredentialStore implements LocalResettable {
   CredentialStore({
     required SecureCredentialBackend secure,
     required Directory directory,
+    required Capabilities capabilities,
 
     /// Test seam for the owner-only chmod; defaults to [Process.run].
     Future<ProcessResult> Function(String executable, List<String> arguments)?
@@ -206,6 +201,7 @@ class CredentialStore implements LocalResettable {
     Future<void> Function(File file)? deleteFile,
   }) : _secure = secure,
        _directory = directory,
+       _capabilities = capabilities,
        _runProcess = runProcess ?? Process.run,
        _deleteFile = deleteFile ?? _defaultDeleteFile;
 
@@ -217,6 +213,7 @@ class CredentialStore implements LocalResettable {
 
   final SecureCredentialBackend _secure;
   final Directory _directory;
+  final Capabilities _capabilities;
   final Future<ProcessResult> Function(String, List<String>) _runProcess;
   final Future<void> Function(File) _deleteFile;
   final ValueNotifier<CredentialStorageStatus> _status = ValueNotifier(
@@ -317,9 +314,7 @@ class CredentialStore implements LocalResettable {
     );
     try {
       await tmp.create(exclusive: true);
-      // iOS and Android cannot spawn processes, and their app containers are
-      // private to the app.
-      if (Platform.isMacOS || Platform.isLinux) {
+      if (_capabilities.canRestrictFilesWithChmod) {
         final result = await _runProcess('chmod', ['600', tmp.path]);
         if (result.exitCode != 0) {
           throw FileSystemException(
@@ -379,11 +374,10 @@ class CredentialStore implements LocalResettable {
   @override
   Future<void> resetLocalState() => delete();
 
-  Future<void> clearStaleAfterReinstall({
-    required bool isIOS,
-    required bool hasPrefs,
-  }) async {
-    if (!isIOS || hasPrefs) return;
+  /// At a first launch (no preferences), clears the sign-in an uninstalled
+  /// copy of the app left in secure storage.
+  Future<void> clearStaleAfterReinstall({required bool hasPrefs}) async {
+    if (!_capabilities.secureStorageSurvivesUninstall || hasPrefs) return;
     try {
       await _secure.delete(secureKey);
     } catch (e) {

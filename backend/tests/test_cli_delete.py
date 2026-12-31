@@ -181,7 +181,7 @@ def test_delete_refuses_a_symlinked_root_before_asking(
     assert _lock_is_free(user_delete_world)
 
 
-@pytest.mark.parametrize("step", [1, 2, 3, 4])
+@pytest.mark.parametrize("step", [1, 2, 3])
 def test_a_crash_after_a_step_then_the_cli_again_converges(
     user_delete_world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: int
 ) -> None:
@@ -209,16 +209,16 @@ def test_a_crash_after_a_step_then_the_cli_again_converges(
     assert user_delete_world.files["alex_master"].exists()
 
 
-def test_after_a_crash_after_step_5_the_user_is_simply_gone(
+def test_after_a_crash_after_the_last_step_the_user_is_simply_gone(
     user_delete_world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     original = list(user_delete.STEPS)
 
     def crashing(db: Database, user: dict, paths: DeletePaths) -> NoReturn:
-        original[4](db, user, paths)
+        original[-1](db, user, paths)
         raise Crash()
 
-    monkeypatch.setattr(user_delete, "STEPS", [*original[:4], crashing])
+    monkeypatch.setattr(user_delete, "STEPS", [*original[:-1], crashing])
     with pytest.raises(Crash):
         _delete(user_delete_world, tmp_path)
 
@@ -241,7 +241,7 @@ def test_delete_against_a_missing_data_dir_creates_nothing(
     assert not settings.app_data_dir.exists()
 
 
-def test_remove_matching_uses_a_set_and_keeps_names_that_only_start_like_a_uuid(
+def test_staged_and_cached_files_that_only_start_like_a_uuid_are_kept(
     user_delete_world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sam_cache = user_delete_world.files["sam_cache"]
@@ -255,20 +255,18 @@ def test_remove_matching_uses_a_set_and_keeps_names_that_only_start_like_a_uuid(
     for path in near_misses:
         path.write_bytes(b"x")
     given = []
-    real = user_delete._remove_matching
+    real = user_delete._remove_staged_files
 
-    def recording(
-        directory: Path, keys: set[str] | frozenset[str], *args: *tuple[str], **kwargs: bool
-    ) -> None:
-        given.append(keys)
-        return real(directory, keys, *args, **kwargs)
+    def recording(staging_dir: Path, uuids: set[str]) -> None:
+        given.append(uuids)
+        return real(staging_dir, uuids)
 
-    monkeypatch.setattr(user_delete, "_remove_matching", recording)
+    monkeypatch.setattr(user_delete, "_remove_staged_files", recording)
 
     result = _delete(user_delete_world, tmp_path)
 
     assert result.code == 0, result.err
-    assert given and all(isinstance(keys, (set, frozenset)) for keys in given)
+    assert given and all(isinstance(uuids, set) for uuids in given)
     for gone in (
         "sam_cache",
         "sam_default_cache",

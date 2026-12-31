@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Whether the Uploads page is visible. The page drives it; the upload
 /// manager polls the server's item states only while it is true.
