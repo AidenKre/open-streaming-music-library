@@ -6,6 +6,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
@@ -40,6 +41,7 @@ void main() {
   _offlineTests();
   _failedCheckTests();
   _logTests();
+  _tapTests();
   _unwrittenTests();
 }
 
@@ -322,6 +324,31 @@ void _offlineTests() {
 final _runnerProvider = Provider(
   (ref) => LibraryActionRunner(() => ref, onBusy: (_) {}),
 );
+
+void _tapTests() {
+  test('of two songs tapped in a row the second plays and Shuffle stays on, '
+      'which Play in the menu of one track switches off', () async {
+    final queue = await _playingQueue();
+    await queue.player.toggleShuffle();
+    final runner = queue.container.read(_runnerProvider);
+    final first = await queue.fixture.track('h');
+    final second = await queue.fixture.track('a');
+    Future<PlaybackOutcome> tap(TrackUI track) => runner.tap(
+      (actions) => actions.playFromList([track], 0, source: 'search'),
+    );
+
+    final (older, newer) = await (tap(first), tap(second)).wait;
+    await queue.settled();
+    expect(older, isA<Superseded>());
+    expect(newer, isA<Accepted>());
+    expect(await queue.now(), ('a', 'a'));
+    expect(queue.state.shuffle.shuffleOn, isTrue);
+
+    await queue.actions.play(TrackScope(second));
+    await queue.settled();
+    expect(queue.state.shuffle.shuffleOn, isFalse);
+  });
+}
 
 void _logTests() {
   test('an action that fails leaves its cause in the log once, whether it '
