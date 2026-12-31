@@ -37,8 +37,8 @@ ActivityItem _filesItem(String batchId, FilesLeft left) {
     id: 'batch-edit-files:$batchId',
     kind: ActivityKind.batchEdit,
     severity: ActivitySeverity.info,
-    title: '$files still updating',
-    endedTitle: 'Files updated',
+    title: '$files of ${left.name} still updating',
+    endedTitle: 'Files of ${left.name} updated',
     isWork: true,
   );
 }

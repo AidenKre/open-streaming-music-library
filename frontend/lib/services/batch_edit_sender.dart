@@ -248,7 +248,11 @@ class BatchEditSender {
       mutex.run(() => binding.runFenced(token, write));
 
   /// [batchName] of the entry [entryId], which is in the queue.
-  Future<String> nameOf(int entryId) => throw UnimplementedError();
+  Future<String> nameOf(int entryId) async => batchName(
+    await (db.select(
+      db.pendingEdits,
+    )..where((t) => t.id.equals(entryId))).getSingle(),
+  );
 
   /// The server saved the batch [entryId].
   Future<void> recordSaved(int entryId, BatchEditSaved saved, String token) =>

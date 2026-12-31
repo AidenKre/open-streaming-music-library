@@ -11,6 +11,7 @@ import 'package:frontend/services/activity/unchanged_files_toast.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/batch_edit_sender.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/edit_refusals.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -80,9 +81,6 @@ class BatchEditFollower {
   static const _filesInterval = Duration(seconds: 30);
   static const _maxFilesInterval = Duration(minutes: 30);
 
-  /// The reason of a pass that asks about files before their time.
-  static const _askReason = 'ask';
-
   /// Records how a batch ended.
   final BatchEditSender sender;
 
@@ -96,13 +94,15 @@ class BatchEditFollower {
 
   late final SingleFlightRunner _runner;
 
-  /// When the files of each saved batch are asked about again: the time between
-  /// two questions, and how much of it is left. A batch that is not in it is
-  /// asked about at once.
-  final _filesWaits = <String, ({Duration interval, Duration left})>{};
+  /// What [_filesWaits] counts its times on.
+  late final MonotonicStopwatch _sinceStart = sender.ref
+      .read(clockProvider)
+      .stopwatch();
 
-  /// The time after which the next pass was to run by itself.
-  Duration? _rerunAfter;
+  /// When the files of each saved batch are asked about again, and the time
+  /// between the last two questions. A batch that is not in it is asked about
+  /// at once.
+  final _filesWaits = <String, ({Duration interval, Duration dueAt})>{};
 
   FollowedBatchEdits get _told => sender.ref.read(followedBatchEditsProvider);
 
@@ -125,7 +125,10 @@ class BatchEditFollower {
 
   /// Asks now, about files left too, and completes with the answers.
   Future<void> ask() {
-    _runner.request(_askReason, bypassBackoff: true);
+    _filesWaits.updateAll(
+      (_, wait) => (interval: wait.interval, dueAt: Duration.zero),
+    );
+    _runner.request('ask', bypassBackoff: true);
     return _runner.whenIdle();
   }
 
@@ -140,7 +143,6 @@ class BatchEditFollower {
   Future<void> quiesce() => _runner.quiesce();
 
   Future<PassOutcome> _pass(Set<String> reasons) async {
-    _countDownFilesWaits(reasons);
     PassOutcome outcome = const PassDone();
     await onVerifiedConnection((token) async {
       // For when the server turns out to be another one.
@@ -150,23 +152,10 @@ class BatchEditFollower {
     return outcome;
   }
 
-  void _countDownFilesWaits(Set<String> reasons) {
-    // Without a reason the time since the last pass is up. How much of it has
-    // passed for another pass is not known, and does not count.
-    final passed = reasons.isEmpty ? _rerunAfter : null;
-    _rerunAfter = null;
-    _filesWaits.updateAll(
-      (_, wait) => (
-        interval: wait.interval,
-        left: reasons.contains(_askReason)
-            ? Duration.zero
-            : wait.left - (passed ?? Duration.zero),
-      ),
-    );
-  }
-
-  Duration _filesWaitOf(String batchId) =>
-      _filesWaits[batchId]?.left ?? Duration.zero;
+  /// How long until the files of the batch [batchId] are to be asked about; not
+  /// above zero once it is time.
+  Duration _untilFilesOf(String batchId) =>
+      (_filesWaits[batchId]?.dueAt ?? Duration.zero) - _sinceStart.elapsed;
 
   Future<PassOutcome> _askAboutAll(String token) async {
     const again = PassFailed(BackoffReason.transient);
@@ -174,7 +163,7 @@ class BatchEditFollower {
     var isUnread = false;
     final filesDue = [
       for (final entry in _told.filesLeft.entries)
-        if (_filesWaitOf(entry.key) <= Duration.zero) entry,
+        if (_untilFilesOf(entry.key) <= Duration.zero) entry,
     ];
     final sent = await sender.binding.runFenced(token, sender.db.sentBatches);
     for (final batch in sent) {
@@ -197,9 +186,11 @@ class BatchEditFollower {
       }
     }
     if (isUnread) return again;
-    final filesWaits = _told.filesLeft.keys.map(_filesWaitOf).toList()..sort();
-    _rerunAfter = isRunning ? _batchInterval : filesWaits.firstOrNull;
-    return PassDone(rerunAfter: _rerunAfter);
+    final waits = [
+      if (isRunning) _batchInterval,
+      ..._told.filesLeft.keys.map(_untilFilesOf),
+    ]..sort();
+    return PassDone(rerunAfter: waits.firstOrNull);
   }
 
   /// What [question] gives; null when the answer says nothing of the batch, so
@@ -291,7 +282,8 @@ class BatchEditFollower {
     if (last != null && before != null && left.files >= before) {
       interval = last * 2 > _maxFilesInterval ? _maxFilesInterval : last * 2;
     }
-    _filesWaits[batchId] = (interval: interval, left: interval);
+    final dueAt = _sinceStart.elapsed + interval;
+    _filesWaits[batchId] = (interval: interval, dueAt: dueAt);
     _tell(filesLeft: {..._told.filesLeft, batchId: left});
   }
 }
