@@ -197,8 +197,8 @@ void main() {
     final fresh = (await browse.getTrack('u1'))!;
     expect(fresh.downloadedCodec, 'alac');
     expect(fresh.downloadedAtRevision, serverRevision);
-    expect(File(oldPath).existsSync(), isFalse);
-    expect(File(fresh.filePath!).existsSync(), isTrue);
+    expect(disk(tempDir, oldPath).existsSync(), isFalse);
+    expect(disk(tempDir, fresh.filePath!).existsSync(), isTrue);
   });
 
   test(

@@ -11,6 +11,7 @@ import httpx
 import pytest
 from argon2 import PasswordHasher
 
+from app.auth import passwords
 from app.auth.passwords import hash_password
 from tests.conftest import AppClient, OpenAppClient
 from tests.sqlite_helpers import table_count
@@ -46,6 +47,7 @@ def both_slots_held(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> Itera
         holder.start()
     for _ in holders:
         assert entered.acquire(timeout=5)
+    monkeypatch.setattr(passwords, "SLOT_WAIT_SECONDS", 0)
     yield
     release.set()
     for holder in holders:

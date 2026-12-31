@@ -11,6 +11,8 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 
+part 'refused_play.dart';
+
 /// The only adapter onto just_audio. Maps plugin types onto the
 /// [PlaybackEngine] API.
 ///
@@ -28,6 +30,7 @@ import 'package:just_audio/just_audio.dart' as ja;
 /// updates its own state synchronously), never behind the chain.
 class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   final ja.AudioPlayer _player;
+  late final _releasing = _RefusalReleasingPlayer(_player);
 
   /// Base URL of the scope's server, used to build stream source URIs.
   final String _streamBaseUrl;
@@ -856,9 +859,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   @override
   bool hasItem(int itemId) => _indexOf(_issued, itemId) != null;
 
-  /// Ordered after queued native work, but never awaited: just_audio's
-  /// play() future lives as long as playback. A pause/stop issued meanwhile
-  /// cancels it.
+  /// Ordered after queued native work, never awaited: just_audio's play()
+  /// future lives as long as playback. A pause/stop meanwhile cancels it.
   @override
   Future<void> play() async {
     if (_isDisposed) return;
@@ -869,8 +871,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       if (!_wantPlaying) return;
       final beforePlay = _beforePlay;
       if (beforePlay != null && !await beforePlay()) {
-        // Focus refused: no audio, so no desired play either (unless a newer
-        // seed has taken over meanwhile).
+        // Focus refused: nothing is desired, unless a newer seed took over.
         if (!_live(generation)) return;
         _wantPlaying = false;
         _emitTransport();
@@ -879,7 +880,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       if (!_wantPlaying || !_live(generation)) return;
       _playIssued = true;
       unawaited(
-        _player.play().catchError((Object error) {
+        _releasing.play().catchError((Object error) {
           _logError('Failed to start playback', error);
           if (token != _playToken || !_live(generation)) return;
           _wantPlaying = false;
@@ -1762,9 +1763,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     String? localPath,
   ) {
     if (localPath != null) {
-      // Local file is always served verbatim — quality preset doesn't apply.
+      final file = Uri.file(_localSources.fileOf(localPath));
       return (
-        audio: ja.AudioSource.uri(Uri.file(localPath), tag: entry.itemId),
+        audio: ja.AudioSource.uri(file, tag: entry.itemId),
         withheld: false,
       );
     }
@@ -2042,6 +2043,7 @@ class JustAudioPreviewEngine implements PreviewEngine {
   }
 
   final ja.AudioPlayer _player;
+  late final _releasing = _RefusalReleasingPlayer(_player);
   final void Function(String message) _log;
   String? _token;
 
@@ -2061,13 +2063,11 @@ class JustAudioPreviewEngine implements PreviewEngine {
   }
 
   @override
-  Future<void> play() async {
-    unawaited(
-      _player.play().catchError(
-        (Object error) => _logError('preview play failed', error),
-      ),
-    );
-  }
+  Future<void> play() async => unawaited(
+    _releasing.play().catchError(
+      (Object error) => _logError('preview play failed', error),
+    ),
+  );
 
   @override
   Future<void> pause() async {

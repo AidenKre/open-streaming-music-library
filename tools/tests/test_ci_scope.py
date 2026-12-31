@@ -198,6 +198,7 @@ def test_the_list_holds_every_test_file_backend_macos_runs() -> None:
 MD_READERS: dict[str, str | None] = {
     "backend/pyproject.toml": "backend/README.md",
     "backend/tests/test_readme_lastfm_guide.py": "backend/README.md",
+    "backend/tests/test_readme_restore_guide.py": "backend/README.md",
     "backend/tests/test_readme_settings_table.py": "backend/README.md",
     "tools/ci_scope.py": "CONSTRAINTS.md",
     "tools/floor_guard.py": "CONSTRAINTS.md",
