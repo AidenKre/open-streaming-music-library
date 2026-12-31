@@ -191,6 +191,28 @@ def test_the_song_waits_while_the_library_folder_is_not_there(
     assert [t.uuid_id for t in rig.tracks()] == [lost.uuid_id]
 
 
+@pytest.mark.parametrize("name", ["song.flac", "song (2).flac"])
+def test_a_song_whose_sound_cannot_be_read_now_waits_for_its_lost_place(
+    rig: LostRig, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
+    lost = rig.lose(name, b"one|tags")
+    dropped = rig.import_folder / "song.flac"
+    rig.failures[dropped] = "killed"
+
+    assert rig.drop("song.flac", b"one|other tags") is ImportOutcome.TOOL_UNAVAILABLE
+    assert rig.waiting() == ["song.flac"]
+    assert rig.names() == []
+    assert "import deferred: the audio of the new file cannot be read now" in caplog.messages
+
+    rig.failures[rig.import_folder / "other.flac"] = "killed"  # no lost track has this name
+    assert rig.drop("other.flac", b"two|tags") is ImportOutcome.IMPORTED
+
+    del rig.failures[dropped]
+    assert rig.look_at(dropped) is ImportOutcome.IMPORTED
+    assert rig.names() == sorted([name, "other.flac"])
+    assert rig.track_at(rig.folder / name).uuid_id == lost.uuid_id
+
+
 @pytest.mark.requires_chmod_denial
 def test_the_song_waits_while_the_tracks_folder_cannot_be_entered(rig: LostRig) -> None:
     rig.seed_track("song.flac", b"one|tags")

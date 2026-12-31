@@ -2868,7 +2868,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
             with (
                 patch(
                     "app.services.organizer.get_track_metadata",
-                    side_effect=ingestion.ProbeUnavailable("ffprobe timed out"),
+                    side_effect=ingestion.ProbeUnavailable("probe timeout"),
                 ),
                 caplog.at_level(logging.INFO),
             ):
@@ -2877,7 +2877,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
             attempt_note.reset(token)
 
         assert outcome is ImportOutcome.TOOL_UNAVAILABLE
-        assert note.lines == [f"ffprobe unavailable for song.flac of user {self.OWNER}"]
+        assert note.lines == [f"song.flac of user {self.OWNER} was not imported now: probe timeout"]
         assert caplog.records == []
 
     def test_a_file_with_no_readable_tags_says_so_without_an_internal_name(

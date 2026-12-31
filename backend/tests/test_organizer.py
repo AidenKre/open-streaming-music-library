@@ -562,10 +562,7 @@ class TestOrganizer:
         warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
         assert len(warnings) == 1
         assert warnings[0].startswith(f'Art of "{shown_name}" of user ')
-        assert warnings[0].endswith(
-            f"{reason}; the track is imported without it and its art is read "
-            "again at the next start"
-        )
+        assert warnings[0].endswith(f"{reason}; the track is imported without it")
         assert "BytesIO" not in "".join(r.getMessage() for r in caplog.records)
 
     def test_organize__file_on_another_device_than_the_library__is_refused_before_any_work(
