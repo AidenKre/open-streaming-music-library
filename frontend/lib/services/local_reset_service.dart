@@ -299,8 +299,7 @@ class LocalResetService {
 
   /// Closes the scope's binding gate for good (not just stopped): no
   /// recovery edge may restart it and hand the scope's token to old-scope
-  /// runners. Log-out uses it, and a launch that deleted the stored sign-in
-  /// while the scope still holds it.
+  /// runners. Log-out uses it.
   void closeGateForGood() {
     final gate = _ref.read(serverBindingGateProvider);
     gate.stop(); // back to idle: a closed gate keeps its last state

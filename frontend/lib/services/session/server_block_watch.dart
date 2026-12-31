@@ -48,11 +48,10 @@ class _ServerBlockWatch {
     return verdict;
   }
 
-  /// Online start: ready once the binding gate has a verdict (a different
-  /// server blocks, see [watchServerBlock]; local playback keeps working),
-  /// or once the session went offline while waiting (an offline restore
-  /// needs no binding). A server that answers but can't be verified keeps
-  /// network-backed playback waiting.
+  /// Online start: ready once the binding gate has a verdict, a failed check
+  /// included (a different server blocks, see [watchServerBlock]; local
+  /// playback keeps working), or once the session went offline while waiting
+  /// (an offline restore needs no binding).
   Future<void> verifyThenMarkReady(String url) async {
     final wentOffline = Completer<bool>();
     final offlineWatch = _ref.listen<bool>(offlineModeProvider, (_, offline) {
@@ -61,7 +60,10 @@ class _ServerBlockWatch {
     try {
       final verdict = _connectionVerdict(
         url,
-        (s) => s is BindingVerified || s is BindingDifferentServer,
+        (s) =>
+            s is BindingVerified ||
+            s is BindingDifferentServer ||
+            s is BindingUnverified,
       );
       final ready = await Future.any<bool>([
         verdict.then((v) => v != null),

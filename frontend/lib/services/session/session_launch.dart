@@ -1,7 +1,5 @@
 part of '../session_service.dart';
 
-enum _StoredSignIn { usable, noBinding, otherUser }
-
 /// The saved-session launch: what the app does at start with the saved
 /// server address and the stored sign-in. It asks the pending-reset question
 /// first, uses stored credentials only with a binding row of the same user,
@@ -39,19 +37,8 @@ class _SessionLaunch {
     'Stored sign-in dropped at launch: reason=$reason',
   );
 
-  /// Whether stored credentials may be used at launch: only with a binding
-  /// row whose user is theirs. Never attach credentials to requests for a
-  /// binding they don't match. Launch creates no row (login does), and a row
-  /// of another user is kept as is.
-  Future<_StoredSignIn> _storedSignInVerdict(Credentials credentials) async {
-    final row = await _ref.read(serverBindingRepositoryProvider).current();
-    if (row == null) return _StoredSignIn.noBinding;
-    if (row.userId != credentials.userId) return _StoredSignIn.otherUser;
-    return _StoredSignIn.usable;
-  }
-
   /// Best-effort delete of the stored sign-in; a failure is logged by type.
-  Future<void> _deleteStoredSignIn() async {
+  Future<void> deleteStoredSignIn() async {
     try {
       await _ref.read(credentialStoreProvider).delete();
     } catch (e) {
@@ -64,7 +51,7 @@ class _SessionLaunch {
 
   Future<SessionStart> _dropStoredSignIn(String url, String reason) async {
     _logSignInDropped(reason);
-    await _deleteStoredSignIn();
+    await deleteStoredSignIn();
     return SessionStart(
       SessionStartKind.logIn,
       serverUrl: url,
@@ -97,17 +84,20 @@ class _SessionLaunch {
     );
   }
 
-  /// Launch: resume the saved server, if any. A single health probe (a
-  /// hanging saved URL must not hold the splash for the retry budget):
-  /// a healthy answer opens online; any other answer, and no answer at all,
-  /// opens offline with the address and the sign-in kept (downloads stay
-  /// usable, and the binding row is kept, so the next connection is verified
-  /// against it).
+  /// How long the splash waits for the saved server. A slower one is found by
+  /// the offline health poll.
+  static const _probeLimit = Duration(seconds: 2);
+
+  /// Launch: resume the saved server, if any. A single health probe: a
+  /// healthy answer opens online; any other answer, and none within
+  /// [_probeLimit], opens offline with the address and the sign-in kept
+  /// (downloads stay usable, and the binding row is kept, so the next
+  /// connection is verified against it).
   ///
-  /// A session URL always has a binding row.
   /// Online, the connection is verified through the binding gate and the
-  /// session becomes ready on its verdict; a different server leaves the app
-  /// blocked: offline, with no health polling to flip it back.
+  /// session becomes ready on its verdict, a failed check included; a
+  /// different server leaves the app blocked: offline, with no health polling
+  /// to flip it back.
   Future<SessionStart> resumeSavedSession() async {
     await _closeGateToRefusedAddress();
     // A reset that never finished its wipe is finished first, before the
@@ -131,7 +121,7 @@ class _SessionLaunch {
         return const SessionStart(SessionStartKind.serverAddress);
       }
       _logSignInDropped('no_saved_address');
-      await _deleteStoredSignIn();
+      await deleteStoredSignIn();
       return const SessionStart(
         SessionStartKind.serverAddress,
         error: _loggedOutNotice,
@@ -154,18 +144,24 @@ class _SessionLaunch {
         error: _signInClearFailed() ? _signInNotRemovedNotice : null,
       );
     }
-    switch (await _storedSignInVerdict(credentials)) {
-      case _StoredSignIn.usable:
-        await _signInFlow
-            .takeOverKeptRecords(); // a login closed before its take-over
-      case _StoredSignIn.noBinding:
-        return _dropStoredSignIn(url, 'no_binding');
-      case _StoredSignIn.otherUser:
-        return _dropStoredSignIn(url, 'binding_other_user');
+    // Credentials are never attached to requests for a binding they don't
+    // match. Launch creates no row, and a row of another user is kept as is.
+    final row = await _ref.read(serverBindingRepositoryProvider).current();
+    if (row == null || row.userId != credentials.userId) {
+      return _dropStoredSignIn(
+        url,
+        row == null ? 'no_binding' : 'binding_other_user',
+      );
     }
+    // A login closed before its take-over.
+    await _signInFlow.takeOverKeptRecords(row.localBindingId);
     final result = await _ref
         .read(publicApiClientProvider)
-        .healthCheck(retry: false);
+        .healthCheck(retry: false)
+        .timeout(
+          _probeLimit,
+          onTimeout: () => const HealthResult(HealthStatus.unreachable),
+        );
     switch (result.status) {
       case HealthStatus.ok:
         _block.watchServerBlock();

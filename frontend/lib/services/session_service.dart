@@ -188,14 +188,7 @@ class SessionService {
   /// secure delete fails; this run then reads signed out), then rebuilds the
   /// scope, which opens at Log in for the kept URL.
   Future<void> forgetStoredSignIn() async {
-    try {
-      await _ref.read(credentialStoreProvider).delete();
-    } catch (e) {
-      developer.log(
-        'Could not clear the stored sign-in: ${e.runtimeType}',
-        name: 'SessionService',
-      );
-    }
+    await _launch.deleteStoredSignIn();
     await reloadSession();
   }
 

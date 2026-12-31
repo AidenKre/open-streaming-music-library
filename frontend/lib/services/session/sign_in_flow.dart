@@ -143,7 +143,7 @@ class _SignInFlow {
       }
       // The same (instance, user) pair as the binding row: records kept by a
       // log-out that kept unsent work continue under this sign-in.
-      if (row != null) await takeOverKeptRecords();
+      if (row != null) await takeOverKeptRecords(row.localBindingId);
       await _ref.read(onSessionChangedProvider)?.call();
       return const SignInSucceeded();
     }
@@ -158,12 +158,9 @@ class _SignInFlow {
 
   /// The same-user take-over of kept upload and deletion records, best
   /// effort (idempotent).
-  Future<void> takeOverKeptRecords() async {
+  Future<void> takeOverKeptRecords(String localBindingId) async {
     try {
-      final row = await _ref.read(serverBindingRepositoryProvider).current();
-      if (row != null) {
-        await _ref.read(deadSignInRecordsProvider).takeOver(row.localBindingId);
-      }
+      await _ref.read(deadSignInRecordsProvider).takeOver(localBindingId);
     } catch (e) {
       developer.log(
         'kept records not taken over: ${e.runtimeType}',

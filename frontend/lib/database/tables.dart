@@ -356,9 +356,9 @@ class PendingBatchTracks extends Table {
   Set<Column> get primaryKey => {editId, uuidId};
 }
 
-/// The server this database's catalog belongs to. Holds exactly one row
-/// whenever a session URL exists; [id] is pinned to 1 so a second row can
-/// never be inserted.
+/// The server this database's catalog belongs to. Sign-in writes at most one
+/// row, and a connect saves only the address; [id] is pinned to 1 so a second
+/// row can never be inserted.
 class ServerBinding extends Table {
   IntColumn get id =>
       // Reason: drift_dev reads the CHECK statically; the getter never runs.

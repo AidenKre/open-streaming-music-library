@@ -7,9 +7,9 @@ import 'package:riverpod/riverpod.dart';
 /// playback model waits for it before restoring the saved queue or doing
 /// any network-backed playback work, so an offline cold start never
 /// restores onto streaming sources. `SessionService` marks it ready on a
-/// binding verdict (Verified or DifferentServer) for an online start, on an
+/// binding verdict (a failed check included) for an online start, on an
 /// offline start, or when the session goes offline while waiting for the
-/// verdict; a server that answers but can't be verified keeps it waiting.
+/// verdict.
 /// Scope-bound: a reset builds a new scope and a fresh, unready signal.
 class SessionReadiness {
   final _ready = Completer<void>();
