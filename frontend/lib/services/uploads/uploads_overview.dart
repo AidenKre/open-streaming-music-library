@@ -378,7 +378,7 @@ class UploadRunSummary {
   /// in it. Null while the tally is unknown, never 0.
   final int? keptCount;
 
-  /// Cancel would end nothing; with [cancelCount] unknown, only once all sent.
+  /// Cancel would end nothing. An unknown [cancelCount] alone never says so.
   bool get nothingLeftToCancel =>
       state == UploadRunState.done ||
       (UploadRunState.sendingFiles.contains(state) && nothingLeftToDo) ||
@@ -419,8 +419,8 @@ class UploadRunSummary {
   /// the server. Its line then reads as finished, whatever its state says.
   late final bool nothingLeftToDo = switch (state) {
     UploadRunState.preparing || UploadRunState.needsFolder => false,
-    // The rows are counted later than the run's state is written. Those that
-    // ended long ago are deleted, which a run held for review outlives.
+    // Too few rows mean the count lags behind the state, but not with a file
+    // held for review: such a run lasts until its ended rows are deleted.
     UploadRunState.sending =>
       !_hasRowsLeftToDo &&
           (hasFilesToReview || heldFiles >= (filesPrepared ?? 0)),

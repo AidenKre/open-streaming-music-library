@@ -1,69 +1,56 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/upload_item_state.dart';
-import 'package:frontend/services/uploads/upload_run_store.dart';
-import 'package:frontend/services/uploads/uploads_overview.dart';
+import 'package:frontend/services/uploads/upload_item_rules.dart';
 
-/// A files run that found and prepared [prepared] files, with rows [byState].
-UploadRunSummary _summary(
-  Map<UploadItemState, int> byState, {
-  String state = 'sending',
-  int prepared = 3,
-  int? leftOut,
-  int? alreadyOnServer,
-}) => UploadRunSummary(
-  UploadRun(
-    runId: 'r1',
-    localBindingId: 'bind',
-    kind: 'files',
-    label: 'Selected files',
-    rootPath: null,
-    autoImport: false,
-    state: state,
-    filesFound: prepared,
-    bytesFound: null,
-    filesPrepared: prepared,
-    alreadyOnServer: alreadyOnServer,
-    leftOut: leftOut,
-    notSentLimit: null,
-    createdAt: 0,
-    updatedAt: 0,
-  ),
-  byState,
-);
+import '../../helpers/activity_fakes.dart';
 
 void _preparedCountTests() {
   group('a sending upload with prepared files', () {
     test('has something left to do until all are counted, unless one waits '
         'for review', () {
-      for (final counted in <Map<UploadItemState, int>>[
-        {},
-        {.imported: 2},
-      ]) {
-        final run = _summary(counted);
-        expect(run.nothingLeftToDo, isFalse, reason: '$counted');
-        expect(run.offersCancel, isTrue, reason: '$counted');
-        expect(run.displayState, 'sending', reason: '$counted');
+      for (final imported in [0, 2]) {
+        final run = uploadRun('r1', filesPrepared: 3, imported: imported);
+        expect(run.nothingLeftToDo, isFalse, reason: '$imported');
+        expect(run.offersCancel, isTrue, reason: '$imported');
+        expect(run.displayState, UploadRunState.sending, reason: '$imported');
       }
       // Rows that ended long ago are deleted, also while one waits for review.
-      for (final held in [
-        UploadItemState.reviewReady,
-        UploadItemState.duplicateConflict,
+      for (final run in [
+        uploadRun('r1', filesPrepared: 3, forReview: 1),
+        uploadRun('r1', filesPrepared: 3, duplicatesToCheck: 1),
       ]) {
-        final run = _summary({held: 1});
-        expect(run.nothingLeftToDo, isTrue, reason: held.name);
-        expect(run.displayState, 'done', reason: held.name);
+        expect(run.nothingLeftToDo, isTrue);
+        expect(run.displayState, UploadRunState.done);
       }
       // A stopped upload prepares no more, whatever it still holds.
-      final stopped = _summary({}, state: 'stopped_at_limit');
+      final stopped = uploadRun(
+        'r1',
+        state: UploadRunState.stoppedAtLimit,
+        filesPrepared: 3,
+      );
       expect(stopped.nothingLeftToDo, isTrue);
+      // It offers no Cancel for a file the server is only checking.
+      final checked = uploadRun(
+        'r1',
+        state: UploadRunState.stoppedAtLimit,
+        checking: 1,
+      );
+      expect(checked.nothingLeftToDo, isFalse);
+      expect(checked.offersCancel, isFalse);
     });
 
     test('counts those left out and those the server already had', () {
-      final all = _summary({.imported: 1}, leftOut: 1, alreadyOnServer: 1);
+      final all = uploadRun(
+        'r1',
+        filesPrepared: 3,
+        imported: 1,
+        leftOut: 1,
+        alreadyOnServer: 1,
+      );
       expect(all.nothingLeftToDo, isTrue);
-      final oneMissing = _summary(
-        {.imported: 1},
-        prepared: 4,
+      final oneMissing = uploadRun(
+        'r1',
+        filesPrepared: 4,
+        imported: 1,
         leftOut: 1,
         alreadyOnServer: 1,
       );

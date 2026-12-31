@@ -324,6 +324,8 @@ UploadRunSummary uploadRun(
   int toPickAgain = 0,
   int imported = 0,
   int forReview = 0,
+  int duplicatesToCheck = 0,
+  int checking = 0,
   int? leftOut,
   int? alreadyOnServer,
   int? serverNeeds,
@@ -354,6 +356,9 @@ UploadRunSummary uploadRun(
     if (toPickAgain > 0) UploadItemState.needsReselect: toPickAgain,
     if (imported > 0) UploadItemState.imported: imported,
     if (forReview > 0) UploadItemState.reviewReady: forReview,
+    if (duplicatesToCheck > 0)
+      UploadItemState.duplicateConflict: duplicatesToCheck,
+    if (checking > 0) UploadItemState.validating: checking,
   },
   tallyNeedBytes: serverNeeds,
   tallyKept: serverKeeps,
