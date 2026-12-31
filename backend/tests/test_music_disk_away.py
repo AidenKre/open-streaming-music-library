@@ -9,9 +9,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import NoReturn
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from app.database import Database, DatabaseContext
 from app.services import audio_identity, disk_marks, metadata
@@ -30,6 +32,11 @@ from tests.upload_validation_fixtures import item_row, stage_item
 
 ITEM = "/tracks/uploads/items/7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01"
 TRACK = "/tracks/7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01"
+DISK_AWAY = {
+    "error": "music_disk_away",
+    "message": "The server's music disk is not there. The server's admin needs to connect it"
+    " and start the server again.",
+}
 
 
 @pytest.fixture
@@ -204,7 +211,7 @@ def test_a_change_below_the_music_folder_is_refused_and_reading_is_not(
         ):
             answer = client.request(method, url)
             assert answer.status_code == 503, url
-            assert answer.json()["detail"]["error"] == "library_folder_unusable", url
+            assert answer.json()["detail"] == {**DISK_AWAY, "retryable": False}, url
         for url in ("/tracks/uploads", "/tracks/uploads/usage", "/jobs", "/changes"):
             assert client.get(url).status_code == 200, url
 
@@ -216,9 +223,43 @@ def test_no_account_is_made_without_the_music_disk(server: SimpleNamespace) -> N
     with _disk_away(server.music), TestClient(server.app().app) as client:
         answer = client.post("/auth/register", json=new)
         assert answer.status_code == 503
-        assert answer.json()["detail"]["error"] == "library_folder_unusable"
+        assert answer.json()["detail"] == {**DISK_AWAY, "retryable": False}
 
     assert server.db.get_user_by_username_key("sam") is None
+
+
+@pytest.mark.parametrize("quality", ["original", "128"])
+def test_a_song_without_a_prepared_copy_waits_for_the_music_disk(
+    server: SimpleNamespace, tmp_path: Path, quality: str
+) -> None:
+    server.root.mkdir()
+    songs = {}
+    for name in ("song", "prepared", "lost"):
+        master = server.root / f"{name}.flac"
+        master.write_bytes(b"audio")
+        songs[name] = add_track(server.db, master, owner_id=server.owner)
+    (server.root / "lost.flac").unlink()
+
+    def stream(client: TestClient, track: str, asked: str) -> Response:
+        return client.get(f"/tracks/{track}/stream", params={"quality": asked})
+
+    with TestClient(server.app().app) as client:
+        client.headers.update(bearer(log_in(client)["token"]))
+        assert stream(client, songs["lost"], quality).status_code == 404
+
+    main = server.app()
+    with _disk_away(server.music), TestClient(main.app) as client:
+        client.headers.update(bearer(log_in(client)["token"]))
+        encoded = tmp_path / "encoded.m4a"
+        encoded.write_bytes(b"prepared copy")
+        main.app.state.encoded_cache.insert(songs["prepared"], "128", encoded)
+
+        answer = stream(client, songs["song"], quality)
+        assert answer.status_code == 503
+        assert answer.json()["detail"] == {**DISK_AWAY, "retryable": True}
+        played = stream(client, songs["prepared"], "128")
+        assert (played.status_code, played.content) == (200, b"prepared copy")
+        assert stream(client, str(uuid4()), quality).status_code == 404
 
 
 # ── the sign that the disk is there ─────────────────────────────────────────

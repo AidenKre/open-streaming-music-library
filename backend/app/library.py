@@ -201,6 +201,10 @@ def unusable_folder_error() -> HTTPException:
     )
 
 
+def music_disk_away_error(*, retryable: bool) -> HTTPException:
+    raise NotImplementedError
+
+
 def permission_folder_error() -> HTTPException:
     """The one answer for a library folder the server may not enter."""
     return permission_refused_error(503, "library_folder_unusable")
