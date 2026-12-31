@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/auth/view/auth_card.dart';
+import 'package:frontend/features/auth/view/auth_columns.dart';
 import 'package:frontend/features/auth/view/auth_text.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/button_lines.dart';
@@ -97,11 +98,9 @@ class AuthStatePage extends StatelessWidget {
   /// The main one last.
   final List<Button> buttons;
 
-  /// At each side of the card where the window is narrower than it is wide,
-  /// and below it.
+  /// The least room beside the card and below it.
   static const _sides = 10.0;
   static const _below = 16.0;
-  static const _wideCard = 540.0;
   static const _aboveButtons = 24.0;
 
   @override
@@ -113,7 +112,7 @@ class AuthStatePage extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.fromLTRB(_sides, measures.top, _sides, _below),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _wideCard),
+            constraints: const BoxConstraints(maxWidth: AuthColumns.cardWidth),
             child: AuthCard.tapedAcross(
               padding: measures.inCard,
               minHeight: measures.height,

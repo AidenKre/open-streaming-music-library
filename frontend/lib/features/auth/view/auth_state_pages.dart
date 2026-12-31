@@ -5,7 +5,7 @@ import 'package:frontend/ui/design/button.dart';
 
 const _deletionLead = 'This deletes, on this device only:';
 
-/// Under what is deleted, where the reset also leaves the server.
+/// Under what is deleted, on a reset that also disconnects.
 const _serverIsKept =
     'Your library on the server is not touched. You will be asked for the '
     'server address again.';
@@ -70,11 +70,16 @@ AuthStatePage resetIncompletePage(
 /// The open app's network work waits, for the reason of [state].
 AuthStatePage blockedPage(AuthBlocked state, AuthCommands commands) {
   final texts = serverBlockedTexts(state.reason)!;
-  final isDeleting = state.answers.contains(BlockedAnswer.resetAndReconnect);
+  final offersReset = state.answers.any(
+    (answer) => switch (answer) {
+      .logIn => false,
+      .resetAndReconnect || .disconnect => true,
+    },
+  );
   return AuthStatePage(
     title: texts.title,
     message: texts.detail,
-    deletionLead: isDeleting ? _deletionLead : null,
+    deletionLead: offersReset ? _deletionLead : null,
     buttons: [
       for (final answer in state.answers.reversed)
         switch (answer) {

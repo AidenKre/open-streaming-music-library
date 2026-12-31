@@ -21,7 +21,8 @@ void main() {
   _databaseTests();
 }
 
-/// A state, the title it shows, and what each of its buttons sends.
+/// A state, the title it shows, and what each of its buttons sends, in the
+/// order of the buttons.
 typedef _Row = ({
   AuthState state,
   String? title,
@@ -37,8 +38,8 @@ _Row _row(
 ]) => (state: state, title: title, buttons: buttons, isOnCard: isOnCard);
 
 const _savedSessionButtons = {
-  'Try again': #tryAgain,
   'Sign in again': #logInAgain,
+  'Try again': #tryAgain,
 };
 const _resetButton = {'Reset and disconnect': #reset};
 
@@ -65,7 +66,7 @@ final _rows = <_Row>[
   _row(
     const AuthBlocked(ServerBlockedReason.differentServer),
     'Different server',
-    {'Reset and reconnect': #reset, 'Reset and disconnect': #disconnect},
+    {'Reset and disconnect': #disconnect, 'Reset and reconnect': #reset},
   ),
   _row(const AuthLive(), null, const {}, false),
   _row(AuthConnect(knownServers: const []), 'Connect', {'Connect': #connect}),
@@ -78,6 +79,13 @@ final _rows = <_Row>[
     'Create account': #register,
     'I have an account': #pressHaveAccount,
   }),
+];
+
+/// The states whose page says what a reset deletes.
+const _listingStates = <AuthState>[
+  AuthDatabaseOlder(),
+  AuthDatabaseNewer(),
+  AuthBlocked(ServerBlockedReason.differentServer),
 ];
 
 void _stateTableTest() {
@@ -108,10 +116,15 @@ void _stateTableTest() {
         title == null ? findsNothing : findsOneWidget,
         reason: reason,
       );
+      expect(
+        _said('downloaded tracks'),
+        _listingStates.contains(row.state) ? findsOneWidget : findsNothing,
+        reason: reason,
+      );
       final shown = tester.widgetList<Button>(find.byType(Button));
       expect(
-        shown.map((button) => button.label).toSet(),
-        row.buttons.keys.toSet(),
+        shown.map((button) => button.label),
+        row.buttons.keys,
         reason: reason,
       );
       for (final MapEntry(key: label, value: command) in row.buttons.entries) {
