@@ -12,7 +12,7 @@ Independent threads with gates and bounded joins (never a sleep):
 """
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import _GeneratorContextManager
 
 import pytest
@@ -30,17 +30,23 @@ WAIT_S = 30
 
 
 def _signal_waits(locks: TrackLocks) -> threading.Event:
-    """An event set when a writer starts waiting on ``lock()`` of the app's one
-    lock registry (the context-manager entry the PATCH route and the conversion
-    orchestrator use; the orchestrator keeps the instance it was built with)."""
+    """An event set when a writer starts waiting on ``lock()`` of the app's one lock
+    registry, which the conversion orchestrator uses, or on the PATCH route's
+    ``lock_all()`` (the orchestrator keeps the instance it was built with)."""
     waiting = threading.Event()
-    original = locks.lock
+    original, original_all = locks.lock, locks.lock_all
 
     def lock(key: str) -> _GeneratorContextManager[None, None, None]:
         waiting.set()
         return original(key)
 
-    locks.lock = lock
+    def lock_all(
+        keys: Iterable[str], timeout_s: float
+    ) -> _GeneratorContextManager[None, None, None]:
+        waiting.set()
+        return original_all(keys, timeout_s)
+
+    locks.lock, locks.lock_all = lock, lock_all
     return waiting
 
 

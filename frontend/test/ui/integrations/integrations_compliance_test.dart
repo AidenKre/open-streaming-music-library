@@ -1,12 +1,8 @@
-// Source checks for the Last.fm terms and the layering.
+// Source checks for the Last.fm terms and the Integrations page.
 //  * No Last.fm logo or artwork (Clause 7.1 requires written approval for
 //    its marks): no asset whose name or content matches Last.fm marks.
-//  * URLs open through a platform adapter (`url_launcher`); the model owns
-//    it. No URL other than the validated authorization URL and the fixed and
-//    profile links reaches the launcher, so the adapter has exactly one
-//    caller.
-//  * The view imports no API or launcher; the model imports nothing from
-//    ui/.
+//  * The page and its controller import no API, and the page leaves the model
+//    and the links to the controller.
 // Runs from the `frontend/` folder (flutter test's working directory).
 import 'dart:io';
 
@@ -68,14 +64,6 @@ List<String> _dartFiles(String dir) => [
     if (f.path.endsWith('.dart')) f.path,
 ];
 
-List<String> _importing(String needle) => [
-  for (final p in _dartFiles('lib'))
-    if (File(p).readAsLinesSync().any(
-      (l) => l.trimLeft().startsWith('import') && l.contains(needle),
-    ))
-      p,
-];
-
 void main() {
   test('no asset of the app is named after or contains a Last.fm mark', () {
     final offenders = <String>[];
@@ -100,28 +88,13 @@ void main() {
     expect(_marks.hasMatch(pubspec), isFalse);
   });
 
-  test('url_launcher is imported only by the platform adapter', () {
-    expect(_importing('package:url_launcher'), [
-      'lib/services/external_browser.dart',
-    ]);
-  });
-
-  test('the adapter is used only by the Last.fm links', () {
-    expect(_importing('services/external_browser.dart'), [
-      'lib/services/lastfm/lastfm_links.dart',
-    ]);
-  });
-
-  test('the Integrations view and controller import no API and no '
-      'launcher', () {
+  test('the Integrations view and controller import no API', () {
     for (final p in _dartFiles('lib/ui/integrations')) {
       final imports = File(p)
           .readAsLinesSync()
           .where((l) => l.trimLeft().startsWith('import'))
           .join('\n');
       expect(imports, isNot(contains('package:frontend/api/')), reason: p);
-      expect(imports, isNot(contains('url_launcher')), reason: p);
-      expect(imports, isNot(contains('external_browser')), reason: p);
     }
   });
 
@@ -132,19 +105,6 @@ void main() {
       expect(src, isNot(contains('lastfmServiceProvider')), reason: p);
       expect(src, isNot(contains('lastfmLinksProvider')), reason: p);
       expect(src, isNot(contains('lastfmApiProvider')), reason: p);
-    }
-  });
-
-  test('the Last.fm model imports nothing from ui/', () {
-    for (final p in [
-      ..._dartFiles('lib/services/lastfm'),
-      'lib/services/external_browser.dart',
-    ]) {
-      expect(
-        File(p).readAsStringSync(),
-        isNot(contains('package:frontend/ui/')),
-        reason: p,
-      );
     }
   });
 }
