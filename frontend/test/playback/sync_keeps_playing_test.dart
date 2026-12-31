@@ -43,7 +43,7 @@ void _otherTrackTests() {
         await queue.syncedDeletionOf([deleted]);
         expect(queue.sound(), sound);
         expect(queue.engine.removedItems, [gone]);
-        expect(queue.engine.replacedFutureBatches, isEmpty);
+        expect(queue.engine.addedBatches, isEmpty);
         expect(queue.shown, (playing, _place, true));
         expect(queue.state.queue.totalCount, 2);
         expect(queue.state.queue.currentPlayPosition, position);

@@ -713,7 +713,7 @@ void main() {
       final window = c.read(queueWindowProvider);
       final before = window.nextForwardHydrationPlayPosition;
       await fixture.insertSingles(['z']);
-      fakePlayer.replaceFutureEntriesError = StateError('engine refused');
+      fakePlayer.addEntriesError = StateError('engine refused');
       final issue = c.read(playbackIssueBusProvider).issues.first;
       await playNext(c, [await fixture.track('z')]);
       expect((await issue as PlaybackTaskFailed).error, isStateError);
@@ -1738,8 +1738,9 @@ void main() {
         await notifier.pause();
         final seeks = fakePlayer.seekedItems.length;
         final plays = fakePlayer.playCalls;
+        final left = tracks[0].itemId;
         fakePlayer.emitUnavailableAdvance(
-          UnavailableAdvance(itemId: tracks[0].itemId, playPosition: 0),
+          UnavailableAdvance(itemId: left, fromItemId: left),
         ); // stale
         await pumpEventQueue();
         expect(fakePlayer.seekedItems, hasLength(seeks));
@@ -3549,9 +3550,7 @@ void main() {
         final b = (await repo.getPlaybackEntries(
           c.read(queuePlayerProvider).queue.sessionId!,
         )).firstWhere((e) => e.uuidId == 'b');
-        fakePlayer.emitUnavailableAdvance(
-          UnavailableAdvance(itemId: b.itemId, playPosition: b.playPosition),
-        );
+        fakePlayer.reportUnavailable(b.itemId);
         await pumpEventQueue();
         expect(
           fakePlayer.seekCauses.last,
@@ -5043,12 +5042,7 @@ void main() {
           c.read(queuePlayerProvider).queue.sessionId!,
         );
         final bEntry = entries.firstWhere((e) => e.uuidId == 'b');
-        fakePlayer.emitUnavailableAdvance(
-          UnavailableAdvance(
-            itemId: bEntry.itemId,
-            playPosition: bEntry.playPosition,
-          ),
-        );
+        fakePlayer.reportUnavailable(bEntry.itemId);
         await Future<void>.delayed(Duration.zero);
         await Future<void>.delayed(Duration.zero);
 
@@ -5274,9 +5268,7 @@ void main() {
         )).firstWhere((e) => e.uuidId == 'b');
         final plays = fakePlayer.playCalls;
 
-        fakePlayer.emitUnavailableAdvance(
-          UnavailableAdvance(itemId: b.itemId, playPosition: b.playPosition),
-        );
+        fakePlayer.reportUnavailable(b.itemId);
         fakePlayer.emitPlayerState(
           const EngineTransportState(false, EngineProcessingState.completed),
         );
@@ -7067,11 +7059,8 @@ void main() {
       expect(current(c), 'e');
       await markDeleted('a', '/dl/a'); // the first file is gone too
       await markDeleted('e', '/dl/e'); // the current file is gone
-      fakePlayer.emitUnavailableAdvance(
-        UnavailableAdvance(
-          itemId: c.read(queuePlayerProvider).queue.currentItemId!,
-          playPosition: 4,
-        ),
+      fakePlayer.reportUnavailable(
+        c.read(queuePlayerProvider).queue.currentItemId!,
       );
       await pumpEventQueue();
       expect(current(c), 'b');
@@ -8201,9 +8190,7 @@ void main() {
         c.read(queuePlayerProvider).queue.sessionId!,
       )).firstWhere((e) => e.uuidId == 'b');
       final plays = fakePlayer.playCalls;
-      fakePlayer.emitUnavailableAdvance(
-        UnavailableAdvance(itemId: b.itemId, playPosition: b.playPosition),
-      );
+      fakePlayer.reportUnavailable(b.itemId);
       await pumpEventQueue();
       expect(fakePlayer.stopCalls, 0, reason: 'c is playable: advanced');
       expect(
@@ -11419,9 +11406,7 @@ void main() {
       final b = (await repo.getPlaybackEntries(
         c.read(queuePlayerProvider).queue.sessionId!,
       )).firstWhere((e) => e.uuidId == 'b');
-      fakePlayer.emitUnavailableAdvance(
-        UnavailableAdvance(itemId: b.itemId, playPosition: b.playPosition),
-      );
+      fakePlayer.reportUnavailable(b.itemId);
     }
 
     void expectRestsPausedOn(

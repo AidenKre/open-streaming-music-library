@@ -29,7 +29,6 @@ class FakePlaybackEngine implements PlaybackEngine {
   /// Runs at the start of every seed, before the fake commits or plays.
   Future<void> Function(int? sessionId)? beforeSeed;
   final List<List<QueuePlaybackEntry>> addedBatches = [];
-  final List<List<QueuePlaybackEntry>> replacedFutureBatches = [];
   final List<List<QueuePlaybackEntry>> rebuildCalls = [];
   final List<int> removedItems = [];
   final List<int> seekedItems = [];
@@ -126,6 +125,11 @@ class FakePlaybackEngine implements PlaybackEngine {
 
   @override
   Future<void> addEntries(List<QueuePlaybackEntry> entries) async {
+    final error = addEntriesError;
+    if (error != null) {
+      addEntriesError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
     final release = addEntriesRelease;
     if (release != null) {
       final entered = addEntriesEntered;
@@ -178,7 +182,6 @@ class FakePlaybackEngine implements PlaybackEngine {
     final byItemId = {for (final entry in updatedEntries) entry.itemId: entry};
     final nextEntries = <QueuePlaybackEntry>[];
     int? rescueItemId;
-    int? rescuePlayPosition;
     for (final oldEntry in _loadedEntries) {
       final newEntry = byItemId[oldEntry.itemId] ?? oldEntry;
       nextEntries.add(newEntry);
@@ -204,49 +207,14 @@ class FakePlaybackEngine implements PlaybackEngine {
           !newHasFile &&
           offlineForRefresh) {
         rescueItemId = newEntry.itemId;
-        rescuePlayPosition = newEntry.playPosition;
       }
     }
     _loadedEntries = nextEntries;
-    if (rescueItemId != null && rescuePlayPosition != null) {
+    if (rescueItemId != null) {
       rescuedItemIds.add(rescueItemId);
       _unavailableAdvanceController.add(
-        UnavailableAdvance(
-          itemId: rescueItemId,
-          playPosition: rescuePlayPosition,
-        ),
+        UnavailableAdvance(itemId: rescueItemId, fromItemId: rescueItemId),
       );
-    }
-  }
-
-  @override
-  Future<void> replaceFutureEntries({
-    required int currentItemId,
-    required List<QueuePlaybackEntry> entries,
-  }) async {
-    final error = replaceFutureEntriesError;
-    if (error != null) {
-      replaceFutureEntriesError = null;
-      Error.throwWithStackTrace(error, StackTrace.current);
-    }
-    final currentIndex = _loadedEntries.indexWhere(
-      (entry) => entry.itemId == currentItemId,
-    );
-    if (currentIndex < 0) {
-      throw StateError('Current item $currentItemId is not loaded');
-    }
-
-    playlistRevision++;
-    replacedFutureBatches.add(List<QueuePlaybackEntry>.from(entries));
-    _build(entries);
-    _beginHeldEdit();
-    _loadedEntries = List<QueuePlaybackEntry>.from(
-      _loadedEntries.take(currentIndex + 1),
-    );
-    for (final entry in _sorted(entries)) {
-      final insertionIndex = _insertionIndexFor(entry.playPosition);
-      _loadedEntries = List<QueuePlaybackEntry>.from(_loadedEntries)
-        ..insert(insertionIndex, entry);
     }
   }
 
@@ -276,13 +244,13 @@ class FakePlaybackEngine implements PlaybackEngine {
   /// playlist is edited, e.g. completed → buffering → completed again).
   void Function()? duringRebuild;
 
-  /// Like the real engine: an insert (`addEntries`,
-  /// `replaceFutureEntries`) updates the issued playlist ([loadedItemIds])
-  /// at once but applies natively later. With [holdNextEdit] set, the next
-  /// such insert stays pending until [settleEdit]. A completion reported
-  /// through [completeNatively] while it is pending is masked as buffering;
-  /// at the settle the engine re-reports completed with the ended item still
-  /// current (darwin stays completed after an insert).
+  /// Like the real engine: an insert (`addEntries`) updates the issued
+  /// playlist ([loadedItemIds]) at once but applies natively later. With
+  /// [holdNextEdit] set, the next such insert stays pending until
+  /// [settleEdit]. A completion reported through [completeNatively] while it
+  /// is pending is masked as buffering; at the settle the engine re-reports
+  /// completed with the ended item still current (darwin stays completed after
+  /// an insert).
   bool holdNextEdit = false;
   bool _editPending = false;
   bool _completedWhilePending = false;
@@ -611,7 +579,8 @@ class FakePlaybackEngine implements PlaybackEngine {
   List<int> get loadedPlayPositions =>
       _loadedEntries.map((entry) => entry.playPosition).toList();
 
-  Object? replaceFutureEntriesError;
+  /// When set, the next [addEntries] fails with it (one shot).
+  Object? addEntriesError;
 
   /// When set, the next [seekToItem] fails with it (one shot).
   Object? seekToItemError;
@@ -707,6 +676,12 @@ class FakePlaybackEngine implements PlaybackEngine {
   void emitUnavailableAdvance(UnavailableAdvance event) {
     _unavailableAdvanceController.add(event);
   }
+
+  /// Like the engine: [itemId] cannot play, and the report names the item the
+  /// engine stands on as the one it came from.
+  void reportUnavailable(int itemId) => emitUnavailableAdvance(
+    UnavailableAdvance(itemId: itemId, fromItemId: _committedCurrentItemId),
+  );
 
   @override
   void dispose() {

@@ -481,41 +481,6 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   }
 
   @override
-  Future<void> replaceFutureEntries({
-    required int currentItemId,
-    required List<QueuePlaybackEntry> entries,
-  }) async {
-    if (_isDisposed) return;
-
-    final currentIndex = _indexOf(_issued, currentItemId);
-    if (currentIndex == null) {
-      throw StateError('Current item is not loaded');
-    }
-
-    final additions = _sortedEntries(
-      entries,
-    ).map(_newSource).toList(growable: false);
-    var issued = _issued.take(currentIndex + 1).toList();
-    for (final source in additions) {
-      issued = _inserted(issued, source);
-    }
-    _issued = issued;
-
-    _structural(PlaybackTransitionCause.queueEdit, (generation) async {
-      final appliedCurrent = _indexOf(_applied, currentItemId);
-      if (appliedCurrent == null) return;
-      for (var i = _applied.length - 1; i > appliedCurrent; i--) {
-        if (!await _nativeRemove(generation, i)) return;
-      }
-      for (final source in additions) {
-        final latest = _latest(source);
-        final index = _insertionIndexFor(_applied, latest.entry.playPosition);
-        if (!await _nativeInsert(generation, index, latest)) return;
-      }
-    });
-  }
-
-  @override
   Future<void> rebuildAroundCurrent({
     required int currentItemId,
     required List<QueuePlaybackEntry> entries,
@@ -1828,7 +1793,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     _unavailableAdvanceController.add(
       UnavailableAdvance(
         itemId: entry.itemId,
-        playPosition: entry.playPosition,
+        fromItemId: throw UnimplementedError(),
       ),
     );
   }

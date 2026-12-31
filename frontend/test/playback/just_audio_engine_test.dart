@@ -129,36 +129,6 @@ void main() {
   );
 
   test(
-    'replaceFutureEntries removes only items after the current item',
-    () async {
-      when(() => player.play()).thenAnswer((_) async {});
-
-      await controller!.setSeed([
-        _entry(itemId: 1, playPosition: 0),
-        _entry(itemId: 2, playPosition: 1),
-        _entry(itemId: 3, playPosition: 2),
-      ], currentItemId: 2);
-
-      currentIndex = 1;
-
-      await controller!.replaceFutureEntries(
-        currentItemId: 2,
-        entries: [
-          _entry(itemId: 4, playPosition: 2),
-          _entry(itemId: 5, playPosition: 3),
-        ],
-      );
-      await pumpEventQueue();
-
-      verify(() => player.removeAudioSourceAt(2)).called(1);
-      verify(() => player.insertAudioSource(2, any())).called(1);
-      verify(() => player.insertAudioSource(3, any())).called(1);
-      expect(controller!.loadedItemIds, [1, 2, 4, 5]);
-      expect(controller!.currentItemId, 2);
-    },
-  );
-
-  test(
     'rebuildAroundCurrent suppresses transient current-item churn',
     () async {
       final emittedItemIds = <int?>[];
@@ -2039,15 +2009,14 @@ void main() {
       'a failure inside a multi-step edit names the step that failed',
       () async {
         await seeded();
-        // replaceFutureEntries removes item 2, then inserts 4: the insert
-        // fails.
+        // Item 2 is removed, then 4 is inserted: the insert fails.
         when(
           () => player.insertAudioSource(any(), any()),
         ).thenThrow(ja.PlayerException(1, 'no', 1));
-        await controller!.replaceFutureEntries(
-          currentItemId: 1,
-          entries: [_entry(itemId: 4, playPosition: 1, uuidId: 'u4')],
-        );
+        await controller!.removeItem(2);
+        await controller!.addEntries([
+          _entry(itemId: 4, playPosition: 1, uuidId: 'u4'),
+        ]);
         await pumpEventQueue();
         verify(() => player.removeAudioSourceAt(1)).called(1);
         expect(failures.single.command, EngineCommand.insert);

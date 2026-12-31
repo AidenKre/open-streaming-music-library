@@ -18,7 +18,7 @@ void main() {
 final _failures = <String, void Function(RunningQueue queue)>{
   'a read': (queue) => queue.failMetadataReadAfterAdd(),
   'the engine': (queue) =>
-      queue.engine.replaceFutureEntriesError = StateError('no insert'),
+      queue.engine.addEntriesError = StateError('no insert'),
 };
 
 void _addedTests() {

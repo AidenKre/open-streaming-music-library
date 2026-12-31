@@ -195,19 +195,7 @@ class LoadedQueue {
   /// there.
   Future<void> replaceFuture(int sessionId, QueuePlaybackEntry playing) async {
     if (stopped != null) return;
-    final future = await _queue.getPlaybackEntries(
-      sessionId,
-      startPlayPosition: playing.playPosition + 1,
-      limit: QueueWindow.seedNextCount,
-    );
-    await _engine.replaceFutureEntries(
-      currentItemId: playing.itemId,
-      entries: future,
-    );
-    _window.replaceWindow(
-      start: _window.windowStartPlayPosition ?? playing.playPosition,
-      end: (future.lastOrNull ?? playing).playPosition + 1,
-    );
+    throw UnimplementedError();
   }
 
   /// Loads [entries], one stretch of the store, around the [playing] entry,

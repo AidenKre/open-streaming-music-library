@@ -29,10 +29,14 @@ class EngineTransportState extends ValueEqual {
 /// The engine advanced onto an entry that cannot play offline; the core
 /// decides where playback goes instead.
 class UnavailableAdvance {
+  /// The entry that cannot play.
   final int itemId;
-  final int playPosition;
 
-  const UnavailableAdvance({required this.itemId, required this.playPosition});
+  /// The entry the engine came from, [itemId] itself when its own source has
+  /// gone.
+  final int? fromItemId;
+
+  const UnavailableAdvance({required this.itemId, required this.fromItemId});
 }
 
 /// Why playback moved. Commands carry it in-band; the engine
@@ -290,12 +294,6 @@ abstract interface class PlaybackEngine {
 
   /// Inserts entries not yet loaded at their play positions.
   Future<void> addEntries(List<QueuePlaybackEntry> entries);
-
-  /// Replaces everything after the current item with [entries].
-  Future<void> replaceFutureEntries({
-    required int currentItemId,
-    required List<QueuePlaybackEntry> entries,
-  });
 
   /// Rebuilds the window around the (kept) current item.
   Future<void> rebuildAroundCurrent({

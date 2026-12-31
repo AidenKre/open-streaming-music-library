@@ -1578,18 +1578,8 @@ class QueuePlayer extends Notifier<AudioState>
     if (_reportsIgnored) return;
     final sessionId = state.queue.sessionId;
     if (sessionId == null) return;
-    // The engine reports the item it moved onto without committing it: a
-    // natural advance lands on the next position (wrapping at the end), a
-    // refresh rescue concerns the current item. Anything else queued behind
-    // a move elsewhere and is stale.
-    final current = state.queue.currentPlayPosition;
-    final atEnd = current + 1 >= state.queue.totalCount;
-    final next = !atEnd
-        ? current + 1
-        : (state.queue.repeatMode.wrapsAround ? 0 : -1);
-    if (event.itemId != state.queue.currentItemId &&
-        event.playPosition != next) {
-      return;
+    if (event.fromItemId != state.queue.currentItemId) {
+      throw UnimplementedError();
     }
     // A rescue of the current item (its download went away) while paused
     // lands paused, like [_skipFailedItem]. Read
