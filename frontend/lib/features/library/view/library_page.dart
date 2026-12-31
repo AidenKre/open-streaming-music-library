@@ -79,7 +79,7 @@ class LibraryPage extends ConsumerWidget {
       ],
       refresh: RefreshButton(
         enabled: state.canRefresh,
-        onRefresh: () async => commands.pressRefresh(),
+        onRefresh: commands.pressRefresh,
       ),
       refreshPlace: .besideSelect,
       tools: _toolsOf(state, commands, isWide: isWide),

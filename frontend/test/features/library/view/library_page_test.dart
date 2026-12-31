@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/library/library.dart';
@@ -18,6 +20,7 @@ import '../../../helpers/mouse.dart';
 import '../../../helpers/text_fields.dart' show shownIn;
 import '../../../helpers/typed_parts.dart';
 import '../../../ui/design/print_piece.dart' show linesOf;
+import '../fake_library_commands.dart';
 import 'library_page_stage.dart';
 
 void main() {
@@ -27,6 +30,7 @@ void main() {
   _compactHeadTests();
   _countTests();
   _refreshTests();
+  _runningSyncTests();
   _rowTests();
   _hoverTests();
   _playRowTests();
@@ -201,6 +205,31 @@ void _refreshTests() {
       expect(commands.calls, isEmpty);
       final select = tester.widget<SelectButton>(find.byType(SelectButton));
       expect((select.enabled, select.isSelecting), (false, false));
+    }
+  });
+}
+
+void _runningSyncTests() {
+  testWidgets('a sync that runs moves no row, and Refresh takes no second '
+      'press until the one it asked for is over', (tester) async {
+    for (final window in _windows) {
+      Future<(FakeLibraryCommands, Rect)> show(SyncLine line) async => (
+        await showLibrary(tester, libraryState(syncLine: line), window: window),
+        tester.getRect(libraryRowOf('b')),
+      );
+      final (_, atRest) = await show(const NoSyncLine());
+      final (commands, whileRunning) = await show(const SyncingLine());
+      expect(whileRunning, atRest);
+
+      final gate = commands.refreshGate = Completer();
+      await _pressAnyway(tester, 'Refresh');
+      await _pressAnyway(tester, 'Refresh');
+      expect(commands.calls, ['refresh']);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      await _pressAnyway(tester, 'Refresh');
+      expect(commands.calls, ['refresh', 'refresh']);
     }
   });
 }

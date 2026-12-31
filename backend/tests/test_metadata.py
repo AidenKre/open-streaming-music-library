@@ -166,7 +166,7 @@ class TestFfprobeForMetadata:
             json_data = metadata.ffprobe_for_metadata(Path("test.mp3"))
             assert json_data is None
 
-    def test_ffprobe_for_metadata__empty_stdout__returns_empty_dict(self) -> None:
+    def test_ffprobe_for_metadata__empty_stdout__returns_none(self) -> None:
         with patch("app.services.metadata.run_capture", autospec=True) as subprocess_run:
             subprocess_run.return_value = _completed(
                 args=["ffprobe"],
@@ -174,7 +174,7 @@ class TestFfprobeForMetadata:
                 stdout="",
                 stderr="",
             )
-            assert metadata.ffprobe_for_metadata(Path("test.mp3")) == {}
+            assert metadata.ffprobe_for_metadata(Path("test.mp3")) is None
 
 
 class TestTheMetadataProbesReadExitsLikeTheSharedRule:

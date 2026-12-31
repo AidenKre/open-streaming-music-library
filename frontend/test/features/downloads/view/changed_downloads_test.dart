@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
@@ -21,6 +23,7 @@ void main() {
 
   _rowTests();
   _longListTests();
+  _aboveButtonsTests();
   _sentenceTests();
   _unknownChangeTests();
   _commandTests();
@@ -133,6 +136,23 @@ void _longListTests() {
     );
     expect(buttonNamed('Dismiss all').hitTestable(), findsOneWidget);
   });
+}
+
+void _aboveButtonsTests() {
+  for (final (width, room) in const [(390.0, 48.0), (1280.0, 31.0)]) {
+    testWidgets('a long list stops clear of the buttons below it, '
+        '${width.round()} wide', (tester) async {
+      await _showSheet(tester, [
+        for (var i = 1; i <= 30; i++) changedRow('c$i', 'Track $i'),
+      ], width: width);
+      final list = tester.getRect(_inSheet(find.byType(Scrollable)));
+      final buttons = [
+        for (final name in ['Dismiss all', 'Re-download all'])
+          tester.getRect(buttonNamed(name)).top,
+      ];
+      expect(buttons.reduce(math.min) - list.bottom, closeTo(room, 0.5));
+    });
+  }
 }
 
 void _sentenceTests() {

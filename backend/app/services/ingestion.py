@@ -27,7 +27,7 @@ from app.services.ffmpeg_runner import (
     ToolOptions,
     run_capture,
 )
-from app.services.file_ops import OpenedSource, left_its_path, opened_source
+from app.services.file_ops import OpenedSource, left_its_path, opened_source, rename_into
 from app.services.import_archive import (
     ArchiveChanged,
     ArchiveNoSpace,
@@ -57,6 +57,7 @@ from app.services.import_outcome import (
 from app.services.metadata import (
     SHORT_PROBE_MAX_STDOUT_BYTES,
     ProbeUnavailable,  # re-exported: ingestion.ProbeUnavailable
+    confirmed_probe,
     probe_registration,
     probe_timeout,
     tool_options,
@@ -98,8 +99,8 @@ _LOOSE_SET_ASIDE = frozenset(
 # library file or track could not be checked) while the watcher tries it again.
 TOOL_UNAVAILABLE_LINE = (
     "A file in an import folder was not imported now: "
-    "a tool it needs could not run or did not finish in time, the library file already under "
-    "its name could not be read, or a track's lost file could not be replaced yet. "
+    "a tool it needs could not run or did not finish in time, the file or the library file "
+    "already under its name could not be read, or a track's lost file could not be replaced yet. "
     f"It is tried again every {LOOK_INTERVAL_S // 60} minutes while it stays unchanged."
 )
 
@@ -610,7 +611,7 @@ class Ingestor:
     ) -> ImportOutcome:
         try:
             with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
-                passed = does_music_pass_quick_check(path)
+                passed = confirmed_probe(lambda: does_music_pass_quick_check(path), path, source)
         except ProbeUnavailable:
             # This member's environmental outcome: an archive's later members are still tried.
             return ImportOutcome.TOOL_UNAVAILABLE
@@ -837,9 +838,8 @@ def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Ide
             n += 1
         if file_identity(name, dir_fd=source) != expected:
             raise SetAsideChanged()
-        # EXDEV (the folder is on another filesystem) included: the archive is
-        # not moved, and never copied by its name.
-        os.rename(name, candidate, src_dir_fd=source, dst_dir_fd=folder)
+        # EXDEV (another filesystem) included: the archive is never copied by its name.
+        rename_into(name, candidate, from_folder=source, folder=folder)
     except OSError as e:
         if e.errno == errno.ENOENT:  # removed or moved away since the look
             raise SetAsideChanged() from None
