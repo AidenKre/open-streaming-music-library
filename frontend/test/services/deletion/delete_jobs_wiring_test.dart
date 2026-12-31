@@ -258,7 +258,7 @@ void main() {
         .single;
 
     test('nothing pending: no line', () async {
-      expect(await reporter().pendingLossSummary(), isNull);
+      expect(await reporter().pendingLosses(), isEmpty);
     });
 
     test('counts the tracks of this binding\'s unanswered deletions', () async {
@@ -278,18 +278,16 @@ void main() {
         bindingToken: token,
       );
 
-      expect(
-        await reporter().pendingLossSummary(),
+      expect(await reporter().pendingLosses(), [
         '4 deletions not yet confirmed',
-      );
+      ]);
     });
 
     test('one deletion is singular', () async {
       await prepare('op-1', ['a']);
-      expect(
-        await reporter().pendingLossSummary(),
+      expect(await reporter().pendingLosses(), [
         '1 deletion not yet confirmed',
-      );
+      ]);
     });
 
     // Records kept from an ended sign-in (a same-user log-out rotated the
@@ -299,13 +297,12 @@ void main() {
         'nothing', () async {
       await prepare('op-1', ['a']);
       await ServerBindingRepository(db).rotate();
-      expect(
-        await reporter().pendingLossSummary(),
+      expect(await reporter().pendingLosses(), [
         '1 deletion not yet confirmed',
-      );
+      ]);
 
       await ServerBindingRepository(db).fence();
-      expect(await reporter().pendingLossSummary(), isNull);
+      expect(await reporter().pendingLosses(), isEmpty);
     });
   });
 

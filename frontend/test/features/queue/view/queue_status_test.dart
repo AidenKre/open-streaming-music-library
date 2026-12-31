@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/ui/artist_ui.dart';
+import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/ui/common/page_state.dart';
 
 import '../../../ui/design/buttons.dart' show buttonNamed;
@@ -9,6 +11,7 @@ import 'queue_stage.dart';
 void main() {
   _emptyTests();
   _failureTests();
+  _waitingTests();
 }
 
 const _failed = ErrorStatus(message: queueLoadFailedMessage, canRetry: true);
@@ -95,4 +98,28 @@ void _failureTests() {
     );
     expect(find.byType(ListEnd), findsWidgets);
   });
+}
+
+void _waitingTests() {
+  for (final (origin, words) in [
+    (const LibraryOrigin(), 'Your queue is waiting.'),
+    (
+      const ArtistOrigin(ArtistUI(id: 4, name: 'Ann')),
+      'Your queue from Ann is waiting.',
+    ),
+  ]) {
+    testWidgets('a queue from ${origin.name} that waits for the network is '
+        'named, and nothing says to play another', (tester) async {
+      await QueueStage(
+        tester,
+        queueOf(const [], status: const EmptyStatus(), waitingFrom: origin),
+      ).show();
+      expect(
+        find.text('$words\nIt shows here when you are back online.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Play or queue'), findsNothing);
+      expect(find.textContaining('Nothing queued'), findsNothing);
+    });
+  }
 }

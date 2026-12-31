@@ -322,7 +322,7 @@ void _pageTests() {
     tester,
   ) async {
     final harness = TabsHarness(tester);
-    harness.commands.open(const OpenPlayer());
+    harness.commands.open(const OpenEditConflict());
     await harness.mount();
     expect(tester.takeException(), isStateError);
   });

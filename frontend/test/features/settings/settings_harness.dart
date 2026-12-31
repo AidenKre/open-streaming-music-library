@@ -10,6 +10,7 @@ import 'package:frontend/services/library_tools.dart';
 import 'package:frontend/services/settings_service.dart';
 
 import '../../helpers/activity_fakes.dart';
+import '../../helpers/logged_failures.dart';
 import '../../helpers/test_container.dart';
 import 'sync_and_storage_sources.dart';
 
@@ -76,6 +77,7 @@ class SettingsHarness {
             (ref) => ref.watch(_rows)[SettingsSection.syncAndStorage] ?? [],
           ),
         ...?sync?.overrides,
+        failures.override,
         ...overrides,
       ],
     );
@@ -84,6 +86,7 @@ class SettingsHarness {
   }
 
   final HeldSettings settings;
+  final failures = LoggedFailures();
   final _rows = testValue<Map<SettingsSection, List<SettingsRow>>>(const {});
   late final ProviderContainer container;
 

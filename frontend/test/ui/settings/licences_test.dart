@@ -57,7 +57,10 @@ void _oldPageTests() {
     await tester.pumpAndSettle();
 
     for (final (typeface, owner) in const [
-      ('Atkinson Hyperlegible Mono', 'Braille Institute of America, Inc.'),
+      (
+        'Atkinson Hyperlegible Mono',
+        'The Atkinson Hyperlegible Mono Project Authors',
+      ),
       ('IBM Plex Mono', 'IBM Corp.'),
     ]) {
       await tester.tap(find.text(typeface));

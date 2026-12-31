@@ -55,9 +55,11 @@ import 'package:frontend/ui/widgets/top_bar_actions.dart';
 /// A tap on what plays and 'Now playing' are for the commands of the player.
 /// The queue is a tab of a frame that is not wide, and docked beside the pages
 /// of a wide one, where 'Queue' opens and closes it. A wide frame without room
-/// for that opens the old player in its place, over the tab that is shown.
+/// for that opens the page of the player in its place, on the shown tab.
 /// Asking for the queue closes what covers a frame that docks it; a window that
-/// grows wide on the Queue tab closes only the frame's own panels.
+/// grows wide on the Queue tab closes only the frame's own panels. The page of
+/// the player has the queue itself: while it is on top the docked one is
+/// hidden, and asking for the queue leaves that open or closed as it was.
 ///
 /// A press on the shown tab closes its pages, and at its root goes to the top.
 /// Search has the keyboard focus in its field when its tab is chosen and it is
@@ -139,7 +141,8 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
         _opener.open(const OpenQueue());
       case .docked:
         SessionHost.closeAboveRoot(context);
-        _showDocked();
+        final now = ref.read(navigationProvider);
+        if (!now.isPlayerOnTop(now.tab)) _showDocked();
       case .none:
         _opener.open(const OpenPlayer());
     }
@@ -202,7 +205,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
           onOpenPlayer: playerCommands.tapMiniPlayer,
           onPressNowPlaying: hasTrack ? playerCommands.pressNowPlaying : null,
           onPressQueue: _pressQueue,
-          isQueueOpen: ref.watch(queueDockedProvider),
+          isQueueOpen: ref.watch(queueDockedProvider) && page is! OpenPlayer,
           dockedQueue: const QueueDockedPanel(),
           onAskForQueue: _replaceQueueTab,
           onQueuePlaceChanged: (place) => _queuePlace = place,

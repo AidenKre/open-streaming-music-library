@@ -30,6 +30,7 @@ class PageHead
     required this.padding,
     required this.extents,
     required this.hasOwnEnd,
+    required this.slimReplacesStaying,
     required this.parts,
   });
 
@@ -42,6 +43,10 @@ class PageHead
   /// Whether the header ends with [PageSpec.headerEnd].
   final bool hasOwnEnd;
 
+  /// Whether the slim head takes the place of [PageHeadPart.staying] and does
+  /// not stand above it.
+  final bool slimReplacesStaying;
+
   final Map<PageHeadPart, Widget> parts;
 
   @override
@@ -51,23 +56,33 @@ class PageHead
   Widget? childForSlot(PageHeadPart slot) => parts[slot];
 
   @override
-  RenderPageHead createRenderObject(BuildContext context) =>
-      RenderPageHead(padding, extents, hasOwnEnd: hasOwnEnd);
+  RenderPageHead createRenderObject(BuildContext context) => RenderPageHead(
+    padding,
+    extents,
+    hasOwnEnd: hasOwnEnd,
+    slimReplacesStaying: slimReplacesStaying,
+  );
 
   @override
   void updateRenderObject(BuildContext context, RenderPageHead renderObject) =>
       renderObject
         ..padding = padding
         ..extents = extents
-        ..hasOwnEnd = hasOwnEnd;
+        ..hasOwnEnd = hasOwnEnd
+        ..slimReplacesStaying = slimReplacesStaying;
 }
 
 class RenderPageHead extends RenderSliver
     with
         SlottedContainerRenderObjectMixin<PageHeadPart, RenderBox>,
         RenderSliverHelpers {
-  RenderPageHead(this._padding, this._extents, {required bool hasOwnEnd})
-    : _hasOwnEnd = hasOwnEnd;
+  RenderPageHead(
+    this._padding,
+    this._extents, {
+    required bool hasOwnEnd,
+    required bool slimReplacesStaying,
+  }) : _hasOwnEnd = hasOwnEnd,
+       _slimReplacesStaying = slimReplacesStaying;
 
   double _padding;
   set padding(double value) {
@@ -90,11 +105,21 @@ class RenderPageHead extends RenderSliver
     markNeedsLayout();
   }
 
+  bool _slimReplacesStaying;
+  set slimReplacesStaying(bool value) {
+    if (value == _slimReplacesStaying) return;
+    _slimReplacesStaying = value;
+    markNeedsLayout();
+  }
+
   bool _isSlim = false;
 
   /// The parts to be seen at this scroll offset, the uppermost layer first.
-  List<PageHeadPart> get _shownParts =>
-      _isSlim ? const [.slim, .staying] : const [.staying, .above, .below];
+  List<PageHeadPart> get _shownParts => switch (_isSlim) {
+    true when _slimReplacesStaying => const [.slim],
+    true => const [.slim, .staying],
+    false => const [.staying, .above, .below],
+  };
 
   @override
   void setupParentData(RenderObject child) {
@@ -132,7 +157,8 @@ class RenderPageHead extends RenderSliver
     final staying = childForSlot(.staying) == null
         ? 0.0
         : _padding + stayingHeight;
-    final withSlimHead = _padding + slimHeight + stayingHeight;
+    final withSlimHead =
+        _padding + slimHeight + (_slimReplacesStaying ? 0 : stayingHeight);
     final offset = constraints.scrollOffset;
     // A header that changes out of sight must not move the list.
     final isOutOfSight = _hasOwnEnd && _extents.isSlimAt(offset);

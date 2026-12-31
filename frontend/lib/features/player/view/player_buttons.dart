@@ -7,21 +7,30 @@ import 'package:frontend/ui/design/sign.dart';
 
 enum _Control { shuffle, previous, playOrPause, next, repeat }
 
-typedef _Shown = ({bool playing, bool shuffleOn, QueueRepeatMode repeatMode});
+typedef _Shown = ({
+  bool hasTrack,
+  bool playing,
+  bool shuffleOn,
+  QueueRepeatMode repeatMode,
+});
 
-/// The buttons of a player bar while a track plays or is paused, their middles
-/// [apart] pixels from each other.
+/// The buttons of the player, their middles [apart] pixels from each other.
+/// They are off while there is no track.
 class PlayerButtons extends ConsumerWidget {
   const PlayerButtons({
     super.key,
     required this.size,
     required this.apart,
     required this.hasShuffleAndRepeat,
+    this.largestRingScale = double.infinity,
   });
 
   final RoundButtonSize size;
   final double apart;
   final bool hasShuffleAndRepeat;
+
+  /// See [RoundButton.largestRingScale].
+  final double largestRingScale;
 
   /// How wide the buttons are together.
   static double widthOf({
@@ -44,6 +53,7 @@ class PlayerButtons extends ConsumerWidget {
     final player = ref.watch(
       playerStateProvider.select<_Shown>(
         (player) => (
+          hasTrack: player.track != null,
           playing: player.playing,
           shuffleOn: player.shuffleOn,
           repeatMode: player.repeatMode,
@@ -102,6 +112,8 @@ class PlayerButtons extends ConsumerWidget {
       label: label,
       size: size,
       isOn: isOn,
+      enabled: player.hasTrack,
+      largestRingScale: largestRingScale,
       onTap: onTap,
     );
   }
