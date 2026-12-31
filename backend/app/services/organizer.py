@@ -38,10 +38,9 @@ from app.services.file_ops import (  # noqa: F401
     prune_empty_dirs,
     rollback_move,
     same_bytes,
-    same_file,
     temp_name_for,
 )
-from app.services.folder_tracks import family_number, numbered_name, stored_hash
+from app.services.folder_tracks import family_number, numbered_name, stored_hash, taken_names
 from app.services.identity_reasons import may_be_hashed_later
 from app.services.import_outcome import (
     FileSignature,
@@ -73,6 +72,8 @@ from app.services.path_sanitize import (
 from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, needs_wide_decode
 
 logger = logging.getLogger(__name__)
+
+LIBRARY_FILE_UNREAD = "the file under this name cannot be checked now"
 
 type _Exact = ExactAudioHash | ExactUnavailable | None
 type _Source = OpenedSource | None
@@ -478,8 +479,7 @@ class Organizer:
         return ImportOutcome.DATABASE_ERROR
 
     def _move(self, file_path: Path, destination_path: Path, source: _Source) -> bool:
-        """Whether the file was moved. A refusal by permission is told to the operator with
-        both names: the import folder may be the refused one."""
+        """Whether the file was moved; tells the operator of a refusal, in either folder."""
         answer = (
             move_file(file_path=file_path, destination_path=destination_path)
             if source is None
@@ -555,13 +555,12 @@ class Organizer:
                     art.result = self.ctx.add_cover_art(art.image, self.ctx.owner_id)
                     metadata = metadata.model_copy(update={"cover_art_id": art.result.cover_art_id})
             except (CoverArtTooLarge, ValueError) as e:
+                too_large = isinstance(e, (CoverArtTooLarge, CoverArtTooManyPixels))
                 operator_logger.warning(
                     'Art of "%s" of user %s %s; the track is imported without it',
                     escape_unprintable(file_path.name),
                     self.ctx.owner_id,
-                    "is too large"
-                    if isinstance(e, (CoverArtTooLarge, CoverArtTooManyPixels))
-                    else "is not an image this server can read",
+                    "is too large" if too_large else "is not an image this server can read",
                 )
             except DatabaseError as e:
                 operator_logger.warning(
@@ -601,13 +600,12 @@ class Organizer:
     def _choose_destination(
         self, base: Path, source: Path, incoming: _Exact
     ) -> Path | Literal[ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN] | LostTrack:
-        """The track of that name or a numbered one that has lost its file with the
-        same audio; else ``base`` when the name is free; DUPLICATE when it or any of its
-        numbered names holds the same audio as ``source`` (ALREADY_IN when that
-        file holds the very same bytes and a live track names it; a read error
-        answers DUPLICATE); otherwise the next
-        numbered name, one above the highest in use (the base counts as 1; gaps
-        are not reused). The folder is listed and its tracks read once."""
+        """The track of that name or a numbered one that has lost its file with the same audio;
+        else ``base`` when the name is free; DUPLICATE when it or any of its numbered names holds
+        the same audio as ``source`` (ALREADY_IN when that file holds the very same bytes and a
+        live track names it; a read error answers DUPLICATE); otherwise the next numbered name,
+        one above the highest in use (the base counts as 1; gaps are not reused). The folder is
+        listed and its tracks read once."""
         folder = base.parent
         try:
             names = os.listdir(folder)
@@ -615,20 +613,8 @@ class Organizer:
             names = []  # a missing folder holds nothing
         except OSError as e:
             raise self._not_now("the folder it goes to cannot be listed now") from e
-        # Folded name -> every [existing path, its track row or None] under it:
-        # each file on disk, a track row joining the file it names.
-        taken: dict[str, list[list]] = {}
-        for name in names:
-            taken.setdefault(_fold_path(name), []).append([folder / name, None])
         rows = self.ctx.folder_tracks(folder) if self.ctx.folder_tracks is not None else []
-        for row in rows:
-            row_path = Path(row["file_path"])
-            entries = taken.setdefault(_fold_path(row_path.name), [])
-            on_disk = next((e for e in entries if e[1] is None and same_file(e[0], row_path)), None)
-            if on_disk is not None:
-                on_disk[1] = row
-            else:
-                entries.append([row_path, row])
+        taken = taken_names(folder, names, rows)
         lost = self._lost_track(base, incoming, rows)
         if lost is not None:
             return lost
@@ -702,14 +688,11 @@ class Organizer:
         # None: the server is stopping, the compute raised, or no hash is ever taken.
         return exact is None and self.ctx.compute_identity is not None
 
-    def _not_now(
-        self, reason: str = "the file under this name cannot be checked now"
-    ) -> _AudioNotReadableNow:
+    def _not_now(self, reason: str = LIBRARY_FILE_UNREAD) -> _AudioNotReadableNow:
         """The deferral of an import: STOPPED while stopping, else TOOL_UNAVAILABLE."""
         stopping = self.ctx.should_stop is not None and self.ctx.should_stop()
-        return _AudioNotReadableNow(
-            ImportOutcome.STOPPED if stopping else ImportOutcome.TOOL_UNAVAILABLE, reason
-        )
+        outcome = ImportOutcome.STOPPED if stopping else ImportOutcome.TOOL_UNAVAILABLE
+        return _AudioNotReadableNow(outcome, reason)
 
     def _require_readable_now(self, path: Path) -> None:
         """Raise the deferral unless ``path`` can be opened and read now or is

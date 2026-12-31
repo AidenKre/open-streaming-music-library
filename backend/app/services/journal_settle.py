@@ -95,9 +95,8 @@ def reconcile_journal(
     """Idempotent startup pass that finishes or reverts every outstanding
     ``edit_journal`` row, closing the move↔commit window. Safe to run on every
     boot; a clean shutdown leaves no rows. A recovered master write marks the track's
-    audio identity stale and then wakes ``identity_signal`` (anything with notify()).
-    ``read_audio`` reads a file (default ``recovery_audio.read_audio``), ``cover_art``
-    serves a leftover that becomes a track."""
+    audio identity stale and then wakes ``identity_signal``. ``read_audio`` reads a file
+    (default ``recovery_audio``'s), ``cover_art`` serves a leftover that becomes a track."""
     entries = database.list_journal_entries(owner_id=ANY_OWNER)
     # One durable point before any file moves (each row was flushed when saved).
     if entries and not reached_durable_point(database):
