@@ -275,11 +275,7 @@ void main() {
         throwsA(
           isA<ApiException>()
               .having((e) => e.statusCode, 'status', 500)
-              .having(
-                (e) => e.message.length,
-                'kept',
-                lessThanOrEqualTo(1 << 20),
-              ),
+              .having((e) => e.body.length, 'kept', lessThanOrEqualTo(1 << 20)),
         ),
       );
     });

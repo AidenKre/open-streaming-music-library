@@ -2,11 +2,13 @@
 import 'dart:math' show Random;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/api_exception.dart';
+import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/duplicate_pair_status.dart';
 import 'package:frontend/services/duplicates/duplicates_decisions.dart';
+import 'package:http/http.dart';
+import 'package:http/testing.dart';
 
 import '../../helpers/fake_duplicates_server.dart';
 import '../../helpers/queued_toasts.dart';
@@ -152,7 +154,11 @@ void _failureTests() {
     final h = _Harness();
     h.commands.setAside(h.server.pairs.first);
     await h.settled();
-    h.server.errors[DuplicatesCall.restore] = apiError(500, 'boom');
+    h.server.errors[DuplicatesCall.restore] = ApiException(
+      500,
+      '',
+      servedBy: 'server',
+    );
     h.toasts.first.action!.onPressed();
     await h.settled();
     expect(h.messages.last, "Couldn't undo. The pair stays under Dismissed.");
@@ -208,7 +214,7 @@ void _lostAnswerTests() {
       'one of the server itself is not', () async {
     final h = _Harness();
     final [m, f, ...] = h.server.pairs;
-    for (final status in [502, 504]) {
+    for (final status in [500, 502, 503, 504, 520]) {
       h.server.errors[DuplicatesCall.dismiss] = ApiException(status, '');
       h.commands.setAside(m);
       await h.settled();
@@ -223,6 +229,21 @@ void _lostAnswerTests() {
     h.commands.setAside(f);
     await h.settled();
     expect(h.decisionOn('f1|f2')!.isUnsure, isFalse);
+  });
+
+  test('a success that is JSON of the wrong shape is a lost answer', () async {
+    final client = testApiClient(
+      'http://test',
+      MockClient((_) async => Response('["dismissed"]', 200)),
+    );
+    final h = _Harness();
+    h.server.errors[DuplicatesCall.dismiss] = await client
+        .postJson(['tracks', 'duplicates', 'dismiss'])
+        .then<Object>((_) => fail('it was read'), onError: (Object e) => e);
+    h.commands.setAside(h.server.pairs.first);
+    await h.settled();
+    expect(h.messages.last, _lost);
+    expect(h.decisionOn('m1|m2')!.isUnsure, isTrue);
   });
 
   test('after a lost answer a refused Undo does not say where the pair '

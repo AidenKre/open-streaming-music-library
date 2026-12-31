@@ -180,7 +180,7 @@ void main() {
         throwsA(
           isA<ApiException>()
               .having((e) => e.statusCode, 'statusCode', 503)
-              .having((e) => e.message, 'message', 'upstream gone'),
+              .having((e) => e.body, 'body', 'upstream gone'),
         ),
       );
       expect(calls, 3);
@@ -807,7 +807,7 @@ void main() {
         throwsA(
           isA<ApiException>()
               .having((e) => e.statusCode, 'statusCode', 503)
-              .having((e) => e.message, 'message', 'upstream'),
+              .having((e) => e.body, 'body', 'upstream'),
         ),
       );
       expect(calls, 3);
@@ -942,7 +942,7 @@ void main() {
           throwsA(
             isA<ApiException>()
                 .having((e) => e.statusCode, 'statusCode', 503)
-                .having((e) => e.message, 'message', ''),
+                .having((e) => e.body, 'body', ''),
           ),
         );
       },
@@ -1152,11 +1152,7 @@ void main() {
           throwsA(
             isA<ApiException>()
                 .having((e) => e.statusCode, 'statusCode', 200)
-                .having(
-                  (e) => e.message,
-                  'message',
-                  contains('Malformed JSON'),
-                ),
+                .having((e) => e.body, 'message', contains('Malformed JSON')),
           ),
         );
       },

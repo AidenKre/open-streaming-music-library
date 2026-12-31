@@ -33,10 +33,6 @@ SubmissionFailureDisposition? refusalIsFinal(Object error) =>
 /// accept (a 422 without a code of the server's own).
 const valuesRefusedCode = 'http_422';
 
-/// A 401 answer: a wait for sign-in, never a refusal or a failure.
-bool isUnauthorized(Object cause) =>
-    cause is ApiException && cause.statusCode == 401;
-
 /// A failed status query of a submission, so its failure hook can tell it
 /// from a failed send: a failed status query never settles an operation as
 /// refused.

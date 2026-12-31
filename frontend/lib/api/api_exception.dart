@@ -44,15 +44,13 @@ class ApiException implements Exception {
     return value is bool ? value : null;
   }
 
-  /// A 4xx the server will answer the same way again (not auth, timeout,
-  /// rate limit, or an explicitly retryable answer).
-  bool get isDefinitiveRefusal =>
-      statusCode >= 400 &&
-      statusCode < 500 &&
-      statusCode != 401 &&
-      statusCode != 408 &&
-      statusCode != 429 &&
-      retryable != true;
+  bool get isRefusal => throw UnimplementedError();
+
+  bool get isDefinitiveRefusal => throw UnimplementedError();
+
+  String get codeOrStatus => throw UnimplementedError();
+
+  bool get leavesOutcomeOpen => throw UnimplementedError();
 
   /// Whether the music server itself said that it does not have what was asked
   /// for.
@@ -111,6 +109,8 @@ class ApiException implements Exception {
   @override
   String toString() => 'ApiException($statusCode): $message';
 }
+
+bool isUnauthorized(Object cause) => throw UnimplementedError();
 
 /// A 2xx answer whose body is not JSON at all, such as a web page.
 class MalformedBodyException extends ApiException {

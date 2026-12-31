@@ -146,7 +146,7 @@ void main() {
         throwsA(
           isA<ApiException>()
               .having((e) => e.statusCode, 'statusCode', 404)
-              .having((e) => e.message, 'message', 'Not Found'),
+              .having((e) => e.body, 'body', 'Not Found'),
         ),
       );
     });

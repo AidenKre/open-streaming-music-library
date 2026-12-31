@@ -10,6 +10,9 @@ ApiException _ex(int status, Object? body) =>
     ApiException(status, body is String ? body : jsonEncode(body));
 
 void main() {
+  _refusalTests();
+  _openOutcomeTests();
+  _signedOutTests();
   group('typed envelope', () {
     final e = _ex(409, {
       'detail': {
@@ -93,10 +96,92 @@ void main() {
     }
   });
 
-  test('statusCode and raw message are unchanged', () {
+  test('statusCode and raw body are unchanged', () {
     final e = ApiException(500, 'raw body');
     expect(e.statusCode, 500);
-    expect(e.message, 'raw body');
+    expect(e.body, 'raw body');
     expect(e.toString(), 'ApiException(500): raw body');
+  });
+}
+
+void _refusalTests() {
+  group('refusal', () {
+    test('every 4xx but 401, 408 and 429 is one, and it is definitive unless '
+        'the server calls it retryable', () {
+      // status, retryable, is a refusal, is definitive
+      const table = [
+        (399, null, false, false),
+        (400, null, true, true),
+        (401, false, false, false),
+        (403, null, true, true),
+        (404, false, true, true),
+        (408, false, false, false),
+        (409, null, true, true),
+        (413, null, true, true),
+        (422, true, true, false),
+        (429, false, false, false),
+        (499, null, true, true),
+        (500, false, false, false),
+      ];
+      for (final (status, retryable, isRefusal, isDefinitive) in table) {
+        final e = _ex(status, {
+          'detail': {'error': 'x', 'retryable': ?retryable},
+        });
+        expect(
+          (e.isRefusal, e.isDefinitiveRefusal),
+          (isRefusal, isDefinitive),
+          reason: '$status, retryable $retryable',
+        );
+      }
+    });
+
+    test('an answer is known by its code, and without one by its status', () {
+      final coded = _ex(409, {
+        'detail': {'error': 'revision_conflict'},
+      });
+      expect(coded.codeOrStatus, 'revision_conflict');
+      expect(ApiException(404, 'not json').codeOrStatus, 'http_404');
+    });
+  });
+}
+
+void _openOutcomeTests() {
+  group('open outcome', () {
+    test('a 5xx without the mark of the server and a success that cannot be '
+        'read leave it open whether the work was done', () {
+      for (final status in [500, 502, 503, 504, 520, 524, 599]) {
+        expect(
+          ApiException(status, '').leavesOutcomeOpen,
+          isTrue,
+          reason: '$status',
+        );
+        expect(
+          ApiException(status, '', servedBy: 'server').leavesOutcomeOpen,
+          isFalse,
+          reason: '$status of the server',
+        );
+      }
+      for (final status in [401, 404, 409, 429, 499]) {
+        expect(
+          ApiException(status, '').leavesOutcomeOpen,
+          isFalse,
+          reason: '$status',
+        );
+      }
+      expect(MalformedBodyException(200, 'x').leavesOutcomeOpen, isTrue);
+    });
+  });
+}
+
+void _signedOutTests() {
+  group('isUnauthorized', () {
+    test('only a 401 answer', () {
+      expect(isUnauthorized(ApiException(401, '')), isTrue);
+      expect(isUnauthorized(ApiException(403, '')), isFalse);
+      expect(
+        isUnauthorized(NetworkException('lost', attemptsMade: 1)),
+        isFalse,
+      );
+    });
   });
 }
