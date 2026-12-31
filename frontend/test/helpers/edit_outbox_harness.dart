@@ -161,7 +161,7 @@ class EditOutboxHarness {
     String uuid,
     Map<String, Object?> values, {
     EditWriteMode mode = EditWriteMode.dbOnly,
-    int? baseRevision = 1,
+    int baseRevision = 1,
   }) => outbox.enqueue(
     uuidId: uuid,
     edit: _edit(values),

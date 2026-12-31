@@ -308,7 +308,8 @@ void _refusedTests(_GetRig get) {
       await rig.app.outbox.flush();
       expect(rig.server.batches, hasLength(1));
 
-      await rig.app.outbox.retry(entry.id);
+      rig.app.outbox.releaseHeld();
+      await rig.app.outbox.flush();
       expect(rig.server.valuesOf('genre')['a'], 'Jazz');
       expect(await rig.app.entries(), isEmpty);
     });

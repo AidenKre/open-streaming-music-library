@@ -46,6 +46,10 @@ class FakeJobsServer {
   int _openGets = 0;
   int mostOpenGets = 0;
 
+  /// Every GET gets 200 without a body, as from a server in front of the
+  /// music server.
+  bool answersEmptyOk = false;
+
   /// When set, the next GETs answer with this status code instead.
   final List<int> failNextGetsWith = [];
 
@@ -130,6 +134,7 @@ class FakeJobsServer {
       if (!settleLookupArrived.isCompleted) settleLookupArrived.complete();
       await holdSettleLookups?.future;
     }
+    if (answersEmptyOk) return http.Response('', 200);
     final failure = _nextFailureOf(q);
     if (failure != null) return http.Response('boom', failure);
     if (dropSettleLookups && q['status'] == null) {

@@ -143,7 +143,8 @@ void _movedTogetherTests(_App app, _Server server) {
     await h.outbox.flush();
     expect(server().http.requestsMatching('PATCH'), ['PATCH /tracks/z']);
 
-    await h.outbox.retry((await h.batchEntry(id)).id);
+    h.outbox.releaseHeld();
+    await h.outbox.flush();
     expect(server().conflicts, 0);
     expect(await h.entries(), isEmpty);
     expect(await _saved(h, server(), 'album_artist', ['q']), {'q': 'solo'});
@@ -303,7 +304,8 @@ void _refusedMoveTests(_App app, _Server server) {
     expect(await _saved(h, server(), 'genre', ['a']), {'a': null});
     expect(await _saved(h, server(), 'title', ['a']), {'a': 'Mine'});
 
-    await h.outbox.retry((await h.batchEntry(id)).id);
+    h.outbox.releaseHeld();
+    await h.outbox.flush();
     expect(server().conflicts, 0);
     expect(await _saved(h, server(), 'album', ['a', 'c']), {
       'a': 'Morning',

@@ -157,7 +157,8 @@ void _laterMoveTests(_App app, _Server server) {
       await h.outbox.flush();
       expect(server().http.requestsMatching('PATCH'), ['PATCH /tracks/b']);
 
-      await h.outbox.retry((await h.batchEntry(id)).id);
+      h.outbox.releaseHeld();
+      await h.outbox.flush();
       expect(server().conflicts, 0);
       expect(await h.entries(), isEmpty);
       expect(server().valuesOf(move.keys.single)['a'], move.values.single);

@@ -99,7 +99,8 @@ void _refusedMoveTests(_App app, _Server server) {
         expect(await h.tagsOf(['q', 'r']), _bothCombo);
         expect(await h.foundTracks('Combo'), {'q', 'r'});
 
-        await h.outbox.retry((await h.batchEntry(id)).id);
+        h.outbox.releaseHeld();
+        await h.outbox.flush();
         expect(server().conflicts, 0);
         expect(
           [for (final e in await h.entries()) (e.uuidId, e.status)],
@@ -406,7 +407,8 @@ void _oneTagTests(_App app, _Server server) {
     expect(await h.tagsOf(['a']), expected);
     expect(await h.foundTracks('Combo'), {'q', 'r'});
 
-    await h.outbox.retry((await h.batchEntry(id)).id);
+    h.outbox.releaseHeld();
+    await h.outbox.flush();
     expect(server().conflicts, 0);
     expect(server().tagsOf(['a']), expected);
     expect(await h.tagsOf(['a']), expected);

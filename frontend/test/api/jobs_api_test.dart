@@ -264,13 +264,23 @@ void main() {
       });
     }
 
-    test('getJobsPage: a missing or null data list is an empty page; '
-        'a null nextCursor is the last page', () async {
-      final missing = await api({'nextCursor': null}).getJobsPage();
-      expect(missing.jobs, isEmpty);
-      expect(missing.nextCursor, isNull);
-      final nulled = await api({'data': null}).getJobsPage();
-      expect(nulled.jobs, isEmpty);
+    test('getJobsPage: a missing or null data list is an error, not an empty '
+        'page; a null nextCursor is the last page', () async {
+      for (final body in <Object>[
+        <String, Object?>{},
+        {'data': null},
+      ]) {
+        await expectLater(
+          api(body).getJobsPage(),
+          throwsA(isA<FormatException>()),
+          reason: '$body',
+        );
+      }
+      final last = await api({
+        'data': <dynamic>[],
+        'nextCursor': null,
+      }).getJobsPage();
+      expect(last.nextCursor, isNull);
     });
 
     for (final (label, body) in <(String, Object)>[

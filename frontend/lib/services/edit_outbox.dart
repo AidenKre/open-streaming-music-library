@@ -392,6 +392,10 @@ class EditOutbox implements LossReporter {
     return flush();
   }
 
+  /// Lets the batches that wait with the server's sentence go with the next
+  /// send.
+  void releaseHeld() => throw UnimplementedError();
+
   /// Waits for a verified connection first WITHOUT holding the edit mutex, so
   /// a blocked server can't freeze a sync. Does nothing offline.
   Future<void> _onVerifiedConnection(

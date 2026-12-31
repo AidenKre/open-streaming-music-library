@@ -96,11 +96,11 @@ void _orderTests(_App app, _Server server) {
       expect(await h.entries(), isEmpty);
     });
 
-    test('an edit made on a track whose revision this device did not know '
-        'saves after the batch before it', () async {
+    test('an edit of a track made after a batch with it saves after the batch, '
+        'built on what the batch made', () async {
       final h = app();
       await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
-      await h.editTrack('a', {'title': 'New'}, baseRevision: null);
+      await h.editTrack('a', {'title': 'New'});
       await h.outbox.flush();
       expect(server().conflicts, 0);
       expect(server().valuesOf('title')['a'], 'New');
@@ -374,7 +374,8 @@ void _keptTests(_App app, _Server server) {
       expect(server().saved, isEmpty);
       expect(server().http.requestsMatching('PATCH'), ['PATCH /tracks/s']);
 
-      await h.outbox.retry((await h.batchEntry(kept)).id);
+      h.outbox.releaseHeld();
+      await h.outbox.flush();
       expect(server().saved, [kept, behind]);
       expect(server().valuesOf('title'), {
         'b': 'Dawn',
@@ -409,7 +410,7 @@ void _keptTests(_App app, _Server server) {
       expect(server().batches, hasLength(3));
     });
 
-    test('is sent when retry is pressed while another batch is on its '
+    test('is sent when it is released while another batch is on its '
         'way', () async {
       final h = app();
       await h.editAll(otherAlbum, ['c'], {'genre': 'Rock'});
@@ -417,9 +418,10 @@ void _keptTests(_App app, _Server server) {
       final held = server().holdOnce();
       final sending = h.outbox.flush();
       await held.arrived;
-      final retried = h.outbox.retry((await h.batchEntry(kept)).id);
+      h.outbox.releaseHeld();
+      final again = h.outbox.flush();
       held.release();
-      await Future.wait([sending, retried]);
+      await Future.wait([sending, again]);
       await expectSaved(h);
     });
   });
