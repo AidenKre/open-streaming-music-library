@@ -53,14 +53,16 @@ final class ListQuery extends ValueEqual {
       searchText = '',
       _downloadedOnly = false;
 
-  ListQuery._downloadsOf(ListQuery list)
-    : kind = list.kind,
-      artistId = list.artistId,
-      albumId = list.albumId,
-      sort = list.sort,
-      searchText = list.searchText,
-      filter = list.filter,
-      _downloadedOnly = true;
+  ListQuery._of(
+    ListQuery list, {
+    required this.sort,
+    required bool downloadedOnly,
+  }) : kind = list.kind,
+       artistId = list.artistId,
+       albumId = list.albumId,
+       searchText = list.searchText,
+       filter = list.filter,
+       _downloadedOnly = downloadedOnly;
 
   final MediaKind kind;
 
@@ -78,10 +80,15 @@ final class ListQuery extends ValueEqual {
 
   /// This list by title: the order changes neither how many rows a list has nor
   /// whether it plays, so all its orders share one query for those.
-  ListQuery get unordered => throw UnimplementedError();
+  ListQuery get unordered => ListQuery._of(
+    this,
+    sort: LibrarySort.title,
+    downloadedOnly: _downloadedOnly,
+  );
 
   /// This list narrowed to what is downloaded of it.
-  ListQuery get onlyDownloaded => ListQuery._downloadsOf(this);
+  ListQuery get onlyDownloaded =>
+      ListQuery._of(this, sort: sort, downloadedOnly: true);
 
   /// What a track has to pass to be in the list, or to bring its album or
   /// artist into it: every one of these.

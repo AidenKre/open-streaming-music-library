@@ -4,13 +4,12 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/recently_added_item.dart';
-import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/collection_marks.dart';
-import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_shuffle.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/today.dart';
@@ -59,13 +58,9 @@ typedef RecentlyAddedReading = ({
   /// not known.
   bool? hasSynced,
 
-  /// Whether anything Play would play can play now. Null while that is not
-  /// known.
-  bool? canPlay,
+  /// Of the list that Play and Shuffle take.
+  ListPlay play,
   bool isOffline,
-
-  /// Offline, or the server gives this device nothing.
-  bool onlyDownloadsPlay,
   SyncLine syncLine,
   int nowUtcMs,
 });
@@ -87,8 +82,6 @@ final recentlyAddedReadingProvider = Provider.autoDispose
             atMost: tab == null || hasOnlyFirstRows ? kind._firstRows : null,
           )),
       };
-      // The order does not matter to a number, nor to whether anything plays.
-      ListQuery every(MediaKind kind) => ListQuery(kind: kind, filter: filter);
       // The words for a time change with the day.
       ref.watch(todayProvider);
       return (
@@ -100,15 +93,19 @@ final recentlyAddedReadingProvider = Provider.autoDispose
               if (item case RecentlyAddedTrack(:final track)) track,
         ]),
         count: ref
-            .watch(listCountProvider(every(tab ?? MediaKind.albums)))
+            .watch(
+              listCountProvider(
+                lists[tab ?? MediaKind.albums]!.key.query.unordered,
+              ),
+            )
             .value,
         hasMusic: ref.watch(libraryHasMusicProvider),
         hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
-        canPlay: ref.watch(
-          canPlayListProvider(QueryList(every(tab ?? MediaKind.tracks))),
+        play: watchPlayOfList(
+          ref,
+          QueryList(lists[tab ?? MediaKind.tracks]!.key.query.unordered),
         ),
         isOffline: ref.watch(recentlyAddedOfflineProvider),
-        onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
         syncLine: ref.watch(syncLineProvider),
         nowUtcMs: ref.watch(clockProvider).nowUtcMs(),
       );
