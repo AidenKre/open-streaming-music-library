@@ -12,7 +12,7 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
-import '../helpers/server_binding.dart' show seedTestBinding;
+import '../helpers/server_binding.dart' show seedCompleteSync;
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'fake_track_selection_controls.dart';
@@ -86,7 +86,7 @@ void main() {
   ]) {
     testWidgets('$name shows the failure of a read after an empty one, and is '
         'loading right after Retry', (tester) async {
-      await tester.runAsync(() => seedTestBinding(db, reconciled: true));
+      await tester.runAsync(() => seedCompleteSync(db));
       final repo = _DrivenRepo(db);
       addTearDown(repo.close);
       await tester.pumpWidget(

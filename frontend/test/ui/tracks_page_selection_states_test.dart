@@ -15,10 +15,12 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/ui/tracks_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
-import '../helpers/server_binding.dart' show seedTestBinding;
+import '../helpers/server_binding.dart' show seedCompleteSync, seedTestBinding;
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'fake_track_selection_controls.dart';
@@ -75,6 +77,7 @@ void main() {
   late FakeTrackSelectionControls selection;
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({});
     db = testDatabase(closeAtEnd: false);
     h = await BrowseHarness.create(db);
     selection = FakeTrackSelectionControls();
@@ -126,7 +129,7 @@ void main() {
 
   group('empty library', () {
     testWidgets('selection mode says the library is empty', (tester) async {
-      await tester.runAsync(() => seedTestBinding(db, reconciled: true));
+      await tester.runAsync(() => seedCompleteSync(db));
       await pump(tester);
       expect(find.text('Your library is empty.'), findsOneWidget);
       await teardownTree(tester);
@@ -138,7 +141,7 @@ void main() {
         'that the library is empty', (tester) async {
       // A complete sync finished on this device: only the sync's own state
       // keeps the sentence away.
-      await tester.runAsync(() => seedTestBinding(db, reconciled: true));
+      await tester.runAsync(() => seedCompleteSync(db));
       await pump(
         tester,
         sync: const TrackSyncState(error: 'boom', library: SyncFailedLine()),
@@ -153,7 +156,7 @@ void main() {
         'is empty', (tester) async {
       // A complete sync finished on this device: only the sync's own state
       // keeps the sentence away.
-      await tester.runAsync(() => seedTestBinding(db, reconciled: true));
+      await tester.runAsync(() => seedCompleteSync(db));
       await pump(
         tester,
         sync: const TrackSyncState(isSyncing: true, library: SyncingLine()),
@@ -168,7 +171,7 @@ void main() {
         'the library is empty', (tester) async {
       // A complete sync finished on this device: only the sync's own state
       // keeps the sentence away.
-      await tester.runAsync(() => seedTestBinding(db, reconciled: true));
+      await tester.runAsync(() => seedCompleteSync(db));
       await pump(
         tester,
         sync: const TrackSyncState(
@@ -183,7 +186,7 @@ void main() {
 
     testWidgets('after a library sync that found nothing it says the '
         'library is empty', (tester) async {
-      await tester.runAsync(() => seedTestBinding(db, reconciled: true));
+      await tester.runAsync(() => seedCompleteSync(db));
       await pump(tester, sync: const TrackSyncState());
       expect(find.text('Your library is empty.'), findsOneWidget);
       expect(find.text("Couldn't sync your library."), findsNothing);
@@ -254,7 +257,7 @@ void main() {
         'before it, Downloaded off: it says the sync failed, with no button', (
       tester,
     ) async {
-      await tester.runAsync(() => seedTestBinding(db, reconciled: true));
+      await tester.runAsync(() => seedCompleteSync(db));
       await pump(
         tester,
         offline: true,
@@ -272,7 +275,7 @@ void main() {
     // A sync still running when the device went offline has not failed.
     testWidgets('offline while a sync still runs, with a complete sync before '
         'it, Downloaded off: it does not say the sync failed', (tester) async {
-      await tester.runAsync(() => seedTestBinding(db, reconciled: true));
+      await tester.runAsync(() => seedCompleteSync(db));
       await pump(
         tester,
         offline: true,
@@ -315,15 +318,15 @@ void main() {
       expect(find.text('Syncing your library…'), findsOneWidget);
       expect(find.text('Your library is empty.'), findsNothing);
       expect(find.text(_notSynced), findsNothing);
-      // The sync's final page stores the marker; then the sync ends.
-      await tester.runAsync(
-        () => db.customStatement(
-          'UPDATE server_binding SET catalog_reconciled_at_binding = 1',
-        ),
-      );
-      ProviderScope.containerOf(
+      // The sync ends well, and its time is kept.
+      final container = ProviderScope.containerOf(
         tester.element(find.byType(TracksPage)),
-      ).read(trackSyncProvider.notifier).state = const AsyncData(
+      );
+      await container
+          .read(lastSyncsProvider.notifier)
+          .start(SyncJob.library)
+          .endedWell();
+      container.read(trackSyncProvider.notifier).state = const AsyncData(
         TrackSyncState(),
       );
       await tester.pumpAndSettle();

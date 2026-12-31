@@ -4,6 +4,7 @@ import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/live_value.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -20,16 +21,13 @@ final syncLineProvider = Provider<SyncLine>((ref) {
   return history.serverRegressed ? const ListensRestoredLine() : library;
 });
 
-/// Whether a complete library (catalog) sync has finished since this device
-/// was bound to this server and user: the stored marker
-/// `server_binding.catalog_reconciled_at_binding` (kept across a log-out,
-/// with the device library; cleared by a reset or a restored server).
-/// Only then does an empty device library mean an empty library. Read again
-/// whenever a library sync starts or ends; false with no binding.
+/// Whether a complete library (catalog) sync has ever ended well on this
+/// device: [lastSyncsProvider] keeps that time through a log-out and a restored
+/// server, and a reset clears it. Only then does an empty device library mean
+/// an empty library.
 final libraryCatalogSyncedProvider = FutureProvider<bool>((ref) async {
-  ref.watch(trackSyncProvider.select((a) => a.value?.library is SyncingLine));
-  final binding = await ref.read(serverBindingRepositoryProvider).current();
-  return binding?.catalogReconciled ?? false;
+  final syncs = await ref.watch(lastSyncsProvider.future);
+  return syncs.endedAt.containsKey(SyncJob.library);
 });
 
 /// What stands in place of a list while this device has no tracks. [hasSynced]
@@ -73,24 +71,30 @@ LoadStatus statusOfFailedLibrary({
 
 /// What stands in place of a list that was read and has no row. [hasMusic] is
 /// what `libraryHasMusicProvider` gives, [message] says what is missing in a
-/// library that has music. It is said only after a whole sync, as until then
-/// the row may still come; the rest is as for [statusOfEmptyLibrary].
+/// library that has music. It is said at once of a list whose rows the filter
+/// hides ([isHiddenByFilter]), else only after a whole sync, as until then the
+/// row may still come; the rest is as for [statusOfEmptyLibrary].
 LoadStatus statusOfEmptyList({
   required String message,
   required bool? hasMusic,
   required bool? hasSynced,
   required SyncLine syncLine,
-  List<PageAction> actions = const [],
+  bool isHiddenByFilter = false,
   List<PageAction> emptyLibraryActions = const [],
-}) => switch (hasMusic) {
-  null => const LoadingStatus(),
-  true when hasSynced ?? false => EmptyStatus(
-    message: message,
-    actions: actions,
-  ),
-  _ => statusOfEmptyLibrary(
-    hasSynced: hasSynced,
-    syncLine: syncLine,
-    actions: emptyLibraryActions,
-  ),
-};
+}) {
+  if (isHiddenByFilter) {
+    return EmptyStatus(
+      message: message,
+      actions: const [PageAction.browseServer],
+    );
+  }
+  return switch (hasMusic) {
+    null => const LoadingStatus(),
+    true when hasSynced ?? false => EmptyStatus(message: message),
+    _ => statusOfEmptyLibrary(
+      hasSynced: hasSynced,
+      syncLine: syncLine,
+      actions: emptyLibraryActions,
+    ),
+  };
+}

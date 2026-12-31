@@ -95,7 +95,7 @@ LoadStatus _status(LibraryReading reading) {
     hasMusic: reading.hasMusic,
     hasSynced: reading.hasSynced,
     syncLine: reading.syncLine,
-    actions: [if (isHiddenByFilter) PageAction.browseServer],
+    isHiddenByFilter: isHiddenByFilter,
     emptyLibraryActions: const [PageAction.uploadFiles],
   );
 }

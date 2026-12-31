@@ -79,16 +79,9 @@ LoadStatus searchStatus(SearchReading reading) {
   if (isHidden == null || !lists.every((rows) => rows.isSettledEmpty)) {
     return const LoadingStatus();
   }
-  final message = noResultsMessage(reading.text);
-  // What the filter hides is in the library, synced or not.
-  if (isHidden) {
-    return EmptyStatus(
-      message: message,
-      actions: const [PageAction.browseServer],
-    );
-  }
   return statusOfEmptyList(
-    message: message,
+    message: noResultsMessage(reading.text),
+    isHiddenByFilter: isHidden,
     hasMusic: reading.hasMusic,
     hasSynced: reading.hasSynced,
     syncLine: reading.syncLine,

@@ -471,15 +471,16 @@ String? playOffReasonOfList({
 /// Whether Play is on for a whole list, and why it is off.
 typedef ListPlay = ({bool canPlay, String? offReason});
 
-/// The [ListPlay] of [list] now, off while it is not known. Has the caller
-/// of [ref] built again when it changes.
+/// The [ListPlay] of [list] now. While it is not known, Play is off only where
+/// only downloads play. Has the caller of [ref] built again when it changes.
 ListPlay watchPlayOfList(Ref ref, PlayableList list) {
   final canPlay = ref.watch(canPlayListProvider(list));
+  final onlyDownloadsPlay = ref.watch(streamsUnavailableNowProvider);
   return (
-    canPlay: canPlay ?? false,
+    canPlay: canPlay ?? !onlyDownloadsPlay,
     offReason: playOffReasonOfList(
       isOffline: ref.watch(offlineModeProvider),
-      onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
+      onlyDownloadsPlay: onlyDownloadsPlay,
       canPlay: canPlay,
     ),
   );
