@@ -2,7 +2,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/library/library.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
+import 'package:frontend/models/library_item.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 
@@ -70,8 +72,10 @@ ScenarioScreen _tabs() => _screen(
     page.step(
       'Album menu',
       action: 'press an album for long',
-      press: (commands) =>
-          commands.longPressRow('10', const Rect.fromLTWH(16, 340, 174, 226)),
+      press: (commands) => commands.longPressRow(
+        AlbumItem(sampleLibrary.albumCalled('Cinder Road')).id,
+        const Rect.fromLTWH(16, 340, 174, 226),
+      ),
     ),
   ],
 );

@@ -75,7 +75,7 @@ ScenarioScreen _page() => _screen(
       'Single menu',
       action: 'press a single for long',
       press: (commands) => commands.longPressRow(
-        sampleLibrary.singles.first.uuidId,
+        sampleLibrary.trackCalled('Tin Lantern').uuidId,
         const Rect.fromLTWH(18, 428, 264, 68),
       ),
     ),

@@ -5,6 +5,7 @@ import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
@@ -29,9 +30,11 @@ List<Scenario> albumScenarios() => const [
   Scenario(name: 'album_offline', open: _offline),
 ];
 
-const _saltAndSignal = AlbumScope(artistId: 1, albumId: 1);
+final _saltAndSignal = AlbumItem(
+  sampleLibrary.albumCalled('Salt and Signal'),
+).scope;
 
-final _tracks = sampleLibrary.tracksOf(sampleLibrary.albums.first);
+String _uuidOf(String title) => sampleLibrary.trackCalled(title).uuidId;
 
 /// The page over [items], and the steps that [stepsOf] makes with what the page
 /// commands.
@@ -41,7 +44,7 @@ ScenarioScreen _screen(
 ) {
   final page = _Page();
   return ScenarioScreen(
-    home: const AlbumPage(album: _saltAndSignal),
+    home: AlbumPage(album: _saltAndSignal),
     overrides: items.overrides,
     opener: (context, ref) {
       page.ref = ref;
@@ -69,7 +72,7 @@ class _Page {
 }
 
 ScenarioScreen _row() {
-  final [saltLine, _, _, softMoon, ...] = _tracks;
+  final softMoon = sampleLibrary.trackCalled('Soft Moon');
   return _screen(
     ScenarioItems(playing: sampleLibrary.playing),
     (page) => [
@@ -88,7 +91,7 @@ ScenarioScreen _row() {
         run: () async {
           final menu = LibraryItemSubject(TrackScope(softMoon));
           page.ref.read(itemMenuCommandsProvider(menu)).pressDismiss();
-          pressButton(AlbumPage.rowKey(saltLine.uuidId));
+          pressButton(AlbumPage.rowKey(_uuidOf('Salt Line')));
         },
       ),
     ],
@@ -107,7 +110,8 @@ ScenarioScreen _select() => _screen(
       'Three tracks',
       action: 'press three rows',
       press: (commands) => [
-        for (final index in [4, 0, 3]) commands.tapRow(_tracks[index].uuidId),
+        for (final title in ['Hollow Road', 'Salt Line', 'Soft Moon'])
+          commands.tapRow(_uuidOf(title)),
       ],
     ),
     page.step(
@@ -152,7 +156,7 @@ ScenarioScreen _offline() => _screen(
       action: 'press Select and a row',
       press: (commands) => commands
         ..pressSelect()
-        ..tapRow(_tracks.first.uuidId),
+        ..tapRow(_uuidOf('Salt Line')),
     ),
   ],
 );

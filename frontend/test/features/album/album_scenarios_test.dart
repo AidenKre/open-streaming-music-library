@@ -72,10 +72,10 @@ void _stateTests() {
           : _textWith(tester, r'^\d+ of 11|^Saved'),
     );
     expect(shots, [
-      '4 of 11  ·  22 MB',
+      '4 of 11 · 22 MB',
       'Delete 4 downloads?',
       '0 of 11 on this device',
-      'Saved  ·  192 kbps',
+      'Saved · 192 kbps',
     ]);
   });
 
@@ -86,7 +86,7 @@ void _stateTests() {
       'album_offline',
       shown: () => _textWith(tester, r'\d selected|^4 of 11'),
     );
-    expect(shots, ['4 of 11  ·  22 MB', '1 selected']);
+    expect(shots, ['4 of 11 · 22 MB', '1 selected']);
   });
 }
 

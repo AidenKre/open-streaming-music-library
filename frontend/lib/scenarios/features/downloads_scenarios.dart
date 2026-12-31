@@ -52,26 +52,23 @@ List<Scenario> downloadsScenarios() => const [
   Scenario(name: 'downloads_quality', open: _quality),
 ];
 
-TrackUI _track(String title) =>
-    sampleLibrary.tracks.firstWhere((track) => track.title == title);
-
-final _orchardRain = _track('Orchard Rain');
-final _openSignal = _track('Open Signal');
-final _winterRoad = _track('Winter Road');
-final _paperHearts = sampleLibrary.albums[1];
+final _orchardRain = sampleLibrary.trackCalled('Orchard Rain');
+final _openSignal = sampleLibrary.trackCalled('Open Signal');
+final _winterRoad = sampleLibrary.trackCalled('Winter Road');
+final _paperHearts = sampleLibrary.albumCalled('Paper Hearts');
 
 /// In the order in which they were queued.
 Map<TrackUI, DownloadStatus> _jobs() => {
-  _track('Soft Moon'): const Completed(sizeBytes: 5184000),
-  _track('Second Sky'): const Completed(sizeBytes: 6984000),
+  sampleLibrary.trackCalled('Soft Moon'): const Completed(sizeBytes: 5184000),
+  sampleLibrary.trackCalled('Second Sky'): const Completed(sizeBytes: 6984000),
   _winterRoad: const Failed(message: 'The connection was lost.'),
-  _track('Hollow Season'): const Active(progress: 0.6),
+  sampleLibrary.trackCalled('Hollow Season'): const Active(progress: 0.6),
   _orchardRain: const Active(progress: 0.9),
-  _track('Still Shore'): const Active(progress: 0.25),
+  sampleLibrary.trackCalled('Still Shore'): const Active(progress: 0.25),
   for (final track in sampleLibrary.tracksOf(_paperHearts))
     if (!track.isDownloaded) track: const Queued(),
   _openSignal: const Queued(),
-  _track('Late Moon'): const Queued(),
+  sampleLibrary.trackCalled('Late Moon'): const Queued(),
 };
 
 ScenarioScreen _screen(
@@ -142,16 +139,16 @@ DownloadsUsage _usageOf(int trackCount, {required int megabytes}) =>
 
 const _volumeBytes = 32 * 1000 * 1000 * 1000;
 
-final _softMoon = _track('Soft Moon');
-final _secondSky = _track('Second Sky');
+final _softMoon = sampleLibrary.trackCalled('Soft Moon');
+final _secondSky = sampleLibrary.trackCalled('Second Sky');
 
 ScenarioDownloads _withChanged({bool isOffline = false}) => ScenarioDownloads(
   isOffline: isOffline,
-  changed: [_softMoon, _secondSky, _track('Amber Garden')],
+  changed: [_softMoon, _secondSky, sampleLibrary.trackCalled('Amber Garden')],
   damaged: [
     for (final title in const ['Slow Light', 'Low Bridge'])
       sampleLibrary.withDownload(
-        _track(title),
+        sampleLibrary.trackCalled(title),
         isDownloaded: false,
         isDamaged: true,
       ),

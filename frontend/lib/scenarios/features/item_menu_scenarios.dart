@@ -5,6 +5,7 @@ import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
@@ -29,40 +30,42 @@ List<Scenario> itemMenuScenarios() => const [
 ];
 
 /// Of its 9 tracks 3 are on the device.
-const _paperHearts = AlbumScope(artistId: 1, albumId: 2);
+final _paperHearts = AlbumItem(sampleLibrary.albumCalled('Paper Hearts')).scope;
 const _miraVelde = ArtistScope(artistId: 1);
 
-ItemMenuSubject _song(int index) =>
-    LibraryItemSubject(TrackScope(_songs[index]));
+ItemMenuSubject _song(String title) =>
+    LibraryItemSubject(TrackScope(sampleLibrary.trackCalled(title)));
 
-ItemMenuSubject _entry(int id) =>
-    QueueEntrySubject(entryId: id, scope: TrackScope(_songs.first));
+ItemMenuSubject _entry(int id) => QueueEntrySubject(
+  entryId: id,
+  scope: TrackScope(sampleLibrary.trackCalled('Glass Harbour')),
+);
 
-final _songs = sampleLibrary.queue;
+String _uuidOf(String title) => sampleLibrary.trackCalled(title).uuidId;
 
 ScenarioScreen _kinds() {
   final menus = _Menus(
     ScenarioItems(
-      convertingUuid: _songs[1].uuidId,
-      damagedUuid: _songs[2].uuidId,
+      convertingUuid: _uuidOf('Static Bloom'),
+      damagedUuid: _uuidOf('Tidewater'),
       currentEntryId: 7,
     ),
   );
   return menus.screen([
-    menus.opens(_song(0), label: 'Track'),
-    menus.opens(const LibraryItemSubject(_paperHearts), label: 'Album'),
+    menus.opens(_song('Glass Harbour'), label: 'Track'),
+    menus.opens(LibraryItemSubject(_paperHearts), label: 'Album'),
     menus.opens(const LibraryItemSubject(_miraVelde), label: 'Artist'),
     menus.opens(_entry(8), label: 'Queue entry'),
     menus.opens(_entry(7), label: 'Current entry'),
-    menus.opens(_song(1), label: 'Converting'),
-    menus.opens(_song(2), label: 'Damaged'),
+    menus.opens(_song('Static Bloom'), label: 'Converting'),
+    menus.opens(_song('Tidewater'), label: 'Damaged'),
   ]);
 }
 
 ScenarioScreen _actions() {
   final items = ScenarioItems();
   final menus = _Menus(items);
-  const album = LibraryItemSubject(_paperHearts);
+  final album = LibraryItemSubject(_paperHearts);
   return menus.screen([
     menus.opens(album, label: 'Album'),
     menus.presses(.deleteDownload, label: 'Question'),
@@ -77,7 +80,7 @@ ScenarioScreen _actions() {
       action: 'leave the library',
       run: () async => items.removeFromLibrary(_paperHearts),
     ),
-    menus.opens(_song(0), label: 'Track'),
+    menus.opens(_song('Glass Harbour'), label: 'Track'),
     menus.presses(.playNext, label: 'Plays next'),
   ]);
 }
@@ -86,13 +89,13 @@ ScenarioScreen _offline() {
   final menus = _Menus(
     ScenarioItems(
       isOffline: true,
-      convertingUuid: _songs[1].uuidId,
-      damagedUuid: _songs[1].uuidId,
+      convertingUuid: _uuidOf('Static Bloom'),
+      damagedUuid: _uuidOf('Static Bloom'),
     ),
   );
   return menus.screen([
-    menus.opens(const LibraryItemSubject(_paperHearts), label: 'Album offline'),
-    menus.opens(_song(1), label: 'Track offline'),
+    menus.opens(LibraryItemSubject(_paperHearts), label: 'Album offline'),
+    menus.opens(_song('Static Bloom'), label: 'Track offline'),
   ]);
 }
 

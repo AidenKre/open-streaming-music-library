@@ -111,9 +111,19 @@ class ScenarioItems {
         ],
       );
 
+  /// The track [uuid] with its download, now and after every change.
+  Stream<TrackUI?> watchTrack(String uuid) => _watch(() => _trackNow(uuid));
+
+  /// The summary of [album], now and after every change.
+  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) =>
+      _watch(() => summaryOf(album));
+
   /// The artist [id], null while the library has none of their tracks.
-  Stream<ArtistUI?> watchArtist(int id) =>
-      _watch(() => _artistSummaryOf(ArtistScope(artistId: id))?.artist);
+  Stream<ArtistUI?> watchArtist(int id) => _watch(
+    () => tracksOf(ArtistScope(artistId: id)).isEmpty
+        ? null
+        : sampleLibrary.artists.firstWhere((it) => it.id == id),
+  );
 
   /// What [read] finds in the lists of the library, now and after every change.
   Stream<T> watchLists<T>(T Function(SampleLists lists) read) =>
@@ -135,26 +145,6 @@ class ScenarioItems {
     offlineModeProvider.overrideWithBuild((_, _) => isOffline),
     syncLineProvider.overrideWithValue(const NoSyncLine()),
     libraryCatalogSyncedProvider.overrideWith((_) => true),
-    currentTrackProvider.overrideWith((ref) {
-      _follow(ref);
-      return _playing;
-    }),
-    audioPlayWhenReadyProvider.overrideWith((ref) {
-      _follow(ref);
-      return _playing != null;
-    }),
-    libraryTrackProvider.overrideWith((ref, uuid) {
-      _follow(ref);
-      return Stream.value(_trackNow(uuid));
-    }),
-    albumSummaryProvider.overrideWith((ref, album) {
-      _follow(ref);
-      return Stream.value(summaryOf(album));
-    }),
-    artistSummaryProvider.overrideWith((ref, id) {
-      _follow(ref);
-      return Stream.value(_artistSummaryOf(ArtistScope(artistId: id)));
-    }),
     albumDownloadCountsProvider.overrideWith((ref, id) {
       _follow(ref);
       return AsyncData(_countsOf(AlbumScope(artistId: 0, albumId: id)));
@@ -190,11 +180,16 @@ class ScenarioItems {
           ),
       ],
     ),
-    queuePlayerProvider.overrideWithBuild(
-      (_, _) => AudioState(
+    queuePlayerProvider.overrideWithBuild((ref, _) {
+      _follow(ref);
+      return AudioState(
+        playback: PlaybackSlice(
+          currentTrack: _playing,
+          playWhenReady: _playing != null,
+        ),
         queue: QueueSlice(sessionId: 1, currentItemId: currentEntryId),
-      ),
-    ),
+      );
+    }),
     libraryActionsProvider.overrideWith((_) => ScenarioLibraryActions(this)),
   ];
 
@@ -215,27 +210,22 @@ class ScenarioItems {
   AlbumSummary? summaryOf(AlbumScope scope) {
     final tracks = tracksOf(scope);
     if (tracks.isEmpty) return null;
+    final onDevice = [
+      for (final track in tracks)
+        if (_onDevice.contains(track.uuidId)) _trackNow(track.uuidId)!,
+    ];
     return AlbumSummary(
       album: sampleLibrary.albums.firstWhere((it) => it.id == scope.albumId),
       trackCount: tracks.length,
       duration: tracks.fold(0, (sum, track) => sum! + track.duration!),
       codec: tracks.first.codec,
       sampleRateHz: tracks.first.sampleRateHz,
-      downloadedCount: _countsOf(scope).downloaded,
-      downloadedBytes: null,
-      downloadedQuality: null,
-    );
-  }
-
-  ({ArtistUI artist, int albums, int singles})? _artistSummaryOf(
-    ArtistScope scope,
-  ) {
-    final tracks = tracksOf(scope);
-    if (tracks.isEmpty) return null;
-    return (
-      artist: sampleLibrary.artists.firstWhere((it) => it.id == scope.artistId),
-      albums: {for (final track in tracks) ?track.albumId}.length,
-      singles: tracks.where((it) => it.albumId == null).length,
+      downloadedCount: onDevice.length,
+      downloadedBytes: onDevice.isEmpty
+          ? null
+          : onDevice.fold(0, (sum, track) => sum! + track.fileSizeBytes!),
+      // Every download of the sample library is in the same quality.
+      downloadedQuality: onDevice.firstOrNull?.downloadedQuality,
     );
   }
 
@@ -243,15 +233,15 @@ class ScenarioItems {
   TrackUI? _trackNow(String uuid) {
     if (_gone.contains(uuid)) return null;
     return sampleLibrary.withDownload(
-      sampleLibrary.tracks.firstWhere((it) => it.uuidId == uuid),
+      sampleLibrary.trackOf(uuid),
       isDownloaded: _onDevice.contains(uuid),
       isDamaged: uuid == damagedUuid,
     );
   }
 }
 
-/// Reads an artist, a track, the tracks of an album and the lists of the
-/// library from [ScenarioItems]. Anything else fails: the scenarios have it
+/// Reads an artist, an album, a track, the tracks of an album and the lists of
+/// the library from [ScenarioItems]. Anything else fails: the scenarios have it
 /// from the providers that [ScenarioItems] overrides.
 class _ScenarioLibrary implements BrowseRepository {
   _ScenarioLibrary(this._items);
@@ -264,6 +254,15 @@ class _ScenarioLibrary implements BrowseRepository {
     int? limit,
     bool downloadedOnly = false,
   }) => _items.watchTracks(album!, limit: limit!);
+
+  @override
+  Stream<TrackUI?> watchTrack(String uuidId) => _items.watchTrack(uuidId);
+
+  @override
+  Stream<AlbumSummary?> watchAlbumSummary(
+    AlbumScope album, {
+    required bool downloadedArtFirst,
+  }) => _items.watchAlbumSummary(album);
 
   @override
   Stream<ArtistUI?> watchArtist(int id, {required bool downloadedArtFirst}) =>

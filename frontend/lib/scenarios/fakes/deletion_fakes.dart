@@ -37,9 +37,7 @@ class ScenarioDeletions implements DeleteJobsManager {
       ]);
 
   PreviewedTarget _previewOf(DeletionCandidate candidate) {
-    final track = sampleLibrary.tracks.firstWhere(
-      (it) => it.uuidId == candidate.uuid,
-    );
+    final track = sampleLibrary.trackOf(candidate.uuid);
     final onServer = _newerRevisions[track.uuidId] ?? candidate.baseRevision;
     return PreviewedTarget(
       uuid: track.uuidId,
@@ -92,8 +90,7 @@ class ScenarioDeletions implements DeleteJobsManager {
 class _SampleTracks implements BrowseRepository {
   @override
   Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async => [
-    for (final uuid in uuids)
-      ...sampleLibrary.tracks.where((track) => track.uuidId == uuid),
+    for (final uuid in uuids) sampleLibrary.trackOf(uuid),
   ];
 
   @override

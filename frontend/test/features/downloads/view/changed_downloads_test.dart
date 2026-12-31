@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/common/job_row.dart';
@@ -284,15 +283,15 @@ void _offTests() {
   });
 }
 
-TrackUI _track(String title) =>
-    sampleLibrary.tracks.firstWhere((track) => track.title == title);
-
 void _dismissTests() {
   testWidgets('the open sheet loses what is dismissed, shows a download that '
       'changed since Dismiss all was pressed, and at the end has nothing to '
       'review', (tester) async {
     final downloads = ScenarioDownloads(
-      changed: [_track('Second Sky'), _track('Amber Garden')],
+      changed: [
+        sampleLibrary.trackCalled('Second Sky'),
+        sampleLibrary.trackCalled('Amber Garden'),
+      ],
     );
     await pumpDownloads(tester, width: 390, overrides: downloads.overrides);
     await tester.pump();
@@ -304,7 +303,7 @@ void _dismissTests() {
     expect(_titlesInSheet(tester), ['Amber Garden']);
 
     await tester.tap(buttonNamed('Dismiss all'));
-    downloads.change(_track('Soft Moon'));
+    downloads.change(sampleLibrary.trackCalled('Soft Moon'));
     await tester.pump();
     await tester.pump();
     expect(_titlesInSheet(tester), ['Soft Moon']);
@@ -322,7 +321,10 @@ void _dismissTests() {
   testWidgets('a button of the sheet keeps the keyboard focus when the row '
       'above it goes', (tester) async {
     final downloads = ScenarioDownloads(
-      changed: [_track('Second Sky'), _track('Amber Garden')],
+      changed: [
+        sampleLibrary.trackCalled('Second Sky'),
+        sampleLibrary.trackCalled('Amber Garden'),
+      ],
     );
     await pumpDownloads(tester, width: 390, overrides: downloads.overrides);
     await tester.pump();

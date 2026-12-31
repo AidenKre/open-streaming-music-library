@@ -88,7 +88,7 @@ final class SampleLists {
     if (!names.nonNulls.any((name) => name.toLowerCase().contains(wanted))) {
       return false;
     }
-    return query.filter == LibraryFilter.downloaded
+    return query.filters.contains(LibraryFilter.downloaded)
         ? tracks.any((track) => track.isDownloaded)
         : tracks.isNotEmpty;
   }

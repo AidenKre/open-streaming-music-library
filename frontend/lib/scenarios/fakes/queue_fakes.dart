@@ -25,7 +25,7 @@ const _sessionId = 1;
 class ScenarioQueue {
   ScenarioQueue()
     : _entries = [
-        _entry(11, _firstOfAlbum),
+        _entry(11, sampleLibrary.trackCalled('Salt Line')),
         _entry(12, sampleLibrary.playing),
         for (final (index, track) in sampleLibrary.addedByListener.indexed)
           _entry(21 + index, track, isAdded: true),
@@ -36,13 +36,6 @@ class ScenarioQueue {
 
   /// Without a track, and nothing plays.
   ScenarioQueue.empty() : _entries = [], _currentId = null;
-
-  static final _firstOfAlbum = sampleLibrary.tracks.firstWhere(
-    (track) =>
-        track.albumId == sampleLibrary.playing.albumId &&
-        track.uuidId != sampleLibrary.playing.uuidId &&
-        !sampleLibrary.restOfAlbum.contains(track),
-  );
 
   static ({int id, TrackUI track, bool isAdded}) _entry(
     int id,
@@ -110,7 +103,8 @@ class ScenarioQueue {
   }
 
   /// The entry of the track with [title].
-  int entryCalled(String title) => throw UnimplementedError();
+  int entryCalled(String title) =>
+      _entries.firstWhere((entry) => entry.track.title == title).id;
 
   void remove(int id) {
     _entries.removeWhere((entry) => entry.id == id);

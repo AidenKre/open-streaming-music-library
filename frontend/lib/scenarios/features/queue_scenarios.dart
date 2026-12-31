@@ -16,9 +16,6 @@ List<Scenario> queueScenarios() => const [
   Scenario(name: 'queue_empty', open: _empty),
 ];
 
-/// The entry of 'Tidewater', the third track that was added.
-const _tidewater = 23;
-
 ScenarioScreen _tab() {
   final queue = ScenarioQueue();
   late final WidgetRef ref;
@@ -35,7 +32,7 @@ ScenarioScreen _tab() {
       ScenarioStep(
         label: 'One taken out',
         action: 'Tidewater leaves the queue',
-        run: () async => queue.remove(_tidewater),
+        run: () async => queue.remove(queue.entryCalled('Tidewater')),
       ),
       ScenarioStep(
         label: 'Cleared',

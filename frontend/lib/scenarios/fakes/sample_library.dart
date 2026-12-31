@@ -36,16 +36,19 @@ final class SampleLibrary {
 
   /// The track that plays: 'Night Drive', of the album 'Salt and Signal', which
   /// was started shuffled.
-  TrackUI get playing => _trackCalled('Night Drive');
+  TrackUI get playing => trackCalled('Night Drive');
 
   /// The first of [tracks] with [title].
-  TrackUI trackCalled(String title) => throw UnimplementedError();
+  TrackUI trackCalled(String title) =>
+      _tracks.firstWhere((track) => track.title == title);
 
   /// The one of [albums] with [title].
-  AlbumUI albumCalled(String title) => throw UnimplementedError();
+  AlbumUI albumCalled(String title) =>
+      _albums.firstWhere((album) => album.name == title);
 
   /// The one of [tracks] with [uuid].
-  TrackUI trackOf(String uuid) => throw UnimplementedError();
+  TrackUI trackOf(String uuid) =>
+      _tracks.firstWhere((track) => track.uuidId == uuid);
 
   /// The 7 tracks that follow [playing]: [addedByListener], then [restOfAlbum].
   List<TrackUI> get queue => _queue;
@@ -134,10 +137,7 @@ final class SampleLibrary {
   ]);
 
   List<TrackUI> _tracksCalled(List<String> titles) =>
-      List.unmodifiable(titles.map(_trackCalled));
-
-  TrackUI _trackCalled(String title) =>
-      _tracks.firstWhere((track) => track.title == title);
+      List.unmodifiable(titles.map(trackCalled));
 }
 
 /// The tracks of each of [albums], by its id. A track that the drawing does not

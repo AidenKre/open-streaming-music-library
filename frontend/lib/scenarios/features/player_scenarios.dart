@@ -17,9 +17,6 @@ List<Scenario> playerScenarios() => const [
   Scenario(name: 'player_nothing_playing', open: _nothingPlaying),
 ];
 
-/// The entry of 'Glass Harbour', the first track that was added.
-const _glassHarbour = 21;
-
 /// What the page reads of the library.
 List<Override> _library() {
   final items = ScenarioItems();
@@ -47,7 +44,7 @@ ScenarioScreen _page() {
       ScenarioStep(
         label: 'Loading',
         action: 'the next track is loading',
-        run: () async => queue.skipTo(_glassHarbour),
+        run: () async => queue.skipTo(queue.entryCalled('Glass Harbour')),
       ),
       ScenarioStep(
         label: 'Next track',
