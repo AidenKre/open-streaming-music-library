@@ -104,7 +104,7 @@ void _stateTests() {
           uploadTooLargeCode,
           ...serverRefusedReviewCodes,
           ...storageCodes,
-          ...serverRetryableCodes,
+          'probe_timeout',
         }) {
           final item = '$state $run $code';
           await store.insertAll(token, [

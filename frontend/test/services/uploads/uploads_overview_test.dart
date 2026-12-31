@@ -1103,20 +1103,10 @@ void main() {
       expect(failed('probe_timeout', retryable: false).offersRetry, isFalse);
     });
 
-    test('no flag known: the code list, with the storage refusals of an '
-        'archive', () {
-      for (final code in [
-        'probe_timeout',
-        'probe_unavailable',
-        'upload_source_missing',
-        'upload_validation_failed',
-        'insufficient_storage',
-        'free_space_unknown',
-        'upload_write_failed',
-      ]) {
-        expect(failed(code).offersRetry, isTrue, reason: code);
+    test('no flag known: no Retry, whatever the code', () {
+      for (final code in ['probe_timeout', 'insufficient_storage']) {
+        expect(failed(code).offersRetry, isFalse, reason: code);
       }
-      expect(failed('upload_invalid_audio').offersRetry, isFalse);
     });
 
     // The server lost the received file; its Retry puts the item back to
