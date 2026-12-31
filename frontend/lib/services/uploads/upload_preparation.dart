@@ -440,11 +440,12 @@ class UploadPreparation {
   }
 
   /// A resumed run's file it already holds: not read, asked about or
-  /// queued again; its digest joins the held set and it counts once. A row
-  /// waiting for bytes takes the file again when its length and modification
-  /// time are unchanged; a changed file is left to its row, whose transfer
-  /// verifies the content. A file that the server let expire is not held: its
-  /// row leaves the list, and the file is prepared as a new one.
+  /// queued again; its digest joins [_digestsOfRun] and it counts once. A
+  /// row waiting for bytes takes the file again when its length and
+  /// modification time are unchanged; a changed file is left to its row,
+  /// whose transfer verifies the content. A file that the server let expire
+  /// is not held: its row leaves the list, and the file is prepared as a new
+  /// one.
   Future<bool> _alreadyInRun(FileUploadSource source) async {
     var row = await _intents.findInRunByPath(_token, _runId, source.path);
     if (row != null && UploadStateGroup.waitingForBytes.contains(row.state)) {
@@ -569,7 +570,7 @@ class UploadPreparation {
       } on TokenWithheldException {
         return _askLater(toAsk.sublist(start), withheld: true);
       } on BindingNotVerified {
-        // Nothing was sent: held as a withheld token is.
+        // Nothing was sent: asked again as after a withheld token.
         return _askLater(toAsk.sublist(start), withheld: true);
       } catch (_) {
         return _askLater(toAsk.sublist(start), withheld: false);

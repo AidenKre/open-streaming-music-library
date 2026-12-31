@@ -557,19 +557,7 @@ void main() {
 
   test('after a withheld call, 250 more files are hashed before the server '
       'answers', () async {
-    final sources = <FileUploadSource>[];
-    for (var i = 0; i < 250; i++) {
-      final path = '${dir.path}/never-read-$i.flac';
-      sources.add(
-        FileUploadSource(
-          path: path,
-          displayName: 'f$i.flac',
-          length: i + 1,
-          mtimeMs: 1,
-        ),
-      );
-      shortcut.digests[path] = (sha256: 'h$i', length: i + 1);
-    }
+    final sources = _unread(shortcut, 'h', 250);
     final run = await newRun(250);
     var throws = true;
     known.answer = (files) async {
@@ -652,25 +640,13 @@ void main() {
   });
 
   test('the server is asked about at most 200 files per call', () async {
-    final sources = <FileUploadSource>[];
-    for (var i = 0; i < 450; i++) {
-      final path = '${dir.path}/never-read-$i.flac';
-      sources.add(
-        FileUploadSource(
-          path: path,
-          displayName: 'f$i.flac',
-          length: i + 1,
-          mtimeMs: 1,
-        ),
-      );
-      shortcut.digests[path] = (sha256: 'h$i', length: i + 1);
-    }
+    final sources = _unread(shortcut, 'h', 450);
     final run = await newRun(450);
 
     await build().run(run, sources);
 
     expect(known.calls.map((c) => c.length), [200, 200, 50]);
-    expect(known.calls.first.first, (sha256: 'h0', length: 1));
+    expect(known.calls.first.first, (sha256: 'h0', length: 10));
     expect((await intents()), hasLength(450));
   });
 
@@ -790,20 +766,25 @@ List<FileUploadSource> _unread(
     }(),
 ];
 
-void _questionsAfterNewFiles(_Rig Function() rig) {
-  Future<Map<_Key, KnownFileStatus>> knowsOld(List<_Key> files) async => {
-    for (final f in files)
-      if (f.sha256.startsWith('old')) f: KnownFileStatus.inLibrary,
+/// A server whose library has [files] and no other.
+Future<Map<_Key, KnownFileStatus>> Function(List<_Key>) _inLibrary(
+  _Shortcut shortcut,
+  List<FileUploadSource> files,
+) {
+  final had = {for (final f in files) shortcut.digests[f.path]};
+  return (asked) async => {
+    for (final f in asked)
+      if (had.contains(f)) f: KnownFileStatus.inLibrary,
   };
+}
 
+void _questionsAfterNewFiles(_Rig Function() rig) {
   group('after new files that wait to be stored', () {
     test('1,000 known files are asked about 100 at a time', () async {
       final r = rig();
-      r.known.answer = knowsOld;
-      final sources = [
-        ..._unread(r.shortcut, 'new', 95),
-        ..._unread(r.shortcut, 'old', 1000),
-      ];
+      final old = _unread(r.shortcut, 'old', 1000);
+      r.known.answer = _inLibrary(r.shortcut, old);
+      final sources = [..._unread(r.shortcut, 'new', 95), ...old];
 
       await r
           .build(const UploadLimits(maxFilesPerBatch: 100))
@@ -815,11 +796,9 @@ void _questionsAfterNewFiles(_Rig Function() rig) {
 
     test('their bytes do not make the next question due', () async {
       final r = rig();
-      r.known.answer = knowsOld;
-      final sources = [
-        ..._unread(r.shortcut, 'new', 1, length: 90),
-        ..._unread(r.shortcut, 'old', 20),
-      ];
+      final old = _unread(r.shortcut, 'old', 20);
+      r.known.answer = _inLibrary(r.shortcut, old);
+      final sources = [..._unread(r.shortcut, 'new', 1, length: 90), ...old];
 
       await r
           .build(const UploadLimits(maxBatchBytes: 100))
@@ -838,7 +817,7 @@ void _questionsAfterNewFiles(_Rig Function() rig) {
       if (fails) throw StateError('server fault');
       return {};
     };
-    final sources = _unread(r.shortcut, 'new', 4);
+    final sources = _unread(r.shortcut, 'new', 6);
     // Hashing the third file takes longer than the wait.
     r.shortcut.onLookup = (path) async {
       if (path != sources[2].path) return;
@@ -852,12 +831,12 @@ void _questionsAfterNewFiles(_Rig Function() rig) {
     await withinTurns(
       r
           .build(const UploadLimits(maxFilesPerBatch: 2))
-          .run(await r.newRun(4), sources),
+          .run(await r.newRun(6), sources),
       reason: 'the question is repeated without a second wait',
     );
 
-    expect(r.known.calls.map((c) => c.length), [2, 4]);
+    expect(r.known.calls.map((c) => c.length), [2, 4, 2]);
     expect(r.askAgain.waits, hasLength(1));
-    expect(await r.stored(), hasLength(4));
+    expect(await r.stored(), hasLength(6));
   });
 }
