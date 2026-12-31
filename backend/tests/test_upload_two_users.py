@@ -23,6 +23,7 @@ from tests.upload_test_fixtures import PostOptions, second_user
 from tests.upload_validation_fixtures import (
     FakeProbe,
     ProbeKwargs,
+    exact_for,
     identity_row,
     item_row,
     make_worker,
@@ -161,10 +162,8 @@ def test_both_users_items_are_validated_each_as_their_own(pair_db: _PairDb) -> N
         assert item_row(db, staged)["state"] == "review_ready"
         assert must(identity_row(db, staged))["owner_id"] == staged["owner_id"]
         assert must(report_of(db, staged))["matches"] == []  # never each other
-    assert (
-        must(identity_row(db, mine))["exact_digest"]
-        != must(identity_row(db, theirs))["exact_digest"]
-    )
+    assert must(identity_row(db, mine))["exact_digest"] == exact_for(b"alice").digest
+    assert must(identity_row(db, theirs))["exact_digest"] == exact_for(b"sam").digest
 
 
 def test_one_users_failure_never_touches_the_others_item(pair_db: _PairDb) -> None:

@@ -203,7 +203,7 @@ class ConversionJobsPart(DatabaseCore):
         again), the journal row ``undo.journal_id`` is deleted and the job goes
         done -> failed with ``undo.error_text`` and ``undo.retryable``. The audio
         identity stays marked stale from the commit: the worker hashes the file
-        again.
+        again and finds its bit depth, unknown until then.
 
         Only a conversion still as its commit left it is undone: the owner's
         job ``done`` and its own ``convert`` journal row still there. Otherwise
@@ -299,11 +299,10 @@ class ConversionJobsPart(DatabaseCore):
         (``journal_settle``) relies on to redo the pending replace. That commit
         also marks the identity stale ('conversion', old digest cleared), so it
         never leaves the old digest ``current``. A non-None ``result.identity`` is
-        written in the same transaction (None leaves it untouched) with
-        ``result.stat``, the new master's snapshot (None stores NULL). ``file_size`` is the size of
-        the file that becomes the master (the moved file, or the staged copy
-        of an in-place swap), None when it cannot be read. Returns
-        ``(revision, journal_id)``."""
+        written in the same transaction (None leaves it untouched).
+        ``file_size`` is the size of the file that becomes the master (the moved
+        file, or the staged copy of an in-place swap), None when it cannot be
+        read. Returns ``(revision, journal_id)``."""
         _require_owner(owner_id)
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection(commit=True) as conn:
@@ -316,7 +315,12 @@ class ConversionJobsPart(DatabaseCore):
             if cursor.rowcount == 0:
                 raise ConversionJobNotRunning(job_id)
             revision = self._apply_conversion_result(
-                conn, uuid_id, result.audio, file_path=result.file_path, file_size=file_size
+                conn,
+                uuid_id,
+                result.audio,
+                file_path=result.file_path,
+                file_size=file_size,
+                bits_per_sample=self._bit_depth(result.identity),
             )
             # The original's bytes are no longer stored: adding that file again uploads it.
             conn.execute(
@@ -329,16 +333,16 @@ class ConversionJobsPart(DatabaseCore):
                     uuid_id,
                     result.identity,
                     audio_unchanged=result.audio_unchanged,
-                    stat=result.stat,
+                    file_size=file_size,
                 )
             journal_id = None
             if result.inplace_journal is not None:
                 old_path, temp_path = result.inplace_journal
                 journal_id = conn.execute(
                     "INSERT INTO edit_journal "
-                    "(intent, uuid_id, old_path, new_path, temp_path, created_at, "
-                    "owner_id) "
-                    "SELECT 'convert', ?, ?, NULL, ?, unixepoch(), owner_id "
+                    "(intent, uuid_id, old_path, new_path, temp_path, conversion_job_id, "
+                    "created_at, owner_id) "
+                    "SELECT 'convert', ?, ?, NULL, ?, id, unixepoch(), owner_id "
                     "FROM conversion_jobs WHERE id = ?",
                     (uuid_id, old_path, temp_path, job_id),
                 ).lastrowid

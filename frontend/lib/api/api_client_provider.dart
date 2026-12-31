@@ -1,11 +1,12 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
+import 'package:frontend/api/no_redirect_client.dart';
 import 'package:frontend/api/scope_token_route.dart';
 import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
+import 'package:riverpod/riverpod.dart';
 
 /// The signed-in session's credentials, null when signed out. FrontendApp
 /// overrides it when it builds the keyed scope; immutable for the scope's
@@ -111,7 +112,7 @@ final sessionUrlProvider = Provider<String?>((ref) => null);
 /// FrontendApp overrides it with one client for the app's lifetime, so a
 /// scope's disposal never closes it.
 final httpClientProvider = Provider<http.Client>((ref) {
-  final c = http.Client();
+  final c = NoRedirectClient(http.Client());
   ref.onDispose(c.close);
   return c;
 });

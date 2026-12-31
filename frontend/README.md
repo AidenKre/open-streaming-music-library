@@ -42,23 +42,30 @@ native SQLite.
 ### iOS and macOS signing
 
 - **iOS:** the project names its owner's development team and the bundle
-  identifier `com.aidenkre.omsl`. Open `ios/Runner.xcworkspace` in Xcode,
-  select the Runner target, and under Signing & Capabilities choose your own
-  team and change the bundle identifier to one of yours.
+  identifier `com.aidenkre.aidenmusic`. Open `ios/Runner.xcworkspace` in
+  Xcode, select the Runner target, and under Signing & Capabilities choose your
+  own team and change the bundle identifier to one of yours.
 - **macOS:** the project signs ad-hoc and names no team. To use the macOS
   Keychain, see "Platform notes" below.
 
 ## Connecting to a server
 
-The first screen asks for the **Server URL**. Enter it with the scheme and
-port, for example `http://192.168.1.20:8000` (the server's address on your
-network and the port it was started with), and press **Connect**. The app
-checks that a compatible OSML server answers there, then shows **Log in**, for
-example with the master admin set up on the server. **Create account** works
-only while the server allows signup (`OSML_SIGNUP_ENABLED`) and has room for
-another user (`OSML_MAX_USERS`).
+The first screen asks for the **Server URL**. Enter it with the port, for
+example `http://192.168.1.20:8000` (the server's address on your network and
+the port it was started with), and press **Connect**. An address without
+`http://` or `https://` is tried under `https://` first, then `http://`.
 
-The app accepts `http://` and `https://` addresses. Android
+On iOS and macOS the app refuses an `http://` address unless the server runs on
+the same device (`localhost`); any other server needs `https://`.
+
+The app checks that a compatible OSML server answers there, then shows
+**Log in**, for example with the master admin set up on the server. **Create
+account** works only while the server allows signup (`OSML_SIGNUP_ENABLED`) and
+has room for another user (`OSML_MAX_USERS`).
+
+When the server redirects while the app connects, the app keeps the address that
+answered, but it does not follow a redirect to another host or from `https://`
+to `http://`. After that it follows no redirect at all. Android
 (`usesCleartextTraffic`), iOS and macOS (`NSAllowsArbitraryLoads`) are set to
 allow plain `http://`, which is not encrypted on the network.
 
