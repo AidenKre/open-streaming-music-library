@@ -1,10 +1,13 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
+import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/playback/now_playing_publisher.dart';
+import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/queue_warm_listener.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
@@ -13,10 +16,11 @@ import 'package:frontend/services/session_readiness.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Composition-root wiring for playback: takes the OS media session's input
-/// to [QueuePlayer], from its connection to the audio_service bridge until its
-/// disposal. Kept alive for the whole provider scope by `ref.listenManual`
-/// in `_FrontendState.initState`, so a reset (new keyed scope) connects a
-/// fresh one and the old scope's disposal can't disconnect it.
+/// to [QueuePlayer], or a pause to a sounding preview, from its connection to
+/// the audio_service bridge until its disposal. Kept alive for the whole
+/// provider scope by `ref.listenManual` in `_FrontendState.initState`, so a
+/// reset (new keyed scope) connects a fresh one and the old scope's disposal
+/// can't disconnect it.
 ///
 /// Connecting never builds the playback model; the first OS command does, and
 /// queue restore waits for the session.
@@ -33,8 +37,17 @@ class PlaybackWiring implements MediaCommands {
   @override
   Future<void> play() => _player.resume();
 
+  /// The preview player while a preview has the output and sounds or loads;
+  /// else null. A command that is meant to pause is then for it: the queue is
+  /// paused already, and would take the output back.
+  PreviewPlayer? get _soundingPreview =>
+      _ref.read(audioFocusProvider).holder == AudioOutput.preview &&
+          previewIsActive(_ref.read(previewPlayerProvider).status)
+      ? _ref.read(previewPlayerProvider.notifier)
+      : null;
+
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> pause() => _soundingPreview?.pause() ?? _player.pause();
 
   @override
   Future<void> skipToNext() => _player.skipNext();
@@ -52,7 +65,7 @@ class PlaybackWiring implements MediaCommands {
   /// what the OS was last told.
   @override
   Future<void> click(MediaButton button) => switch (button) {
-    MediaButton.media => _player.togglePlayPause(),
+    MediaButton.media => _soundingPreview?.pause() ?? _player.togglePlayPause(),
     MediaButton.next => _player.skipNext(),
     MediaButton.previous => _player.skipPrevious(),
   };

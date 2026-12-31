@@ -8683,7 +8683,7 @@ void main() {
       final c = await libraryPlaying();
       c.listen(playbackWiringProvider, (_, _) {});
       await previewPlaying(c);
-      await bridge.click(MediaButton.media);
+      await bridge.play();
       await pumpEventQueue();
       expect(output.sublist(output.length - 2), ['preview off', 'library on']);
       expect(c.read(previewPlayerProvider).status, PreviewStatus.idle);

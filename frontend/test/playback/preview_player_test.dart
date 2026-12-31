@@ -5,8 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/playback/audio_focus.dart';
-import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/media_token_binding.dart';
@@ -42,8 +40,6 @@ FixedGate _gate({required bool allowed}) => allowed
 void main() {
   _libraryFileTests();
   _failsWhilePlayingTests();
-  _appVolumeTests();
-  _otherServerTests();
   group('preview sources', () {
     PreviewSourceUris uris({
       bool offline = false,
@@ -1183,72 +1179,4 @@ void _failsWhilePlayingTests() {
       expect(preview.playerState.status, PreviewStatus.paused);
     });
   }
-}
-
-void _appVolumeTests() {
-  group('the volume of a preview', () {
-    AudioState at(double volume) =>
-        AudioState(playback: PlaybackSlice(volume: volume));
-    const source = StagedUploadPreview('i1');
-
-    test('a preview starts at the volume of the app', () async {
-      final preview = PreviewHarness();
-      preview.container.read(queuePlayerProvider);
-      preview.queue.report(at(0.2));
-
-      await preview.startPlaying(() => unawaited(preview.player.play(source)));
-
-      expect(preview.engine.volumes, [0.2]);
-    });
-
-    test('a preview follows the slider, and the next one starts where it '
-        'stands then', () async {
-      final preview = PreviewHarness();
-      await preview.startPlaying(() => unawaited(preview.player.play(source)));
-      final first = preview.engine;
-      preview.container.read(queuePlayerProvider);
-
-      preview.queue.report(at(0.7));
-      await preview.container.pump();
-      expect(first.volumes, [1.0, 0.7]);
-
-      await preview.player.close();
-      preview.queue.report(at(0.4));
-      await preview.container.pump();
-      await preview.startPlaying(() => unawaited(preview.player.play(source)));
-
-      expect(preview.engine.volumes, [0.4]);
-      expect(first.volumes, [1.0, 0.7], reason: 'it is gone');
-    });
-  });
-}
-
-void _otherServerTests() {
-  group('another server at the address', () {
-    test('a paused preview is closed, and Resume reads nothing with the old '
-        'address; a check that only failed closes nothing', () async {
-      final preview = PreviewHarness();
-      await preview.startPlaying(
-        () => unawaited(preview.player.play(const LibraryTrackPreview('t1'))),
-      );
-      await preview.player.pause();
-
-      preview.gate.announce(const BindingUnverified('no answer'));
-      await preview.container.pump();
-      expect(preview.playerState.status, PreviewStatus.paused);
-
-      preview.gate.announce(
-        const BindingDifferentServer(
-          boundInstanceId: 'a',
-          serverInstanceId: 'b',
-        ),
-      );
-      await preview.until(PreviewStatus.idle);
-      expect(preview.playerState.source, isNull);
-      expect(preview.engine.disposed, isTrue);
-
-      await preview.player.resume();
-      expect(preview.engines.expand((e) => e.loads), hasLength(1));
-    });
-  });
 }

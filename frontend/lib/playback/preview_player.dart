@@ -7,6 +7,7 @@ import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/models/server_file.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/media_token_binding.dart';
@@ -148,6 +149,7 @@ class PreviewPlayer extends Notifier<PreviewState>
   PreviewEngine? _engine;
   StreamSubscription<EngineTransportState>? _engineSub;
   StreamSubscription<Duration>? _positionSub;
+  ProviderSubscription<double>? _volumeSub;
   int _generation = 0;
   bool _disposed = false;
   bool _quiesced = false;
@@ -179,7 +181,15 @@ class PreviewPlayer extends Notifier<PreviewState>
     _uris = ref.read(previewSourceUrisProvider);
     _newEngine = ref.read(previewEngineFactoryProvider);
     _focus.bind(AudioOutput.preview, this);
+    // A loaded address carries the media token, which another server must not
+    // get.
+    final gateSub = ref.read(serverBindingGateProvider).states.listen((gate) {
+      if (mediaTokenActionFor(gate) == MediaTokenAction.releaseAll) {
+        unawaited(close());
+      }
+    });
     ref.onDispose(() {
+      unawaited(gateSub.cancel());
       _disposed = true;
       _generation++;
       _wantPlaying = false;
@@ -216,6 +226,8 @@ class PreviewPlayer extends Notifier<PreviewState>
     _engineSub = null;
     unawaited(_positionSub?.cancel());
     _positionSub = null;
+    _volumeSub?.close();
+    _volumeSub = null;
     final engine = _engine;
     _engine = null;
     _loaded = false;
@@ -230,6 +242,13 @@ class PreviewPlayer extends Notifier<PreviewState>
     final existing = _engine;
     if (existing != null) return existing;
     final engine = _engine = _newEngine();
+    // Of the container: a subscription of [ref] pauses while no page listens
+    // to the preview, and the slider is on another page.
+    _volumeSub = ref.container.listen(
+      audioVolumeProvider,
+      (_, volume) => unawaited(engine.setVolume(volume)),
+      fireImmediately: true,
+    );
     _engineSub = engine.transportStates.listen((report) {
       if (_disposed) return;
       _engineReportsPlaying = report.playing;

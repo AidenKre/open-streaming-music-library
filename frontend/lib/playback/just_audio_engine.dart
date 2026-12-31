@@ -1991,7 +1991,8 @@ class JustAudioPreviewEngine implements PreviewEngine {
   Future<void> stop() => _attempt('stop', _player.stop);
 
   @override
-  Future<void> setVolume(double volume) => throw UnimplementedError();
+  Future<void> setVolume(double volume) =>
+      _attempt('volume', () => _player.setVolume(volume));
 
   Future<void> _attempt(String name, Future<void> Function() command) async {
     try {
@@ -2014,7 +2015,5 @@ class JustAudioPreviewEngine implements PreviewEngine {
   Stream<Duration> get positions => _player.positionStream;
 
   @override
-  void dispose() {
-    unawaited(_player.dispose());
-  }
+  void dispose() => unawaited(_player.dispose());
 }
