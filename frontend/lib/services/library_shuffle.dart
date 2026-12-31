@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -7,6 +9,7 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -54,3 +57,26 @@ final libraryShuffleProvider = Provider.autoDispose<LibraryShuffle?>((ref) {
     ),
   );
 });
+
+/// Starts [wholeLibrary] for a view model's [LibraryShuffle] button.
+class LibraryShuffleStart {
+  LibraryShuffleStart(this._runner);
+
+  final LibraryActionRunner _runner;
+  bool _isAsked = false;
+
+  /// Whether the queue of the shuffled library is being made, and not that of
+  /// another action of the runner.
+  bool get isBusy => _isAsked && _runner.busy;
+
+  /// Does nothing while [shuffle] is absent or off, or the runner is busy.
+  void press(LibraryShuffle? shuffle) {
+    if (shuffle == null || shuffle.offReason != null || _runner.busy) return;
+    _isAsked = true;
+    unawaited(
+      _runner
+          .run((actions) => actions.shuffleList(wholeLibrary))
+          .whenComplete(() => _isAsked = false),
+    );
+  }
+}

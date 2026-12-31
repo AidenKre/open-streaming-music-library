@@ -33,6 +33,7 @@ from app.services.keyed_locks import LocksBusy
 # The master-path judgements live in master_paths.py, re-exported here.
 from app.services.master_paths import (
     MasterState,
+    MasterVerdict,
     check_master_path,
     is_journaled_file,
     put_back_file,
@@ -49,12 +50,12 @@ _EXTENSION = re.compile(r"^\.[A-Za-z0-9]{1,16}$")
 
 _MAX_RELEASES = 3
 
-# The outcome of a target whose deletion was undone (the file put back), by
-# reason: (status, error code).
+# The outcome of a target that was not deleted, by reason: (status, error code).
 _UNDONE_OUTCOME = {
     "conflict": ("conflict", "conflict"),
     "busy": ("busy", "busy"),
     "internal_error": ("failed", "internal_error"),
+    "other_copy_gone": ("failed", "other_copy_gone"),
 }
 
 
@@ -322,22 +323,40 @@ class DeletionExecutor:
             return self._finish(item, "busy", error="busy"), None
         return self._delete_live(item, facts)
 
+    def _finish_rejected(self, item: dict, verdict: MasterVerdict) -> str:
+        """End the target for a master path that may not be looked at or used."""
+        if verdict.refusal is None:
+            return self._finish(item, "failed", error="path_rejected")
+        path, attempt, exc = verdict.refusal
+        report_permission_refusal(
+            user_id=item["owner_id"], root=verdict.root, path=path, attempt=attempt, exc=exc
+        )
+        return self._finish(item, "failed", error="permission_refused")
+
+    def _refuse_without_kept_file(self, item: dict, user: dict | None) -> str | None:
+        """The target's outcome when the job's ``must_remain`` track has no usable
+        file; None: go on. Its row is judged by ``begin_track_deletion``."""
+        if item["must_remain"] is None:
+            return None
+        kept = self._database.read_deletion_target(item["must_remain"], owner_id=item["owner_id"])
+        if kept["state"] != "live":
+            return None
+        verdict = check_master_path(self._music_library_dir, user, kept["file_path"])
+        if verdict.state is MasterState.OK:
+            return None
+        if verdict.refusal is not None:  # denied by permission: not proof it is gone
+            return self._finish_rejected(item, verdict)
+        return self._finish_undone(item, "other_copy_gone")
+
     def _delete_live(self, item: dict, facts: dict) -> tuple[str, Callable[[], None] | None]:
         owner = item["owner_id"]
         user = self._database.get_user(owner)
         verdict = check_master_path(self._music_library_dir, user, facts["file_path"])
         if verdict.state is MasterState.REJECTED:
-            if verdict.refusal is not None:
-                path, attempt, exc = verdict.refusal
-                report_permission_refusal(
-                    user_id=owner,
-                    root=verdict.root,
-                    path=path,
-                    attempt=attempt,
-                    exc=exc,
-                )
-                return self._finish(item, "failed", error="permission_refused"), None
-            return self._finish(item, "failed", error="path_rejected"), None
+            return self._finish_rejected(item, verdict), None
+        # After the target's own look: an unreachable library folder ends there.
+        if (refused := self._refuse_without_kept_file(item, user)) is not None:
+            return refused, None
         missing = verdict.state is MasterState.MISSING
         # Another track's row names this path, in any owner's library and in
         # any spelling a caseless disk reads as the same name: the file there
@@ -381,8 +400,8 @@ class DeletionExecutor:
         )
         if begun == "gone":
             return "gone", None
-        if begun in ("conflict", "busy"):
-            return self._finish(item, begun, error=begun), None
+        if begun != "ok":
+            return self._finish_undone(item, begun), None
         self._at("after_journal")
         final_details = ["master_missing"] if missing else []
         try:

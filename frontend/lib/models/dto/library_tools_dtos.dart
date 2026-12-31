@@ -45,15 +45,18 @@ class DeletionJobRequestDto {
     required this.operationUuid,
     required this.targets,
     required this.confirmedCount,
+    this.mustRemain,
   });
   final String operationUuid;
   final List<DeletionTargetDto> targets;
   final int confirmedCount;
+  final String? mustRemain;
 
   Map<String, dynamic> toJson() => {
     'operation_uuid': operationUuid,
     'targets': [for (final t in targets) t.toJson()],
     'confirmed_count': confirmedCount,
+    'must_remain': ?mustRemain,
   };
 
   /// The exact request text, encoded once and reused on every retry.

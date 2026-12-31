@@ -158,8 +158,8 @@ void main() {
 
   group('status', () {
     test('every state has its own plain status', () {
-      expect(uploadStatusText(.allocating), 'Queued');
-      expect(uploadStatusText(.allocated), 'Queued');
+      expect(uploadStatusText(.allocating), 'Waiting');
+      expect(uploadStatusText(.allocated), 'Waiting');
       expect(uploadStatusText(.transferring), 'Uploading');
       expect(uploadStatusText(.receiving), 'Uploading');
       expect(uploadStatusText(.validating), 'Checking');
@@ -195,7 +195,7 @@ void main() {
         'upload_idle_timeout',
         'upload_incomplete',
       ]) {
-        expect(uploadStatusText(.allocated, errorCode: code), 'Queued');
+        expect(uploadStatusText(.allocated, errorCode: code), 'Waiting');
         expect(
           uploadDetailText(.allocated, errorCode: code),
           'The upload was interrupted. It will start again.',
