@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/uploads/uploads.dart';
+import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/session_service.dart';
@@ -22,6 +23,7 @@ import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:frontend/ui/session_controller.dart';
 
 import '../../helpers/fake_session_service.dart';
+import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/seed_intents.dart';
 import '../../helpers/server_binding.dart';
@@ -114,6 +116,11 @@ const _uploads = AdvertisedFeature(
   fromCache: false,
 );
 
+const _noTransfers = AdvertisedFeature(
+  UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 0)),
+  fromCache: false,
+);
+
 /// The intents of [openPage], in one statement: `k` below [top] is a
 /// top-level row of `run-0` (allocated below [queued], then [waitingState]
 /// up to [picked], then imported), the rest are files of the ZIP
@@ -192,6 +199,9 @@ void main() {
     addTearDown(cleanup);
     try {
       final token = harness.token;
+      // The server still has every upload that the page shows.
+      harness.api.onGetBatch = (batch) async =>
+          UploadBatch.fromJson(batchJson(batch));
       if (refuseAllocation) {
         // The server answers each allocation with a transient failure, so
         // the waiting files stay where they are and the next pass reads them
@@ -201,13 +211,7 @@ void main() {
       if (queued + waiting > 0) {
         // The files already queued are not being sent while the test reads:
         // no transfer starts.
-        harness.feature = const AdvertisedFeature(
-          UploadsFeature(
-            version: 1,
-            limits: UploadLimits(receivesPerDevice: 0),
-          ),
-          fromCache: false,
-        );
+        harness.feature = _noTransfers;
       }
       await tester.runAsync(() async {
         await db

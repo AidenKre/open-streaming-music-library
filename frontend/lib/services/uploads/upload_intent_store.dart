@@ -39,6 +39,8 @@ import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
 
+part 'forgotten_uploads.dart';
+
 /// What the server says about [item], as its row holds it. The Retry flag is
 /// only that of a failed item: the server also flags an `allocated` one after a
 /// dead transfer.

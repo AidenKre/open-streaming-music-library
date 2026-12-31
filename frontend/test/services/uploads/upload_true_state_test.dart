@@ -2,6 +2,7 @@
 // was lost or a change made elsewhere.
 import 'dart:async';
 
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -22,8 +23,12 @@ import '../../helpers/upload_manager_harness.dart';
 Future<UploadHarness> _harness({
   ValueListenable<bool>? visible,
   int slots = 2,
+  QueryInterceptor? interceptor,
 }) async {
-  final h = await UploadHarness.create(visible: visible);
+  final h = await UploadHarness.create(
+    visible: visible,
+    interceptor: interceptor,
+  );
   addTearDown(h.dispose);
   h.feature = AdvertisedFeature(
     UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: slots)),
@@ -176,6 +181,107 @@ void _elsewhereTests() {
       });
     });
   });
+}
+
+/// The most rows one read of the upload records returned.
+class _LargestRead extends QueryInterceptor {
+  int rows = 0;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final result = await super.runSelect(executor, statement, args);
+    if (statement.contains('upload_intents') && result.length > rows) {
+      rows = result.length;
+    }
+    return result;
+  }
+}
+
+void _largeBatchTests() {
+  test('the files of an upload the server no longer lists are not read to ask '
+      'about it, and all end', () async {
+    final visible = ValueNotifier(false);
+    final read = _LargestRead();
+    final h = await _harness(visible: visible, interceptor: read);
+    await h.store.insertAll(h.token, [
+      for (var i = 0; i < 300; i++)
+        NewUploadIntent(
+          itemUuid: 'old-$i',
+          batchUuid: 'old',
+          selectionIndex: i,
+          displayName: '$i.flac',
+          descriptor: const UploadSourceDescriptor(
+            path: '/gone.flac',
+            length: 1,
+            sha256: 's',
+            mtimeMs: 1,
+          ),
+        ),
+    ], state: UploadItemState.needsReselect);
+    await h.verify();
+    await h.pump();
+    final answer = Completer<UploadBatch>();
+    h.api.onGetBatch = (_) => answer.future;
+
+    read.rows = 0;
+    visible.value = true;
+    await turnsUntil(
+      () => h.api.calls.contains('getBatch old'),
+      reason: 'the server is asked for the batch',
+    );
+    expect(read.rows, lessThanOrEqualTo(1));
+
+    answer.completeError(
+      apiError(404, 'upload_batch_not_found', retryable: false),
+    );
+    await h.settlePass();
+    expect((await h.states()).values.toSet(), {'expired'});
+    expect(await h.states(), hasLength(300));
+  });
+
+  test(
+    'batches beyond the first page are asked about at a later listing',
+    () async {
+      final visible = ValueNotifier(false);
+      final h = await _harness(visible: visible);
+      await h.store.insertAll(h.token, [
+        for (var i = 0; i < 150; i++)
+          NewUploadIntent(
+            itemUuid: 'old-$i',
+            batchUuid: 'old-$i',
+            selectionIndex: 0,
+            displayName: '$i.flac',
+            descriptor: const UploadSourceDescriptor(
+              path: '/gone.flac',
+              length: 1,
+              sha256: 's',
+              mtimeMs: 1,
+            ),
+          ),
+      ], state: UploadItemState.needsReselect);
+      await h.verify();
+      await h.pump();
+      // The server still has them, so the first page stays as it is.
+      h.api.onGetBatch = (batch) async =>
+          UploadBatch.fromJson(batchJson(batch));
+      Set<String> asked() => {
+        for (final call in h.api.calls)
+          if (call.startsWith('getBatch ')) call,
+      };
+
+      visible.value = true;
+      await h.settlePass();
+      expect(asked(), hasLength(100));
+      visible.value = false;
+      visible.value = true;
+      await h.settlePass();
+      expect(asked(), hasLength(150));
+    },
+  );
 }
 
 void _readRaceTests() {
@@ -385,6 +491,7 @@ void _reattachTests() {
 void main() {
   _pickedAgainTests();
   _elsewhereTests();
+  _largeBatchTests();
   _readRaceTests();
   _retryTests();
   _reattachTests();
