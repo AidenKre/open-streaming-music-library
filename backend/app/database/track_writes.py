@@ -5,7 +5,7 @@ A leaf module: the core and the parts import it, and it imports no database modu
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from app.models.identity_types import AudioIdentity
@@ -46,15 +46,14 @@ class ConversionResult:
     """What ``complete_conversion_job`` commits besides the file's size: the
     probed columns, the new ``file_path`` (None: the path does not change),
     the same-path journal row ``(old_path, temp_path)`` of an in-place swap,
-    and the new master's identity (None: left untouched) with ``audio_unchanged``
-    and ``stat``, its snapshot (None stores NULL)."""
+    and the new master's identity (None: left untouched) with
+    ``audio_unchanged``."""
 
     audio: AudioColumns
     file_path: str | None = None
     inplace_journal: tuple[str, str] | None = None
     identity: "AudioIdentity | None" = None
     audio_unchanged: bool = False
-    stat: tuple[int, int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +66,26 @@ class ConversionUndo:
     error_text: str
     audio: AudioColumns
     retryable: bool | None = None
+
+
+class JournalRow(NamedTuple):
+    """An ``edit_journal`` row to be written: a destructive file step not made yet.
+    A "relocate" row with only ``new_path`` is the note of an import."""
+
+    intent: str
+    uuid_id: str
+    old_path: str | None = None
+    new_path: str | None = None
+    temp_path: str | None = None
+    conversion_job_id: int | None = None
+
+
+class StagedMaster(NamedTuple):
+    """The new file of a saved edit or conversion, while its journal row stands."""
+
+    path: str
+    converted: bool
+    """Other audio than the file it replaces, not only other tags."""
 
 
 class ConversionJobActive(Exception):

@@ -849,7 +849,6 @@ def test_a_request_sent_during_another_senders_rebuild_waits_and_never_starts_a_
     pools.before_build = slow_build
     if not rebuild_works:
         pools.refuse = _Refused("no process for you")
-    builds = pools.pools[1:]
     outcomes, second_found_it_taken = {}, []
 
     def send(owner_id: int) -> None:

@@ -41,7 +41,10 @@ void main() {
 
   for (final (outcome, message) in <(PlaybackOutcome, String)>[
     (const RejectedEmpty(), 'Nothing to play here right now.'),
-    (const RejectedUnplayableOffline(), 'Nothing here plays offline.'),
+    (
+      const RejectedUnplayableOffline(isOffline: true),
+      'Nothing here plays offline.',
+    ),
     (Failed(StateError('x')), "Couldn't start playback."),
   ]) {
     testWidgets('$outcome shows "$message" once as a notice', (tester) async {

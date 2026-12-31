@@ -16,7 +16,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/sync_service.dart';
@@ -24,7 +23,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
+import '../helpers/test_sync_service.dart';
 
 Map<String, Object?> _track(
   String uuid,
@@ -74,6 +75,11 @@ ApiClient api = testApiClient(
   MockClient((_) async => throw StateError('unset')),
 );
 
+Future<void> _refuseTrackU2(AppDatabase db) => db.customStatement(
+  "CREATE TRIGGER refused BEFORE INSERT ON tracks WHEN NEW.uuid_id = 'u2' "
+  "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+);
+
 void main() {
   late AppDatabase db;
   late ServerBindingRepository binding;
@@ -87,21 +93,14 @@ void main() {
 
   Future<SyncService> service({Map<String, Object> prefs = const {}}) async {
     SharedPreferences.setMockInitialValues(prefs);
-    return SyncService(
-      db: db,
-      api: TracksApi(api: api),
-      queueRepository: QueueRepository(db),
-      bindingToken: token,
-    );
+    return testSyncService(db, TracksApi(api: api), token);
   }
 
   setUp(() async {
     db = testDatabase();
     binding = ServerBindingRepository(db);
     cursors = SyncCursorStore(db);
-    token = (await binding.ensureProvisional(
-      'http://test:8080',
-    )).localBindingId;
+    token = (await binding.bind('http://test:8080')).localBindingId;
     pages = {};
     requestedAfters = [];
     holdResponses = null;
@@ -192,8 +191,8 @@ void main() {
   });
 
   test('a page and its cursor advance commit atomically', () async {
-    // The third entry violates the unique (name, artist) regular-album
-    // index, so applying the page fails after earlier runs of it.
+    // The page fails at its third entry, after earlier runs of it.
+    await _refuseTrackU2(db);
     pages[0] = _page([
       _upsert('u1', 1, albumId: 10, album: 'Same'),
       {'type': 'delete', 'revision': 2, 'uuid_id': 'u-missing'},
@@ -324,27 +323,24 @@ void main() {
       expect(await reconciled(), isFalse);
     });
 
-    test(
-      'branch audit (5A.0 m4): a detected restore clears an earlier mark',
-      () async {
-        await binding.runFenced(
-          token,
-          () => binding.markCatalogReconciledInTransaction(),
-        );
-        expect(await reconciled(), isTrue);
-        await db.transaction(() => cursors.write(SyncStream.catalog, 5));
-        pages[5] = _page([], latest: 3);
-        await expectLater(
-          (await service()).syncChanges(),
-          throwsA(isA<ServerRegressedException>()),
-        );
-        expect(
-          await reconciled(),
-          isFalse,
-          reason: 'a restored server may reissue parent ids',
-        );
-      },
-    );
+    test('a detected restore clears an earlier mark', () async {
+      await binding.runFenced(
+        token,
+        () => binding.markCatalogReconciledInTransaction(),
+      );
+      expect(await reconciled(), isTrue);
+      await db.transaction(() => cursors.write(SyncStream.catalog, 5));
+      pages[5] = _page([], latest: 3);
+      await expectLater(
+        (await service()).syncChanges(),
+        throwsA(isA<ServerRegressedException>()),
+      );
+      expect(
+        await reconciled(),
+        isFalse,
+        reason: 'a restored server may reissue parent ids',
+      );
+    });
 
     test('a regressed server does not', () async {
       await db.transaction(() => cursors.write(SyncStream.catalog, 5));
@@ -364,7 +360,7 @@ void main() {
       final run = (await service()).syncChanges();
       await arrived;
       await binding.fence();
-      await binding.ensureProvisional('http://test:8080'); // re-bound
+      await binding.bind('http://test:8080'); // re-bound
       holdResponses!.complete();
       await expectLater(run, throwsA(isA<BindingFencedException>()));
       expect(await reconciled(), isFalse);

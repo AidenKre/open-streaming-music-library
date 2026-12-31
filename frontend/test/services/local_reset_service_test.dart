@@ -32,6 +32,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_recap_export_platform.dart';
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
@@ -168,9 +169,9 @@ void main() {
       );
       audio = _ResetQueuePlayer();
       secure = FakeSecureBackend();
-      credentials = CredentialStore(
-        secure: secure,
-        directory: Directory(p.join(tempDir.path, 'app-support')),
+      credentials = FakeKeychainStore(
+        secure,
+        Directory(p.join(tempDir.path, 'app-support')),
       );
       // The session log lives next to the credential fallback file, in the
       // app's support folder.
@@ -246,7 +247,7 @@ void main() {
       // disposed when the ProviderScope is rebuilt after a successful reset.
       expect(container.read(offlineModeProvider), isTrue);
       expect(prefs.getKeys(), isEmpty);
-      expect(downloadManager.snapshot(), isEmpty);
+      expect(downloadManager.state.jobs, isEmpty);
       expect(downloadFile.existsSync(), isFalse);
       expect(partialFile.existsSync(), isFalse);
       expect(tracksDir.existsSync(), isFalse);
@@ -370,10 +371,7 @@ void main() {
       secure.deleteError = StateError('keychain locked');
       final blocker = File(p.join(tempDir.path, 'not-a-directory'));
       await blocker.writeAsString('x');
-      credentials = CredentialStore(
-        secure: secure,
-        directory: Directory(blocker.path),
-      );
+      credentials = FakeKeychainStore(secure, Directory(blocker.path));
       await db.customStatement(
         "INSERT INTO tracks (uuid_id, created_at, last_updated, revision) "
         "VALUES ('seeded', 1, 2, 1)",
@@ -567,9 +565,7 @@ void main() {
         db: testDatabase(),
         preferences: refusing,
       );
-      await c
-          .read(serverBindingRepositoryProvider)
-          .ensureProvisional('http://a');
+      await c.read(serverBindingRepositoryProvider).bind('http://a');
 
       await expectLater(
         c.read(localResetServiceProvider).reset(),
@@ -609,9 +605,7 @@ void main() {
         db: testDatabase(),
       );
       await markerPrefs.setBool('resetPending', true);
-      await c
-          .read(serverBindingRepositoryProvider)
-          .ensureProvisional('http://a');
+      await c.read(serverBindingRepositoryProvider).bind('http://a');
       await c.read(localResetServiceProvider).completePendingReset();
       expect(log, ['wipe']);
       expect(quiesceLog, isEmpty);
@@ -840,12 +834,8 @@ void main() {
   });
 
   group('LocalResetException', () {
-    LocalResetFailure q() => LocalResetFailure(
-      String,
-      StateError('x'),
-      StackTrace.empty,
-      quiesce: true,
-    );
+    LocalResetFailure q() =>
+        LocalResetFailure.quiesce('uploads', StateError('x'), StackTrace.empty);
     LocalResetFailure w([Object? participant]) => LocalResetFailure(
       String,
       StateError('x'),

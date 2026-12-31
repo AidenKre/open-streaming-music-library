@@ -10,10 +10,10 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
-from typing import Protocol
+from typing import NoReturn, Protocol
 
 from app.database import Database
-from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool, base_budget
+from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool
 
 BOOT = "boot-current"
 
@@ -26,12 +26,18 @@ class PoolWorker(Protocol):
     def join(self, timeout: float | None = ..., /) -> object: ...
 
 
+def no_room_question(path: object) -> NoReturn:
+    """The disk reader of a worker's list of waiting work whose waits ask for no room."""
+    raise AssertionError("this wait asks no room question")
+
+
 class SourcePoolRig[W: PoolWorker]:
     """``source`` is the level's source name; ``queue_level(boot_id=...)`` the
     database's answer for it; ``make_worker(db, root, *, pool, sources, turns,
     instance, **kwargs)`` builds one worker. ``query`` replaces the level's
     query (default: the database's answer); ``clock`` is the pool's clock
-    (default: the product's). With ``wake`` the level's wake wakes every worker
+    (default: the product's); ``budget`` the pool's base budget (default: one slot
+    less than ``hard_maximum``, at least 1). With ``wake`` the level's wake wakes every worker
     built through ``worker``; without it, the wake does nothing. Workers are
     numbered from ``first_instance``."""
 
@@ -53,7 +59,7 @@ class SourcePoolRig[W: PoolWorker]:
         pool_kwargs = {} if clock is None else {"clock": clock}
         self.pool = WorkPool(
             hard_maximum=hard_maximum,
-            base_budget=budget if budget is not None else base_budget(None, hard_maximum),
+            base_budget=budget if budget is not None else max(1, hard_maximum - 1),
             **pool_kwargs,
         )
         self.workers: list[W] = []

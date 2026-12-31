@@ -42,7 +42,7 @@ def _one_line(text: str) -> str:
     return lines[0]
 
 
-def _unchanged(world: World, before: dict[str, set]) -> None:
+def _unchanged(world: World, before: dict[str, set[tuple]]) -> None:
     assert dump(world.db) == before
     assert all(exists(p) for p in world.files.values())
 

@@ -41,9 +41,8 @@ import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
 
 /// Neither secure storage nor the signed-out marker file can be written.
-class _ThrowingDeleteStore extends CredentialStore {
-  _ThrowingDeleteStore(Directory dir)
-    : super(secure: FakeSecureBackend(), directory: dir);
+class _ThrowingDeleteStore extends FakeKeychainStore {
+  _ThrowingDeleteStore(Directory dir) : super(FakeSecureBackend(), dir);
   @override
   Future<void> delete() async => throw StateError('keychain locked');
 }
@@ -78,7 +77,7 @@ void main() {
     controlled = ControlledGate(db);
     dir = await Directory.systemTemp.createTemp('osml-launch-');
     secure = FakeSecureBackend();
-    store = CredentialStore(secure: secure, directory: dir);
+    store = FakeKeychainStore(secure, dir);
     requests = [];
     logLines = [];
     server = (_) async => http.Response('{"message":"Healthy"}', 200);
@@ -275,7 +274,7 @@ void main() {
       'Stored sign-in dropped at launch: reason=$reason';
   void expectNoSecretsLogged([List<String>? lines]) {
     for (final line in lines ?? logLines) {
-      expect(line, isNot(contains(testCredentials.token)));
+      expect(line, isNot(contains(testCredentials.sessionToken)));
       expect(line, isNot(contains(testCredentials.mediaToken)));
       expect(line, isNot(contains(testCredentials.username)));
       expect(line, isNot(contains('http://')));
@@ -283,8 +282,7 @@ void main() {
   }
 
   group('credentials without a matching binding', () {
-    CredentialStore nextLaunchStore() =>
-        CredentialStore(secure: secure, directory: dir);
+    CredentialStore nextLaunchStore() => FakeKeychainStore(secure, dir);
 
     test('a saved URL but no binding row: Log in, nothing sent, no row, the '
         'credentials deleted', () async {
@@ -385,58 +383,35 @@ void main() {
   });
 
   // Credentials for another user than the binding row's never stall silently:
-  // Log in with a notice, the credentials deleted, nothing sent. A row without
-  // a user is never written (the sign-in stores the user's id); if one were
-  // found, it counts as another user's. The next login goes through the
-  // user-switch confirm-and-wipe sheet (session_login_test: "same instance, a
-  // different user" and "a row with an unknown (NULL) user also needs the
-  // switch").
+  // Log in with a notice, the credentials deleted, nothing sent. The next login
+  // goes through the user-switch confirm-and-wipe sheet (session_login_test:
+  // "same instance, a different user").
   group('credentials for another user than the binding row', () {
-    for (final (name, rowUser, reason) in [
-      (
-        'a row for another user',
-        testCredentials.userId + 1,
-        'binding_other_user',
-      ),
-      ('a row with an unknown (NULL) user', null, 'binding_other_user'),
-    ]) {
-      test(
-        '$name: Log in with a notice, nothing sent, credentials deleted',
-        () async {
-          final token = await seedTestBinding(
-            db,
-            baseUrl: 'http://s',
-            instanceId: 'inst-1',
-            userId: rowUser,
-          );
-          await store.save(testCredentials);
-          SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-          final c = scope(credentials: testCredentials);
-          final start = await c
-              .read(sessionServiceProvider)
-              .resumeSavedSession();
-          expect(start.kind, SessionStartKind.logIn);
-          expect(start.serverUrl, 'http://s');
-          expect(start.error, loggedOutNotice);
-          expect(logLines, [droppedLine(reason)]);
-          expectNoSecretsLogged();
-          await pumpEventQueue();
-          expect(requests, isEmpty);
-          expect(controlled.pendingProbes, 0);
-          expect(
-            await CredentialStore(secure: secure, directory: dir).read(),
-            isNull,
-          );
-          final row = (await repo().current())!;
-          expect(
-            row.localBindingId,
-            token,
-            reason: 'the row is kept as it was',
-          );
-          expect(row.userId, rowUser);
-        },
+    test('a row for another user: Log in with a notice, nothing sent, '
+        'credentials deleted', () async {
+      final token = await seedTestBinding(
+        db,
+        baseUrl: 'http://s',
+        instanceId: 'inst-1',
+        userId: testCredentials.userId + 1,
       );
-    }
+      await store.save(testCredentials);
+      SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+      final c = scope(credentials: testCredentials);
+      final start = await c.read(sessionServiceProvider).resumeSavedSession();
+      expect(start.kind, SessionStartKind.logIn);
+      expect(start.serverUrl, 'http://s');
+      expect(start.error, loggedOutNotice);
+      expect(logLines, [droppedLine('binding_other_user')]);
+      expectNoSecretsLogged();
+      await pumpEventQueue();
+      expect(requests, isEmpty);
+      expect(controlled.pendingProbes, 0);
+      expect(await FakeKeychainStore(secure, dir).read(), isNull);
+      final row = (await repo().current())!;
+      expect(row.localBindingId, token, reason: 'the row is kept as it was');
+      expect(row.userId, testCredentials.userId + 1);
+    });
   });
 
   // A database of another schema version is refused; the session log names the
@@ -497,7 +472,7 @@ void main() {
       'a file on the background isolate: the log names the refusal too',
       () async {
         final file = File('${dir.path}/database.db');
-        final old = AppDatabase(NativeDatabase(file));
+        final old = AppDatabase(fileExecutor(file));
         await old.customSelect('SELECT 1').get();
         await old.customStatement('PRAGMA user_version = 8');
         await old.close();
@@ -896,7 +871,7 @@ void main() {
     await controls.login('tester', 'pw-tester-1');
     expect(controls.authError, 'Could not finish signing in.');
     expect(
-      (await store.read())?.token,
+      (await store.read())?.sessionToken,
       'tok',
       reason: 'the sign-in was saved before the rebuild threw',
     );

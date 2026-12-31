@@ -126,7 +126,7 @@ void main() {
     for (final title in ['Alpha', 'Gamma', 'Beta', 'Epsilon']) {
       expect(inKey('recap.top_tracks', title), findsOneWidget);
     }
-    expect(inKey('recap.top_tracks', 'Unknown title'), findsOneWidget);
+    expect(inKey('recap.top_tracks', 'Unknown track'), findsOneWidget);
     expect(inKey('recap.top_artists', 'Aria'), findsOneWidget);
     expect(inKey('recap.top_albums', 'First Light'), findsOneWidget);
     await teardownTree(tester);
@@ -252,7 +252,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  group('export (9C.2)', () {
+  group('export', () {
     // Export contains listening data, so it is previewed before
     // save/share; the share sheet opens only on explicit tap. The page
     // renders the export image and hands its bytes to the controller; it

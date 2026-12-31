@@ -234,19 +234,30 @@ def test_a_result_whose_lease_was_taken_away_is_dropped(env: Env) -> None:
     _nothing_written(env, staged)
 
 
-def test_a_cancel_racing_the_finish_either_wins_whole_or_loses_whole(env: Env) -> None:
-    # The cancel lands after the worker's last process step: the finish CAS
+def test_a_cancel_racing_the_finish_either_wins_whole_or_loses_whole(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The cancel lands after the worker's last check: the finish CAS
     # sees `cancelled` and writes nothing.
     staged = env.stage()
+    finished: list[object] = []
 
-    class Late(FakeCompute):
-        def __call__(self, path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
-            result = super().__call__(path, codec_hint, **kwargs)
+    def cancel_then_call[**P, R](finish: Callable[P, R]) -> Callable[P, R]:
+        def call(*args: P.args, **kwargs: P.kwargs) -> R:
             env.delete(staged)
+            result = finish(*args, **kwargs)
+            finished.append(result)
             return result
 
-    env.worker(compute=Late()).process_one()
+        return call
 
+    monkeypatch.setattr(
+        env.db, "finish_upload_validation", cancel_then_call(env.db.finish_upload_validation)
+    )
+
+    env.worker().process_one()
+
+    assert finished == [False]
     assert item_row(env.db, staged)["state"] == "cancelled"
     _nothing_written(env, staged)
     _source_given_back(env, staged)
@@ -283,7 +294,6 @@ def test_other_states_still_refuse_a_cancel(env: Env, state: str) -> None:
     extra = {
         "imported": ", result_track_uuid = 'x', result_revision = 1",
         "duplicate": ", result_track_uuid = 'x', duplicate_kind = 'exact'",
-        "expanded": ", kind = 'zip'",
     }.get(state, "")
     sql(
         env.db,
