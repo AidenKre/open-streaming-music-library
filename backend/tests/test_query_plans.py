@@ -529,6 +529,28 @@ def test_claiming_the_next_deletion_item_reads_only_pending_items(db: OwnedTestD
     ) in plan, plan
 
 
+def test_looking_for_a_waiting_deletion_reads_only_unfinished_jobs(db: OwnedTestDatabase) -> None:
+    owner = db.owner_id
+    _seed_revisions(db, owner, tracks=[1])
+    _seed_deletion_job(db, owner, "op-old", 1, [(f"done-{n}", n, "deleted") for n in range(300)])
+    sql_exec(db, "UPDATE deletion_jobs SET status = 'completed'")
+    _seed_deletion_job(db, owner, "op-new", 2, [("other", 0, "pending")])
+
+    statements, tracing = _traced(db)
+    with tracing:
+        db.get_deletion_preview_facts([f"t-{owner}-1"], owner_id=owner)
+
+    [look] = [s for s in statements if "FROM deletion_jobs j" in s]
+    conn = _real_connect(db.context.database_path)
+    try:
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + look)]
+    finally:
+        conn.close()
+    assert [line.split(" USING ")[0] for line in plan] == ["SEARCH j", "SEARCH i"], plan
+    assert "idx_deletion_jobs_unfinished (owner_id=?)" in plan[0], plan
+    assert "(owner_id=? AND operation_uuid=? AND uuid_id=?)" in plan[1], plan
+
+
 # ── "is this path taken" is one probe of the unique index ──
 
 

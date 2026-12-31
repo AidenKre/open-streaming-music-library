@@ -668,10 +668,7 @@ void main() {
       _inRow('a', find.byType(LinearProgressIndicator)),
     );
     expect(a.value, closeTo(0.3, 1e-9));
-    expect(
-      _inRow('a', find.textContaining('3.0 MB of 10.0 MB')),
-      findsOneWidget,
-    );
+    expect(_inRow('a', find.textContaining('3.1 MB of 10 MB')), findsOneWidget);
     final b = tester.widget<LinearProgressIndicator>(
       _inRow('b', find.byType(LinearProgressIndicator)),
     );

@@ -111,6 +111,8 @@ void _batchStandingTests() {
     server.acceptOnce();
     final taken = await h.editAll(otherAlbum, ['c'], {'genre': 'Jazz'});
     expect(await h.outbox.sendBatch(taken), EditStanding.saving);
+    // The pass that sent it is over, so it cannot also send the next one.
+    await h.outbox.sendBatches();
     server.answerOnce(serverBusy);
     final held = await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
     expect(await h.outbox.sendBatch(held), EditStanding.held);

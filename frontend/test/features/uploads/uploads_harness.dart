@@ -249,7 +249,6 @@ class _Usage extends UploadUsageNotifier {
   _Usage(this._given, {required this.onRefresh});
 
   final ProviderListenable<UploadUsage?> _given;
-
   final void Function() onRefresh;
 
   @override
