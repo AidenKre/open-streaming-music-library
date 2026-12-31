@@ -21,6 +21,7 @@ from app.services.file_watcher import FileWatcher, LookSignature
 from app.services.import_outcome import EntryKey, FileSignature, ImportOutcome
 from app.services.work_pool import WorkPool
 from tests.conftest import ConfigureApp, VirtualWait, on_own_thread
+from tests.import_startup_fixtures import admin_pipeline
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
 from tests.rows import must
@@ -1787,10 +1788,10 @@ class TestStartUpGivesTheWatchersThePool:
                 assert watcher.quiet_window_s == file_watcher.STABILITY_QUIET_WINDOW_S
                 assert watcher.poll_s == 0.2
 
-            assert state.ingestor.ctx.pool is pool
-            assert state.organizer.ctx.name_attempts == name_attempts(pool.hard_maximum)
-
-            assert state.file_watcher.on_file.func == state.ingestor.ingest
+            organizer, ingestor = admin_pipeline(client)
+            assert ingestor.ctx.pool is pool
+            assert organizer.ctx.name_attempts == name_attempts(pool.hard_maximum)
+            assert state.file_watcher.on_file.args[0]["id"] == state.admin_user_id
             assert state.file_watcher.on_file.keywords == {
                 "imported_dir": main.settings.import_dir / ".imported"
             }
@@ -1816,13 +1817,11 @@ class TestStartUpGivesTheWatchersThePool:
         with TestClient(main.app) as client:
             state = client.app.state
             pool = state.work_pool
-            dispatcher = (
-                state.user_file_watcher.on_file.__self__
-            )  # the one that builds every pipeline
+            dispatcher = state.user_file_watcher.on_file.__self__
 
             organizer, ingestor = dispatcher.pipeline_for({"id": 424242, "library_folder": "sam"})
 
-            assert (organizer, ingestor) != (state.organizer, state.ingestor)  # another user's pair
+            assert (organizer, ingestor) != admin_pipeline(client)  # another user's pair
             assert ingestor.ctx.pool is pool
             assert organizer.ctx.name_attempts == name_attempts(pool.hard_maximum)
 

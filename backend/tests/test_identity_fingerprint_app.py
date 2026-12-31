@@ -25,6 +25,7 @@ from app.services.ingestion import Ingestor
 from app.services.organizer import Organizer
 from tests.conftest import ConfigureApp
 from tests.identity_worker_fakes import FakeFingerprinter
+from tests.import_startup_fixtures import admin_pipeline
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
 WATCH = {"ENABLE_FILE_WATCHER": "true"}
@@ -105,6 +106,7 @@ def test_with_fingerprinting_off_there_is_no_fingerprinter_and_writers_say_unava
 ) -> None:
     with TestClient(configure_app(env=WATCH).app) as c:
         assert c.app.state.fingerprinter is None
+        admin_pipeline(c)
         db_path = c.app.state.database.context.database_path
         owner = c.app.state.admin_user_id
     [kwargs] = spies["reconcile"]
@@ -127,6 +129,7 @@ def test_the_detected_fingerprinter_is_stored_once_before_reconcile_and_pipeline
     found, calls = fake_detect
     with TestClient(configure_app(env=WATCH).app) as c:
         assert c.app.state.fingerprinter is found
+        admin_pipeline(c)
         settings = c.app.state.settings
     assert calls == [settings]
     [kwargs] = spies["reconcile"]
