@@ -143,9 +143,10 @@ void _placementTests() {
       'Added by you (4)',
     ];
     final state = queueOf([
+      queueRow(2, current: 0, isAddedByHand: true),
       for (final (index, heading) in headings.indexed)
         queueRow(
-          index + 1,
+          index + 3,
           current: 0,
           heading: heading,
           isAddedByHand: index.isOdd,

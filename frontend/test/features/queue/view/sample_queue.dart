@@ -32,6 +32,10 @@ QueueState sampleQueueOf(
     for (var index = current + 1; index < tracks.length; index++)
       if (!isAdded(index)) index,
   ];
+  final next = [
+    for (var index = current + 1; index < tracks.length; index++)
+      if (canPlay?.call(tracks[index]) ?? true) index,
+  ].firstOrNull;
   return queueOf(
     [
       for (final (index, track) in tracks.indexed)
@@ -43,7 +47,7 @@ QueueState sampleQueueOf(
               ? 'From Salt and Signal · shuffled (${source.length})'
               : null,
           isCurrent: index == current,
-          isNext: index == current + 1 && (canPlay?.call(track) ?? true),
+          isNext: index == next,
           number: index > current ? index - current : null,
           title: track.title!,
           artist: track.artist,
