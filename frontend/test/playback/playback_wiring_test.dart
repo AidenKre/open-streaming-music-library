@@ -139,16 +139,22 @@ void _mediaSessionTests() {
   });
 }
 
-/// The wiring on [player] with a preview that sounds.
-Future<PreviewHarness> _previewSounding(RecordingQueuePlayer player) async {
+const _upload = StagedUploadPreview('i1');
+
+/// The wiring on [player] beside the real preview player.
+PreviewHarness _wiredPreview(RecordingQueuePlayer player) {
   final preview = PreviewHarness(
     queue: player,
     overrides: [audioServiceProvider.overrideWithValue(_bridge)],
   );
   preview.container.listen(playbackWiringProvider, (_, _) {});
-  await preview.startPlaying(
-    () => unawaited(preview.player.play(const StagedUploadPreview('i1'))),
-  );
+  return preview;
+}
+
+/// The wiring on [player] with a preview that sounds.
+Future<PreviewHarness> _previewSounding(RecordingQueuePlayer player) async {
+  final preview = _wiredPreview(player);
+  await preview.startPlaying(() => unawaited(preview.player.play(_upload)));
   return preview;
 }
 
@@ -185,6 +191,23 @@ void _soundingPreviewTests() {
 
       await _bridge.pause();
       expect(player.calls, ['resume', 'pause']);
+    });
+
+    test('the headset button pauses one that still loads; before it has the '
+        'output, the press is for the queue', () async {
+      final player = RecordingQueuePlayer();
+      final preview = _wiredPreview(player);
+
+      final loading = preview.startLoading(
+        () => unawaited(preview.player.play(_upload)),
+      );
+      await _bridge.click(MediaButton.media);
+      expect(player.calls, ['toggle']);
+
+      await loading;
+      await _bridge.click(MediaButton.media);
+      expect(preview.playerState.status, PreviewStatus.paused);
+      expect(player.calls, ['toggle']);
     });
   });
 }

@@ -62,7 +62,7 @@ void _otherServerTests() {
       await preview.player.pause();
 
       preview.gate.announce(const BindingUnverified('no answer'));
-      await preview.container.pump();
+      await pumpEventQueue();
       expect(preview.playerState.status, PreviewStatus.paused);
 
       preview.gate.announce(

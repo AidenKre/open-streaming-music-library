@@ -314,12 +314,26 @@ class FixedGate extends Fake implements ServerBindingGate {
   Future<void> verdictSettled() => Future.value();
 }
 
-/// A binding gate that only announces the states that the test hands to
-/// [announce], heard before that returns. Every other member throws.
+/// A binding gate that stands at the state last handed to [announce], and
+/// announces it. Every other member throws.
 class AnnouncingGate extends Fake implements ServerBindingGate {
-  final _states = StreamController<BindingGateState>.broadcast(sync: true);
+  final _states = StreamController<BindingGateState>.broadcast();
+  BindingGateState _state = const BindingIdle();
+  bool _lastFailed = false;
 
-  void announce(BindingGateState state) => _states.add(state);
+  void announce(BindingGateState state) {
+    _state = state;
+    if (state is! BindingVerifying) _lastFailed = state is BindingUnverified;
+    _states.add(state);
+  }
+
+  Future<void> close() => _states.close();
+
+  @override
+  BindingGateState get state => _state;
+
+  @override
+  bool get lastVerdictFailed => _lastFailed;
 
   @override
   Stream<BindingGateState> get states => _states.stream;

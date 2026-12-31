@@ -10189,7 +10189,7 @@ void main() {
       await fixture.insertSingles(['a', 'b']);
       final engine = TokenAwareFakeEngine();
       fakePlayer = engine;
-      final gate = _StatesGate();
+      final gate = AnnouncingGate();
       addTearDown(gate.close);
       final c = createContainer(
         engine: engine,
@@ -10208,16 +10208,16 @@ void main() {
       );
       c.read(queuePlayerProvider);
 
-      gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+      gate.announce(const BindingVerified(token: 't', instanceId: 'i'));
       await pumpEventQueue();
       expect(engine.tokenCalls, ['refresh']);
 
-      gate.publish(BindingUnverified(StateError('x')));
+      gate.announce(BindingUnverified(StateError('x')));
       await pumpEventQueue();
       expect(engine.tokenCalls, ['refresh', 'release ahead']);
 
       final stops = engine.stopCalls;
-      gate.publish(
+      gate.announce(
         const BindingDifferentServer(
           boundInstanceId: 'a',
           serverInstanceId: 'b',
@@ -10231,7 +10231,7 @@ void main() {
         'release everything',
       ]);
 
-      gate.publish(const BindingVerifying());
+      gate.announce(const BindingVerifying());
       await pumpEventQueue();
       expect(
         engine.tokenCalls,
@@ -10250,7 +10250,7 @@ void main() {
       'a stream stopped because another server answers keeps its place',
       () {
         late TokenAwareFakeEngine engine;
-        late _StatesGate gate;
+        late AnnouncingGate gate;
 
         const stoppedAt = Duration(seconds: 47);
 
@@ -10261,7 +10261,7 @@ void main() {
           await fixture.insertSingles(['a', 'b']);
           engine = TokenAwareFakeEngine();
           fakePlayer = engine;
-          gate = _StatesGate();
+          gate = AnnouncingGate();
           addTearDown(gate.close);
           final c = createContainer(
             engine: engine,
@@ -10277,7 +10277,7 @@ void main() {
           engine.emitPosition(stoppedAt);
           await pumpEventQueue();
           final stops = engine.stopCalls;
-          gate.publish(
+          gate.announce(
             const BindingDifferentServer(
               boundInstanceId: 'a',
               serverInstanceId: 'b',
@@ -10296,7 +10296,7 @@ void main() {
         }
 
         Future<void> boundServerIsBack() async {
-          gate.publish(const BindingVerified(token: 't', instanceId: 'a'));
+          gate.announce(const BindingVerified(token: 't', instanceId: 'a'));
           await pumpEventQueue();
         }
 
@@ -10328,9 +10328,9 @@ void main() {
         test('the other server answers again before the bound one is back: '
             'the place remembered at the stop is kept', () async {
           final (c, _) = await stoppedByAnotherServer();
-          gate.publish(const BindingVerifying());
+          gate.announce(const BindingVerifying());
           await pumpEventQueue();
-          gate.publish(
+          gate.announce(
             const BindingDifferentServer(
               boundInstanceId: 'a',
               serverInstanceId: 'b',
@@ -10383,7 +10383,7 @@ void main() {
           await markDownloaded('a', '/dl/a');
           engine = TokenAwareFakeEngine();
           fakePlayer = engine;
-          gate = _StatesGate();
+          gate = AnnouncingGate();
           addTearDown(gate.close);
           final c = createContainer(
             engine: engine,
@@ -10400,7 +10400,7 @@ void main() {
           await pumpEventQueue();
           final stops = engine.stopCalls;
           final seeds = engine.seedCalls.length;
-          gate.publish(
+          gate.announce(
             const BindingDifferentServer(
               boundInstanceId: 'a',
               serverInstanceId: 'b',
@@ -12298,20 +12298,4 @@ class _ScriptedPlugin extends Mock implements ja.AudioPlayer {
     _index = index;
     _indices.add(index);
   }
-}
-
-/// A gate whose states the test publishes.
-class _StatesGate extends Fake implements ServerBindingGate {
-  final _states = StreamController<BindingGateState>.broadcast();
-  BindingGateState _state = const BindingIdle();
-  void publish(BindingGateState s) {
-    _state = s;
-    _states.add(s);
-  }
-
-  Future<void> close() => _states.close();
-  @override
-  BindingGateState get state => _state;
-  @override
-  Stream<BindingGateState> get states => _states.stream;
 }

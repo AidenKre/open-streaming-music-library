@@ -3,7 +3,6 @@
 // watched by the screens (streamsUnavailableNowProvider). Both come from
 // remoteStreamsUnavailable, so they cannot disagree; a pending verdict (launch,
 // resume, refocus) is not unavailable, so nothing flickers then.
-import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,31 +14,11 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
+import '../helpers/server_binding.dart';
 import '../helpers/test_offline.dart';
 
-/// A gate whose states the test publishes.
-class _StatesGate extends Fake implements ServerBindingGate {
-  final _states = StreamController<BindingGateState>.broadcast();
-  BindingGateState _state = const BindingIdle();
-  bool _lastFailed = false;
-  void publish(BindingGateState s) {
-    _state = s;
-    if (s is! BindingVerifying) _lastFailed = s is BindingUnverified;
-    _states.add(s);
-  }
-
-  @override
-  bool get lastVerdictFailed => _lastFailed;
-
-  Future<void> close() => _states.close();
-  @override
-  BindingGateState get state => _state;
-  @override
-  Stream<BindingGateState> get states => _states.stream;
-}
-
 /// A gate whose last verdict cannot be read.
-class _UnreadableVerdictGate extends _StatesGate {
+class _UnreadableVerdictGate extends AnnouncingGate {
   @override
   bool get lastVerdictFailed => throw StateError('unreadable');
 }
@@ -69,11 +48,11 @@ final _allStates = <BindingGateState>[
 ];
 
 void main() {
-  late _StatesGate gate;
+  late AnnouncingGate gate;
   late ProviderContainer c;
 
   setUp(() {
-    gate = _StatesGate();
+    gate = AnnouncingGate();
     c = ProviderContainer(
       overrides: [serverBindingGateProvider.overrideWithValue(gate)],
     );
@@ -102,7 +81,7 @@ void main() {
       setOffline(offline);
       // The retry of a failed check last (Verifying after Unverified).
       for (final s in [..._allStates, const BindingVerifying()]) {
-        gate.publish(s);
+        gate.announce(s);
         await pumpEventQueue();
         final now = c.read(streamsUnavailableNowProvider);
         expect(
@@ -131,17 +110,17 @@ void main() {
       (_, next) => seen.add(next),
       fireImmediately: true,
     );
-    gate.publish(const BindingVerifying()); // launch check running
+    gate.announce(const BindingVerifying()); // launch check running
     await pumpEventQueue();
-    gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+    gate.announce(const BindingVerified(token: 't', instanceId: 'i'));
     await pumpEventQueue();
-    gate.publish(const BindingVerifying()); // resume / refocus re-probe
+    gate.announce(const BindingVerifying()); // resume / refocus re-probe
     await pumpEventQueue();
-    gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+    gate.announce(const BindingVerified(token: 't', instanceId: 'i'));
     await pumpEventQueue();
     expect(seen, [false], reason: 'available all along');
 
-    gate.publish(BindingUnverified(StateError('x')));
+    gate.announce(BindingUnverified(StateError('x')));
     await pumpEventQueue();
     expect(seen, [false, true]);
   });
@@ -155,15 +134,15 @@ void main() {
       (_, next) => seen.add(next),
       fireImmediately: true,
     );
-    gate.publish(BindingUnverified(StateError('x')));
+    gate.announce(BindingUnverified(StateError('x')));
     await pumpEventQueue();
-    gate.publish(const BindingVerifying()); // the retry
+    gate.announce(const BindingVerifying()); // the retry
     await pumpEventQueue();
-    gate.publish(BindingUnverified(StateError('x')));
+    gate.announce(BindingUnverified(StateError('x')));
     await pumpEventQueue();
-    gate.publish(const BindingVerifying()); // the next retry
+    gate.announce(const BindingVerifying()); // the next retry
     await pumpEventQueue();
-    gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+    gate.announce(const BindingVerified(token: 't', instanceId: 'i'));
     await pumpEventQueue();
     expect(seen, [false, true, false]);
   });
@@ -200,8 +179,8 @@ void main() {
       );
       addTearDown(c2.dispose);
       c2.listen(streamsUnavailableNowProvider, (_, _) {});
-      unreadable.publish(BindingUnverified(StateError('x')));
-      unreadable.publish(const BindingVerifying()); // a retry
+      unreadable.announce(BindingUnverified(StateError('x')));
+      unreadable.announce(const BindingVerifying()); // a retry
       await pumpEventQueue();
       expect(c2.read(streamsUnavailableProvider)(), isFalse);
       expect(c2.read(streamsUnavailableNowProvider), isFalse);
@@ -222,7 +201,7 @@ void main() {
         return value;
       }
 
-      gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+      gate.announce(const BindingVerified(token: 't', instanceId: 'i'));
       await pumpEventQueue();
       final online = read();
       setOffline(true);
@@ -231,14 +210,14 @@ void main() {
       expect(offline, isNot(online), reason: 'precondition');
 
       setOffline(false);
-      gate.publish(BindingUnverified(StateError('x')));
+      gate.announce(BindingUnverified(StateError('x')));
       await pumpEventQueue();
       expect(read(), offline);
 
       // A pending verdict after a success (launch, resume, refocus); a retry
       // after the failed check stays unavailable (tested above).
-      gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
-      gate.publish(const BindingVerifying());
+      gate.announce(const BindingVerified(token: 't', instanceId: 'i'));
+      gate.announce(const BindingVerifying());
       await pumpEventQueue();
       expect(read(), online);
     },

@@ -242,8 +242,8 @@ class PreviewPlayer extends Notifier<PreviewState>
     final existing = _engine;
     if (existing != null) return existing;
     final engine = _engine = _newEngine();
-    // Of the container: a subscription of [ref] pauses while no page listens
-    // to the preview, and the slider is on another page.
+    // Not ref.listen: that pauses while nothing listens to the preview, as
+    // when the slider is on another page.
     _volumeSub = ref.container.listen(
       audioVolumeProvider,
       (_, volume) => unawaited(engine.setVolume(volume)),
