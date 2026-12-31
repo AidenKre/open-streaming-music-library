@@ -38,6 +38,15 @@ final class SampleLibrary {
   /// was started shuffled.
   TrackUI get playing => _trackCalled('Night Drive');
 
+  /// The first of [tracks] with [title].
+  TrackUI trackCalled(String title) => throw UnimplementedError();
+
+  /// The one of [albums] with [title].
+  AlbumUI albumCalled(String title) => throw UnimplementedError();
+
+  /// The one of [tracks] with [uuid].
+  TrackUI trackOf(String uuid) => throw UnimplementedError();
+
   /// The 7 tracks that follow [playing]: [addedByListener], then [restOfAlbum].
   List<TrackUI> get queue => _queue;
 

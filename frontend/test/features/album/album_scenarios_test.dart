@@ -69,13 +69,13 @@ void _stateTests() {
       'album_downloads',
       shown: () => find.byType(Dialog).evaluate().isNotEmpty
           ? '${spokenOnOpening()}'
-          : _textWith(tester, r'^\d+ of 11|^Saved$'),
+          : _textWith(tester, r'^\d+ of 11|^Saved'),
     );
     expect(shots, [
-      '4 of 11',
+      '4 of 11  ·  22 MB',
       'Delete 4 downloads?',
       '0 of 11 on this device',
-      'Saved',
+      'Saved  ·  192 kbps',
     ]);
   });
 
@@ -86,7 +86,7 @@ void _stateTests() {
       'album_offline',
       shown: () => _textWith(tester, r'\d selected|^4 of 11'),
     );
-    expect(shots, ['4 of 11', '1 selected']);
+    expect(shots, ['4 of 11  ·  22 MB', '1 selected']);
   });
 }
 

@@ -109,6 +109,9 @@ class ScenarioQueue {
     );
   }
 
+  /// The entry of the track with [title].
+  int entryCalled(String title) => throw UnimplementedError();
+
   void remove(int id) {
     _entries.removeWhere((entry) => entry.id == id);
     _changes.add(null);
