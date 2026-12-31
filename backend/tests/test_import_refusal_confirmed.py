@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.services import ingestion, metadata, recovery_audio
+from app.services import file_ops, ingestion, metadata, recovery_audio
 from app.services.ffmpeg_runner import CaptureResult
 from app.services.file_ops import OpenedSource
 from app.services.import_outcome import ImportOutcome
@@ -38,7 +38,7 @@ def _reads_fail(monkeypatch: pytest.MonkeyPatch) -> None:
     def open_(*args: object, **kwargs: object) -> None:
         raise OSError(errno.EIO, os.strerror(errno.EIO))
 
-    monkeypatch.setattr(metadata, "open", open_, raising=False)
+    monkeypatch.setattr(file_ops, "open", open_, raising=False)
 
 
 def _import(tmp_path: Path, song: Path) -> ImportOutcome:

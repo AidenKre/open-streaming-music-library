@@ -75,6 +75,9 @@ _AUDIO = {
     _WHOLE: (4.0, 768, "bb" * 32),
 }
 
+# The payload behind each output of the encode, which is the payload's duration.
+_ENCODED = {str(seconds).encode(): payload for payload, (seconds, _, _) in _AUDIO.items()}
+
 # One real ffprobe answer (-show_streams -show_format -of json) for a tagged
 # FLAC, recorded once: the template of every full probe's answer below.
 _TAGGED_FLAC = json.loads(
@@ -158,8 +161,8 @@ def _probe_json(content: bytes) -> bytes:
 
 class _AudioProbes(CaptureRunner):
     """``run_capture`` at the quick check and the metadata probes: answers the
-    quick check, the full probe and the encoder's bitrate probe (by the file's
-    exact bytes) and the cover-art read (no picture); any other command shape
+    quick check, the full probe (of an encode's output too) and the encoder's bitrate
+    probe (by the file's exact bytes) and the cover-art read (no picture); any other command shape
     is recorded and fails."""
 
     def __init__(self, unexpected: list[str]) -> None:
@@ -172,7 +175,8 @@ class _AudioProbes(CaptureRunner):
             _known(last, self.unexpected)
             answer = CaptureResult(0, b'{"streams": [{"codec_type": "audio"}]}', "")
         elif head == _FULL_PROBE:
-            answer = CaptureResult(0, _probe_json(_known(last, self.unexpected)), "")
+            payload = _ENCODED.get(Path(last).read_bytes()) or _known(last, self.unexpected)
+            answer = CaptureResult(0, _probe_json(payload), "")
         elif head == _BITRATE_PROBE:
             answer = CaptureResult(
                 0, f"{_AUDIO[_known(last, self.unexpected)][1] * 1000}\n".encode(), ""

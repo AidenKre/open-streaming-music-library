@@ -16,7 +16,6 @@ from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_NUMBER_MAX, TAG_TEXT_MA
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
 from app.services.ffmpeg_runner import (
-    CONTENT_FAILURES,
     NO_OPTIONS,
     NOT_FOUND,
     CaptureOverflow,
@@ -24,14 +23,13 @@ from app.services.ffmpeg_runner import (
     FfmpegError,
     ToolOptions,
     describe_tool_error,
-    exit_category,
     run_capture,
     run_ffmpeg,
     scaled_timeout,
     thread_args,
 )
-from app.services.file_ops import COPY_BLOCK_BYTES, OpenedSource, left_its_path
-from app.services.identity_reasons import CaptureFailed
+from app.services.file_ops import OpenedSource, left_its_path, read_to_end
+from app.services.identity_reasons import CaptureFailed, is_content_failure
 from app.services.import_outcome import tell_operator
 from app.services.media_input import ffmpeg_input_args
 
@@ -84,10 +82,9 @@ def build_ffmpeg_tags(fields: dict) -> dict[str, str | None]:
 
 
 def _are_in_reach(source: Path, dest: Path) -> bool:
-    """Whether ``source`` can be read and a file can be made beside ``dest``."""
+    """Whether ``source`` can be read to its end and a file can be made beside ``dest``."""
     try:
-        with source.open("rb") as file:
-            file.read(1)
+        read_to_end(source)
     except OSError:
         return False
     return os.access(dest.parent, os.W_OK)
@@ -139,14 +136,6 @@ def nfc_text[T](value: T) -> T | str:
     return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
 
 
-def _blames_the_file(returncode: int | None) -> bool:
-    """Whether a hash that failed did so by the file's content: a tool that ended
-    well and named no audio, or an exit a tag write takes as such."""
-    return returncode == 0 or (
-        returncode is not None and exit_category(returncode) in CONTENT_FAILURES
-    )
-
-
 def _require_same_audio(source: Path, dest: Path, options: ToolOptions) -> None:
     """Raises ``TagWriteError``, ``dest`` removed, unless its audio packets are
     those of ``source``; neither is decoded. A check that did not come to its end
@@ -157,7 +146,7 @@ def _require_same_audio(source: Path, dest: Path, options: ToolOptions) -> None:
             return
         broken = True
     except CaptureFailed as e:
-        broken = _blames_the_file(e.returncode)
+        broken = is_content_failure(e.reason)
     except (FfmpegError, OSError):
         broken = False
     dest.unlink(missing_ok=True)
@@ -230,7 +219,7 @@ def write_metadata_tags(
         raise TagWriteError(
             "tag write failed",
             category=e.category,
-            is_final=e.category in CONTENT_FAILURES and _are_in_reach(source, dest),
+            is_final=e.blames_the_file and _are_in_reach(source, dest),
         ) from e
 
     # Verify the output is still a probe-able audio file (catches a silently
@@ -348,9 +337,7 @@ def confirmed_probe[T](
         return answer
     opener = None if source is None else functools.partial(_open_in, source)
     try:
-        with open(file_path, "rb", opener=opener) as f:
-            while f.read(COPY_BLOCK_BYTES):
-                pass
+        read_to_end(file_path, opener=opener)
     except FileNotFoundError:
         return answer
     except OSError as e:
@@ -421,13 +408,17 @@ def get_audio_bitrate_kbps(
 def lacks_its_end(length_s: float | None, whole_s: float) -> bool:
     """Whether a copy of ``length_s`` is clearly shorter than the ``whole_s`` it was made of: by
     more than a second, as an encoder pads and trims. An unknown length is not short."""
-    raise NotImplementedError
+    return length_s is not None and length_s < whole_s - 1
 
 
 def is_cut_short(copy: Path, whole_s: float | None, *, options: ToolOptions = NO_OPTIONS) -> bool:
     """Whether the file ``copy`` states a length that lacks the end of ``whole_s``; False when
     either is unknown."""
-    raise NotImplementedError
+    if whole_s is None:
+        return False
+    with tool_options(options):
+        stated = get_track_metadata(copy)
+    return stated is not None and lacks_its_end(stated.duration, whole_s)
 
 
 def ffprobe_for_metadata(

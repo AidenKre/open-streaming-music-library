@@ -17,6 +17,7 @@ from app.services.audio_identity import (
     AudioIdentity,
     ExactAudioHash,
     ExactUnavailable,
+    check_strict_decode,
     compute_exact,
     compute_identity,
     exact_match,
@@ -261,10 +262,10 @@ def test_only_an_exit_of_ffmpeg_that_comes_from_the_file_is_a_decode_error(
     audio_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # 1 any error of an old version, 69 too many errors in the input, 183 invalid
-    # data, 187 the file ended too early, 234 invalid argument.
-    blame_the_file = (1, 69, 183, 187, 234)
-    # 244 no memory, 251 read error, 254 no such file, 255 told to stop, -11 crashed.
-    say_nothing = (244, 251, 254, 255, -11)
+    # data, 187 the file ended too early, 234 invalid argument, -11 crashed.
+    blame_the_file = (1, 69, 183, 187, 234, -11)
+    # 244 no memory, 251 read error, 254 no such file, 255 told to stop, -15 terminated.
+    say_nothing = (244, 251, 254, 255, -15)
     reasons = {
         code: hash_ended_with(monkeypatch, audio_file, code)
         for code in (*blame_the_file, *say_nothing)
@@ -284,6 +285,17 @@ def test_the_answer_about_a_file_that_cannot_be_read_to_its_end_does_not_count(
     reads_break_off(monkeypatch, audio_file)
 
     assert compute_exact(audio_file, "flac") == ExactUnavailable("failed", "run_failed")
+
+
+def test_a_strict_decode_blames_only_a_file_that_reads_to_its_end(
+    runner: Install, audio_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 69: a read that breaks off cuts the last frame, which counts as a decode error too.
+    runner(hash_result=CaptureResult(69, b"", ""))
+    assert check_strict_decode(audio_file) == "decode_error"
+
+    reads_break_off(monkeypatch, audio_file)
+    assert check_strict_decode(audio_file) == "run_failed"
 
 
 def test_missing_master_is_master_missing_without_running_anything(

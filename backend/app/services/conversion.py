@@ -78,8 +78,8 @@ from app.services.conversion_texts import (
 from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
-from app.services.file_ops import flush_move
-from app.services.identity_reasons import is_content_failure
+from app.services.file_ops import flush_move, read_to_end
+from app.services.identity_reasons import REASON_KILLED, REASON_RUN_FAILED, is_content_failure
 from app.services.import_outcome import FileSignature, file_signature, is_replaced
 from app.services.journal_recovery import (
     PendingOldMasters,
@@ -96,6 +96,7 @@ from app.services.metadata import (
     build_ffmpeg_tags,
     build_track_metadata,
     ffprobe_for_metadata,
+    lacks_its_end,
     tool_options,
     write_metadata_tags,
 )
@@ -370,8 +371,7 @@ def _cut_short(original: Path, converted: Path) -> bool | None:
     if converted_raw is None:
         return None
     read_back = build_track_metadata(converted_raw)
-    length = None if read_back is None else read_back.duration
-    return length is not None and length < stated.duration - 1
+    return read_back is not None and lacks_its_end(read_back.duration, stated.duration)
 
 
 def _resolve_dest(
@@ -946,6 +946,10 @@ class ConversionOrchestrator:
             self._clean_up(run, reservation)
 
     def _refuse_cut_short(self, original: Path, converted: Path) -> None:
+        try:
+            read_to_end(original)  # a lossy original's length does not show a missing end
+        except OSError as e:
+            raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR) from e
         short = _cut_short(original, converted)
         if short is False:
             return
@@ -1550,14 +1554,14 @@ class ConversionOrchestrator:
             return
         if reason == audio_identity.REASON_DECODE_ERROR:
             raise ConversionFailed(SOURCE_DAMAGED_ERROR, retryable=False)
-        self._stop_if_killed(library, job_id, reason)
+        self._stop_if_broken_off(library, job_id, reason)
         logger.warning(
             "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
         )
 
-    def _stop_if_killed(self, library: Library, job_id: int, reason: str | None) -> None:
-        """A killed check stops the job: it says nothing about the file."""
-        if reason == audio_identity.REASON_KILLED:
+    def _stop_if_broken_off(self, library: Library, job_id: int, reason: str | None) -> None:
+        """A check that was killed or broken off stops the job: it says nothing about the file."""
+        if reason in (REASON_KILLED, REASON_RUN_FAILED):
             self._raise_if_cancelled(library, job_id)
             if self._registry.closed:
                 raise _StoppedByShutdown()
@@ -1568,7 +1572,7 @@ class ConversionOrchestrator:
     ) -> None:
         """Refuse a new file whose audio cannot be read, whatever its format."""
         if isinstance(exact, ExactUnavailable):
-            self._stop_if_killed(library, job_id, exact.reason)
+            self._stop_if_broken_off(library, job_id, exact.reason)
             if is_content_failure(exact.reason):
                 raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
 
@@ -1604,7 +1608,7 @@ class ConversionOrchestrator:
         source_hash, generation = source_side.exact, source_side.generation
         temp_hash = identity.exact
         if not isinstance(source_hash, ExactAudioHash):
-            self._stop_if_killed(library, job_id, source_hash.reason)
+            self._stop_if_broken_off(library, job_id, source_hash.reason)
             return self._check_unavailable(uuid_id, source_hash, source_side)
         if not isinstance(temp_hash, ExactAudioHash):
             return self._check_unavailable(uuid_id, temp_hash, source_side)
@@ -1629,7 +1633,7 @@ class ConversionOrchestrator:
             options=ToolOptions(registry=self._registry, job_id=job_id, held=slot),
         ).exact
         if not isinstance(fresh, ExactAudioHash):
-            self._stop_if_killed(library, job_id, fresh.reason)
+            self._stop_if_broken_off(library, job_id, fresh.reason)
             # The stored digest disagreed with the converted audio and nothing
             # clears that: mark the stored identity stale so it is recomputed,
             # and fail so the original is kept.

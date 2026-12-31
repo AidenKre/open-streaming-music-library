@@ -30,7 +30,7 @@ import pytest
 from app.database import ANY_OWNER
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from app.services import audio_identity, organizer
+from app.services import audio_identity, file_ops, organizer
 from app.services import metadata as metadata_mod
 from app.services.audio_identity import ExactAudioHash, ExactUnavailable
 from app.services.ffmpeg_runner import (
@@ -552,7 +552,7 @@ def test_unopenable_leftover_is_not_unreadable(
     def cannot_open(*args: object, **kwargs: object) -> NoReturn:
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr(metadata_mod, "open", cannot_open, raising=False)
+    monkeypatch.setattr(file_ops, "open", cannot_open, raising=False)
 
     reading = read_audio(path)
 
@@ -605,7 +605,7 @@ def test_a_read_error_behind_the_first_bytes_leaves_the_leftover(
 
     _probe_answers(monkeypatch, REFUSAL, REFUSAL)
     monkeypatch.setattr(
-        metadata_mod, "open", lambda *a, **k: FailsBehindTheStart(b"abcd"), raising=False
+        file_ops, "open", lambda *a, **k: FailsBehindTheStart(b"abcd"), raising=False
     )
     path = tmp_path / "a.m4a"
     path.write_bytes(b"abcd")

@@ -45,7 +45,7 @@ from app.services.encoded_cache import EncodedCache
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolLane, ToolOptions
 from app.services.import_outcome import file_signature
 from app.services.keyed_locks import KeyedLocks
-from app.services.metadata import get_audio_bitrate_kbps
+from app.services.metadata import get_audio_bitrate_kbps, is_cut_short
 from app.services.transcoder import (
     ORIGINAL_QUALITY,
     QUALITY_BITRATES_KBPS,
@@ -477,8 +477,6 @@ class EncoderCoordinator:
         ``held`` is what the encoder's tools run under: the ``playback`` lane for
         a stream and a prefetch, a pool slot for a warm-up. A slot at bulk or
         maintenance level runs its tools at low priority; the lane never does.
-
-        ORIGINAL_QUALITY always returns the source file directly.
         """
         if quality == ORIGINAL_QUALITY:
             source = source_path or self.source_lookup(uuid_id)
@@ -534,16 +532,14 @@ class EncoderCoordinator:
                 return EncodeResult(path=source, bitrate_kbps=sent_at, transcoded=False)
 
             scratch = self._scratch_dir / f"{uuid_lib.uuid4().hex}.m4a"
-            signature_before = file_signature(source)
-            if not self._transcode_counted(source, scratch, bitrate, options, cause):
-                if scratch.exists():
-                    scratch.unlink(missing_ok=True)
+            run = (uuid_id, source, scratch, bitrate, options, cause)
+            made = self._encode_into_scratch(*run)
+            if made and is_cut_short(scratch, audio.duration_s, options=options):
+                # A read error ends the song early for the tool, which then ends well. The second
+                # copy counts whatever its length: a damaged song plays as far as it goes.
+                made = self._encode_into_scratch(*run)
+            if not made:
                 return None
-            # A source still being copied would be cached as a partial encode.
-            signature_after = file_signature(source)
-            if signature_before is None or signature_before != signature_after:
-                scratch.unlink(missing_ok=True)
-                raise SourceChanged(uuid_id)
 
             cached_path = target_cache.insert(
                 uuid_id, quality, scratch, expected_generation=expected
@@ -594,24 +590,33 @@ class EncoderCoordinator:
             and held.level in (WorkLevel.BULK, WorkLevel.MAINTENANCE),
         )
 
-    def _transcode_counted(
+    def _encode_into_scratch(
         self,
+        uuid_id: str,
         source: Path,
         scratch: Path,
         bitrate: int,
         options: ToolOptions,
         cause: EncodeCause,
     ) -> bool:
-        """Run the transcode; a stream's or a prefetch's counts as playback on
-        the work pool while it runs."""
+        """Run the transcode; a stream's or a prefetch's counts as playback on the work pool.
+        A failure (False) and a source that changed (:class:`SourceChanged`) leave no file."""
+        signature_before = file_signature(source)
         pool = self.pool if cause in (EncodeCause.STREAM, EncodeCause.PREFETCH) else None
         if pool is not None:
             pool.playback_started()
         try:
-            return self.transcode_fn(source, scratch, bitrate, options=options)
+            made = self.transcode_fn(source, scratch, bitrate, options=options)
         finally:
             if pool is not None:
                 pool.playback_ended()
+        # A source still being copied would be cached as a partial encode.
+        changed = signature_before is None or signature_before != file_signature(source)
+        if changed or not made:
+            scratch.unlink(missing_ok=True)
+        if made and changed:
+            raise SourceChanged(uuid_id)
+        return made
 
     def enqueue_prefetch(self, uuids: list[str], quality: str) -> list[PrefetchOutcome]:
         """Schedule the background encodes of one request, the track that is
@@ -684,9 +689,6 @@ class EncoderCoordinator:
         ``persist`` is invoked under :attr:`_default_quality_update_lock`
         before any in-memory mutation. If it raises, neither the persisted
         store nor the coordinator's live state are updated for this call.
-        The update lock serializes compare/persist/live-update across
-        concurrent callers so the final live state always matches the last
-        successful persist.
         """
         with self._default_quality_update_lock:
             if new_quality == self.default_quality:

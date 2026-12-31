@@ -64,6 +64,10 @@ class FfmpegError(Exception):
             self.category = category
         super().__init__(message)
 
+    @property
+    def blames_the_file(self) -> bool:
+        return self.returncode in CONTENT_EXITS and self.category != DISK_FULL_CATEGORY
+
 
 NOT_FOUND = "not found"
 COULD_NOT_START = "could not start"
@@ -77,13 +81,15 @@ def exit_category(returncode: int) -> str:
     return KILLED if returncode < 0 else f"exit {returncode}"
 
 
+# ffmpeg's exit when the decode error rate passes -max_error_rate.
+ERROR_RATE_EXCEEDED_EXIT = 69
 # The exits of a failed ffmpeg run that blame the file it read: 0 is a run that ended well and
-# put out nothing, 69 "too many errors in the input", 183 "invalid data", 187 "end of file"
-# (before any audio), 234 "invalid argument" (the format takes no such header). Older versions
-# exit 1 for every error, so 1 says it only when the files are in reach. A read error (251), a
-# drive that has gone and a stopped server have exits of their own.
-CONTENT_EXITS = frozenset({0, 1, 69, 183, 187, 234})
-CONTENT_FAILURES = frozenset({"exit 1", "exit 183", "exit 234", NO_OUTPUT})
+# put out nothing, 183 "invalid data", 187 "end of file" (before any audio), 234 "invalid
+# argument" (the format takes no such header), a crash is a decoder's on a bad file. Older
+# versions exit 1 for every error, so 1 says it only when the files are in reach. A read error
+# (251), a drive that has gone and a stopped server have exits of their own.
+_CRASHES = {-signal.SIGABRT, -signal.SIGFPE, -signal.SIGSEGV}
+CONTENT_EXITS = frozenset({0, 1, ERROR_RATE_EXCEEDED_EXIT, 183, 187, 234} | _CRASHES)
 
 
 def describe_tool_error(error: BaseException) -> str:
@@ -420,7 +426,12 @@ def run_ffmpeg(
             category = DISK_FULL_CATEGORY
         else:
             category = exit_category(proc.returncode) if proc.returncode != 0 else NO_OUTPUT
-        raise FfmpegError(f"ffmpeg exited {proc.returncode}: {stderr}", stderr, category=category)
+        raise FfmpegError(
+            f"ffmpeg exited {proc.returncode}: {stderr}",
+            stderr,
+            category=category,
+            returncode=proc.returncode,
+        )
 
 
 @dataclass(frozen=True)

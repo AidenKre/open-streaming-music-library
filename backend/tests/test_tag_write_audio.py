@@ -29,6 +29,11 @@ def _exited(code: int) -> CaptureResult:
     return CaptureResult(returncode=code, stdout=b"", stderr="")
 
 
+def _hash_of(audio: bytes) -> CaptureResult:
+    digest = hashlib.sha256(audio).hexdigest()
+    return CaptureResult(returncode=0, stdout=f"SHA256={digest}\n".encode(), stderr="")
+
+
 class _Edit:
     """One track with a file, edited through the real tag writer. ffmpeg's copy
     holds ``written``. ffmpeg's hash of a file is that of its bytes, when asked to
@@ -144,11 +149,6 @@ def test_a_hash_that_exited_calls_the_file_broken_only_for_its_content(
     edit.unanswered["original"] = _exited(code)
 
     assert edit.refused().is_final is final
-
-
-def _hash_of(audio: bytes) -> CaptureResult:
-    digest = hashlib.sha256(audio).hexdigest()
-    return CaptureResult(returncode=0, stdout=f"SHA256={digest}\n".encode(), stderr="")
 
 
 def test_a_copy_of_the_half_that_can_be_read_never_replaces_the_file(

@@ -328,7 +328,9 @@ class TestStreamQuality:
             _ = b"".join(resp.iter_bytes())
 
         assert transcode_calls["n"] == 1
-        assert [cmd[0] for cmd, _ in probes.calls] == ["ffprobe"]
+        # The source is asked for its bitrate once, then the copy for its length.
+        asked_of_source = [cmd[-1] == str(track.file_path) for cmd, _ in probes.calls]
+        assert asked_of_source == [True, False]
 
     def test_stream__unknown_bitrate__a_hung_probe_still_answers(
         self, client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -346,9 +348,10 @@ class TestStreamQuality:
             assert resp.status_code == 200
             body = b"".join(resp.iter_bytes())
 
-        [(cmd, bound)] = probes.calls
+        [(cmd, bound), (of_copy, _)] = probes.calls
         assert cmd[0] == "ffprobe" and cmd[-1] == str(track.file_path)
         assert "stream=bit_rate" in cmd
+        assert of_copy[-1] != str(track.file_path)
         assert bound["timeout_s"] == audio_identity.PROBE_TIMEOUT_S > 0
         assert bound["held"] is ToolLane.PLAYBACK
         assert body == b"TRANSCODED" * 20

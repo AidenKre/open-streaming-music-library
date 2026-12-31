@@ -167,7 +167,9 @@ def _after_row_read(track: Track) -> None:
 def _source_audio(track: Track) -> SourceAudio:
     # None = unknown; a real 0 is kept so the header can report it.
     kbps = track.metadata.bitrate_kbps
-    return SourceAudio(track.metadata.codec, None if kbps is None else int(kbps))
+    return SourceAudio(
+        track.metadata.codec, None if kbps is None else int(kbps), track.metadata.duration
+    )
 
 
 def _open_source(path: Path) -> BinaryIO:

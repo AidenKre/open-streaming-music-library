@@ -302,8 +302,10 @@ COPY_BLOCK_BYTES = 1024 * 1024
 
 def read_to_end(path: Path, *, opener: Callable[[str, int], int] | None = None) -> None:
     """Read the whole file and keep nothing. Raises ``OSError`` where the reading breaks off:
-    a media tool takes such a place for the end of the file, and ends well."""
-    raise NotImplementedError
+    a media tool takes such a place for the end of the file, and can end well."""
+    with open(path, "rb", opener=opener) as f:
+        while f.read(COPY_BLOCK_BYTES):
+            pass
 
 
 def same_bytes(a: Path, b: Path) -> bool:

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 
 from app.core.media_types import is_lossless, is_lossy
 from app.services.ffmpeg_runner import (
+    ERROR_RATE_EXCEEDED_EXIT,
     NO_OPTIONS,
     ToolNotHeld,
     ToolOptions,
@@ -36,6 +37,7 @@ from app.services.identity_reasons import (
     CaptureFailed,
     reason_for_capture_exception,
     reason_for_exit,
+    require_whole_run,
 )
 from app.services.media_input import ffmpeg_input_args
 
@@ -62,8 +64,6 @@ FLOAT_PCM_CODECS = frozenset({"pcm_f32le", "pcm_f64le"})
 PROBE_TIMEOUT_S = 30
 PROBE_MAX_STDOUT_BYTES = 64 * 1024
 HASH_MAX_STDOUT_BYTES = 4 * 1024
-# ffmpeg's exit when the decode error rate passes -max_error_rate (check_strict_decode).
-FFMPEG_ERROR_RATE_EXCEEDED_EXIT = 69
 DECODE_PROGRESS_MAX_STDOUT_BYTES = 1024 * 1024
 # Bump when the duration rule in compute_fingerprint changes,
 # so prints that ended duration_unknown are retried.
@@ -155,8 +155,7 @@ def hash_audio(path: Path, ffmpeg_codec: str, *, options: ToolOptions) -> str:
         max_stdout_bytes=HASH_MAX_STDOUT_BYTES,
         options=options,
     )
-    if result.returncode != 0:
-        raise CaptureFailed(reason_for_exit(result.returncode), result.returncode)
+    require_whole_run(path, result.returncode)
     match = _SHA256_RE.fullmatch(result.stdout.decode("ascii", errors="replace").strip())
     if match is None:
         raise CaptureFailed(REASON_OUTPUT_ERROR, result.returncode)
@@ -234,9 +233,9 @@ def check_strict_decode(
     A default decode conceals damaged FLAC frames and exits 0 (so the exact
     hash does not notice); ``-err_detect crccheck+explode -max_error_rate 0``
     verifies the frame CRCs and exits 69 when any decode error occurred
-    (ffmpeg 9.0.2). Only exit 69 means damaged audio. ``-xerror`` is not used:
-    it also fails healthy files (a WAV written to a pipe). Any other non-zero
-    exit (input not opened, a signal, a crash) is ``internal_error``, except
+    (ffmpeg 9.0.2). Only exit 69 means damaged audio, for a file that reads to its end
+    (else ``run_failed``). ``-xerror`` is not used: it also fails healthy files (a WAV
+    written to a pipe). Any other exit but 0 is ``internal_error``, except
     ``killed`` and ``tool_missing``. Never raises (except ``BaseException``);
     paths, stderr and exception messages are never logged or returned.
     With ``audio_end``, only bytes ``[0, audio_end)`` of the file are decoded
@@ -292,8 +291,8 @@ def check_strict_decode(
                     if round(out_us * rate / 1_000_000) != total:
                         raise CaptureFailed(REASON_DECODE_ERROR, result.returncode)
             return None
-        if result.returncode == FFMPEG_ERROR_RATE_EXCEEDED_EXIT:
-            raise CaptureFailed(REASON_DECODE_ERROR, result.returncode)
+        if result.returncode == ERROR_RATE_EXCEEDED_EXIT:
+            require_whole_run(path, result.returncode)
         reason = reason_for_exit(result.returncode)
         if reason == REASON_DECODE_ERROR:
             reason = REASON_INTERNAL_ERROR
@@ -535,8 +534,7 @@ def measure_decoded_duration(
         max_stdout_bytes=DECODE_PROGRESS_MAX_STDOUT_BYTES,
         options=options,
     )
-    if result.returncode != 0:
-        raise CaptureFailed(reason_for_exit(result.returncode), result.returncode)
+    require_whole_run(path, result.returncode)
     micros = _progress_end_out_time_us(result.stdout)
     return micros / 1_000_000 if micros is not None else None
 

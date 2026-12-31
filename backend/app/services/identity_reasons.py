@@ -6,14 +6,17 @@ one of those reasons, so every layer reports the same failure the same way.
 """
 
 import signal
+from pathlib import Path
 
 from app.services.ffmpeg_runner import (
+    CONTENT_EXITS,
     TOOL_CANNOT_RUN_EXITS,
     CaptureOverflow,
     CaptureTimeout,
     FfmpegError,
     describe_tool_error,
 )
+from app.services.file_ops import read_to_end
 
 REASON_MASTER_MISSING = "master_missing"
 REASON_TOOL_MISSING = "tool_missing"
@@ -26,7 +29,7 @@ REASON_KILLED = "killed"
 REASON_PROBE_ERROR = "probe_error"
 REASON_OUTPUT_ERROR = "output_error"
 REASON_INTERNAL_ERROR = "internal_error"
-# The run broke off for a cause outside the file (a read error of the disk, no memory).
+# The run was broken off by something else than the file (a read error of the disk, no memory).
 REASON_RUN_FAILED = "run_failed"
 # "decoded but too short to print"; compute_fingerprint maps it to too_short.
 REASON_EMPTY_FINGERPRINT = "empty_fingerprint"
@@ -57,10 +60,21 @@ def reason_for_exit(returncode: int) -> str:
     return REASON_DECODE_ERROR
 
 
-def reason_for_ffmpeg_exit(returncode: int) -> str:
-    """As :func:`reason_for_exit`, for ffmpeg, whose exits tell a fault of the file from one of
-    the run: only one of ``CONTENT_EXITS`` is a decode error, any other is ``run_failed``."""
-    raise NotImplementedError
+def require_whole_run(path: Path, returncode: int) -> None:
+    """Raises ``CaptureFailed`` unless ffmpeg ended well and read all of ``path``. Only an exit
+    of ``CONTENT_EXITS`` blames the file, and it counts, like a good end, only for a file that
+    reads to its end: ffmpeg takes a read error for the end of the file."""
+    if returncode in CONTENT_EXITS:
+        try:
+            read_to_end(path)
+        except OSError as e:
+            raise CaptureFailed(REASON_RUN_FAILED, returncode) from e
+    if returncode == 0:
+        return
+    reason = reason_for_exit(returncode)
+    if reason == REASON_DECODE_ERROR and returncode not in CONTENT_EXITS:
+        reason = REASON_RUN_FAILED
+    raise CaptureFailed(reason, returncode)
 
 
 def reason_for_capture_exception(e: Exception) -> tuple[str, str | None, int | None]:

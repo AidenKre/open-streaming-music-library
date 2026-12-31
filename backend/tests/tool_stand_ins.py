@@ -23,7 +23,7 @@ from __future__ import annotations
 import errno
 import io
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -93,9 +93,11 @@ class _BreaksOff(io.BytesIO):
 
 
 def reads_break_off(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
-    def open_(file: str | os.PathLike[str], mode: str = "r") -> object:
-        if Path(file) != path:
-            return open(file, mode)
+    def open_(
+        file: Path | int, mode: str, *, opener: Callable[[str, int], int] | None = None
+    ) -> object:
+        if file != path:
+            return open(file, mode, opener=opener)
         data = path.read_bytes()
         return _BreaksOff(data[: len(data) // 2])
 

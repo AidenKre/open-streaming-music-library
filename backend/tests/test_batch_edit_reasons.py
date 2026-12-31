@@ -74,10 +74,10 @@ def write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Write:
 
 def test_only_a_failure_that_comes_from_the_file_is_final(write: Write) -> None:
     # 0 no output, 187 the file ended too early, 243 no access, 244 no memory, 251 read error,
-    # 254 no such file, 255 told to stop, -9 killed.
-    exits = (0, 1, 126, 127, 183, 187, 234, 243, 244, 251, 254, 255, -9)
+    # 254 no such file, 255 told to stop, -9 killed, -11 crashed.
+    exits = (0, 1, 126, 127, 183, 187, 234, 243, 244, 251, 254, 255, -9, -11)
 
-    assert [code for code in exits if write(_exited(code)).is_final] == [0, 1, 183, 187, 234]
+    assert [code for code in exits if write(_exited(code)).is_final] == [0, 1, 183, 187, 234, -11]
     assert not write(FfmpegError("ffmpeg failed", category="timed out")).is_final
     assert not write(_exited(1, "disk full")).is_final
     assert not TagWriteError("tag write failed").is_final
