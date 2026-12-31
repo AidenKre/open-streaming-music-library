@@ -3,11 +3,11 @@ import 'package:frontend/features/auth/view/auth_card.dart';
 import 'package:frontend/features/auth/view/auth_columns.dart';
 import 'package:frontend/features/auth/view/auth_text.dart';
 import 'package:frontend/features/auth/viewmodel/auth_questions.dart';
+import 'package:frontend/ui/common/deletion_rows.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/button_lines.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/layout.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 /// Where the card and what is on it stand, as drawn.
@@ -19,13 +19,7 @@ typedef _Measures = ({
   double height,
   EdgeInsets inCard,
   OsmlType titleStep,
-  OsmlType headingStep,
-  OsmlType itemStep,
   double belowTitle,
-  double aboveItems,
-  double betweenItems,
-  double bulletColumn,
-  FontWeight bulletWeight,
 });
 
 const _compactSide = 18.0;
@@ -37,7 +31,6 @@ const _wideSide = 40.0;
 const _wideEnd = 36.0;
 const _wideTop = 40.0;
 const _wideBottom = 40.0;
-const _bulletIndent = 6.0;
 
 const _Measures _onCompact = (
   top: 150,
@@ -49,13 +42,7 @@ const _Measures _onCompact = (
     _compactBottom,
   ),
   titleStep: .displaySmall,
-  headingStep: .body,
-  itemStep: .detail,
   belowTitle: 14,
-  aboveItems: 16,
-  betweenItems: 12,
-  bulletColumn: 24,
-  bulletWeight: FontWeight.w800,
 );
 
 const _Measures _onWide = (
@@ -63,13 +50,7 @@ const _Measures _onWide = (
   height: 500,
   inCard: EdgeInsets.fromLTRB(_wideSide, _wideTop, _wideEnd, _wideBottom),
   titleStep: .displayEmptyCompact,
-  headingStep: .title,
-  itemStep: .body,
   belowTitle: 16,
-  aboveItems: 14,
-  betweenItems: 25,
-  bulletColumn: 32,
-  bulletWeight: FontWeight.w400,
 );
 
 /// A state around sign-in on its card: what it says, what a reset deletes where
@@ -112,7 +93,7 @@ class AuthStatePage extends StatelessWidget {
             child: AuthCard.tapedAcross(
               padding: measures.inCard,
               minHeight: deletionLead == null ? 0 : measures.height,
-              child: _content(context, layout, measures),
+              child: _content(layout, measures),
             ),
           ),
         ),
@@ -120,11 +101,7 @@ class AuthStatePage extends StatelessWidget {
     },
   );
 
-  Widget _content(
-    BuildContext context,
-    OsmlLayout layout,
-    _Measures measures,
-  ) => Column(
+  Widget _content(OsmlLayout layout, _Measures measures) => Column(
     mainAxisSize: MainAxisSize.min,
     mainAxisAlignment: MainAxisAlignment.spaceBetween,
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -136,8 +113,10 @@ class AuthStatePage extends StatelessWidget {
           Display(title, step: measures.titleStep),
           SizedBox(height: measures.belowTitle),
           AuthText(message),
-          if (deletionLead case final lead?)
-            ..._deletion(context, measures, lead),
+          if (deletionLead case final lead?) ...[
+            const SizedBox(height: 16),
+            DeletionRows(lead: lead, rows: deletedByReset),
+          ],
           if (footnote case final footnote?) ...[
             const SizedBox(height: 36),
             AuthText.quiet(footnote, height: 1.5),
@@ -147,56 +126,11 @@ class AuthStatePage extends StatelessWidget {
       if (buttons.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: _aboveButtons),
-          child: ButtonLines(
-            shareWidth: !layout.atLeast(.medium),
-            spacing: layout.responsive(compact: 10, medium: 14),
-            minHeight: 48,
+          child: ButtonLines.underList(
+            isCompact: !layout.atLeast(.medium),
             children: buttons,
           ),
         ),
     ],
   );
-
-  List<Widget> _deletion(
-    BuildContext context,
-    _Measures measures,
-    String lead,
-  ) => [
-    const SizedBox(height: 16),
-    Text(
-      lead,
-      style: context.osml
-          .type(measures.headingStep)
-          .copyWith(
-            color: context.osml.color(.error),
-            fontWeight: OsmlWeight.strong,
-          ),
-    ),
-    SizedBox(height: measures.aboveItems),
-    for (final (index, item) in deletedByReset.indexed)
-      Padding(
-        padding: EdgeInsets.only(top: index == 0 ? 0 : measures.betweenItems),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: measures.bulletColumn,
-              child: Padding(
-                padding: const EdgeInsets.only(left: _bulletIndent),
-                child: Text(
-                  '·',
-                  style: context.osml
-                      .type(measures.itemStep)
-                      .copyWith(
-                        color: context.osml.color(.text),
-                        fontWeight: measures.bulletWeight,
-                      ),
-                ),
-              ),
-            ),
-            Expanded(child: AuthText(item, step: measures.itemStep)),
-          ],
-        ),
-      ),
-  ];
 }

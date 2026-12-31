@@ -8,9 +8,11 @@ import 'package:frontend/features/settings/settings.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/scenarios/fakes/auth_fakes.dart';
 import 'package:frontend/scenarios/fakes/settings_fakes.dart';
 import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 
@@ -235,10 +237,20 @@ ScenarioScreen _settings() {
       ...authOverrides(ScenarioSessionService(start: _online)),
       ...settingsOverrides(sync: sync, rows: _accountRows),
       sessionUrlProvider.overrideWithValue(scenarioServer),
+      downloadedStatsProvider.overrideWith(
+        (_) => Stream.value(
+          const DownloadsUsage(
+            trackCount: 70,
+            bytes: 352000000,
+            quality: '192',
+          ),
+        ),
+      ),
     ],
     opener: (context, openerRef) {
       ref = openerRef;
-      // The app has it since it opened.
+      // The app has both since it opened.
+      ref.listen(downloadedStatsProvider, (_, _) {});
       ref.read(authStateProvider);
       return SwitchOpener(context, ref);
     },

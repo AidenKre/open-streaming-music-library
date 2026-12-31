@@ -10,6 +10,7 @@ import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/design/panel_area.dart';
@@ -189,8 +190,11 @@ void _rowTests() {
       'account',
       scrolledTo: buttonCalled('Disconnect'),
       expectDrawn: () {
-        expect(find.text('music.example.net · online'), findsOneWidget);
-        expect(buttonCalled('Sign out'), findsOneWidget);
+        final server = tester.getRect(find.text('music.example.net · online'));
+        final signOut = tester.getRect(buttonCalled('Sign out'));
+        final disconnect = tester.getRect(buttonCalled('Disconnect'));
+        expect(signOut.top - server.bottom, greaterThanOrEqualTo(6));
+        expect(disconnect.top - signOut.bottom, greaterThanOrEqualTo(12));
       },
     );
   });
@@ -222,6 +226,11 @@ void _questionTests() {
         const [],
         _drop,
         serverUrl: 'https://music.example.net',
+        downloads: const DownloadsUsage(
+          trackCount: 70,
+          bytes: 352000000,
+          quality: '192',
+        ),
       ),
     };
     for (final MapEntry(key: name, value: question) in questions.entries) {

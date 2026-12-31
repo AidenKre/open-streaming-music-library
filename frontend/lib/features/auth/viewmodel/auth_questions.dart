@@ -1,13 +1,39 @@
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/byte_text.dart';
+import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/downloads_usage.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/session/server_name.dart';
+import 'package:riverpod/riverpod.dart';
+
+const _downloadedTracks = 'downloaded tracks';
 
 /// What a reset deletes from this device.
 const deletedByReset = [
   'the local library database',
-  'downloaded tracks',
+  _downloadedTracks,
   'caches, the queue and playback state',
   'saved settings',
 ];
+
+/// [deletedByReset] with the number of this device's downloads and the room
+/// they take, as far as they are known.
+List<String> _deletedWith(DownloadsUsage? downloads) {
+  if (downloads == null || downloads.trackCount == 0) return deletedByReset;
+  final tracks = countText(
+    downloads.trackCount,
+    '1 downloaded track',
+    _downloadedTracks,
+  );
+  final row = switch (downloads.bytes) {
+    null => tracks,
+    final bytes => '$tracks (${formatBytesBriefly(bytes)})',
+  };
+  return [
+    for (final deleted in deletedByReset)
+      deleted == _downloadedTracks ? row : deleted,
+  ];
+}
 
 const _serversStay = 'The list of servers stays on this device.';
 
@@ -36,9 +62,11 @@ ConfirmPrompt _question({
   required String body,
   required String confirmLabel,
   required PromptAnswer onAnswer,
+  Deletions? deletes,
 }) => ConfirmPrompt(
   title: title,
   body: body,
+  deletes: deletes,
   confirmLabel: confirmLabel,
   destructive: true,
   onConfirm: () => onAnswer(true),
@@ -94,29 +122,43 @@ ConfirmPrompt disconnectQuestion(
   List<String> losses,
   PromptAnswer onAnswer, {
   String? serverUrl,
+  DownloadsUsage? downloads,
 }) => _question(
   title: 'Reset and disconnect?',
-  body: _withLosses([
-    [
-      'This deletes, on this device only:',
-      for (final deleted in deletedByReset) '·  $deleted',
-    ].join('\n'),
-    '${serverIsKept(serverUrl)} $_serversStay',
-  ], losses),
+  body: _withLosses(const [], losses),
+  deletes: (
+    lead: 'This deletes, on this device only:',
+    rows: _deletedWith(downloads),
+    note: '${serverIsKept(serverUrl)} $_serversStay',
+  ),
   confirmLabel: 'Reset and disconnect',
   onAnswer: onAnswer,
 );
 
+/// [disconnectQuestion] on this device, with the downloads that the open app
+/// has counted. Before that the database is not asked: it may be one that
+/// cannot be read.
+ConfirmPrompt Function(List<String> losses, PromptAnswer onAnswer)
+disconnectQuestionFrom(Ref ref, String? serverUrl, {required bool isAppOpen}) {
+  final downloads = isAppOpen ? ref.read(downloadedStatsProvider).value : null;
+  return (losses, onAnswer) => disconnectQuestion(
+    losses,
+    onAnswer,
+    serverUrl: serverUrl,
+    downloads: downloads,
+  );
+}
+
 /// Before a log-out that drops [losses], the unsent work of this sign-in.
 ConfirmPrompt logOutQuestion(List<String> losses, PromptAnswer onAnswer) =>
     _question(
-      title: 'Log out and discard unsent changes?',
+      title: 'Sign out and discard unsent changes?',
       body: [
-        "This device hasn't finished sending these to the server. If you log "
+        "This device hasn't finished sending these to the server. If you sign "
             'out, this device stops trying.',
         losses.join('\n'),
         'Downloads and your library stay on this device.',
       ].join('\n\n'),
-      confirmLabel: 'Log out and discard',
+      confirmLabel: 'Sign out and discard',
       onAnswer: onAnswer,
     );

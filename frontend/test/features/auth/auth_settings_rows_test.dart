@@ -5,6 +5,7 @@ import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/session_service.dart';
@@ -36,10 +37,14 @@ List<Override> _surroundings({
   syncLineProvider.overrideWithValue(line),
 ];
 
-Future<AuthHarness> _live([List<Override>? overrides]) => AuthHarness.launch(
+Future<AuthHarness> _live({
+  List<Override>? overrides,
+  DownloadsUsage? downloads,
+}) => AuthHarness.launch(
   kind: SessionStartKind.online,
   serverUrl: 'https://music.example.net',
   overrides: overrides ?? _surroundings(),
+  downloads: downloads,
 );
 
 List<SettingsRow> _rows(
@@ -72,7 +77,9 @@ void _serverRowTests() {
 
     test('offline, with an address that names no server, say offline and name '
         'none', () async {
-      final auth = await _live(_surroundings(url: '', offline: true));
+      final auth = await _live(
+        overrides: _surroundings(url: '', offline: true),
+      );
       final server = _rows(auth, authServerRowsProvider).first as ServerRow;
       expect(server.address, isNull);
       expect(server.isOnline, isFalse);
@@ -137,28 +144,47 @@ void _disconnectTests() {
       _action(auth, 'Disconnect').onPressed();
       final question = await auth.question();
       expect(question.title, 'Reset and disconnect?');
+      final deletes = question.deletes!;
+      expect(deletes.lead, 'This deletes, on this device only:');
+      expect(deletes.rows, const [
+        'the local library database',
+        'downloaded tracks',
+        'caches, the queue and playback state',
+        'saved settings',
+      ]);
       expect(
-        question.body,
-        startsWith(
-          'This deletes, on this device only:\n'
-          '·  the local library database\n'
-          '·  downloaded tracks\n'
-          '·  caches, the queue and playback state\n'
-          '·  saved settings',
-        ),
+        deletes.note,
+        'Your library on music.example.net is not touched. You will be asked '
+        'for the server address again. The list of servers stays on this '
+        'device.',
       );
-      expect(question.body, endsWith('These will be lost:\n2 unsent uploads'));
-      expect(
-        question.body,
-        contains(
-          'Your library on music.example.net is not touched. You will be asked '
-          'for the server address again.',
-        ),
-      );
+      expect(question.body, 'These will be lost:\n2 unsent uploads');
       auth.confirm(question);
       await stateWhere(auth.container, (state) => state is AuthConnect);
       expect(auth.service.calls, ['resetLocalData', 'reloadSession']);
     });
+
+    for (final (count, bytes, row) in const [
+      (70, 352000000, '70 downloaded tracks (352 MB)'),
+      (1, 7000000, '1 downloaded track (7.0 MB)'),
+      (70, null, '70 downloaded tracks'),
+      (0, 0, 'downloaded tracks'),
+    ]) {
+      test('lists $count downloads of $bytes bytes as "$row"', () async {
+        final auth = await _live(
+          downloads: DownloadsUsage(
+            trackCount: count,
+            bytes: bytes,
+            quality: null,
+          ),
+        );
+        _action(auth, 'Disconnect').onPressed();
+        final question = await auth.question();
+        expect(question.deletes!.rows[1], row);
+        expect(question.body, isEmpty);
+        auth.cancel(question);
+      });
+    }
   });
 }
 
@@ -167,7 +193,7 @@ void _resetRowTests() {
     for (final line in const [ServerRestoredLine(), ListensRestoredLine()]) {
       test('is there for ${line.runtimeType} and asks before it '
           'resets', () async {
-        final auth = await _live(_surroundings(line: line));
+        final auth = await _live(overrides: _surroundings(line: line));
         final row = _rows(auth, authResetRowsProvider).single as ActionRow;
         expect(row.title, 'Reset');
         row.onPressed();
@@ -185,7 +211,7 @@ void _resetRowTests() {
         SyncFailedLine(),
         SyncRefusedLine('The library folder is not usable.'),
       ]) {
-        final auth = await _live(_surroundings(line: line));
+        final auth = await _live(overrides: _surroundings(line: line));
         expect(_rows(auth, authResetRowsProvider), isEmpty, reason: '$line');
       }
     });

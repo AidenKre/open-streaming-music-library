@@ -48,7 +48,7 @@ void _oldSettingsTests() {
 
       app.thenLaunches(SessionStartKind.logIn);
       await _pressRow(tester, 'Log out');
-      await _answer(app, 'Log out and discard');
+      await _answer(app, 'Sign out and discard');
       expect(app.service.calls, ['logout']);
       expect(app.isOpen, isFalse);
     });

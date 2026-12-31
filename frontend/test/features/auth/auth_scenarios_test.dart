@@ -133,12 +133,12 @@ void _settingsTests() {
       'Reset row and both questions', (tester) async {
     const pattern =
         r'^(Server|Sign out|Disconnect|Reset|music.example.net · online'
-        r'|Log out and discard unsent changes.|Reset and disconnect.)$';
+        r'|Sign out and discard unsent changes.|Reset and disconnect.)$';
     final shots = await _shots(tester, 'auth_settings', pattern: pattern);
     expect(shots, hasLength(5));
     expect(shots.first, contains('music.example.net · online'));
     expect(shots[1], contains('Reset'));
-    expect(shots[2], contains('Log out and discard unsent changes?'));
+    expect(shots[2], contains('Sign out and discard unsent changes?'));
     expect(shots[3], isNot(contains('unsent changes')));
     expect(shots[4], contains('Reset and disconnect?'));
   });

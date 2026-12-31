@@ -298,8 +298,7 @@ class AuthViewModel extends ViewModel<AuthState>
   });
 
   Future<void> _askDisconnect() => _askBeforeReset(
-    (losses, answer) =>
-        disconnectQuestion(losses, answer, serverUrl: _serverUrl),
+    disconnectQuestionFrom(ref, _serverUrl, isAppOpen: state.isAppOpen),
     _service.resetLocalData,
   );
 
