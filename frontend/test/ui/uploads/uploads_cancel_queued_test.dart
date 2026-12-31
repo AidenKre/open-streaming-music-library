@@ -1,4 +1,4 @@
-// The X of a row that reads "Queued" on the real Uploads page, over the real
+// The X of a row that reads "Waiting" on the real Uploads page, over the real
 // upload manager and the real overview provider, cancels the file: the
 // intent is written as cancelling, the DELETE is sent and no PUT is ever
 // started for it. The tests of the manager (called directly) and of the page
@@ -721,7 +721,7 @@ void main() {
     );
 
     // One transfer at a time: the first file is sent, the other two wait for
-    // a slot and read "Queued".
+    // a slot and read "Waiting".
     h.feature = _oneAtATime;
     await tester.runAsync(() async {
       await h.verify();
@@ -777,7 +777,7 @@ void main() {
       'the third file shown on the page',
     );
     expect(
-      find.descendant(of: row, matching: find.textContaining('Queued')),
+      find.descendant(of: row, matching: find.textContaining('Waiting')),
       findsOneWidget,
     );
     final x = find.descendant(

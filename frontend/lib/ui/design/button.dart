@@ -152,10 +152,11 @@ class Button extends StatelessWidget {
   final ButtonKind kind;
   final ButtonSize size;
 
-  /// Drawn before the label. The signs that lead to another page,
-  /// [OsmlSign.back], [OsmlSign.closeDown] and [OsmlSign.forward], are set like
-  /// its letters and two letters away from it, [OsmlSign.forward] after it. In
-  /// a [Button.signOnly] it stands alone in the place of the label.
+  /// Drawn before the label. The signs that lead to another page or close one,
+  /// [OsmlSign.back], [OsmlSign.closeDown], [OsmlSign.forward] and
+  /// [OsmlSign.closeRight], are set like its letters and two letters away from
+  /// it, the last two after it. In a [Button.signOnly] it stands alone in the
+  /// place of the label.
   final OsmlSign? sign;
 
   /// Whether it is drawn as a button that opens a menu: the label is set as

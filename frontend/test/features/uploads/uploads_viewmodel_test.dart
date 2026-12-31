@@ -77,6 +77,26 @@ void _chipTests() {
   );
 
   test(
+    'when the last file leaves, the list is that of All again, which shows the '
+    'file added next',
+    withoutShortWaits(() async {
+      final h = await UploadsHarness.create();
+      await h.store('a', 'imported');
+      h.openPage();
+      await h.showsList((s) => s.rowCount == 1);
+      h.commands.chooseFilter(UploadFilter.done);
+
+      await h.remove('a');
+      final empty = await h.showsList((s) => s.status is EmptyStatus);
+      expect(empty.status, const EmptyStatus(message: 'No uploads yet.'));
+      expect(empty.filter, UploadFilter.all);
+
+      await h.store('b', 'failed');
+      expect((await h.showsList((s) => s.rowCount != 0)).rowCount, 1);
+    }),
+  );
+
+  test(
     'the list of another chip starts at the first of its own rows',
     withoutShortWaits(() async {
       final h = await UploadsHarness.create();
