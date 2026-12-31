@@ -379,7 +379,7 @@ def _an_unpacked_file(
 def _a_file_moved_by_an_interrupted_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase
 ) -> _Seen:
-    # A relocating edit cut off with only its staged copy left: it is moved back.
+    # A relocating edit cut off with only its staged copy left: it is moved to the track's path.
     folder = tmp_path / "world"  # its own database, beside the fixture's
     folder.mkdir()
     world = settling.world(folder, intent="relocate", db_at="O", t=1)
@@ -394,7 +394,7 @@ def _a_file_moved_by_an_interrupted_change(
     "act",
     [_an_uploads_staged_file, _an_unpacked_file, _a_file_moved_by_an_interrupted_change],
 )
-def test_a_file_and_its_folder_are_flushed_before_the_database_names_them(
+def test_what_was_written_or_moved_is_flushed_before_the_database_names_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     db: OwnedTestDatabase,
