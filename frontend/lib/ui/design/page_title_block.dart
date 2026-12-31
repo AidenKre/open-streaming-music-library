@@ -116,6 +116,15 @@ class PageTitleBlock extends StatelessWidget {
         reach: margin ?? 0,
       );
     }
+    if (title == null && place.isFirst && !place.isWide) {
+      // It hangs over the top of the page, a little right of its middle.
+      return (
+        size: const Size(150, 56),
+        top: -36 - place.top,
+        inset: 50,
+        reach: 0,
+      );
+    }
     final size = place.isWide ? const Size(300, 44) : const Size(116, 30);
     return (
       size: size,

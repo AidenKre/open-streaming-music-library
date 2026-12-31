@@ -9,8 +9,10 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/design/printed_line.dart';
 import 'package:frontend/ui/design/scrollbar.dart';
+import 'package:frontend/ui/design/toner_patch.dart';
 
 import '../../../helpers/app_fonts.dart';
+import '../../../ui/common/cover_stage.dart' show untilEveryPicture;
 import '../../../ui/design/approved_places.dart' show approvedFrameTimes;
 import '../../../ui/design/buttons.dart' show buttonNamed;
 import '../../../ui/design/page_stage.dart' show compactWindow, wideWindow;
@@ -49,6 +51,7 @@ Future<void> _draw(
   String theme = 'dark',
   PlayerFacts facts = sampleFacts,
   QueueState? queue,
+  int queueCount = 7,
   bool motion = false,
   Duration time = Duration.zero,
   Future<void> Function(Size window)? prepare,
@@ -65,6 +68,7 @@ Future<void> _draw(
       windows: [window],
       theme: theme,
       player: player,
+      queueCount: queueCount,
       hasBell: window == wideWindow,
       covers: coversOfQueue(samplePlayerQueue),
       motion: motion,
@@ -90,6 +94,7 @@ Future<void> _draw(
 PlayerState _playing({
   String title = 'Night Drive',
   bool loading = false,
+  double volume = 1,
   String? unsupportedCodec,
 }) => playerWith(
   title: title,
@@ -97,11 +102,13 @@ PlayerState _playing({
   shuffleOn: true,
   repeatMode: .all,
   loading: loading,
+  volume: volume,
   unsupportedCodec: unsupportedCodec,
 );
 
 typedef _Places = ({
   Rect cover,
+  Rect patch,
   ({double left, double right, double middle}) line,
   Map<String, Offset> texts,
   Map<String, Rect> buttons,
@@ -109,6 +116,7 @@ typedef _Places = ({
 
 const _Places _phonePlaces = (
   cover: Rect.fromLTWH(97, 58, 196, 196),
+  patch: Rect.fromLTWH(130, -36, 150, 56),
   line: (left: 22, right: 368, middle: 406),
   texts: {
     'NIGHT DRIVE': Offset(102, 275.5),
@@ -139,6 +147,7 @@ const _Places _phonePlaces = (
 
 const _Places _widePlaces = (
   cover: Rect.fromLTWH(72, 136, 380, 380),
+  patch: Rect.fromLTWH(40, 750, 440, 80),
   line: (left: 540, right: 1216, middle: 272),
   texts: {
     'NOW PLAYING': Offset(573.5, 23),
@@ -183,7 +192,7 @@ Rect _sliderLine(WidgetTester tester) => tester.getRect(
 );
 
 void _expectPlaces(WidgetTester tester, Size window) {
-  final (:cover, :line, :texts, :buttons) = window == compactWindow
+  final (:cover, :patch, :line, :texts, :buttons) = window == compactWindow
       ? _phonePlaces
       : _widePlaces;
   final drawn = find.descendant(
@@ -201,6 +210,10 @@ void _expectPlaces(WidgetTester tester, Size window) {
   expect(slider.center.dy, closeTo(line.middle, 2));
   expectTextsAt(tester, texts);
   expectButtonsAt(tester, buttons);
+  expect(
+    tester.getRect(find.byType(TonerPatch)),
+    rectMoreOrLessEquals(patch, epsilon: 2),
+  );
 }
 
 void _playingTests() {
@@ -237,7 +250,7 @@ void _volumeTests() {
   ) async {
     await _draw(
       tester,
-      _playing(),
+      _playing(volume: 0.7),
       name: 'volume_open',
       prepare: (_) => tester.tap(volumeSign),
       expectDrawn: (window) {
@@ -311,6 +324,7 @@ void _nothingPlayingTests() {
         name: name,
         facts: noFacts,
         queue: noRows(const EmptyStatus()),
+        queueCount: 0,
         expectDrawn: (window) {
           final title = linesReading(tester, 'NOTHING PLAYING').first;
           final cover = tester.getRect(
@@ -354,7 +368,10 @@ void _phoneQueueTests() {
       _playing(),
       name: 'scrolled_to_queue',
       windows: const [compactWindow],
-      prepare: (_) => scrollPlayerTo(tester, 314),
+      prepare: (_) async {
+        await scrollPlayerTo(tester, 314);
+        await untilEveryPicture(tester);
+      },
       expectDrawn: (_) {
         expectTextsAt(tester, const {
           'Night Drive': Offset(174, 8),
