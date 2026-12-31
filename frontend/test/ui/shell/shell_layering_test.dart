@@ -31,8 +31,7 @@ import '../fake_session_controls.dart';
 
 /// Keyboard reserve and state, every tab-content sheet above the chrome,
 /// Home/Search feeds' ends, the notifications count and its transitions, a
-/// strict stack order, the full player above the chrome, the Downloaded empty
-/// state.
+/// strict stack order, the Downloaded empty state.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
