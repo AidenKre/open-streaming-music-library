@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/uploads/uploads_viewmodel.dart';
 import 'package:frontend/ui/design/dialog.dart';
@@ -100,6 +101,15 @@ void _answerTests() {
 
     stage.commands.calls.clear();
     await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(stage.commands.calls, ['close the question']);
+
+    stage.commands.calls.clear();
+    await stage.change(tester, stage.runs, runsState());
+    await stage.change(tester, stage.runs, runsState(_question));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
     expect(stage.commands.calls, ['close the question']);

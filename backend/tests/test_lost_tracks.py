@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,10 +23,10 @@ from app.services.track_locks import TrackLocks
 from tests import name_clash_rig
 from tests.conftest import ConfigureApp
 from tests.identity_worker_fixtures import set_identity, sql
-from tests.name_clash_rig import META, Rig
+from tests.name_clash_rig import META, ImportRig
 from tests.observer_stand_in import InertObserver
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
-from tests.rows import must, stored_tracks
+from tests.rows import must
 
 # What the probe says of the song dropped in: other values than the lost file's.
 DROPPED = TrackMetaData(
@@ -55,8 +55,8 @@ class LocksWithAHook(TrackLocks):
             yield
 
 
-class LostRig(Rig):
-    """The name clash rig with an import folder and the server's track locks."""
+class LostRig(ImportRig):
+    """The import rig with the server's track locks and lost files."""
 
     def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.locks = LocksWithAHook()
@@ -69,8 +69,6 @@ class LostRig(Rig):
             ),
         )
         super().__init__(tmp_path, monkeypatch)
-        self.import_folder = tmp_path / "import"
-        self.import_folder.mkdir()
 
     def lose(self, name: str, content: bytes) -> Track:
         """A track with a stored hash whose file was deleted outside the server."""
@@ -82,28 +80,13 @@ class LostRig(Rig):
         [track] = [t for t in self.tracks() if Path(t.file_path) == path]
         return track
 
-    def tracks(self) -> list[Track]:
-        return stored_tracks(self.db)
-
     def track(self, uuid_id: str) -> Track:
         return must(self.db.get_track_by_uuid(uuid_id, owner_id=self.db.owner_id))
 
-    def drop(self, name: str, content: bytes) -> ImportOutcome:
-        """Put a file into the import folder and let the server look at it."""
-        path = self.import_folder / name
-        path.write_bytes(content)
-        return self.look_at(path)
-
-    def look_at(self, path: Path) -> ImportOutcome:
-        with (
-            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
-            patch("app.services.organizer.get_track_metadata", return_value=DROPPED),
-            patch("app.services.organizer.extract_cover_art_bytes", return_value=b"art"),
-        ):
-            return self.ingestor.ingest(path, imported_dir=self.import_folder / ".imported")
-
-    def waiting(self) -> list[str]:
-        return sorted(p.name for p in self.import_folder.iterdir())
+    def look_at(
+        self, path: Path, meta: TrackMetaData = DROPPED, art: bytes | None = b"art"
+    ) -> ImportOutcome:
+        return super().look_at(path, meta, art)
 
 
 @pytest.fixture

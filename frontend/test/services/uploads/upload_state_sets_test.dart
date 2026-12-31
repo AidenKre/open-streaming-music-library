@@ -221,7 +221,7 @@ void main() {
       });
       for (final reviewable in _reviewable) {
         for (final s in _every) {
-          await h.store.mirrorReviewStates(h.token, [
+          await h.store.mirrorServerStates(h.token, [
             _item('i-$reviewable-$s', s),
           ]);
         }
@@ -244,7 +244,7 @@ void main() {
         for (var i = 0; i < 100; i++) _new('i-$i'),
       ], state: .reviewReady);
       h.counter.begun = 0;
-      await h.store.mirrorReviewStates(h.token, [
+      await h.store.mirrorServerStates(h.token, [
         for (var i = 0; i < 100; i++) _item('i-$i', 'imported'),
       ]);
       expect(h.counter.begun, 1);
@@ -258,10 +258,10 @@ void main() {
       final h = await _Store.create();
       await h.store.insertAll(h.token, [_new('i-1')], state: .failed);
       // A read that began while the item was still ready lands late.
-      await h.store.mirrorReviewStates(h.token, [_item('i-1', 'review_ready')]);
+      await h.store.mirrorServerStates(h.token, [_item('i-1', 'review_ready')]);
       expect((await _rows(h.db))['i-1']!.$1, 'review_ready');
       // The next read says what the server holds now.
-      await h.store.mirrorReviewStates(h.token, [_item('i-1', 'failed')]);
+      await h.store.mirrorServerStates(h.token, [_item('i-1', 'failed')]);
       expect((await _rows(h.db))['i-1']!.$1, 'failed');
     });
 
@@ -386,7 +386,7 @@ void main() {
         'unpacked or waiting for another device', () async {
       final h = await _Store.create();
       await h.seed();
-      await h.store.mirrorReviewStates(h.token, [
+      await h.store.mirrorServerStates(h.token, [
         for (final s in _every) _item('i-$s', 'expired'),
       ]);
       final rows = await _rows(h.db);
@@ -402,7 +402,7 @@ void main() {
         'row or one waiting for another device', () async {
       final h = await _Store.create();
       await h.seed();
-      await h.store.mirrorReviewStates(h.token, [
+      await h.store.mirrorServerStates(h.token, [
         for (final s in _every) _item('i-$s', 'validating'),
       ]);
       final rows = await _rows(h.db);
@@ -417,7 +417,7 @@ void main() {
       final h = await _Store.create();
       await h.seed();
       for (final waiting in ['allocated', 'receiving', 'transferring']) {
-        await h.store.mirrorReviewStates(h.token, [
+        await h.store.mirrorServerStates(h.token, [
           for (final s in _every) _item('i-$s', waiting),
         ]);
       }

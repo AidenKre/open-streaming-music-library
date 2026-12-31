@@ -14,6 +14,7 @@ void main() {
   _detailsTests();
   _retryTests();
   _keepTests();
+  _leftPageTests();
   _downloadedTests();
 }
 
@@ -97,6 +98,7 @@ void _retryTests() {
     await pumpEventQueue();
     expect(page.historyActions.calls, ['retry', 'retry']);
     expect(queuedToasts(page.container), isEmpty);
+    expect(page.failures.lines, isEmpty);
   });
 
   test('a Retry that cannot be made says so', () async {
@@ -108,6 +110,9 @@ void _retryTests() {
       [for (final toast in queuedToasts(page.container)) toast.message],
       ["Couldn't retry the history sync."],
     );
+    expect(page.failures.lines, [
+      "Couldn't retry the history sync. StateError",
+    ]);
   });
 }
 
@@ -158,6 +163,35 @@ void _keepTests() {
       [for (final toast in queuedToasts(page.container)) toast.message],
       ["Couldn't keep the server's version."],
     );
+    expect(page.failures.lines, [
+      "Couldn't keep the server's version. StateError",
+    ]);
+  });
+}
+
+void _leftPageTests() {
+  group('keeping the server version from a page that has gone', () {
+    test('a failure is told and logged when the question is answered after '
+        'the page was closed', () async {
+      final page = await SyncStorageHarness.open();
+      page.history = _conflicts([('first', 3)]);
+      page.historyActions.error = StateError('disk full');
+      page.commands.keepServerVersion('first');
+      final question = page.question!;
+
+      await page.leave();
+      page.prompts.confirm(question);
+      await pumpEventQueue();
+
+      expect(page.historyActions.calls, ['keep first@3']);
+      expect(
+        [for (final toast in queuedToasts(page.container)) toast.message],
+        ["Couldn't keep the server's version."],
+      );
+      expect(page.failures.lines, [
+        "Couldn't keep the server's version. StateError",
+      ]);
+    });
   });
 }
 

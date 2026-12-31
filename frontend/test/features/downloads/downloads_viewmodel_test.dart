@@ -19,6 +19,7 @@ void main() {
   _convertedTests();
   _knownChangeTests();
   _otherCodecTests();
+  _otherFileTests();
   _redownloadTests();
   _damagedTests();
   _usageTests();
@@ -498,6 +499,24 @@ void _otherCodecTests() {
         reason: '$quality: $copy here, $server on the server',
       );
     }
+  });
+}
+
+void _otherFileTests() {
+  test('a lossless copy whose server file has another bitrate is told as '
+      'changed, neither as other tags nor as other audio', () async {
+    for (final server in [640.0, 960.0]) {
+      expect(
+        await _changeBetween('original', ('flac', 900), ('flac', server)),
+        const UnknownChange(),
+        reason: '$server on the server',
+      );
+    }
+    // The downloaded bitrate is the server's with the fraction cut off.
+    expect(
+      await _changeBetween('original', ('flac', 899), ('flac', 899.7)),
+      const TagsOrArtworkChange(),
+    );
   });
 }
 

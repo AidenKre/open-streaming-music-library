@@ -159,14 +159,21 @@ void _questionTests() {
     expect(
       await _asked(h),
       FolderQuestion(
-        foundText: '1 audio file (3.0 MB) in Jazz',
+        foundText: '1 audio file (3.0 MB) in\u00a0Jazz',
         leftOutLines: [
-          "1 folder couldn't be read in full, "
-              'so not all of its files are included.',
-          "2 audio files couldn't be read and are not included.",
-          '1 linked folder or file is not included.',
-          '1 archive is not included.',
-          '1,200 other files ignored',
+          (
+            text:
+                "1 folder couldn't be read in full, "
+                'so not all of its files are included.',
+            isProblem: true,
+          ),
+          (
+            text: "2 audio files couldn't be read and are not included.",
+            isProblem: true,
+          ),
+          (text: '1 linked folder or file is not included.', isProblem: false),
+          (text: '1 archive is not included.', isProblem: false),
+          (text: '1,200 other files ignored', isProblem: false),
         ],
         anotherFolderText: null,
       ),
@@ -195,7 +202,7 @@ void _questionTests() {
     expect(h.manager.folderAdds, isEmpty);
 
     h.adding.pressAddFolder();
-    expect((await _asked(h)).foundText, '1 audio file (3.0 MB) in Rock');
+    expect((await _asked(h)).foundText, '1 audio file (3.0 MB) in\u00a0Rock');
   });
 
   test('a folder without audio files, or that cannot be read, is told and not '
@@ -319,7 +326,7 @@ void _readingTests() {
     expect(h.addingState.folderReadText, 'Looking for audio files in Rock…');
     expect(h.addingState.question, isNull);
     second.complete();
-    expect((await _asked(h)).foundText, endsWith('in Rock'));
+    expect((await _asked(h)).foundText, endsWith('in\u00a0Rock'));
   });
 
   test('the folder of a waiting upload that is stopped while it is read is not '

@@ -1394,15 +1394,13 @@ void _oldPageTests() {
       'database/x.dart',
     ];
 
-    for (final page in ['ui/login_page.dart', 'ui/uploads/uploads_page.dart']) {
+    for (final page in ['ui/login_page.dart', 'ui/uploads/review.dart']) {
       expect(_offences({page: _importing(forbidden)}), [
         for (final target in forbidden) '$page imports $target',
       ]);
     }
     expect(
-      _offences({
-        'ui/uploads/uploads_page.dart': _importing(uploadsPlainValues),
-      }),
+      _offences({'ui/uploads/review.dart': _importing(uploadsPlainValues)}),
       isEmpty,
     );
   });

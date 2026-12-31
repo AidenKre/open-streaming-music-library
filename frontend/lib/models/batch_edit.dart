@@ -120,7 +120,7 @@ final class BatchEditSaved extends BatchEditAnswer {
   BatchEditSaved({
     required Map<String, int> revisions,
     required Set<String> unwritten,
-    this.filesLeft,
+    required this.filesLeft,
   }) : revisions = Map.unmodifiable(revisions),
        unwritten = Set.unmodifiable(unwritten);
 
@@ -131,9 +131,8 @@ final class BatchEditSaved extends BatchEditAnswer {
   /// or never will be, as after an edit that leaves the files alone.
   final Set<String> unwritten;
 
-  /// How many files are still to be written; null when the answer does not
-  /// say.
-  final int? filesLeft;
+  /// How many files are still to be written.
+  final int filesLeft;
 
   @override
   List<Object?> get fields => [revisions, unwritten, filesLeft];

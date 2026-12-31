@@ -177,13 +177,11 @@ UploadDiagnostics uploads({
   int quarantined = 0,
   int waitingForFolder = 0,
   int preparing = 0,
-  int earlierSignIn = 0,
 }) => UploadDiagnostics(
   pending: pending,
   quarantined: quarantined,
   waitingForFolder: waitingForFolder,
   preparing: preparing,
-  earlierSignIn: earlierSignIn,
 );
 
 /// Records what the history service is asked for.
