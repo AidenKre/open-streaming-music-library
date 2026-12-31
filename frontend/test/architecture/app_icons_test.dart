@@ -1,13 +1,15 @@
 // The icon files of each platform. The App Store refuses a transparent icon,
-// and Android looks a resource up only when the app runs.
+// and the icon Dart names by a text is looked up only when the app runs.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/main.dart';
 
 import '../helpers/android_sources.dart';
+import '../helpers/png_size.dart';
 
 const _sets = [
   'ios/Runner/Assets.xcassets/AppIcon.appiconset',
@@ -33,12 +35,13 @@ List<String> _chunkTypes(ByteData data) {
   return types;
 }
 
-void _expectOpaquePng(File file, List<int> size) {
-  final data = ByteData.sublistView(file.readAsBytesSync());
+void _expectOpaquePng(File file, (int, int) size) {
+  final bytes = file.readAsBytesSync();
+  final data = ByteData.sublistView(bytes);
   final name = file.path;
 
   expect(_chunkTypes(data).first, 'IHDR', reason: name);
-  expect([data.getUint32(16), data.getUint32(20)], size, reason: name);
+  expect(pngSize(bytes), size, reason: name);
   // Colour types 4 and 6 carry alpha; tRNS adds it to the others.
   expect(data.getUint8(25), isNot(anyOf(4, 6)), reason: name);
   expect(_chunkTypes(data), isNot(contains('tRNS')), reason: name);
@@ -51,6 +54,12 @@ String _launcherIcon() => androidAttribute(
 )!.substring(1);
 
 void main() {
+  _appleIcons();
+  _androidLauncherIcon();
+  _androidNotificationIcon();
+}
+
+void _appleIcons() {
   for (final set in _sets) {
     test('$set has every icon at its size and opaque', () {
       final contents =
@@ -62,16 +71,14 @@ void main() {
       for (final image in images) {
         final name = image['filename'] as String;
         final scale = int.parse((image['scale'] as String).split('x').first);
-        final size = (image['size'] as String)
+        final [width, height] = (image['size'] as String)
             .split('x')
             .map((side) => (double.parse(side) * scale).round())
             .toList();
-        _expectOpaquePng(File('$set/$name'), size);
+        _expectOpaquePng(File('$set/$name'), (width, height));
       }
     });
   }
-  _androidLauncherIcon();
-  _androidNotificationIcon();
 }
 
 void _androidLauncherIcon() {
@@ -81,7 +88,7 @@ void _androidLauncherIcon() {
 
       for (final MapEntry(key: density, value: factor) in _densities.entries) {
         final side = (48 * factor).round();
-        _expectOpaquePng(File('$_res/$type-$density/$name.png'), [side, side]);
+        _expectOpaquePng(File('$_res/$type-$density/$name.png'), (side, side));
       }
     });
 
@@ -111,13 +118,11 @@ void _androidLauncherIcon() {
         for (final MapEntry(key: density, value: factor)
             in _densities.entries) {
           final file = File('$_res/${layer.type}-$density/${layer.name}.png');
-          final data = ByteData.sublistView(file.readAsBytesSync());
           final side = (108 * factor).round();
-          expect(
-            [data.getUint32(16), data.getUint32(20)],
-            [side, side],
-            reason: file.path,
-          );
+          expect(pngSize(file.readAsBytesSync()), (
+            side,
+            side,
+          ), reason: file.path);
         }
       }
     });
@@ -126,8 +131,26 @@ void _androidLauncherIcon() {
 
 void _androidNotificationIcon() {
   group('the notification of the playing music', () {
-    test('names a flat white drawable that a release build keeps', () {
-      final icon = audioServiceConfig.androidNotificationIcon;
+    test('names a flat white drawable that a release build keeps', () async {
+      final messenger =
+          TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+      Map<Object?, Object?>? config;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('com.ryanheise.audio_service.client.methods'),
+        (call) async {
+          final arguments = call.arguments as Map<Object?, Object?>;
+          config = arguments['config'] as Map<Object?, Object?>;
+          return null;
+        },
+      );
+      // The plugin's cache asks for a folder, which no test has: unanswered,
+      // it cannot fail after the test.
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (_) => Completer<Object?>().future,
+      );
+      await startMediaSession();
+      final icon = config!['androidNotificationIcon']! as String;
       final drawable = File('$_res/$icon.xml');
       expect(drawable.existsSync(), isTrue, reason: drawable.path);
       final colours = RegExp(

@@ -6,17 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'app_fonts.dart';
+import 'png_size.dart';
 import 'render_capture.dart';
 
 const _folder = '/renders/out';
 const _set = {renderDirVariable: _folder};
-
-/// The width and height in a PNG's header.
-(int, int) _pngSize(Uint8List bytes) {
-  expect(bytes.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10]);
-  final data = ByteData.sublistView(bytes);
-  return (data.getUint32(16), data.getUint32(20));
-}
 
 late MemoryFileSystem _files;
 
@@ -190,7 +184,7 @@ void _writtenFileTests() {
 
     for (final width in [400, 900]) {
       final file = _files.file('$_folder/album_ready_${width}w_1x.png');
-      expect(_pngSize(file.readAsBytesSync()), (width * 2, 844 * 2));
+      expect(pngSize(file.readAsBytesSync()), (width * 2, 844 * 2));
     }
   });
 

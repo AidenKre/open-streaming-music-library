@@ -2,7 +2,6 @@
 // the viewport, so a short window or large text never crops it. The image
 // carries only the recap's own content (privacy line). Dimensions and
 // layout positions are checked, never pixels (host fonts differ).
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,15 +11,9 @@ import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/annual_recap_export_image.dart';
 
+import '../helpers/png_size.dart';
 import '../helpers/recap_page_fixtures.dart' show prior, recapOf, track;
 import 'browse_harness.dart' show teardownTree;
-
-/// Width and height from a PNG's IHDR chunk.
-(int, int) pngSize(Uint8List png) {
-  expect(png.sublist(1, 4), 'PNG'.codeUnits);
-  final data = ByteData.sublistView(png);
-  return (data.getUint32(16), data.getUint32(20));
-}
 
 final _long = List.filled(40, 'Longname').join(' ');
 

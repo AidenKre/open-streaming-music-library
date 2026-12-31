@@ -1,7 +1,6 @@
 // The page only observes the controller and forwards input (labels and
 // accessible equivalent chart data). The controller is a fake.
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +11,7 @@ import 'package:frontend/ui/annual_recap_page.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/widgets/list_status_message.dart';
 
+import '../helpers/png_size.dart';
 import '../helpers/recap_page_fixtures.dart';
 import 'browse_harness.dart' show teardownTree;
 
@@ -261,11 +261,6 @@ void main() {
     const savePng = ValueKey('recap.export.save_png');
     const sharePng = ValueKey('recap.export.share_png');
     const saveJson = ValueKey('recap.export.save_json');
-
-    (int, int) pngSize(Uint8List png) {
-      final data = ByteData.sublistView(png);
-      return (data.getUint32(16), data.getUint32(20));
-    }
 
     Future<void> openPreview(WidgetTester tester) async {
       controls = FakeRecapControls(year: 2025, years: [2025], recap: prior());

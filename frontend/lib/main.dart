@@ -45,13 +45,6 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const audioServiceConfig = AudioServiceConfig(
-  androidNotificationChannelId: 'com.osml.audio',
-  androidNotificationChannelName: 'Audio playback',
-  androidNotificationOngoing: true,
-  androidNotificationIcon: 'drawable/ic_notification',
-);
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   addFontLicences();
@@ -69,10 +62,7 @@ Future<void> main() async {
     fileService: HttpFileService(httpClient: scopeTokenRoute.client),
     fileSystem: CoverFolder(privateTemporaryDirectoryFor(capabilities)),
   );
-  final audioHandler = await AudioService.init<AudioServiceBridge>(
-    builder: AudioServiceBridge.new,
-    config: audioServiceConfig,
-  );
+  final audioHandler = await startMediaSession();
   // Which codecs this device can decode, asked once.
   final codecSupport = await CodecSupport.probe(capabilities);
   // The app's support folder holds the credential fallback file and the
@@ -101,6 +91,18 @@ Future<void> main() async {
     ),
   );
 }
+
+/// Starts the session behind the media controls of the operating system.
+Future<AudioServiceBridge> startMediaSession() =>
+    AudioService.init<AudioServiceBridge>(
+      builder: AudioServiceBridge.new,
+      config: const AudioServiceConfig(
+        androidNotificationChannelId: 'com.osml.audio',
+        androidNotificationChannelName: 'Audio playback',
+        androidNotificationOngoing: true,
+        androidNotificationIcon: 'drawable/ic_notification',
+      ),
+    );
 
 /// Finds the downloads again when the system has given the app another folder,
 /// as iOS does at an update or a restore. A database that cannot be read does
