@@ -5,8 +5,8 @@ import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 
 /// The row of a download that can be downloaded again, with [other] beside
-/// Re-download. While a new download is under way, the row says that it was
-/// asked for, and Re-download stays in its place, turned off.
+/// Re-download. Re-download stays while a new download is under way, so that
+/// [other] does not move into its place under a second tap.
 JobRow redownloadRow(
   TrackDownloadRow row, {
   required bool isRedownloading,
