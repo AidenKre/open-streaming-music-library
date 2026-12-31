@@ -83,6 +83,7 @@ void _askingTests() {
         'mus',
         'music.',
         '192.168.',
+        '192.168.1',
         'https:',
         'https:/',
         'https://',
@@ -96,7 +97,13 @@ void _askingTests() {
       auth.commands.typeAddress('mus');
       await timers.elapse(_pause);
       expect(auth.service.asked, isEmpty);
-      const whole = ['localhost', 'nas:8000', 'http://[fe80::1]', 'a.example'];
+      const whole = [
+        'localhost',
+        'nas:8000',
+        'http://[fe80::1]',
+        '192.168.1.20',
+        'a.example',
+      ];
       for (final typed in whole) {
         auth.commands.typeAddress(typed);
         await timers.elapse(_pause);

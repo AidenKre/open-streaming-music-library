@@ -19,16 +19,20 @@ List<String> addressesToAsk(String typed) {
 }
 
 /// Whether [typed] names a server in full and is not the beginning of an
-/// address: a host with a dot inside it, an IPv6 host, this computer, or a
-/// port.
+/// address: this computer, a port, an IPv6 host, or a host with a dot inside
+/// it, which in numbers has all four parts.
 bool isCompleteAddress(String typed) => addressesToAsk(typed).any((address) {
   final uri = Uri.parse(address);
   final host = uri.host;
-  return uri.hasPort ||
-      // Only an IPv6 host stands in brackets.
-      uri.authority.contains('[') ||
-      _thisComputer.contains(host) ||
-      host.contains('.') && !host.endsWith('.');
+  // Only an IPv6 host holds a colon.
+  if (uri.hasPort || host.contains(':') || _thisComputer.contains(host)) {
+    return true;
+  }
+  final parts = host.split('.');
+  final isNumbers = parts.every((part) => int.tryParse(part) != null);
+  return parts.length > 1 &&
+      parts.last.isNotEmpty &&
+      (!isNumbers || parts.length == 4);
 });
 
 /// Whether [address], one of [addressesToAsk], may be used. With
