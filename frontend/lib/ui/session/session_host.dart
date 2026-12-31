@@ -37,8 +37,8 @@ Destination _destinationOf(SessionDestination destination) =>
 
 /// The session route host: a navigator with [root] as its first route, below
 /// the live-session scope. The old pages that cover the whole frame and the old
-/// sheets (the full player) are above that; system back reaches them first,
-/// then what [root] does with it.
+/// sheets are above that; system back reaches them first, then what [root] does
+/// with it.
 class SessionHost extends ConsumerStatefulWidget {
   const SessionHost({super.key, required this.root, required this.pageOf});
 

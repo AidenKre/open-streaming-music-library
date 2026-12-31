@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/features/album/view/album_facts_line.dart';
+import 'package:frontend/ui/common/facts_line.dart';
 
-import '../../../helpers/app_fonts.dart';
-import '../../../helpers/typed_parts.dart';
-import '../../../ui/design/print_piece.dart' show linesOf, pumpPiece;
+import '../../helpers/app_fonts.dart';
+import '../../helpers/typed_parts.dart';
+import '../design/print_piece.dart' show linesOf, pumpPiece;
 
 void main() {
   setUpAll(loadAppFonts);
@@ -25,7 +25,7 @@ const _shown = [
   '2019 · 11 tracks · 41 min · FLAC · 44.1 kHz',
 ];
 
-final _line = find.byType(AlbumFactsLine);
+final _line = find.byType(FactsLine);
 
 /// The text in a line [width] pixels wide and how wide its letters are.
 Future<({String text, double width})> _show(
@@ -35,7 +35,7 @@ Future<({String text, double width})> _show(
 }) async {
   await pumpPiece(
     tester,
-    const AlbumFactsLine(_facts),
+    const FactsLine(_facts),
     width: width,
     textScale: textScale,
   );
@@ -83,12 +83,12 @@ void _longFactTests() {
   testWidgets('a first fact that is too long by itself is cut, on one line', (
     tester,
   ) async {
-    await pumpPiece(tester, const AlbumFactsLine(['2019']));
+    await pumpPiece(tester, const FactsLine(['2019']));
     final height = tester.getSize(_line).height;
 
     await pumpPiece(
       tester,
-      const AlbumFactsLine(['11 tracks from two discs', 'FLAC']),
+      const FactsLine(['11 tracks from two discs', 'FLAC']),
       width: 100,
     );
     expect(tester.takeException(), isNull);
@@ -103,7 +103,7 @@ void _spokenTests() {
   testWidgets('a screen reader hears the facts too that are not shown', (
     tester,
   ) async {
-    await pumpPiece(tester, const AlbumFactsLine(_facts), width: 150);
+    await pumpPiece(tester, const FactsLine(_facts), width: 150);
 
     expect(linesOf(tester, _line).single.text, '2019 · 11 tracks');
     final spoken = spokenLabels(tester).join('\n');
@@ -115,7 +115,7 @@ void _spokenTests() {
   testWidgets('a line without facts takes no room and says nothing', (
     tester,
   ) async {
-    await pumpPiece(tester, const AlbumFactsLine([]), width: 150);
+    await pumpPiece(tester, const FactsLine([]), width: 150);
 
     expect(tester.getSize(_line).height, 0);
     expect(spokenLabels(tester), isEmpty);

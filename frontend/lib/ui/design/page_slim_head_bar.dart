@@ -19,6 +19,7 @@ class PageSlimHeadBar extends StatelessWidget {
     super.key,
     required this.exit,
     required this.onExit,
+    this.isTitleInMiddle = false,
     required this.refresh,
     required this.select,
   });
@@ -26,6 +27,10 @@ class PageSlimHeadBar extends StatelessWidget {
   final PageSlimHead slimHead;
   final PageExit? exit;
   final VoidCallback onExit;
+
+  /// Whether the title stands in the middle of its room, and not right after
+  /// the exit button.
+  final bool isTitleInMiddle;
 
   /// Stands left of [select].
   final RefreshButton? refresh;
@@ -38,9 +43,11 @@ class PageSlimHeadBar extends StatelessWidget {
     crossAxisAlignment: .stretch,
     children: [
       Padding(
-        padding:
-            (exit == null ? PageMargins.compact : PageMargins.compactAtExit)
-                .copyWith(top: 2, bottom: 4),
+        padding: switch (exit) {
+          _ when isTitleInMiddle => PageMargins.compactBetweenButtons,
+          null => PageMargins.compact,
+          _ => PageMargins.compactAtExit,
+        }.copyWith(top: 2, bottom: 4),
         child: Row(
           spacing: 8,
           children: [
@@ -73,7 +80,8 @@ class PageSlimHeadBar extends StatelessWidget {
     ],
   );
 
-  /// The title right after the exit button or, with a cover, against that.
+  /// The title right after the exit button, with a cover against that, or in
+  /// the middle.
   Widget _titleAndCover(BuildContext context) {
     final cover = slimHead.cover;
     return Row(
@@ -82,11 +90,17 @@ class PageSlimHeadBar extends StatelessWidget {
         Expanded(
           child: Padding(
             padding: EdgeInsets.only(
-              left: exit != null && cover == null ? exitToTitle.left : 0,
-              top: 3,
+              left: exit != null && cover == null && !isTitleInMiddle
+                  ? exitToTitle.left
+                  : 0,
+              top: isTitleInMiddle ? 0 : 3,
             ),
             child: Column(
-              crossAxisAlignment: cover == null ? .start : .end,
+              crossAxisAlignment: switch (cover) {
+                _ when isTitleInMiddle => .center,
+                null => .start,
+                _ => .end,
+              },
               children: [
                 if (slimHead.title case final title?)
                   SmallTitle(title, maxLines: 1),

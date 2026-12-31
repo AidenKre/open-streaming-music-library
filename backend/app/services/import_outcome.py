@@ -227,8 +227,8 @@ class AttemptNote:
 # Set by the watcher around one attempt; None for every other caller.
 attempt_note: contextvars.ContextVar = contextvars.ContextVar("attempt_note", default=None)
 
-# True while an archive's members are imported: the archive, their only other
-# copy, may be deleted afterwards, so each move is forced to disk before its row.
+# True while an archive's members are imported. Their bytes were forced to disk as
+# they were unpacked: the archive, their only other copy, may be deleted afterwards.
 importing_archive_members: contextvars.ContextVar = contextvars.ContextVar(
     "importing_archive_members", default=False
 )

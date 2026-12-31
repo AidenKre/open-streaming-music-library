@@ -75,6 +75,16 @@ final List<(String, ServerAnswer, _State)> _refusals = [
     ('pending', 'Edits are off.'),
   ),
   (
+    'an ended sign-in',
+    refusal(
+      401,
+      'invalid_token',
+      'The session token is not valid.',
+      retryable: false,
+    ),
+    ('pending', null),
+  ),
+  (
     'a conflict that is not about versions',
     refusal(409, 'library_locked', 'A repair runs.', retryable: false),
     ('pending', 'A repair runs.'),

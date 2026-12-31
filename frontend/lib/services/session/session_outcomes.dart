@@ -42,6 +42,10 @@ const connectNotSavedMessage = 'This device could not save the server address.';
 /// Shown when a sign-in threw instead of giving an outcome.
 const signInNotFinishedMessage = 'Could not finish signing in.';
 
+/// Shown where a server takes no new accounts.
+const newAccountsClosedMessage =
+    'This server is not accepting new accounts. Ask the person who runs it.';
+
 /// The result of a manual connect (login).
 sealed class ConnectOutcome {
   const ConnectOutcome();

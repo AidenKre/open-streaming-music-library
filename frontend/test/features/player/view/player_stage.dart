@@ -47,6 +47,7 @@ PlayerState playerWith({
   bool canGoToAlbum = true,
   bool canGoToArtist = true,
   double volume = 1,
+  String? unsupportedCodec,
 }) => _player(
   track: PlayerTrack(
     title: title,
@@ -54,7 +55,7 @@ PlayerState playerWith({
     album: album,
     coverArtId: coverArtId,
     length: length,
-    unsupportedCodec: null,
+    unsupportedCodec: unsupportedCodec,
     canGoToAlbum: canGoToAlbum,
     canGoToArtist: canGoToArtist,
   ),
@@ -100,11 +101,14 @@ PlayerState _player({
 /// commands in [commands].
 List<Override> playerOverrides(
   PlayerState state, {
-  Duration position = samplePosition,
+  Duration? position,
   PlayerCommands? commands,
 }) => [
   playerStateProvider.overrideWithBuild((_, _) => state),
-  playerPositionProvider.overrideWithBuild((_, _) => position),
+  playerPositionProvider.overrideWithBuild(
+    (_, _) =>
+        position ?? (state.track == null ? Duration.zero : samplePosition),
+  ),
   playerCommandsProvider.overrideWithValue(commands ?? FakePlayerCommands()),
 ];
 

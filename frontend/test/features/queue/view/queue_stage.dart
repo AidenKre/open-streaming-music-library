@@ -6,6 +6,7 @@ import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/queue/queue.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
@@ -64,6 +65,7 @@ QueueState queueWith({
   LoadStatus afterStatus = const ReadyStatus(),
   Duration? queuedLength = const Duration(minutes: 28),
   bool canPlay = true,
+  int? queueId,
 }) => queueOf(
   [
     for (var index = 0; index <= played + added + source; index++)
@@ -86,6 +88,7 @@ QueueState queueWith({
   queuedCount: added + source,
   queuedLength: queuedLength,
   canClear: added > 0,
+  queueId: queueId,
 );
 
 /// The queue with these [rows].
@@ -99,6 +102,8 @@ QueueState queueOf(
   int? queuedCount,
   Duration? queuedLength,
   bool canClear = false,
+  int? queueId,
+  QueueOrigin? waitingFrom,
 }) => QueueState(
   status: status,
   rows: rows,
@@ -110,6 +115,8 @@ QueueState queueOf(
   queuedCount: queuedCount,
   queuedLength: queuedLength,
   canClear: canClear,
+  queueId: queueId,
+  waitingFrom: waitingFrom,
 );
 
 /// A queue without a row.
@@ -145,17 +152,21 @@ class QueueStage {
   /// Shows the queue in [window]: the page in the tab, the docked panel at its
   /// right, and for the player the section in the middle of a scroll view,
   /// below [above] pixels of something else. The frame has kept [startOffset]
-  /// for the page.
+  /// for the page, from the queue [startQueueId].
   Future<void> show({
     Size window = compactWindow,
     double above = 0,
     double? startOffset,
+    int? startQueueId,
+    ValueChanged<Object?>? onListValue,
   }) async {
     final child = switch (placement) {
       .tab => ValueListenableBuilder(
         valueListenable: _toTopCount,
         builder: (_, count, page) => PageFrameScope(
           startOffset: startOffset,
+          startListValue: startQueueId,
+          onListValue: onListValue,
           toTopCount: count,
           child: page!,
         ),
