@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/api/no_redirect_client.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:http/http.dart' as http;
@@ -36,8 +37,9 @@ _Server _redirectTo(String target, {int code = 308}) =>
 _Server _passesOnTo(String origin, {int code = 308}) =>
     (request) => _redirectTo('$origin${request.url.path}', code: code)(request);
 
-/// The servers of a network, by origin. As the devices' own transport does,
-/// it follows the redirect of a GET unless the request says not to.
+/// The servers of a network, by origin, behind the app's transport. As the
+/// devices' own one does, it follows the redirect of a GET unless the request
+/// says not to.
 class _Network {
   _Network(this.servers);
 
@@ -46,7 +48,7 @@ class _Network {
   /// Every request that left the app, the followed ones too.
   final asked = <String>[];
 
-  late final client = MockClient(_answer);
+  late final client = NoRedirectClient(MockClient(_answer));
 
   Future<http.Response> _answer(http.Request request) async {
     var at = request;

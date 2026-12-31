@@ -138,11 +138,13 @@ def _plant_crashed_deletion(
     )
     library = Library(database, owner)
     assert library.add_track(track=track)
-    revision = (
-        sqlite3.connect(db_path)
-        .execute("SELECT revision FROM tracks WHERE uuid_id = ?", (track.uuid_id,))
-        .fetchone()[0]
-    )
+    connection = sqlite3.connect(db_path)
+    try:
+        revision = connection.execute(
+            "SELECT revision FROM tracks WHERE uuid_id = ?", (track.uuid_id,)
+        ).fetchone()[0]
+    finally:
+        connection.close()
     op = "11111111-2222-4333-8444-555555555555"
     assert library.create_deletion_job(
         DeletionJobRequest.model_validate(

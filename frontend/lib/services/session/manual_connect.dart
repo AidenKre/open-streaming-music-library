@@ -27,8 +27,13 @@ class _ManualConnect {
   /// ([ConnectSucceeded.url]); the session itself starts after login.
   ///
   /// [typed] without a scheme is asked under https, then http. The URL of
-  /// every outcome is the one that answered, after its redirects.
+  /// every outcome is the one that answered, after its redirects. An address
+  /// this platform may not use is never asked.
   Future<ConnectOutcome> connect(String typed) async {
+    final usable = _usableAddresses(_ref, typed);
+    if (usable.isEmpty && addressesToAsk(typed).isNotEmpty) {
+      return const ConnectFailed(httpsRequiredMessage);
+    }
     // A held sign-in belongs to the old server choice: revoke and drop it.
     await _signInFlow.cancelPendingSignIn();
     // A reset the launch could not finish blocks every login until its
@@ -42,7 +47,7 @@ class _ManualConnect {
       case _PendingResetDone():
         break;
     }
-    for (final address in addressesToAsk(typed)) {
+    for (final address in usable) {
       late final SameHostRedirects redirects;
       final result = await _ref
           .read(unauthenticatedApiClientProvider)(address)
@@ -74,7 +79,7 @@ class _ManualConnect {
         .withTransport(SameHostRedirects.new);
     final ServerIdentity identity;
     try {
-      identity = await ServerIdentityApi(api: api).fetch(reportOffline: false);
+      identity = await readServerIdentity(_ref, api, reportOffline: false);
     } catch (e) {
       _log('Connect failed: reason=identity_unreadable error=${e.runtimeType}');
       return const ConnectFailed(_identityUnreadable);
