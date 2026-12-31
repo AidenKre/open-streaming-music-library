@@ -32,8 +32,10 @@ void _rowTests() {
     final ids = await h.order();
     QueueRow row(
       int at, {
-      required QueueRowStage stage,
       required String title,
+      String? heading,
+      bool isCurrent = false,
+      bool isNext = false,
       int? number,
       String? artist = 'Bo',
       int? cover,
@@ -41,7 +43,9 @@ void _rowTests() {
       bool isAddedByHand = false,
     }) => QueueRow(
       entryId: ids[at],
-      stage: stage,
+      heading: heading,
+      isCurrent: isCurrent,
+      isNext: isNext,
       number: number,
       title: title,
       artist: artist,
@@ -51,20 +55,25 @@ void _rowTests() {
       canPlay: true,
     );
     expect(state.rows, [
-      row(0, stage: .played, title: 'Song 1', artist: 'Ann'),
-      row(1, stage: .current, title: 'Song 2'),
+      row(0, title: 'Song 1', artist: 'Ann'),
+      row(1, title: 'Song 2', isCurrent: true),
       row(
         2,
-        stage: .toCome,
         number: 1,
+        heading: 'Added by you (1)',
+        isNext: true,
         title: 'Song 1',
         artist: 'Ann',
         isAddedByHand: true,
       ),
-      row(3, stage: .toCome, number: 2, title: 'Song 3'),
+      row(
+        3,
+        number: 2,
+        heading: 'From your library · in order (2)',
+        title: 'Song 3',
+      ),
       row(
         4,
-        stage: .toCome,
         number: 3,
         title: 'Unknown track',
         artist: null,
@@ -85,6 +94,41 @@ void _rowTests() {
     expect(state.rows.map((row) => row.canPlay), [false, false, true, false]);
     await h.finishDownload(QueueHarness.uuidOf(4));
     await h.shows((state) => state.rows.last.canPlay);
+  });
+
+  test('the next one is the first track to come that plays, offline the first '
+      'downloaded one', () async {
+    final h = await QueueHarness.create(songs: 7);
+    for (final song in [1, 5, 7]) {
+      await h.finishDownload(QueueHarness.uuidOf(song));
+    }
+    await h.play(at: 2);
+    var state = await h.showsRead();
+    expect(state.nextTitles, ['Song 3']);
+    h.goOffline();
+    state = await h.shows((state) => !state.row('Song 3').canPlay);
+    expect(state.nextTitles, ['Song 5']);
+    await h.moveTo(state.row('Song 7').entryId);
+    state = await h.shows((state) => state.row('Song 7').isCurrent);
+    expect(state.nextTitles, isEmpty);
+  });
+
+  test('rows that do not begin at the first track to come have none marked as '
+      'next', () async {
+    final h = await QueueHarness.create(songs: 300);
+    await h.play(at: 10);
+    final before = await h.showsRead();
+    final moved = before.row('Song 30').entryId;
+    h.commands().reportTop(
+      moved,
+      4,
+      lastEntryId: before.row('Song 38').entryId,
+    );
+    final ids = [...await h.order()]..remove(moved);
+    await h.reorder([...ids.take(250), moved, ...ids.skip(250)]);
+    final state = await h.shows((state) => state.titles.contains('Song 251'));
+    expect(state.rows.first.number, greaterThan(1));
+    expect(state.nextTitles, isEmpty);
   });
 }
 
@@ -110,10 +154,10 @@ void _headingTests() {
         h.player.state.copyWith(shuffle: const ShuffleSlice(shuffleOn: true)),
       );
       state = await h.shows(
-        (state) => state.headings.last.text == 'From Bo · shuffled (199)',
+        (state) => state.headingTexts.last.$1 == 'From Bo · shuffled (199)',
       );
       await h.moveTo((await h.order())[5]);
-      state = await h.shows((state) => state.headings.length == 1);
+      state = await h.shows((state) => state.headingTexts.length == 1);
       expect(state.headingTexts, [('From Bo · shuffled (199)', 'Song 2')]);
     },
   );
@@ -129,16 +173,16 @@ void _headingTests() {
       albumId: 9,
     );
     var state = await h.showsRead();
-    expect(state.headings.single.text, 'From Air · in order (1)');
+    expect(state.headingTexts.single.$1, 'From Air · in order (1)');
     await h.makeSingles(9);
     state = await h.shows(
-      (state) => state.headings.single.text != 'From Air · in order (1)',
+      (state) => state.headingTexts.single.$1 != 'From Air · in order (1)',
     );
-    expect(state.headings.single.text, 'From Ann - Singles · in order (1)');
+    expect(state.headingTexts.single.$1, 'From Ann - Singles · in order (1)');
     await h.removeFromLibrary([QueueHarness.uuidOf(1)]);
     await h.shows(
       (state) =>
-          state.headings.single.text == 'From your library · in order (1)',
+          state.headingTexts.single.$1 == 'From your library · in order (1)',
     );
   });
 
@@ -148,7 +192,7 @@ void _headingTests() {
     await h.play(at: 1, added: [4, 5], songs: [1, 2, 3]);
     final [one, four, five, two, three] = await h.order();
     await h.reorder([one, two, four, five, three]);
-    final state = await h.shows((state) => state.headings.length == 3);
+    final state = await h.shows((state) => state.headingTexts.length == 3);
     expect(state.headingTexts, [
       ('From your library · in order (2)', 'Song 2'),
       ('Added by you (2)', 'Song 4'),
@@ -171,7 +215,7 @@ void _headTests() {
     );
     state = await h.shows((state) => state.queuedLength == null);
     expect(state.queuedCount, 200);
-    expect(state.headings.first.text, 'Added by you (1)');
+    expect(state.headingTexts.first.$1, 'Added by you (1)');
   });
 
   test('the count is unknown before the queue is read and while nothing plays, '
@@ -182,7 +226,7 @@ void _headTests() {
     final state = await h.shows((state) => state.queuedLength != null);
     expect(state.queuedCount, 0);
     expect(state.queuedLength, Duration.zero);
-    expect(state.headings, isEmpty);
+    expect(state.headingTexts, isEmpty);
     h.stop();
     await h.shows((state) => state.queuedCount == null);
   });

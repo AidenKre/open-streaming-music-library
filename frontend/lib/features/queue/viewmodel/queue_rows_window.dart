@@ -109,8 +109,6 @@ class QueueRowsWindow {
     return index == null ? null : entries[index].playPosition;
   }
 
-  bool get showsCurrent => _currentOnScreen != null;
-
   /// Null while the current track is not in view.
   _OnScreen? get _currentOnScreen {
     final top = _top;

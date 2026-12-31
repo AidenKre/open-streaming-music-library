@@ -37,11 +37,13 @@ QueueState sampleQueueOf(
       for (final (index, track) in tracks.indexed)
         QueueRow(
           entryId: entryAt(index),
-          stage: switch (index - current) {
-            < 0 => .played,
-            0 => .current,
-            _ => .toCome,
-          },
+          heading: added.isNotEmpty && index == added.first
+              ? 'Added by you (${added.length})'
+              : source.isNotEmpty && index == source.first
+              ? 'From Salt and Signal · shuffled (${source.length})'
+              : null,
+          isCurrent: index == current,
+          isNext: index == current + 1 && (canPlay?.call(track) ?? true),
           number: index > current ? index - current : null,
           title: track.title!,
           artist: track.artist,
@@ -53,18 +55,8 @@ QueueState sampleQueueOf(
     ],
     place: place ?? QueuePlace(current, 0),
     afterStatus: afterStatus,
-    headings: [
-      if (added.isNotEmpty)
-        QueueHeading('Added by you (${added.length})', index: added.first),
-      if (source.isNotEmpty)
-        QueueHeading(
-          'From Salt and Signal · shuffled (${source.length})',
-          index: source.first,
-        ),
-    ],
     queuedCount: queuedCount,
     queuedLength: queuedLength,
-    canClear: added.isNotEmpty,
   );
 }
 

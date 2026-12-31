@@ -89,17 +89,17 @@ final _states = {
           current: 0,
           title: longTitle,
           artist: longArtist,
+          heading: const [
+            null,
+            'Added by you (12,345)',
+            'From $longTitle · in order (12,345)',
+          ][index],
           canPlay: false,
           length: const Duration(hours: 11, minutes: 5),
         ),
     ],
     place: const QueuePlace(0, 0),
-    headings: const [
-      QueueHeading('Added by you (12,345)', index: 1),
-      QueueHeading('From $longTitle · in order (12,345)', index: 2),
-    ],
     queuedCount: 12345,
     queuedLength: const Duration(hours: 999),
-    canClear: true,
   ),
 };

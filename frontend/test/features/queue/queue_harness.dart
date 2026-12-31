@@ -210,7 +210,7 @@ class QueueHarness extends LibraryHarness {
   ]) => shows(
     (state) =>
         state.status == const ReadyStatus() &&
-        (state.queuedCount == 0 || state.headings.isNotEmpty),
+        (state.queuedCount == 0 || state.headingTexts.isNotEmpty),
     placement: placement,
   );
 
@@ -229,6 +229,12 @@ extension QueueStateReading on QueueState {
 
   QueueRow row(String title) => rows.singleWhere((row) => row.title == title);
 
+  /// The titles of the rows marked as the next one.
+  List<String> get nextTitles => [
+    for (final row in rows)
+      if (row.isNext) row.title,
+  ];
+
   /// The title of the row the list stands at, with the offset.
   (String, double)? get top => switch (place) {
     QueuePlace(:final index, :final offset) => (rows[index].title, offset),
@@ -237,7 +243,8 @@ extension QueueStateReading on QueueState {
 
   /// Each heading with the title of the row it stands above.
   List<(String, String)> get headingTexts => [
-    for (final heading in headings) (heading.text, rows[heading.index].title),
+    for (final row in rows)
+      if (row.heading case final heading?) (heading, row.title),
   ];
 
   String get described =>

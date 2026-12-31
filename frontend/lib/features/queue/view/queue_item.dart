@@ -6,15 +6,14 @@ import 'package:frontend/features/queue/view/queue_measures.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/track_row.dart';
 
-/// One entry of the queue with the [heading] above it, if it has one: a row
-/// with an x, or the block of the current track.
+/// One entry of the queue with its heading above it, if it has one: a row with
+/// an x, or the block of the current track.
 class QueueItem extends StatefulWidget {
   const QueueItem(
     this.row,
     this.commands, {
     super.key,
     required this.measures,
-    required this.heading,
     required this.hasClear,
     required this.takesFocus,
     required this.onRemove,
@@ -23,9 +22,8 @@ class QueueItem extends StatefulWidget {
   final QueueRow row;
   final QueueCommands commands;
   final QueueMeasures measures;
-  final QueueHeading? heading;
 
-  /// Whether Clear stands beside the [heading].
+  /// Whether Clear stands beside the heading.
   final bool hasClear;
 
   /// Whether the x gets the keyboard focus once this is true.
@@ -70,7 +68,8 @@ class _QueueItemState extends State<QueueItem> {
 
   @override
   Widget build(BuildContext context) {
-    final QueueItem(:row, :measures, :heading) = widget;
+    final QueueItem(:row, :measures) = widget;
+    final heading = row.heading;
     return Column(
       crossAxisAlignment: .stretch,
       children: [
@@ -78,14 +77,14 @@ class _QueueItemState extends State<QueueItem> {
           SizedBox(
             height: measures.heading,
             child: QueueGroupHeading(
-              heading.text,
+              heading,
               ink: row.isAddedByHand ? .firstInk : .secondInk,
               measures: measures,
               onClear: widget.hasClear ? widget.commands.pressClear : null,
             ),
           ),
         Expanded(
-          child: row.stage == .current
+          child: row.isCurrent
               ? QueueCurrentTrack(row, widget.commands, measures: measures)
               : Focus.withExternalFocusNode(
                   focusNode: _inRow,
@@ -112,7 +111,7 @@ class _QueueItemState extends State<QueueItem> {
         title: row.title,
         artist: row.artist,
         length: row.length,
-        isNext: row.number == 1,
+        isNext: row.isNext,
         canPlay: row.canPlay,
         onTap: (_) => commands.tapRow(id),
         onLongPress: (_, anchor) => commands.longPressRow(id, anchor),

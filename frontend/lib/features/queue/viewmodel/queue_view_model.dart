@@ -43,9 +43,8 @@ class QueueViewModel extends ViewModel<QueueState> implements QueueCommands {
   // The view that reports where it stands knows it. The state has it all the
   // same, for the next view.
   @override
-  bool updateShouldNotify(QueueState previous, QueueState next) => _isReporting
-      ? previous.scrolledToCurrent != next.scrolledToCurrent
-      : super.updateShouldNotify(previous, next);
+  bool updateShouldNotify(QueueState previous, QueueState next) =>
+      !_isReporting && super.updateShouldNotify(previous, next);
 
   @override
   void reportTop(int entryId, double offset, {required int lastEntryId}) {
@@ -53,10 +52,7 @@ class QueueViewModel extends ViewModel<QueueState> implements QueueCommands {
     // Read first: a change that has already come is told by this read.
     final current = state;
     _isReporting = true;
-    state = current.standingAt(
-      _window.place,
-      scrolledToCurrent: _window.showsCurrent,
-    );
+    state = current.standingAt(_window.place);
     _isReporting = false;
   }
 
@@ -96,9 +92,7 @@ class QueueViewModel extends ViewModel<QueueState> implements QueueCommands {
   }
 
   @override
-  void pressClear() {
-    if (state.canClear) unawaited(_edits.clear());
-  }
+  void pressClear() => unawaited(_edits.clear());
 
   @override
   void toggleDocked() => ref.read(queueDockCommandsProvider).toggleDocked();

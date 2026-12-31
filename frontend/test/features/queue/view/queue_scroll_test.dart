@@ -234,14 +234,10 @@ QueueState _withFiveAbove(QueueStage stage) {
   final report = stage.commands.reports.last;
   final before = _long(0, 0);
   final index = before.rows.indexWhere((it) => it.entryId == report.entryId);
-  return queueOf(
-    [for (var i = -5; i < 0; i++) queueRow(i, current: 30), ...before.rows],
-    place: QueuePlace(index + 5, report.offset),
-    headings: [
-      for (final heading in before.headings)
-        QueueHeading(heading.text, index: heading.index + 5),
-    ],
-  );
+  return queueOf([
+    for (var i = -5; i < 0; i++) queueRow(i, current: 30),
+    ...before.rows,
+  ], place: QueuePlace(index + 5, report.offset));
 }
 
 void _movingTests() {

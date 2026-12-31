@@ -236,13 +236,7 @@ void _playerTests() {
         tab: ShellTab.home,
         overrides: QueueStage(
           tester,
-          queueOf(
-            state.rows,
-            headings: state.headings,
-            queuedCount: 7,
-            queuedLength: state.queuedLength,
-            canClear: true,
-          ),
+          queueOf(state.rows, queuedCount: 7, queuedLength: state.queuedLength),
           placement: .player,
         ).stateOverrides,
         windows: [window],

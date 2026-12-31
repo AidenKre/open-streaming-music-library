@@ -142,7 +142,7 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
             ..._rows.skip(at + 1),
             ..._rows.take(at).toList().reversed,
           ])
-            if (next.stage != .current) next.entryId,
+            if (!next.isCurrent) next.entryId,
         ],
       );
     }
@@ -172,10 +172,14 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(queueStateProvider(widget.placement));
+    final provider = queueStateProvider(widget.placement);
+    ref.watch(provider);
     return OsmlTextScaleCap(
       child: OsmlLayoutBuilder(
         builder: (context, layout) {
+          // A report moves the place without a build, and this can run again
+          // without one.
+          final state = ref.read(provider);
           final measures = QueueMeasures.of(context, layout, widget.placement);
           final extents = QueueRowExtents(state, measures);
           _take(state, extents);
@@ -223,11 +227,8 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
     QueueMeasures measures,
     QueueRowExtents extents,
   ) {
-    final headings = {
-      for (final heading in state.headings) heading.index: heading,
-    };
-    final firstAdded = state.headings
-        .where((heading) => state.rows[heading.index].isAddedByHand)
+    final firstAdded = state.rows
+        .where((row) => row.isAddedByHand && row.heading != null)
         .firstOrNull;
     final places = {
       for (final (index, row) in state.rows.indexed) row.entryId: index,
@@ -245,14 +246,12 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
           findChildIndexCallback: (key) => places[(key as ValueKey<int>).value],
           itemBuilder: (_, index) {
             final row = state.rows[index];
-            final heading = headings[index];
             return QueueItem(
               key: ValueKey(row.entryId),
               row,
               _commands,
               measures: measures,
-              heading: heading,
-              hasClear: state.canClear && heading == firstAdded,
+              hasClear: row == firstAdded,
               takesFocus: row.entryId == _focused,
               onRemove: (hasFocus) => _remove(row, hasFocus: hasFocus),
             );

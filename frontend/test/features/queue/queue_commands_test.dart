@@ -120,17 +120,20 @@ void _menuTests() {
 }
 
 void _clearTests() {
-  test(
-    'Clear is offered while a track added by hand is still to come',
-    () async {
-      final h = await _open(added: [4]);
-      expect(h.listen().canClear, isTrue);
-      await h.moveTo(h.listen().entryIds[2]);
-      await h.shows((state) => !state.canClear);
-      h.commands().pressClear();
-      expect(h.player.calls, isEmpty);
-    },
-  );
+  test('Clear without an added track still to come changes nothing and says '
+      'nothing', () async {
+    final h = await _open(added: [4]);
+    expect(h.listen().headingTexts.first, ('Added by you (1)', 'Song 4'));
+    await h.moveTo(h.listen().entryIds[2]);
+    final state = await h.shows((state) => state.headingTexts.length == 1);
+    expect(state.headingTexts, [
+      ('From your library · in order (2)', 'Song 3'),
+    ]);
+    h.commands().pressClear();
+    await pumpEventQueue();
+    expect(queuedToasts(h.container), isEmpty);
+    expect(h.listen(), state);
+  });
 
   test('the toast counts the cleared tracks', () async {
     for (final (count, message) in const [

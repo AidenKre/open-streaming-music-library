@@ -33,15 +33,11 @@ final class QueueState extends ValueEqual {
     required this.beforeStatus,
     required this.afterStatus,
     required this.place,
-    required this.scrolledToCurrent,
-    required List<QueueHeading> headings,
     required this.queuedCount,
     required this.queuedLength,
-    required this.canClear,
     required this.queueId,
     required this.waitingFrom,
-  }) : rows = List.unmodifiable(rows),
-       headings = List.unmodifiable(headings);
+  }) : rows = List.unmodifiable(rows);
 
   /// Empty when nothing plays or the list has no row. An [ErrorStatus] says
   /// [queueLoadFailedMessage]; beside [rows] it means that they may be out of
@@ -62,14 +58,6 @@ final class QueueState extends ValueEqual {
   /// Where the list has to stand whenever a state comes; null to leave it.
   final QueuePlace? place;
 
-  /// Whether the row of the current track is on screen.
-  final bool scrolledToCurrent;
-
-  /// One above each row where tracks to come begin that were added by hand, or
-  /// that were not. It names and counts all of these, also those further down.
-  /// Without those whose number or origin is not read yet.
-  final List<QueueHeading> headings;
-
   /// How many tracks come after the current one in the whole queue. Null while
   /// nothing plays.
   final int? queuedCount;
@@ -77,9 +65,6 @@ final class QueueState extends ValueEqual {
   /// How long they take. Null when the length of one is unknown, and until it
   /// is read.
   final Duration? queuedLength;
-
-  /// Whether a track added by hand is still to come.
-  final bool canClear;
 
   /// Tells one stored queue from another. Null while nothing plays. Never
   /// shown.
@@ -90,21 +75,17 @@ final class QueueState extends ValueEqual {
   final QueueOrigin? waitingFrom;
 
   /// This state with the list standing at [place].
-  QueueState standingAt(QueuePlace? place, {required bool scrolledToCurrent}) =>
-      QueueState(
-        status: status,
-        rows: rows,
-        beforeStatus: beforeStatus,
-        afterStatus: afterStatus,
-        place: place,
-        scrolledToCurrent: scrolledToCurrent,
-        headings: headings,
-        queuedCount: queuedCount,
-        queuedLength: queuedLength,
-        canClear: canClear,
-        queueId: queueId,
-        waitingFrom: waitingFrom,
-      );
+  QueueState standingAt(QueuePlace? place) => QueueState(
+    status: status,
+    rows: rows,
+    beforeStatus: beforeStatus,
+    afterStatus: afterStatus,
+    place: place,
+    queuedCount: queuedCount,
+    queuedLength: queuedLength,
+    queueId: queueId,
+    waitingFrom: waitingFrom,
+  );
 
   @override
   List<Object?> get fields => [
@@ -113,11 +94,8 @@ final class QueueState extends ValueEqual {
     beforeStatus,
     afterStatus,
     place,
-    scrolledToCurrent,
-    headings,
     queuedCount,
     queuedLength,
-    canClear,
     queueId,
     waitingFrom,
   ];
@@ -134,24 +112,13 @@ final class QueuePlace extends ValueEqual {
   List<Object?> get fields => [index, offset];
 }
 
-/// [text] stands above the row at [index].
-final class QueueHeading extends ValueEqual {
-  const QueueHeading(this.text, {required this.index});
-
-  final String text;
-  final int index;
-
-  @override
-  List<Object?> get fields => [text, index];
-}
-
-enum QueueRowStage { played, current, toCome }
-
 /// One entry of the queue. What is not known of its track is null.
 final class QueueRow extends ValueEqual {
   const QueueRow({
     required this.entryId,
-    required this.stage,
+    required this.heading,
+    required this.isCurrent,
+    required this.isNext,
     required this.number,
     required this.title,
     required this.artist,
@@ -163,7 +130,17 @@ final class QueueRow extends ValueEqual {
 
   /// What the commands take. A track that is queued twice has two. Never shown.
   final int entryId;
-  final QueueRowStage stage;
+
+  /// Stands above this row, where tracks to come begin that were added by
+  /// hand, or that were not. It names and counts all of these, also those
+  /// further down. Null on every other row, and while their number or origin is
+  /// not read yet.
+  final String? heading;
+
+  final bool isCurrent;
+
+  /// Whether it is the first track to come that can play.
+  final bool isNext;
 
   /// Its place among the tracks to come, from 1; null unless it is one.
   final int? number;
@@ -181,7 +158,9 @@ final class QueueRow extends ValueEqual {
   @override
   List<Object?> get fields => [
     entryId,
-    stage,
+    heading,
+    isCurrent,
+    isNext,
     number,
     title,
     artist,

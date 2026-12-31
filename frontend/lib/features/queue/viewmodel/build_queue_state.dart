@@ -18,11 +18,8 @@ QueueState buildQueueState(QueueRowsWindow window, QueueReading reading) {
     beforeStatus: window.beforeStatus,
     afterStatus: window.afterStatus,
     place: window.place,
-    scrolledToCurrent: window.showsCurrent,
-    headings: _headings(rows, reading),
     queuedCount: reading.followingCount,
     queuedLength: _lengthOf(reading.toCome),
-    canClear: reading.toCome?.added != null,
     queueId: window.sessionId,
     waitingFrom: reading.waitingFrom,
   );
@@ -31,47 +28,67 @@ QueueState buildQueueState(QueueRowsWindow window, QueueReading reading) {
 List<QueueRow> _rows(QueueRowsWindow window, QueueReading reading) {
   // The stored place wins: the player hears of a change of the order later.
   final current = window.currentPlayPosition ?? reading.currentPlayPosition;
+  final entries = window.entries;
+  final canPlay = [
+    for (final entry in entries)
+      reading.codecs.availabilityOf([
+        entry.track,
+      ], offline: reading.onlyDownloadsPlay).canPlay,
+  ];
+  // Rows that begin further down cannot tell what plays next.
+  final first = entries.indexWhere((it) => it.playPosition == current + 1);
+  final next = first < 0 ? -1 : canPlay.indexOf(true, first);
+  final added = _addedHeading(reading);
+  final source = _sourceHeading(reading);
   return [
-    for (final entry in window.entries)
-      _row(entry, entry.playPosition - current, reading),
+    for (final (index, entry) in entries.indexed)
+      _row(
+        entry,
+        number: entry.playPosition - current,
+        heading: _beginsGroup(entries, index, current)
+            ? (_isAddedByHand(entry) ? added : source)
+            : null,
+        isNext: index == next,
+        canPlay: canPlay[index],
+      ),
   ];
 }
 
+/// Shuffle turned off, or a step back, can leave tracks added by hand between
+/// those of the source.
+bool _beginsGroup(List<QueueTrackEntry> entries, int index, int current) {
+  final number = entries[index].playPosition - current;
+  return number == 1 ||
+      number > 1 &&
+          index > 0 &&
+          _isAddedByHand(entries[index - 1]) != _isAddedByHand(entries[index]);
+}
+
+bool _isAddedByHand(QueueTrackEntry entry) =>
+    entry.queueType == QueueItemTypes.manual;
+
 /// [number] is how far the entry is behind the current one.
-QueueRow _row(QueueTrackEntry entry, int number, QueueReading reading) {
+QueueRow _row(
+  QueueTrackEntry entry, {
+  required int number,
+  required String? heading,
+  required bool isNext,
+  required bool canPlay,
+}) {
   final track = entry.track;
   return QueueRow(
     entryId: entry.itemId,
-    stage: switch (number) {
-      < 0 => QueueRowStage.played,
-      0 => QueueRowStage.current,
-      _ => QueueRowStage.toCome,
-    },
+    heading: heading,
+    isCurrent: number == 0,
+    isNext: isNext,
     number: number > 0 ? number : null,
     title: trackTitleOrUnknown(track.title),
     artist: track.artist,
     coverArtId: track.coverArtId,
     length: durationOfSeconds(track.duration),
-    isAddedByHand: entry.queueType == QueueItemTypes.manual,
-    canPlay: reading.codecs.availabilityOf([
-      track,
-    ], offline: reading.onlyDownloadsPlay).canPlay,
+    isAddedByHand: _isAddedByHand(entry),
+    canPlay: canPlay,
   );
-}
-
-/// Shuffle turned off, or a step back, can leave tracks added by hand between
-/// those of the source.
-List<QueueHeading> _headings(List<QueueRow> rows, QueueReading reading) {
-  final added = _addedHeading(reading);
-  final source = _sourceHeading(reading);
-  return [
-    for (final (index, row) in rows.indexed)
-      if (row.number case final number?)
-        if (number == 1 ||
-            index > 0 && rows[index - 1].isAddedByHand != row.isAddedByHand)
-          if (row.isAddedByHand ? added : source case final text?)
-            QueueHeading(text, index: index),
-  ];
 }
 
 String? _addedHeading(QueueReading reading) => switch (reading.toCome?.added) {

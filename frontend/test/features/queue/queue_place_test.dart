@@ -65,8 +65,10 @@ void _anchorTests() {
     h.scroll('Song 4', 7, last: 'Song 12');
     expect(h.listen().place, const QueuePlace(3, 7));
     expect(seen, isEmpty);
+    // Also when the current track goes out of view with it.
     h.scroll('Song 6', 7, last: 'Song 12');
-    expect(seen.single.scrolledToCurrent, isFalse);
+    expect(h.listen().place, const QueuePlace(5, 7));
+    expect(seen, isEmpty);
   });
 
   for (final isFailing in [false, true]) {
@@ -149,7 +151,6 @@ void _followTests() {
     final h = await QueueHarness.create();
     await h.play(at: 5);
     var state = await h.showsRead();
-    expect(state.scrolledToCurrent, isTrue);
     final ids = state.entryIds;
     await h.moveTo(ids[5]);
     state = await h.shows((state) => state.row('Song 6').number == null);
@@ -160,7 +161,6 @@ void _followTests() {
     await h.moveTo(ids[6]);
     state = await h.shows((state) => state.row('Song 7').number == null);
     expect(state.place, const QueuePlace(4, 6));
-    expect(state.scrolledToCurrent, isTrue);
     // Too near the start for that.
     await h.moveTo(ids[1]);
     state = await h.shows((state) => state.row('Song 3').number == 1);
@@ -177,7 +177,6 @@ void _followTests() {
       ('Song 1', 'Song 5', 6, 7),
     ]) {
       h.scroll(top, 2, last: last);
-      expect(h.listen().scrolledToCurrent, isFalse, reason: '$from');
       await h.moveTo(ids[to - 1]);
       final state = await h.shows(
         (state) => state.row('Song $to').number == null,
@@ -197,7 +196,6 @@ void _followTests() {
       final state = await h.shows((state) => state.titles.contains('Song 200'));
       expect(state.stretch, ('Song 160', 'Song 260', 101));
       expect(state.top, ('Song 198', 5.0));
-      expect(state.scrolledToCurrent, isTrue);
     },
   );
 }
@@ -221,7 +219,6 @@ void _orderTests() {
     await h.reorder(inOrder);
     final state = await h.shows((state) => state.titles.contains('Song 149'));
     expect(state.top, ('Song 148', 6.0));
-    expect(state.scrolledToCurrent, isTrue);
     expect(state.stretch, ('Song 110', 'Song 290', 181));
   });
 
@@ -239,7 +236,6 @@ void _orderTests() {
       await h.remove(state.row(gone).entryId);
       state = await h.shows((state) => !state.titles.contains(gone));
       expect(state.top, (top, 3.0), reason: 'without $gone');
-      expect(state.scrolledToCurrent, isTrue);
     }
   });
 }

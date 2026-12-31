@@ -33,16 +33,16 @@ QueueRow queueRow(
   required int current,
   bool isAddedByHand = false,
   bool canPlay = true,
+  bool? isNext,
+  String? heading,
   String? title,
   String? artist = 'Bo',
   Duration? length = const Duration(minutes: 3, seconds: 5),
 }) => QueueRow(
   entryId: entryAt(index),
-  stage: switch (index - current) {
-    < 0 => .played,
-    0 => .current,
-    _ => .toCome,
-  },
+  heading: heading,
+  isCurrent: index == current,
+  isNext: isNext ?? (index - current == 1 && canPlay),
   number: index > current ? index - current : null,
   title: title ?? 'Song $index',
   artist: artist,
@@ -74,20 +74,20 @@ QueueState queueWith({
         current: played,
         isAddedByHand: index > played && index <= played + added,
         canPlay: canPlay,
+        heading: switch (index - played) {
+          1 when added > 0 => 'Added by you ($added)',
+          final number when source > 0 && number == added + 1 =>
+            'From Air · shuffled ($source)',
+          _ => null,
+        },
       ),
   ],
   place: place ?? QueuePlace(played, 0),
   status: status,
   beforeStatus: beforeStatus,
   afterStatus: afterStatus,
-  headings: [
-    if (added > 0) QueueHeading('Added by you ($added)', index: played + 1),
-    if (source > 0)
-      QueueHeading('From Air · shuffled ($source)', index: played + added + 1),
-  ],
   queuedCount: added + source,
   queuedLength: queuedLength,
-  canClear: added > 0,
   queueId: queueId,
 );
 
@@ -98,10 +98,8 @@ QueueState queueOf(
   LoadStatus status = const ReadyStatus(),
   LoadStatus beforeStatus = const ReadyStatus(),
   LoadStatus afterStatus = const ReadyStatus(),
-  List<QueueHeading> headings = const [],
   int? queuedCount,
   Duration? queuedLength,
-  bool canClear = false,
   int? queueId,
   QueueOrigin? waitingFrom,
 }) => QueueState(
@@ -110,11 +108,8 @@ QueueState queueOf(
   beforeStatus: beforeStatus,
   afterStatus: afterStatus,
   place: place,
-  scrolledToCurrent: false,
-  headings: headings,
   queuedCount: queuedCount,
   queuedLength: queuedLength,
-  canClear: canClear,
   queueId: queueId,
   waitingFrom: waitingFrom,
 );

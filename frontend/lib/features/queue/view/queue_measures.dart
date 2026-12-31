@@ -109,9 +109,7 @@ enum _RowMeasures {
 /// How high each row of a queue is, with the heading above it if it has one,
 /// and where it begins, counted from the first.
 class QueueRowExtents {
-  QueueRowExtents(QueueState state, this._measures)
-    : _rows = state.rows,
-      _headings = {for (final heading in state.headings) heading.index} {
+  QueueRowExtents(QueueState state, this._measures) : _rows = state.rows {
     var end = 0.0;
     for (var index = 0; index < _rows.length; index++) {
       end += extentOf(index);
@@ -120,7 +118,6 @@ class QueueRowExtents {
   }
 
   final List<QueueRow> _rows;
-  final Set<int> _headings;
   final QueueMeasures _measures;
 
   /// Where each row ends.
@@ -131,11 +128,11 @@ class QueueRowExtents {
   double get total => _ends.last;
 
   double _heightOf(int index) =>
-      _rows[index].stage == .current ? _measures.current : _measures.row;
+      _rows[index].isCurrent ? _measures.current : _measures.row;
 
   /// With the heading above it.
   double extentOf(int index) =>
-      _heightOf(index) + (_headings.contains(index) ? _measures.heading : 0);
+      _heightOf(index) + (_rows[index].heading == null ? 0 : _measures.heading);
 
   /// Where the row itself begins, below its heading.
   double topOf(int index) => _ends[index] - _heightOf(index);

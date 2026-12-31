@@ -12,6 +12,7 @@ import 'package:frontend/ui/design/spaced_capitals.dart';
 
 import '../../../helpers/mouse.dart';
 import '../../../helpers/pressables.dart';
+import '../../../ui/common/track_row_stage.dart' show spokenRow;
 import '../../../ui/design/buttons.dart' show buttonNamed;
 import 'queue_stage.dart';
 
@@ -47,6 +48,23 @@ void _wordTests() {
     expect(_typedOn(tester, 'Song 4'), ['3', 'Song 4', 'Bo', '3:05', 'x']);
     expect(_typedOn(tester, 'Song 0'), ['Song 0', 'Bo', '3:05', 'x']);
   });
+
+  testWidgets(
+    'the row that the state marks as next is spoken as that, wherever '
+    'it stands',
+    (tester) async {
+      final state = queueOf([
+        queueRow(0, current: 0),
+        for (var index = 1; index < 4; index++)
+          queueRow(index, current: 0, canPlay: false),
+        queueRow(4, current: 0, isNext: true),
+      ], place: const QueuePlace(0, 0));
+      await QueueStage(tester, state).show();
+
+      expect(spokenRow(tester, 'Song 4').label, contains('Next'));
+      expect(spokenRow(tester, 'Song 1').label, isNot(contains('Next')));
+    },
+  );
 
   testWidgets('what is not known of a track is left out', (tester) async {
     final state = queueOf([
@@ -91,11 +109,10 @@ void _placementTests() {
       final state = hasBlock
           ? queueWith(played: 1, place: const QueuePlace(0, 0))
           // The rows as the view model gives them to the player.
-          : queueOf(
-              [for (var i = 2; i < 5; i++) queueRow(i, current: 1)],
-              headings: const [QueueHeading('Added by you (3)', index: 0)],
-              canClear: true,
-            );
+          : queueOf([
+              queueRow(2, current: 1, heading: 'Added by you (3)'),
+              for (var i = 3; i < 5; i++) queueRow(i, current: 1),
+            ]);
       await QueueStage(
         tester,
         state,
@@ -119,7 +136,21 @@ void _placementTests() {
 
   testWidgets('Clear stands beside the first heading of what was added, and '
       'only while there is something to clear', (tester) async {
-    final state = queueWith();
+    const headings = [
+      'From Air · in order (2)',
+      'Added by you (2)',
+      'From Air · in order (3)',
+      'Added by you (4)',
+    ];
+    final state = queueOf([
+      for (final (index, heading) in headings.indexed)
+        queueRow(
+          index + 1,
+          current: 0,
+          heading: heading,
+          isAddedByHand: index.isOdd,
+        ),
+    ], place: const QueuePlace(0, 0));
     final stage = QueueStage(tester, state);
     await stage.show();
     await tester.tap(buttonNamed('Clear'));

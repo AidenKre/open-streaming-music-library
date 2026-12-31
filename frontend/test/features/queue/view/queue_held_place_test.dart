@@ -28,6 +28,7 @@ void main() {
   _tabTests();
   _pressTests();
   _manyStepsTests();
+  _rebuildTests();
 }
 
 /// The Queue tab over a queue of 'Song 1' to 'Song 90', which stands on 'Song
@@ -211,7 +212,9 @@ void _tabTests() {
     await tester.runAsync(() => stage.queue.add([5, 6]));
     await runAsyncUntil(
       tester,
-      () => stage.queue.listen().canClear,
+      () => stage.queue.listen().headingTexts.any(
+        (heading) => heading.$1 == 'Added by you (2)',
+      ),
       reason: 'the view model to have the added tracks',
     );
     await stage.open();
@@ -276,6 +279,42 @@ void _manyStepsTests() {
           );
       }
     }
+    await teardownTree(tester);
+  });
+}
+
+void _rebuildTests() {
+  testWidgets('the list is built no second time when the current track leaves '
+      'the screen and comes back', (tester) async {
+    final stage = await _HeldStage.show(tester);
+    await tester.pump();
+    Widget list() => tester.widget(find.byType(SliverVariedExtentList));
+    final built = {list()};
+
+    for (final (by, showsCurrent) in const [(800.5, false), (-800.5, true)]) {
+      await stage.scrollBy(by);
+      await tester.pump();
+      expect(stage.showsCurrent, showsCurrent);
+      built.add(list());
+    }
+
+    expect(built, hasLength(1));
+    await teardownTree(tester);
+  });
+
+  testWidgets('a window of another width, after scrolls that built nothing, '
+      'keeps the row at the top', (tester) async {
+    final stage = await _HeldStage.show(tester);
+    await stage.scrollBy(513.4);
+    await stage.scrollBy(207.3);
+    final row = stage.topRow;
+    final top = tester.getTopLeft(row).dy;
+
+    tester.view.physicalSize = Size(700, compactWindow.height);
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.getTopLeft(row).dy, closeTo(top, 0.1));
     await teardownTree(tester);
   });
 }

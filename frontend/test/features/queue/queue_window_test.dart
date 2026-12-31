@@ -172,7 +172,7 @@ void _playerStepTests() {
     await h.moveTo(first);
     final held = h.listen(_player);
     expect(held.titles.first, 'Song 6');
-    expect(held.rows.map((row) => row.stage).toSet(), {QueueRowStage.toCome});
+    expect(held.rows.map((row) => row.isCurrent).toSet(), {false});
     gate.complete();
     await h.shows(
       (state) => state.rows.first.title == 'Song 7',
@@ -256,9 +256,9 @@ void _replacedTests() {
         placement: placement,
       );
       expect(state.rows, isEmpty);
-      expect(state.headings, isEmpty);
+      expect(state.headingTexts, isEmpty);
       expect((state.queuedCount, state.queuedLength), (null, null));
-      expect((state.place, state.canClear), (null, false));
+      expect(state.place, isNull);
     }
   });
 }
