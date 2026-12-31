@@ -311,7 +311,7 @@ void _lostAnswerTests(_App app, _Server on) {
       await h.outbox.flush();
       expect(await h.entries(), isEmpty);
       final (:revision, staleDownload: _) = await h.track('a');
-      await h.editTrack('a', {'genre': 'Jazz'}, baseRevision: revision!);
+      await h.editTrack('a', {'genre': 'Jazz'}, baseRevision: revision);
       await h.outbox.flush();
       expect(server.valuesOf('genre')['a'], 'Theirs');
       expect(await _queue(h), ['conflicted {genre: Jazz}']);
@@ -626,7 +626,7 @@ class _OldPages {
     final (values, saved) = _edit(number);
     switch (random.nextInt(9)) {
       case 0:
-        page[uuid] = (await h.track(uuid)).revision!;
+        page[uuid] = (await h.track(uuid)).revision;
       case 1 || 2 || 3:
         await h.editTrack(uuid, values, baseRevision: page[uuid]!);
         mine[uuid]!.addAll(saved);

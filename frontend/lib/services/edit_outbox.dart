@@ -56,7 +56,7 @@ enum EditStanding {
 
 /// What one turn of sending the edits of single tracks did.
 enum _FlushStep {
-  /// One edit was tried, and another one waits.
+  /// One edit was tried.
   triedOne,
 
   /// There is nothing more to send now.
@@ -476,15 +476,16 @@ class EditOutbox implements LossReporter {
     } on NetworkException catch (e) {
       // The rest would only repeat the retries.
       developer.log('flush stopped at ${row.uuidId}: $e', name: 'EditOutbox');
-      return _FlushStep.done;
+      return _batches.mayAsk(bindingToken)
+          ? _FlushStep.done
+          : _FlushStep.stopped;
     } catch (e) {
       // Leave this row pending and move on, so one stuck track can't block
       // the rest of the outbox.
       developer.log('flush skipped ${row.uuidId}: $e', name: 'EditOutbox');
     }
-    return await db.nextTrackEditToSend(tried) == null
-        ? _FlushStep.done
-        : _FlushStep.triedOne;
+    // Only a turn that may still ask finds that nothing is left.
+    return _FlushStep.triedOne;
   }
 
   /// Returns whether [row] is saved in the library only, though the person

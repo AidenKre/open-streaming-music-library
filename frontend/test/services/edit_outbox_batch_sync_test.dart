@@ -106,12 +106,12 @@ void _whileSendingTests() {
     await held.arrived;
     final (revision: a, staleDownload: _) = await h.track('a');
     final (revision: b, staleDownload: _) = await h.track('b');
-    await h.editTrack('a', {'title': 'Mine'}, baseRevision: a!);
+    await h.editTrack('a', {'title': 'Mine'}, baseRevision: a);
     await h.editAll(
       firstAlbum,
       ['b', 'a'],
       {'year': 2001},
-      revisions: {'a': a, 'b': b!},
+      revisions: {'a': a, 'b': b},
     );
     held.release();
     await h.outbox.flush();
@@ -175,7 +175,7 @@ void _propertyTests() {
           case 0 || 1:
             final uuid = mine.keys.elementAt(random.nextInt(mine.length));
             final (:revision, staleDownload: _) = await h.track(uuid);
-            await h.editTrack(uuid, values, baseRevision: revision!);
+            await h.editTrack(uuid, values, baseRevision: revision);
             mine[uuid]!.addAll(values);
           case 2 || 3:
             final (target, uuids) = targets[random.nextInt(targets.length)];
@@ -185,7 +185,7 @@ void _propertyTests() {
                 uuids,
                 values,
                 revisions: {
-                  for (final u in uuids) u: (await h.track(u)).revision!,
+                  for (final u in uuids) u: (await h.track(u)).revision,
                 },
               ),
             );

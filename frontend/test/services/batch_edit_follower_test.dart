@@ -597,7 +597,7 @@ void _propertyTests(_GetRig get) {
             ? (firstAlbum, ['b', 'a'])
             : (otherAlbum, ['c']);
         final revisions = {
-          for (final t in tracks) t: (await rig.app.track(t)).revision!,
+          for (final t in tracks) t: (await rig.app.track(t)).revision,
         };
         made.add(
           await rig.app.editAll(target, tracks, {

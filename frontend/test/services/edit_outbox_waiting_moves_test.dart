@@ -322,7 +322,7 @@ void _dateTests(_App app, _Server server) {
     final h = app();
     await h.sync();
     await h.outbox.sendBatches();
-    final x = (await h.track('x')).revision!;
+    final x = (await h.track('x')).revision;
     final singlesOf1980 = AlbumScope(
       artistId: 7,
       albumId: server().tracks['x']!.albumId,
@@ -361,7 +361,7 @@ void _dateTests(_App app, _Server server) {
     final h = app();
     await h.sync();
     await h.outbox.sendBatches();
-    final x = (await h.track('x')).revision!;
+    final x = (await h.track('x')).revision;
     final singlesOf1980 = AlbumScope(
       artistId: 7,
       albumId: server().tracks['x']!.albumId,
@@ -371,7 +371,7 @@ void _dateTests(_App app, _Server server) {
       singlesOf1980,
       ['x', 's'],
       {'genre': 'Jazz'},
-      revisions: {'x': x, 's': (await h.track('s')).revision!},
+      revisions: {'x': x, 's': (await h.track('s')).revision},
     );
     server().patches.answerOnce((422, {'detail': 'Locked.'}));
 
@@ -589,7 +589,7 @@ class _Edits {
   String _anyTrack() => albums.keys.elementAt(_random.nextInt(3));
   String _anyAlbum() => _random.nextBool() ? 'Morning' : 'Evening';
 
-  Future<int> _revision(String uuid) async => (await h.track(uuid)).revision!;
+  Future<int> _revision(String uuid) async => (await h.track(uuid)).revision;
 
   Future<void> _edit(String uuid, Map<String, Object?> values) async =>
       h.editTrack(uuid, values, baseRevision: await _revision(uuid));

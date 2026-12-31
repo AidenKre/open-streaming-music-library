@@ -244,7 +244,7 @@ class EditOutboxHarness {
   }
 
   /// A track's revision, and whether its download is out of date.
-  Future<({int? revision, bool staleDownload})> track(String uuid) async {
+  Future<({int revision, bool staleDownload})> track(String uuid) async {
     final row = (await db.getTrackByUuid(uuid)).single;
     final track = TrackUI.fromQueryRow(row);
     return (revision: track.revision, staleDownload: track.isStaleDownload);

@@ -278,7 +278,7 @@ class _Edits {
 
   String _anyAlbum() => _random.nextBool() ? 'Morning' : 'Evening';
 
-  Future<int> _revision(String uuid) async => (await h.track(uuid)).revision!;
+  Future<int> _revision(String uuid) async => (await h.track(uuid)).revision;
 
   Future<void> moveOne() async {
     final uuid = albums.keys.elementAt(_random.nextInt(3));

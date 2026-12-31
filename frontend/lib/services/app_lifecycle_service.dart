@@ -14,8 +14,8 @@ import 'package:riverpod/riverpod.dart';
 /// backgrounding never pauses or stops playback.
 ///
 /// * The history poll runs only in the foreground ([_isInFront]).
-/// * Resuming runs app-resume recovery, which also sends the edits the server
-///   refused with a sentence again.
+/// * Resuming lets the edits the server refused with a sentence go again, and
+///   runs app-resume recovery.
 /// * A started listen recorder checkpoints when the app leaves the
 ///   foreground; none is built from here.
 class AppLifecycleService {

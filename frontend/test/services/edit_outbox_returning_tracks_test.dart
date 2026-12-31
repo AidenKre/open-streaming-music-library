@@ -61,7 +61,7 @@ Future<EditOutboxHarness> _started(AppDatabase db, EditServer server) async {
 extension on EditOutboxHarness {
   /// An edit of [uuid] as this device has it now.
   Future<void> edit(String uuid, Map<String, Object?> values) async =>
-      editTrack(uuid, values, baseRevision: (await track(uuid)).revision!);
+      editTrack(uuid, values, baseRevision: (await track(uuid)).revision);
 
   Future<Map<String, _Tags>> tagsOf(Iterable<String> uuids) async => {
     for (final uuid in uuids)
@@ -298,7 +298,7 @@ void _givenUpMoveTests(_App app, _Server server) {
       ['q', 'p'],
       _toOther,
       revisions: {
-        for (final uuid in ['q', 'p']) uuid: (await h.track(uuid)).revision!,
+        for (final uuid in ['q', 'p']) uuid: (await h.track(uuid)).revision,
       },
     );
     await h.rename(_quintet, 'Combo');
@@ -432,7 +432,7 @@ Future<int> _rebuildsOfTakeServer(int count) async {
     const AlbumScope(artistId: 8, albumId: 20),
     uuids,
     {'artist': 'Quintet', 'album_artist': 'Quintet'},
-    revisions: {for (final u in uuids) u: (await h.track(u)).revision!},
+    revisions: {for (final u in uuids) u: (await h.track(u)).revision},
   );
   final rename = await h.rename(_quintet, 'Combo');
   for (final uuid in uuids) {
@@ -537,7 +537,7 @@ Future<String> _longAlbumConflict(
     _longAlbum,
     uuids,
     {'genre': 'Jazz'},
-    revisions: {for (final u in uuids) u: (await h.track(u)).revision!},
+    revisions: {for (final u in uuids) u: (await h.track(u)).revision},
   );
   for (final uuid in uuids) {
     server.change(uuid, theirs);

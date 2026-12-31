@@ -144,7 +144,7 @@ Future<String> _editBand(
   mode: mode,
   revisions: {
     for (final uuid in ['s', 'c', 'b', 'a'])
-      uuid: (await h.track(uuid)).revision!,
+      uuid: (await h.track(uuid)).revision,
   },
 );
 

@@ -160,6 +160,24 @@ void _stopTests() {
     expect(server.patched, isEmpty);
   });
 
+  test(
+    'by going offline while the last edit is sent stops what follows',
+    () async {
+      final (server, h) = await _app();
+      await h.editTrack('a', {'title': 'Mine'});
+      final token = await verified(h);
+      final held = server.patches.holdOnce();
+
+      final flushed = flushThen(h, token);
+      await held.arrived;
+      h.offline = true;
+      held.release();
+
+      expect(await flushed, (false, null));
+      expect(await h.entries(), isEmpty);
+    },
+  );
+
   test('by going offline stops what follows', () async {
     final (server, h) = await _app();
     await h.editTrack('a', {'title': 'Mine'});
