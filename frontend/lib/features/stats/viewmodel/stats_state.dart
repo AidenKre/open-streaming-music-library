@@ -250,7 +250,7 @@ final class StatsRow extends ValueEqual {
   final String? plays;
 
   /// What the row says of the listening: the time, then the plays.
-  String get detail => throw UnimplementedError();
+  String get detail => [time, ?plays].join(' · ');
 
   /// Whether the item has left the library. The row then says
   /// [rowGoneMessage] and has no item menu.

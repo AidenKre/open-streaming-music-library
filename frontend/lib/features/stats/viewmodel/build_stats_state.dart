@@ -140,7 +140,7 @@ StatsNumbers _numbersOf(
         'Listening time',
         formatListeningTotal(totals.listeningSeconds),
       ),
-      StatsTotal('Qualified plays', formatCount(totals.qualifiedPlays)),
+      StatsTotal('Plays', formatCount(totals.qualifiedPlays)),
       StatsTotal('Unique tracks', formatCount(totals.uniqueTracks)),
       if (stats.bucketUnit == StatsBucketUnit.hour)
         StatsTotal(
@@ -223,7 +223,7 @@ StatsTopList _topListOf(
   kind: kind,
   title: title,
   rows: [
-    for (final (index, (:item, :plays, :isGone, :canTap))
+    for (final (index, (:item, :seconds, :plays, :isGone, :canTap))
         in items[kind]!.indexed)
       StatsRow(
         id: item.id,
@@ -233,8 +233,8 @@ StatsTopList _topListOf(
           AlbumItem(:final album) => albumDetailTitle(album),
           TrackItem(:final track) => trackTitleOrUnknown(track.title),
         },
-        time: '',
-        plays: countText(plays, '1 play', 'plays'),
+        time: formatListeningTime(seconds),
+        plays: playCountText(plays),
         isGone: isGone,
         canTap: canTap,
       ),

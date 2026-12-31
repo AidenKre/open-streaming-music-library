@@ -124,9 +124,9 @@ void _calendarTests() {
               title: 'Minutes per day',
               scale: const ['0', '50', '100'],
               bars: [
-                statsBar('1', '41', 0.41),
-                statsBar('2', '77', 0.77),
-                statsBar('3', null, 0),
+                statsBar('10', '41', 0.41),
+                statsBar('11', '77', 0.77),
+                statsBar('12', null, 0),
               ],
               calendar: StatsCalendar(
                 weekdays: const [
@@ -149,8 +149,8 @@ void _calendarTests() {
       expect(line('41').center.dx, closeTo(line('Sun').center.dx, 0.1));
       expect(line('77').center.dx, closeTo(line('Mon').center.dx, 0.1));
       expect(line('77').top, greaterThan(line('41').bottom));
-      expect(line('3').center.dy, closeTo(line('2').center.dy, 0.1));
-      expect(spokenLabels(tester), containsAll(['1', '2', '3']));
+      expect(line('12').center.dy, closeTo(line('11').center.dy, 0.1));
+      expect(spokenLabels(tester), containsAll(['10', '11', '12']));
     },
   );
 }

@@ -311,13 +311,10 @@ void _calendarTests() {
           expectTextsAt(tester, {
             'Mon': isWide ? const Offset(85, 366) : const Offset(29.5, 448),
             '30': isWide ? const Offset(55, 653) : const Offset(23, 705),
-            'TOP ARTISTS': isWide
-                ? const Offset(782, 332)
-                : const Offset(18, 764),
-            '1  Mira Velde': isWide
-                ? const Offset(782, 366)
-                : const Offset(18, 800),
+            // On a narrow page the lists are below the player.
             if (isWide) ...{
+              'TOP ARTISTS': const Offset(782, 332),
+              '1  Mira Velde': const Offset(782, 366),
               '1  Salt and Signal': const Offset(782, 494),
               '3  Velvet Notes': const Offset(782, 682),
             },
@@ -386,6 +383,9 @@ void _pickerTests() {
           expect(sheet, findsOne);
           final paper = tester.getRect(sheet);
           final isWide = window == wideWindow;
+          for (final line in linesOf(tester, find.byType(StatsPage))) {
+            print('PL ${line.text} ${line.rect.left} ${line.rect.top}');
+          }
           expect(paper.left, closeTo(isWide ? 816 : 10, 0.1));
           expect(paper.top, closeTo(246, 0.1));
           expect(paper.width, closeTo(isWide ? 400 : 370, 0.1));
@@ -398,7 +398,7 @@ void _pickerTests() {
             'month' => 518.0,
             _ => 462.0,
           };
-          expect(close.top, closeTo(approvedTop, 0.1));
+          expect(paper.top + close.top, closeTo(approvedTop, 0.1));
           expect(close.width, closeTo(110, 0.1));
           expect([
             for (final line in linesOf(tester, sheet)) line.text,

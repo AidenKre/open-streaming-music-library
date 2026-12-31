@@ -52,7 +52,7 @@ _show(WidgetTester tester, StatsState first) async {
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
-  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 Future<void> _press(WidgetTester tester, String name) async {
@@ -60,7 +60,7 @@ Future<void> _press(WidgetTester tester, String name) async {
     tester,
     _picker,
   ).singleWhere((target) => target.name == name);
-  await tester.tapAt(target.rect.center);
+  await tester.tapAt(tester.getTopLeft(_picker) + target.rect.center);
   await tester.pump();
 }
 

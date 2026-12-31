@@ -1,5 +1,7 @@
+import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
+import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/pressed_ground.dart';
@@ -14,9 +16,9 @@ import 'package:frontend/ui/design/typed_width.dart';
 /// the value stands under the label, at the right end and without dots. Both go
 /// on in more lines and are never cut.
 ///
-/// One with an [onTap] is at least 48 pixels high where the parent leaves the
-/// room. In a higher place the line stands in the middle, and all of the place
-/// can be pressed.
+/// One that can be pressed is at least [minHeight] high where the parent leaves
+/// the room. In a higher place the line stands in the middle, and all of the
+/// place can be pressed.
 ///
 /// A screen reader hears one item, '1, Mira Velde, 78 plays', which is a button
 /// where there is an [onTap]. The dots are painted and no text.
@@ -67,33 +69,53 @@ class ValueLine extends StatelessWidget {
   /// The least height of a line that can be pressed.
   final double minHeight;
 
+  bool get _takesPresses =>
+      onTap != null || onLongPress != null || onRightClick != null;
+
   @override
   Widget build(BuildContext context) {
-    final onTap = this.onTap;
     return OsmlTextScaleCap(
-      child: onTap == null
+      child: !_takesPresses
           ? Semantics(
               container: true,
               label: _spokenText,
               excludeSemantics: true,
               child: _line(),
             )
-          : Pressable(
-              onTap: onTap,
-              ringOutside: 4,
-              builder: (_, states) => Semantics(
-                button: true,
-                label: _spokenText,
-                excludeSemantics: true,
-                child: PressedGround(
-                  isPressed: states.contains(WidgetState.pressed),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: _line(),
-                  ),
-                ),
-              ),
-            ),
+          : _pressable(context),
+    );
+  }
+
+  Widget _pressable(BuildContext context) {
+    PressAtCallback? asking(ValueChanged<Rect>? menu) => menu == null
+        ? null
+        : (place) =>
+              menu(place == null ? menuAnchorOf(context) : place & Size.zero);
+    final longPress = asking(onLongPress);
+    return Pressable(
+      onTap: onTap ?? () {},
+      onLongPress: longPress,
+      onRightClick: asking(onRightClick),
+      ringOutside: 4,
+      minHeight: minHeight,
+      builder: (_, states) => Semantics(
+        button: onTap != null,
+        label: _spokenText,
+        excludeSemantics: true,
+        customSemanticsActions: longPress == null
+            ? null
+            : {
+                const CustomSemanticsAction(label: 'More actions'): () =>
+                    longPress(null),
+              },
+        child: PressedGround(
+          isPressed: onTap != null && states.contains(WidgetState.pressed),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: _line(),
+          ),
+        ),
+      ),
     );
   }
 
@@ -123,10 +145,17 @@ class ValueLine extends StatelessWidget {
       '${hasBullet ? bullet : ''}${[?number, label].join('  ')}',
       .textMuted,
     );
-    final end = typed(value, .text);
-
     final dotsFrom = typedWidth(context, start) + _besideDots;
-    final dotsTo = width - typedWidth(context, end) - _besideDots;
+    double dotsToBefore(TextSpan end) =>
+        width - typedWidth(context, end) - _besideDots;
+    var end = typed(value, .text);
+    var dotsTo = dotsToBefore(end);
+    if (dotsTo - dotsFrom < _leastDots) {
+      if (shortValue case final shortValue?) {
+        end = typed(shortValue, .text);
+        dotsTo = dotsToBefore(end);
+      }
+    }
     if (dotsTo - dotsFrom < _leastDots) {
       return Column(
         mainAxisSize: MainAxisSize.min,

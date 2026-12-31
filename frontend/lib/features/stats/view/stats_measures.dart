@@ -19,6 +19,9 @@ enum StatsMeasures {
     scaleReach: 10,
     plotLeft: 30,
     plotRight: 2,
+    belowColumns: -10,
+    dayPitch: 46,
+    dayNumberTop: 19,
   ),
   wide._wide(right: 64),
 
@@ -42,6 +45,9 @@ enum StatsMeasures {
     required this.scaleReach,
     required this.plotLeft,
     required this.plotRight,
+    required this.belowColumns,
+    required this.dayPitch,
+    required this.dayNumberTop,
   });
 
   const StatsMeasures._wide({required this.right})
@@ -59,7 +65,10 @@ enum StatsMeasures {
       abovePlot = 12,
       scaleReach = 0,
       plotLeft = 48,
-      plotRight = 16;
+      plotRight = 16,
+      belowColumns = 6,
+      dayPitch = 52,
+      dayNumberTop = 22;
 
   /// Those for a page [width] pixels wide in [layout].
   factory StatsMeasures.of(OsmlLayout layout, {required double width}) =>
@@ -110,4 +119,13 @@ enum StatsMeasures {
   /// The least room beside the columns, at the left for the scale.
   final double plotLeft;
   final double plotRight;
+
+  /// The room below a chart of columns, under the names of its times; less than
+  /// none where the next heading reaches up to them.
+  final double belowColumns;
+
+  /// From one row of a calendar to the next, and where the number of a day
+  /// stands in its cell.
+  final double dayPitch;
+  final double dayNumberTop;
 }

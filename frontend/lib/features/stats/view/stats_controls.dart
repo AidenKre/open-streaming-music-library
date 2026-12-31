@@ -23,11 +23,15 @@ class StatsControls extends StatelessWidget {
     this.commands, {
     super.key,
     required this.measures,
+    required this.buttonsKey,
   });
 
   final StatsState state;
   final StatsCommands commands;
   final StatsMeasures measures;
+
+  /// Of the buttons of the period, wherever they stand.
+  final Key buttonsKey;
 
   /// The room below the buttons where they stand above the frames.
   static const _belowRaisedButtons = 12.0;
@@ -53,7 +57,12 @@ class StatsControls extends StatelessWidget {
       SizedBox(height: context.osml.space(.xs)),
       Padding(
         padding: _margins,
-        child: StatsPeriodButtons(state, commands, measures: measures),
+        child: StatsPeriodButtons(
+          state,
+          commands,
+          key: buttonsKey,
+          measures: measures,
+        ),
       ),
     ],
   );
@@ -64,7 +73,12 @@ class StatsControls extends StatelessWidget {
       builder: (context, constraints) {
         final frames = _framesWith(margin: 0);
         final framesWidth = frames.widthAt(context, layout);
-        final buttons = StatsPeriodButtons(state, commands, measures: measures);
+        final buttons = StatsPeriodButtons(
+          state,
+          commands,
+          key: buttonsKey,
+          measures: measures,
+        );
         final isOneLine =
             framesWidth +
                 context.osml.space(.lg) +

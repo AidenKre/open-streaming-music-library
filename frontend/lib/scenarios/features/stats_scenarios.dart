@@ -17,12 +17,15 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// - `stats_sync`: a refresh whose library sync fails, and a later sync that
 ///   ends well.
 /// - `stats_offline`: offline, with listens that are not uploaded yet.
+/// - `stats_picker`: the picker of a month, a week and a year, turned, picked
+///   from and closed.
 List<Scenario> statsScenarios() => const [
   Scenario(name: 'stats_periods', open: _periods),
   Scenario(name: 'stats_none', open: _none),
   Scenario(name: 'stats_failed', open: _failed),
   Scenario(name: 'stats_sync', open: _sync),
   Scenario(name: 'stats_offline', open: _offline),
+  Scenario(name: 'stats_picker', open: _picker),
 ];
 
 typedef _Press = void Function(StatsCommands commands);
@@ -146,4 +149,53 @@ ScenarioScreen _sync() {
 ScenarioScreen _offline() => _screen(
   ScenarioStats(isOffline: true, pendingListens: 2),
   label: 'Offline',
+);
+
+ScenarioScreen _picker() => _screen(
+  ScenarioStats(),
+  label: 'This month',
+  then: [
+    (
+      label: 'The months',
+      action: 'press the period',
+      press: (commands) => commands.pressPeriod(),
+    ),
+    (
+      label: 'The year before',
+      action: 'turn the picker back',
+      press: (commands) => commands.pressPickerPrevious(),
+    ),
+    (
+      label: 'A month picked',
+      action: 'pick September 2025',
+      press: (commands) => commands.pickPeriod(DateTime.utc(2025, 9)),
+    ),
+    (
+      label: 'The week',
+      action: 'press Week',
+      press: (commands) => commands.setFrame(.week),
+    ),
+    (
+      label: 'The days',
+      action: 'press the period',
+      press: (commands) => commands.pressPeriod(),
+    ),
+    (
+      label: 'The year',
+      action: 'close and press Year',
+      press: (commands) => commands
+        ..closePicker()
+        ..setFrame(.year),
+    ),
+    (
+      label: 'The years',
+      action: 'press the period',
+      press: (commands) => commands.pressPeriod(),
+    ),
+    (
+      label: 'Closed',
+      action: 'press Close',
+      press: (commands) => commands.closePicker(),
+    ),
+  ],
 );
