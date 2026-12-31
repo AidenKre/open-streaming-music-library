@@ -115,10 +115,10 @@ AuthState Function(Size) _connect({
   String address = _server,
   bool isConnecting = false,
   ServerAnswered? facts,
-  bool hasServers = true,
+  List<KnownServer> Function(Size window) servers = _serversIn,
 }) =>
     (window) => AuthConnect(
-      knownServers: hasServers ? _serversIn(window) : const [],
+      knownServers: servers(window),
       address: address,
       error: error,
       isConnecting: isConnecting,
@@ -133,9 +133,13 @@ void _connectTests() {
     await _draw(
       tester,
       'first_start',
-      _connect(hasServers: false, address: ''),
+      _connect(servers: (_) => const [], address: ''),
     );
-    await _draw(tester, 'first_start_servers', _connect(address: ''));
+    await _draw(
+      tester,
+      'first_start_servers',
+      _connect(servers: (_) => const [...twoServers, _studio], address: ''),
+    );
     await _draw(
       tester,
       'server',
