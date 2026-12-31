@@ -251,9 +251,10 @@ class BatchEditSender {
       _record(token, () async {
         final entry = await (db.select(
           db.pendingEdits,
-        )..where((t) => t.id.equals(entryId))).getSingle();
+        )..where((t) => t.id.equals(entryId))).getSingleOrNull();
         await db.settleSavedBatch(entryId, saved.revisions);
-        return batchName(entry);
+        // The entry can have left the queue while the server was asked.
+        return entry == null ? 'an earlier edit' : batchName(entry);
       });
 
   /// The server refused [batch] with [e]. [maybeSaved]: a request for it was

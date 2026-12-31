@@ -584,6 +584,23 @@ void _filesNameTests(_GetRig get) {
       second: (name: 'Evening — The Band', files: 1),
     });
   });
+
+  test('a batch that left the queue while the server was asked is followed as '
+      'an earlier edit', () async {
+    final rig = get();
+    final (id, background) = await rig.sendAccepted();
+    final entry = await rig.app.batchEntry(id);
+    background.save(filesLeft: 2);
+    final answer = rig.server.http.onBatchEditStatus;
+    rig.server.http.onBatchEditStatus = (id) async {
+      await rig.db.deleteEdit(entry.id);
+      return answer(id);
+    };
+
+    await rig.app.outbox.sendBatches();
+    await rig.app.outbox.flush();
+    expect(rig.told.filesLeft, {id: (name: 'an earlier edit', files: 2)});
+  });
 }
 
 void _proxyTests(_GetRig get) {
