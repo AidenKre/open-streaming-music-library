@@ -86,9 +86,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Disconnect'));
     await tester.pumpAndSettle();
-    await tester.tap(buttonCalled('Reset and disconnect'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await confirmDisconnect(tester);
   }
 
   testWidgets('Disconnect from session Settings ends the session and its '
@@ -151,9 +149,7 @@ void main() {
     );
     unawaited(container.read(sessionControlsProvider).disconnect());
     await tester.pumpAndSettle();
-    await tester.tap(buttonCalled('Reset and disconnect'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await confirmDisconnect(tester);
     expect(find.byType(AuthPages), findsOneWidget);
     expect(find.text('Play Next'), findsNothing);
     expect(service.resets, 1);
@@ -223,4 +219,10 @@ void main() {
       await teardownTree(tester);
     });
   }
+}
+
+Future<void> confirmDisconnect(WidgetTester tester) async {
+  await tester.tap(buttonCalled('Reset and disconnect'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
 }

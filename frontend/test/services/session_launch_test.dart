@@ -63,6 +63,11 @@ class _NetworkedProbe implements RecoverableService {
   Future<void> recover(RecoveryTrigger trigger) => onRecover();
 }
 
+void _expectSignInNotFinished(ProviderContainer c) => expect(
+  c.read(authStateProvider),
+  isSignIn(error: 'Could not finish signing in.', username: 'tester'),
+);
+
 void main() {
   late AppDatabase db;
   late ControlledGate controlled;
@@ -868,10 +873,7 @@ void main() {
     );
     expect(await launched(c), isA<AuthSignIn>());
     await c.read(authCommandsProvider).signIn('tester', 'pw-tester-1');
-    expect(
-      c.read(authStateProvider),
-      isSignIn(error: 'Could not finish signing in.', username: 'tester'),
-    );
+    _expectSignInNotFinished(c);
     expect(
       (await store.read())?.sessionToken,
       'tok',
