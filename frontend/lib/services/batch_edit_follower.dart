@@ -31,7 +31,7 @@ final class FollowedBatchEdits extends ValueEqual {
   /// answered for yet is left out.
   final Map<String, double> progress;
 
-  /// Of each saved one, while there are any.
+  /// Of each saved one that has files still to be written.
   final Map<String, FilesLeft> filesLeft;
 
   @override
@@ -99,9 +99,9 @@ class BatchEditFollower {
       .read(clockProvider)
       .stopwatch();
 
-  /// When the files of each saved batch are asked about again, and the time
-  /// between the last two questions. A batch that is not in it is asked about
-  /// at once.
+  /// When the files of each saved batch are asked about again, and the wait
+  /// that was set after the last answer. A batch that is not in it is asked
+  /// about at once.
   final _filesWaits = <String, ({Duration interval, Duration dueAt})>{};
 
   FollowedBatchEdits get _told => sender.ref.read(followedBatchEditsProvider);
@@ -213,7 +213,6 @@ class BatchEditFollower {
   /// Whether [batch] has ended.
   Future<bool> _askAbout(SentBatch batch, String token) async {
     final batchId = batch.batchId;
-    final name = await sender.nameOf(batch.entryId);
     final BatchEditStatus answer;
     try {
       answer = await sender.api.batchEditStatus(batchId);
@@ -228,7 +227,7 @@ class BatchEditFollower {
       case BatchEditRefused(:final error):
         return _endRefused(batch, error, token);
       case BatchEditSaved():
-        await sender.recordSaved(batch.entryId, answer, token);
+        final name = await sender.recordSaved(batch.entryId, answer, token);
         _tellEnded(batchId);
         if (batch.writeMode == EditWriteMode.dbAndMaster) {
           _tellSaved(batchId, name, answer);

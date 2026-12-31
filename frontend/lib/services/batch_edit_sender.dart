@@ -204,7 +204,6 @@ class BatchEditSender {
 
   Future<BatchSendResult> _sendAndRecord(ReadyBatch next, String token) async {
     final batch = next.batch;
-    final name = await nameOf(next.entryId);
     try {
       switch (await api.batchEdit(batch)) {
         case BatchEditRunning():
@@ -212,7 +211,7 @@ class BatchEditSender {
           onSaving();
           return BatchSendResult.waits;
         case final BatchEditSaved saved:
-          await recordSaved(next.entryId, saved, token);
+          final name = await recordSaved(next.entryId, saved, token);
           if (batch.writeMode == EditWriteMode.dbAndMaster) {
             onFilesSaved(batch.batchId, name, saved);
           }
@@ -243,20 +242,19 @@ class BatchEditSender {
     }
   }
 
-  Future<void> _record(String token, Future<void> Function() write) =>
+  Future<T> _record<T>(String token, Future<T> Function() write) =>
       mutex.run(() => binding.runFenced(token, write));
 
-  /// [batchName] of the entry [entryId]. A save removes the entry, so this is
-  /// read before the server is asked.
-  Future<String> nameOf(int entryId) async => batchName(
-    await (db.select(
-      db.pendingEdits,
-    )..where((t) => t.id.equals(entryId))).getSingle(),
-  );
-
-  /// The server saved the batch [entryId].
-  Future<void> recordSaved(int entryId, BatchEditSaved saved, String token) =>
-      _record(token, () => db.settleSavedBatch(entryId, saved.revisions));
+  /// The server saved the batch [entryId], which leaves the queue; returns its
+  /// [batchName].
+  Future<String> recordSaved(int entryId, BatchEditSaved saved, String token) =>
+      _record(token, () async {
+        final entry = await (db.select(
+          db.pendingEdits,
+        )..where((t) => t.id.equals(entryId))).getSingle();
+        await db.settleSavedBatch(entryId, saved.revisions);
+        return batchName(entry);
+      });
 
   /// The server refused [batch] with [e]. [maybeSaved]: a request for it was
   /// sent whose outcome is not known. Throws a [FormatException], with nothing
