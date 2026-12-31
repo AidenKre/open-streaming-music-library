@@ -3,15 +3,17 @@
 // pushed from it): it is appended after the four original entries, opens
 // the page on the Home tab, and the page lists the links other features
 // register (the recap's "Year in music" is one line in that list).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
-import 'package:frontend/ui/navigation/library_routes.dart';
 
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
@@ -29,7 +31,7 @@ void main() {
     );
     final stats = entries.last;
     expect(stats.label, 'Listening stats');
-    expect(stats.destination, BrowseDestination.listeningStats);
+    expect(stats.destination, isNull, reason: 'it is no list of the library');
   });
 
   test('the only page link is Year in music', () {
@@ -86,8 +88,8 @@ void main() {
       await tester.tap(entry);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.byType(ListeningStatsPage), findsOneWidget);
-      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byType(StatsPage), findsOneWidget);
+      expect(find.byType(ListeningStatsPage), findsNothing);
       await teardownTree(tester);
     });
 
@@ -111,9 +113,10 @@ void main() {
         ),
       );
       await tester.pump();
-      openBrowse(
-        tester.element(find.byType(HomePage)),
-        BrowseDestination.listeningStats,
+      unawaited(
+        Navigator.of(tester.element(find.byType(HomePage))).push(
+          MaterialPageRoute<void>(builder: (_) => const ListeningStatsPage()),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));

@@ -1,3 +1,4 @@
+import 'package:frontend/features/stats/viewmodel/period_state.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/value_equal.dart';
@@ -16,7 +17,7 @@ const historyNotSyncedYetMessage = 'Your listening history has not synced yet.';
 /// Shown at a row whose item has left the library.
 const rowGoneMessage = 'No longer available';
 
-final class StatsState extends ValueEqual {
+final class StatsState extends ValueEqual implements PeriodState {
   const StatsState({
     required this.status,
     required this.syncLine,
@@ -34,26 +35,34 @@ final class StatsState extends ValueEqual {
   /// [statsLoadFailedMessage] and can be retried.
   final LoadStatus status;
 
+  @override
   final SyncLine syncLine;
 
   /// What the numbers may lack; null when nothing is known to be missing.
+  @override
   final String? note;
 
+  @override
   final StatsFrame frame;
 
   /// Null for all time, which has no other period.
+  @override
   final StatsPeriod? period;
 
   /// Null until those of [period] have been read.
   final StatsNumbers? numbers;
 
   /// Null while it is closed.
+  @override
   final StatsPicker? picker;
 
   final bool isOffline;
 
   /// Whether a track is being started.
   final bool isBusy;
+
+  @override
+  String? get since => numbers?.since;
 
   /// 'November 2026', 'All time'.
   String get title => period?.title ?? frame.label;

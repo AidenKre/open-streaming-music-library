@@ -19,7 +19,7 @@ import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/home/home_page.dart';
-import 'package:frontend/ui/listening_stats_page.dart';
+import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/settings_page.dart';
@@ -214,7 +214,7 @@ void _homeEntryTests() {
         ShellTab.library,
         [OpenLibrary(downloadedOnly: true)],
       ),
-      ('listening_stats', ListeningStatsPage, ShellTab.home, [OpenStats()]),
+      ('listening_stats', StatsPage, ShellTab.home, [OpenStats()]),
     ]) {
       navigationOf(tester).selectTab(ShellTab.home);
       await tester.pumpAndSettle();
