@@ -33,8 +33,8 @@ enum PreviewVerdict {
   /// deletion): remove it or try later.
   busy,
 
-  /// The catalog row exists but its file is missing: confirmable, as
-  /// "Remove missing-file catalog entry".
+  /// The catalog row exists but its file is missing: confirmable, and the
+  /// deletion takes the track out of the library.
   missingMaster,
 
   /// The server could not check the track's file (its existence is unknown):
@@ -43,7 +43,7 @@ enum PreviewVerdict {
   fileStatusUnknown,
 
   /// The server may not read the track's file (a permission refusal):
-  /// confirmable; the job's item then fails with the server's one sentence.
+  /// confirmable; the job's item then fails.
   filePermissionDenied,
 
   /// Confirmable.

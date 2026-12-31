@@ -44,6 +44,11 @@ String deletingTracksText(int count) =>
 const pairChangedText =
     'This pair changed while you were reviewing it. Nothing was deleted.';
 
+/// The server is busy with the copy that must remain.
+const otherCopyBusyText =
+    'The server is working on the other copy. Nothing was deleted. Try again '
+    'later.';
+
 /// This device could not look up the copy that must remain.
 const otherCopyNotReadText =
     "Couldn't check the other copy in the library on this device. Nothing was "

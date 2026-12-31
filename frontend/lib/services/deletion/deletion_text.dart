@@ -25,11 +25,13 @@ String previewVerdictText(
     'The server is working on this track. Remove it from the selection or '
         'try again later.',
   PreviewVerdict.missingMaster =>
-    'Remove missing-file catalog entry: the file is already gone from the '
-        'server, so only the catalog entry will be deleted.',
+    'The file is already missing on the server. Deleting takes the track out '
+        'of your library.',
   PreviewVerdict.fileStatusUnknown =>
     "The server can't check this file, so it may refuse to delete it.",
-  PreviewVerdict.filePermissionDenied => libraryPermissionText,
+  PreviewVerdict.filePermissionDenied =>
+    'The server may not be able to remove this file. Its admin has to allow '
+        'it.',
   PreviewVerdict.ready => 'Ready to delete.',
 };
 
@@ -52,7 +54,9 @@ String deleteItemOutcomeText(DeleteJobItem item) => switch (item.status) {
     'other_copy_gone' =>
       'Not deleted: the other copy is gone or is being deleted, so this one '
           'was kept',
-    libraryPermissionDeniedCode => libraryPermissionText,
+    libraryPermissionDeniedCode =>
+      "Not deleted: the server isn't allowed to remove the file. The server's "
+          'admin needs to fix it.',
     'path_rejected' =>
       'Not deleted: the server refused to remove the file from where it is '
           'stored',
@@ -71,10 +75,9 @@ String deleteItemOutcomeText(DeleteJobItem item) => switch (item.status) {
 
 /// Where a whole delete job stands.
 String jobPhaseText(DeleteJobPhase phase) => switch (phase) {
-  DeleteJobPhase.submitting => 'Sending to the server',
+  DeleteJobPhase.submitting => 'Not sent yet',
   DeleteJobPhase.unconfirmed =>
-    'Checking with the server: the answer was lost. It will not be sent '
-        "again until the answer is known.",
+    'Sent, but the answer was lost. The app will ask what happened.',
   DeleteJobPhase.rejected => 'The server refused the request',
   DeleteJobPhase.accepted => 'Accepted by the server',
   DeleteJobPhase.running => 'Deleting',
@@ -116,7 +119,7 @@ String deletionPreviewErrorText(int status, String? code) =>
 /// Why server deletion can't be used now.
 String unavailableText(DeleteJobsUnavailableReason reason) => switch (reason) {
   DeleteJobsUnavailableReason.notAdvertised =>
-    "This server doesn't offer library tools.",
+    "This server doesn't support deleting tracks.",
   DeleteJobsUnavailableReason.notConfirmedLive =>
     "Can't confirm that this server allows deletion right now.",
   DeleteJobsUnavailableReason.switchedOff =>
@@ -124,7 +127,7 @@ String unavailableText(DeleteJobsUnavailableReason reason) => switch (reason) {
   DeleteJobsUnavailableReason.offline => "You're offline.",
   DeleteJobsUnavailableReason.noSession => 'Sign in to delete from the server.',
   DeleteJobsUnavailableReason.notConnected =>
-    "The connection to the server isn't verified.",
+    "Can't confirm yet that this is your server.",
   DeleteJobsUnavailableReason.closed =>
     'Deletion is not available right now. Try again in a moment.',
 };

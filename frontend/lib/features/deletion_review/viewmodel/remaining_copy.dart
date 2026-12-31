@@ -32,14 +32,17 @@ class RemainingCopy {
   String? whyBlocks(DeletionPreview preview, ReviewedLibrary library) {
     final copy = _copy;
     if (copy == null) return null;
+    final verdict = answer?.verdict;
     final isPairChanged =
+        verdict == null ||
+        verdict.isOtherThanSelected ||
         library[copy.uuid] == null ||
         library.isAheadOf(copy.uuid, copy.baseRevision) ||
         _mayBeDeleted(copy.uuid) ||
-        !(answer?.verdict.isUntouched ?? false) ||
         preview.targets.any((it) => it.verdict.isOtherThanSelected);
     if (isPairChanged) return pairChangedText;
-    return answer!.verdict.hasItsFile ? null : otherCopyNoFileText;
+    if (verdict == .busy) return otherCopyBusyText;
+    return verdict.hasItsFile ? null : otherCopyNoFileText;
   }
 
   bool _mayBeDeleted(String uuid) => _manager.jobs.value.values.any(
@@ -59,16 +62,6 @@ extension on PreviewVerdict {
     .fileStatusUnknown ||
     .filePermissionDenied ||
     .ready => false,
-  };
-
-  /// Whether the track is as it was selected, with nothing under way on the
-  /// server that may change or delete it.
-  bool get isUntouched => switch (this) {
-    .conflict || .alreadyDeleted || .unknownTrack || .busy => false,
-    .missingMaster ||
-    .fileStatusUnknown ||
-    .filePermissionDenied ||
-    .ready => true,
   };
 
   /// False for a track whose file is missing or cannot be read.
