@@ -7,10 +7,7 @@
 //   attribute on Android 7 and later, so none is set, and no other source
 //   set's manifest (debug, profile, or any later build type or flavor,
 //   merged over the main one) sets either.
-// - iOS: no `NSAppTransportSecurity` entry at all, so no exception.
-// - macOS: App Transport Security holds exactly one exception each for
-//   `localhost`, `127.0.0.1` and `::1` (this computer), each with only
-//   `NSExceptionAllowsInsecureHTTPLoads` = true, and no other key.
+// - iOS and macOS: no `NSAppTransportSecurity` entry at all, so no exception.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -27,13 +24,7 @@ List<String> _androidOverlays() => [
         File('${dir.path}/AndroidManifest.xml').existsSync())
       '${dir.path}/AndroidManifest.xml',
 ]..removeWhere((p) => p.endsWith('/main/AndroidManifest.xml'));
-const _thisComputerOnly = {
-  'NSExceptionDomains': {
-    'localhost': {'NSExceptionAllowsInsecureHTTPLoads': true},
-    '127.0.0.1': {'NSExceptionAllowsInsecureHTTPLoads': true},
-    '::1': {'NSExceptionAllowsInsecureHTTPLoads': true},
-  },
-};
+const _applePlists = ['ios/Runner/Info.plist', 'macos/Runner/Info.plist'];
 
 /// The opening `<application …>` tag of [manifest], or null.
 String? _applicationTag(String manifest) =>
@@ -81,19 +72,11 @@ void main() {
     }
   });
 
-  test('iOS has no App Transport Security exception', () {
-    expect(
-      _plist('ios/Runner/Info.plist').keys,
-      isNot(contains('NSAppTransportSecurity')),
-    );
-  });
-
-  test('macOS allows plain HTTP to this computer only', () {
-    expect(
-      _plist('macos/Runner/Info.plist')['NSAppTransportSecurity'],
-      _thisComputerOnly,
-    );
-  });
+  for (final path in _applePlists) {
+    test('$path has no App Transport Security exception', () {
+      expect(_plist(path).keys, isNot(contains('NSAppTransportSecurity')));
+    });
+  }
 
   test('the readers see a change', () {
     expect(
