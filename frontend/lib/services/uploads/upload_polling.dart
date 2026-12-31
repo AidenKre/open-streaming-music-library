@@ -86,8 +86,9 @@ class UploadPolling {
   final _changedHere = <String>{};
 
   /// Whether the batch list is owed one read whatever else holds: set at
-  /// page entry, after this device changed an item on the server and after
-  /// a run ended; a read clears it, a read that throws keeps it.
+  /// page entry, after this device changed an item on the server, after a
+  /// run ended and after another server answered; a read clears it, a read
+  /// that throws keeps it.
   bool _listOwed = false;
 
   /// Whether a visible page reads the batch list at its next poll even with
@@ -235,10 +236,11 @@ class UploadPolling {
     }
   }
 
-  /// Forgets every summary (another server answered).
+  /// Forgets every summary (another server answered); the list is owed again.
   void clearBatches() {
     _readSummaries.clear();
     _changedHere.clear();
+    _listOwed = true;
     if (_batches.value.isNotEmpty) _batches.value = const {};
   }
 

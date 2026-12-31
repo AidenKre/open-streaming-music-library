@@ -212,8 +212,7 @@ void main() {
       );
     });
 
-    test('a duplicate conflict can still be cancelled; nothing else here '
-        '(7B.2d adds its choices)', () {
+    test('a duplicate conflict can still be cancelled; nothing else here', () {
       final v = _view(
         _item(state: 'duplicate_conflict'),
         intent: _intent('duplicate_conflict'),
@@ -248,8 +247,8 @@ void main() {
   group('advance', () {
     test('only a durable imported or duplicate result advances', () {
       for (final before in ['review_submitted', 'committing', 'review_ready']) {
-        expect(reviewAdvances(before: before, after: 'imported'), isTrue);
-        expect(reviewAdvances(before: before, after: 'duplicate'), isTrue);
+        expect(reviewAdvances(before: .of(before), after: .imported), isTrue);
+        expect(reviewAdvances(before: .of(before), after: .duplicate), isTrue);
       }
     });
 
@@ -264,7 +263,7 @@ void main() {
         'review_submitted',
       ]) {
         expect(
-          reviewAdvances(before: 'committing', after: after),
+          reviewAdvances(before: .committing, after: .of(after)),
           isFalse,
           reason: after,
         );
@@ -272,8 +271,8 @@ void main() {
     });
 
     test('an item already done does not advance again', () {
-      expect(reviewAdvances(before: 'imported', after: 'imported'), isFalse);
-      expect(reviewAdvances(before: null, after: 'imported'), isFalse);
+      expect(reviewAdvances(before: .imported, after: .imported), isFalse);
+      expect(reviewAdvances(before: null, after: .imported), isFalse);
     });
   });
 
@@ -637,11 +636,8 @@ void main() {
   // the review page as in the archive's file list.
   test('a lost file of an archive says to add the archive again', () {
     final child = UploadItem.fromJson({
-      ..._item(
-        state: 'failed',
-        error: {'code': 'upload_source_missing'},
-      ).toJson(),
-      'parent_item_uuid': 'zip-1',
+      ...itemJson('i-1', state: 'failed', parentItemUuid: 'zip-1'),
+      'error': {'code': 'upload_source_missing'},
     });
     final v = ReviewItemView.of(item: child, online: true);
     expect(

@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/browse_filters.dart';
 
 void main() {
+  _transitionTests();
+
   test('defaults to no filters', () {
     expect(const BrowseFilters().downloaded, isFalse);
   });
@@ -49,14 +51,6 @@ void main() {
       ).copyWith(downloaded: false),
       throwsA(isA<AssertionError>()),
     );
-  });
-
-  test('transitions are idempotent', () {
-    final offline = const BrowseFilters().wentOffline();
-    expect(offline.wentOffline(), offline);
-    expect(const BrowseFilters().cameOnline(), const BrowseFilters());
-    const userOn = BrowseFilters(downloaded: true);
-    expect(userOn.cameOnline(), userOn);
   });
 
   test('initial: offline at creation starts with Downloaded applied', () {
@@ -108,8 +102,8 @@ void main() {
     );
   });
 
-  group('OfflineFilterPolicy (SC-09 shape)', () {
-    test('defaults to autoApply: Phase 3 behaviour unchanged', () {
+  group('OfflineFilterPolicy', () {
+    test('defaults to autoApply', () {
       expect(const BrowseFilters().policy, OfflineFilterPolicy.autoApply);
       expect(
         BrowseFilters.initial(isOffline: true).policy,
@@ -141,5 +135,27 @@ void main() {
         isFalse,
       );
     });
+  });
+}
+
+void _transitionTests() {
+  test('only a change of the connection changes them', () {
+    const off = BrowseFilters();
+    final offline = off.withConnection(wasOffline: false, isOffline: true);
+    expect(offline.downloaded, isTrue);
+    final turnedOff = offline.userSetDownloaded(false);
+    expect(
+      turnedOff.withConnection(wasOffline: true, isOffline: true),
+      turnedOff,
+    );
+    expect(offline.withConnection(wasOffline: true, isOffline: false), off);
+  });
+
+  test('transitions are idempotent', () {
+    final offline = const BrowseFilters().wentOffline();
+    expect(offline.wentOffline(), offline);
+    expect(const BrowseFilters().cameOnline(), const BrowseFilters());
+    const userOn = BrowseFilters(downloaded: true);
+    expect(userOn.cameOnline(), userOn);
   });
 }

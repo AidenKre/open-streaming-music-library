@@ -22,10 +22,12 @@
 import 'dart:io';
 
 /// Files NOT aggregated, as `path relative to frontend/` -> reason.
-/// Initially empty. Excluded files go to test_shards/excluded.txt and the fast
-/// command runs them per-file, so every test is still covered.
+/// Excluded files go to test_shards/excluded.txt and the fast command runs them
+/// per-file, so every test is still covered.
 const Map<String, String> excluded = <String, String>{
-  // 'test/example_test.dart': 'reason it cannot share an isolate',
+  'test/helpers/render_capture_test.dart':
+      'checks that no font was loaded, but other tests load fonts, which stay '
+      'for the life of the process',
 };
 
 /// Escapes text for use inside a single-quoted Dart string literal.

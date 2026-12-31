@@ -2,15 +2,19 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:frontend/database/database.dart' show OrderParameter;
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/services/library_actions.dart';
 
 /// Test shorthands for the request shapes the removed QueuePlayer (then
 /// AudioCoordinator) entry points built. Each submits through
 /// [PlaybackRequests] and rethrows a Failed outcome, as those entry points did.
-Future<void> _submit(ProviderContainer c, PlaybackRequest request) async {
-  final outcome = await c.read(playbackRequestsProvider).submit(request);
+Future<void> _submit(ProviderContainer c, PlaybackRequest request) async =>
+    _rethrow(await c.read(playbackRequestsProvider).submit(request));
+
+void _rethrow(PlaybackOutcome outcome) {
   if (outcome is Failed) {
     Error.throwWithStackTrace(outcome.error, StackTrace.current);
   }
@@ -19,22 +23,13 @@ Future<void> _submit(ProviderContainer c, PlaybackRequest request) async {
 Future<void> play(ProviderContainer c, TrackUI track) =>
     _submit(c, PlayList([track.uuidId], 0, const ListSource('single')));
 
-Future<void> playFromQueue(
-  ProviderContainer c, {
-  required TrackUI track,
-  required String sourceType,
-  int? artistId,
-  int? albumId,
-  List<OrderParameter> orderParams = const [],
-  bool downloadedOnly = false,
-}) => _submit(
-  c,
-  PlayQuery(
-    source: BrowseSource(sourceType, artistId: artistId, albumId: albumId),
-    currentUuid: track.uuidId,
-    order: orderParams,
-    downloadedOnly: downloadedOnly,
-  ),
+/// A tap on [track] in the list of [album].
+Future<void> playFromAlbum(
+  ProviderContainer c,
+  AlbumScope album,
+  TrackUI track,
+) async => _rethrow(
+  await c.read(libraryActionsProvider).playFrom(ListQuery.album(album), track),
 );
 
 Future<void> playFromTrackList(

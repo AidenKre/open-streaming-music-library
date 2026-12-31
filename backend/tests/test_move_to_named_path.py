@@ -120,7 +120,7 @@ def test_a_row_that_takes_the_path_after_the_check_undoes_the_move(
     another track's path."""
     world = replace_worlds(tmp_path, WRITERS[name])
     a_path = world.new if spelling == "the same spelling" else _other_case(world.new)
-    flush: Callable[..., bool] = master_replace.flush_journal_row
+    flush: Callable[..., bool] = master_replace.flush_journal_rows
     planted = []
 
     def the_other_writer_commits(*args: object, **kwargs: object) -> bool:
@@ -131,7 +131,7 @@ def test_a_row_that_takes_the_path_after_the_check_undoes_the_move(
                 a_path.parent.rmdir()
         return flush(*args, **kwargs)
 
-    monkeypatch.setattr(master_replace, "flush_journal_row", the_other_writer_commits)
+    monkeypatch.setattr(master_replace, "flush_journal_rows", the_other_writer_commits)
 
     if name == "W1":
         with pytest.raises(NameInUse):

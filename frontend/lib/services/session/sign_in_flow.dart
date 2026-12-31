@@ -10,13 +10,15 @@ class _SignInFlow {
   final Ref _ref;
   final _PendingResetCheck _resetCheck;
 
-  /// Log in to the saved server. See [_signIn].
+  /// Log in to the saved server. See [_signIn]. No username has white space,
+  /// so what is around it was typed by mistake; in a password it counts.
   Future<SignInOutcome> login(String username, String password) =>
-      _signIn((api) => api.login(username, password));
+      _signIn((api) => api.login(username.trim(), password));
 
-  /// Create an account on the saved server and sign in.
+  /// Create an account on the saved server and sign in. The username is taken
+  /// as in [login].
   Future<SignInOutcome> register(String username, String password) =>
-      _signIn((api) => api.register(username, password));
+      _signIn((api) => api.register(username.trim(), password));
 
   /// The sign-in awaiting the user's confirmed reset (a user switch or a
   /// different server). Memory only: never persisted until the reset
@@ -69,7 +71,7 @@ class _SignInFlow {
       case _PendingResetFailed(:final message):
         return SignInFailed(message);
       case _PendingResetUnknown():
-        return const SignInFailed(_PendingResetCheck.settingsUnreadable);
+        return const SignInFailed(settingsUnreadableMessage);
       case null:
       case _PendingResetDone():
         break;
@@ -109,11 +111,9 @@ class _SignInFlow {
       await revokeSignIn(held);
       return const SignInFailed(SignInNotSavedFailure.message);
     }
-    // The same (instance, user) pair as the binding row, or no row. Every
-    // row carries both ids ([persistSignIn], its one writer, stores them), so
-    // a row lacking one is never the same pair. Exact on purpose: this
-    // decides a reset, and both ids come from the server's own answers.
-    // Only the header stamp is compared leniently.
+    // The same (instance, user) pair as the binding row, or no row. Exact on
+    // purpose: this decides a reset, and both ids come from the server's own
+    // answers. Only the header stamp is compared leniently.
     final sameInstance = row?.instanceId == session.serverInstanceId;
     if (row == null || (sameInstance && row.userId == session.user.id)) {
       try {
@@ -165,7 +165,7 @@ class _SignInFlow {
       // An existing row is returned unchanged: it is this same pair.
       await _ref
           .read(serverBindingRepositoryProvider)
-          .ensureProvisional(
+          .ensureBinding(
             h.url,
             userId: h.session.user.id,
             instanceId: h.session.serverInstanceId,
@@ -186,7 +186,7 @@ class _SignInFlow {
     if (h.revoked) return;
     h.revoked = true;
     try {
-      await h.api.logout(bearerToken: h.session.credentials.token);
+      await h.api.logout(bearerToken: h.session.credentials.sessionToken);
     } catch (_) {}
   }
 

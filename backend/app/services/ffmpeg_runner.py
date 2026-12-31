@@ -64,8 +64,15 @@ NO_OUTPUT = "no output"
 TOO_MUCH_OUTPUT = "too much output"
 
 
-def _exit_category(returncode: int) -> str:
+def exit_category(returncode: int) -> str:
     return KILLED if returncode < 0 else f"exit {returncode}"
+
+
+# The failures that can come from the content of the file given to ffmpeg: 183 is "invalid
+# data", 234 "invalid argument" (the format takes no such header). Older versions exit 1 for
+# every error, so 1 says it only when the files are in reach. A drive that has gone and a
+# stopped server have exits of their own.
+CONTENT_FAILURES = frozenset({"exit 1", "exit 183", "exit 234", NO_OUTPUT})
 
 
 def describe_tool_error(error: BaseException) -> str:
@@ -401,7 +408,7 @@ def run_ffmpeg(
         if output_says_disk_full(stderr):
             category = DISK_FULL_CATEGORY
         else:
-            category = _exit_category(proc.returncode) if proc.returncode != 0 else NO_OUTPUT
+            category = exit_category(proc.returncode) if proc.returncode != 0 else NO_OUTPUT
         raise FfmpegError(f"ffmpeg exited {proc.returncode}: {stderr}", stderr, category=category)
 
 
