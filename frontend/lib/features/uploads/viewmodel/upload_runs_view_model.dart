@@ -190,6 +190,8 @@ class UploadRunsViewModel extends ViewModel<UploadRunsState>
           runId: runId,
           batchUuid: batchUuid,
         );
+        // Else Retry stays with the old number until the next regular read.
+        manager.pollNow();
         return UploadsNotice(
           retryFailedImportsText(retried.sent, kept: retried.kept),
         );

@@ -232,9 +232,9 @@ class UploadManager {
     _runner.request('poll');
   }
 
-  /// The Cancel box opened: the server's state is read again now, through
-  /// the poll's own pass. Nothing while closing, hidden or offline; a pass in
-  /// backoff waits as a poll tick does.
+  /// Reads the server's state again now, through the poll's own pass, for what
+  /// cannot wait for the next tick. Nothing while closing, hidden or offline;
+  /// a pass in backoff waits as a poll tick does.
   void pollNow() {
     if (_closing.isCompleted || !_visible.value || _isOffline()) return;
     _polling.listAgain();

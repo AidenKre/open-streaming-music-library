@@ -266,7 +266,9 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
     try {
       return await read(tell);
     } on UploadSourceUnavailable {
-      if (!add.isStopped) sayNotice(UploadsNotice(folderUnreadableText(name)));
+      if (!add.isStopped && ref.mounted) {
+        sayNotice(UploadsNotice(folderUnreadableText(name)));
+      }
       return null;
     } finally {
       add.readText = null;

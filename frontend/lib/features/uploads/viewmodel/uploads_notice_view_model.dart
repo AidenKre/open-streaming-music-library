@@ -1,7 +1,6 @@
 import 'dart:developer' as developer;
 
 import 'package:frontend/features/uploads/viewmodel/uploads_commands.dart';
-import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/uploads_notice.dart';
@@ -11,19 +10,21 @@ import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The last message about an action on the Uploads page, until it is dismissed
-/// or the page is closed.
+/// or replaced.
 class UploadsNoticeViewModel extends ViewModel<UploadsNotice?>
     implements UploadsNoticeCommands {
   @override
   UploadsNotice? build() {
-    keepWhileOpen(ref, const OpenUploads());
+    keepForSession(ref);
     return null;
   }
 
   @override
   void dismissNotice() => state = null;
 
-  void _show(UploadsNotice notice) => state = notice;
+  void _show(UploadsNotice notice) {
+    if (ref.mounted) state = notice;
+  }
 
   void _showFailure(Object error) => _show(
     uploadFailureNotice(
@@ -48,8 +49,11 @@ final uploadsNoticeCommandsProvider =
 mixin UploadActions<S> on ViewModel<S> {
   final _running = <Object>{};
 
-  /// Called in every `build`: the notice lives as long as what writes it.
-  void watchNotice() => ref.watch(uploadsNoticeProvider.notifier);
+  /// Held, so that what an action comes to can be said after the page closed.
+  late UploadsNoticeViewModel _notice;
+
+  /// Called in every `build`.
+  void watchNotice() => _notice = ref.watch(uploadsNoticeProvider.notifier);
 
   bool isRunning(Object key) => _running.contains(key);
 
@@ -57,7 +61,8 @@ mixin UploadActions<S> on ViewModel<S> {
   void onRunningChanged() {}
 
   /// Runs [action] unless one with the same [key] is under way, and says the
-  /// notice it ends with, if any. Once the page is closed nothing is said.
+  /// notice it ends with, if any. A failure is not told once the page is
+  /// closed.
   Future<void> run(Object key, Future<UploadsNotice?> Function() action) async {
     if (!_running.add(key)) return;
     onRunningChanged();
@@ -74,15 +79,12 @@ mixin UploadActions<S> on ViewModel<S> {
   }
 
   void sayNotice(UploadsNotice? notice) {
-    if (notice == null || !ref.mounted) return;
-    ref.read(uploadsNoticeProvider.notifier)._show(notice);
+    if (notice != null) _notice._show(notice);
   }
 
   void sayFailure(Object error) {
     // The type only: a message can hold the path of a file.
     developer.log('${error.runtimeType}', name: 'Uploads');
-    if (ref.mounted) {
-      ref.read(uploadsNoticeProvider.notifier)._showFailure(error);
-    }
+    if (ref.mounted) _notice._showFailure(error);
   }
 }
