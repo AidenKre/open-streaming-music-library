@@ -1,11 +1,10 @@
-import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/layout.dart';
-import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 
+import 'menu_press.dart';
 import 'row_action.dart';
 import 'row_ground.dart';
 
@@ -89,12 +88,10 @@ class RowPress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    PressAtCallback? asking(RowMenuCallback? menu) => menu == null
-        ? null
-        : (place) => menu(
-            id,
-            place == null ? menuAnchorOf(context) : place & Size.zero,
-          );
+    PressAtCallback? asking(RowMenuCallback? menu) => pressForMenu(
+      context,
+      menu == null ? null : (anchor) => menu(id, anchor),
+    );
 
     final longPress = asking(onLongPress);
     return OsmlTextScaleCap(
@@ -114,12 +111,7 @@ class RowPress extends StatelessWidget {
           builder: (_, states) => Semantics(
             label: spokenText,
             checked: tickBox?.isTicked,
-            customSemanticsActions: longPress == null
-                ? null
-                : {
-                    const CustomSemanticsAction(label: 'More actions'): () =>
-                        longPress(null),
-                  },
+            customSemanticsActions: moreActionsOf(longPress),
             child: builder(
               RowInput(
                 isWide: layout.atLeast(.medium),

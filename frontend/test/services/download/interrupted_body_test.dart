@@ -2,18 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/download/download_queue.dart';
-import 'package:frontend/services/download/track_downloader.dart';
-import 'package:frontend/services/download/worker_pool.dart';
-import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:http/http.dart' as http;
 
-import '../../helpers/download_job.dart';
 import '../../helpers/fake_clock.dart';
 import '../../helpers/held_timers.dart';
 import '../../helpers/library_seed.dart';
+import '../../helpers/pool_downloads.dart';
 import '../../helpers/test_database.dart';
 
 /// Answers each request with a body of four bytes that the test sends itself.
@@ -62,70 +58,6 @@ class _FullDisk implements StreamConsumer<List<int>> {
   Future<void> close() async {}
 }
 
-/// The downloads of a library of the tracks a to e.
-class _Downloads {
-  _Downloads(this._db, this._files, {Future<IOSink> Function(File)? open}) {
-    final api = testApiClient('http://test:8080', server);
-    pool = WorkerPool(
-      queue: queue,
-      downloader: TrackDownloader(
-        db: _db,
-        coverArtStore: LocalCoverArtStore(_files, api),
-        directoryProvider: () async => _files,
-        apiClient: api,
-        onNetworkFailure: () => isOffline = true,
-        openPartial: open,
-      ),
-      isOffline: () => isOffline,
-      onCompleted: () {},
-      onWorkerFinished: (_) => _changed(),
-    );
-    queue.addListener(_changed);
-    // No download may still write when the folder and the database go.
-    addTearDown(pool.reset);
-  }
-
-  final AppDatabase _db;
-  final Directory _files;
-  late final server = _OpenBodies(_changed);
-  final queue = DownloadQueue();
-  late final WorkerPool pool;
-  bool isOffline = false;
-  final _waits = <(bool Function(), Completer<void>)>[];
-
-  void _changed() {
-    for (final (isMet, wait) in _waits) {
-      if (!wait.isCompleted && isMet()) wait.complete();
-    }
-  }
-
-  /// Completes at the change or the request that makes [isMet] true.
-  Future<void> until(bool Function() isMet) {
-    final wait = Completer<void>();
-    _waits.add((isMet, wait));
-    _changed();
-    return wait.future;
-  }
-
-  void start(List<String> uuids) {
-    queue.addAll([for (final uuid in uuids) trackJob(uuid)]);
-    pool.pump();
-  }
-
-  DownloadStatus statusOf(String uuid) =>
-      queue.state.jobs.singleWhere((job) => job.uuidId == uuid).status;
-
-  bool isAt(String uuid, double progress) => switch (statusOf(uuid)) {
-    Active(progress: final now) => now == progress,
-    _ => false,
-  };
-
-  List<String> get files => [
-    for (final file in Directory('${_files.path}/tracks').listSync())
-      file.uri.pathSegments.last,
-  ];
-}
-
 late AppDatabase _db;
 late Directory _files;
 
@@ -152,7 +84,8 @@ void _silentConnectionTests() {
     'minute of silence and are tried again',
     timers.during(() async {
       const four = ['a', 'b', 'c', 'd'];
-      final downloads = _Downloads(_db, _files)..start([...four, 'e']);
+      final downloads = PoolDownloads(_db, _files, _OpenBodies.new)
+        ..start([...four, 'e']);
       final server = downloads.server;
       await downloads.until(() => server.bodies.length == 4);
       for (final uuid in four) {
@@ -187,9 +120,10 @@ void _silentConnectionTests() {
 void _fullDiskTests() {
   test('a download whose second part cannot be written fails with that reason '
       'and the next one starts', () async {
-    final downloads = _Downloads(
+    final downloads = PoolDownloads(
       _db,
       _files,
+      _OpenBodies.new,
       open: (partial) async => partial.path.contains('a.m4a')
           ? IOSink(_FullDisk(partial))
           : partial.openWrite(),

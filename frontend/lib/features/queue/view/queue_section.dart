@@ -7,6 +7,7 @@ import 'package:frontend/features/queue/view/queue_heads.dart';
 import 'package:frontend/features/queue/view/queue_item.dart';
 import 'package:frontend/features/queue/view/queue_measures.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
@@ -36,6 +37,10 @@ class QueueSection extends ConsumerStatefulWidget {
 class _QueueSectionState extends ConsumerState<QueueSection> {
   final _held = HeldRows();
   ScrollPosition? _position;
+
+  /// The queue that the list stands in; at first that of the offset which the
+  /// frame has kept.
+  Object? _queueId;
 
   /// The rows that were built last.
   List<QueueRow> _rows = const [];
@@ -70,6 +75,7 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
     if (_position == null) {
       final kept = PageFrameScope.startOffsetOf(context) ?? 0;
       _held.begin(atTop: kept <= 0);
+      _queueId = PageFrameScope.startListValueOf(context);
     }
     if (position == _position) return;
     _position?.removeListener(_onScrolled);
@@ -147,8 +153,9 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
   void _take(QueueState state, QueueRowExtents extents) {
     _isStale = false;
     final ids = {for (final row in state.rows) row.entryId};
-    if (!_rows.any((row) => ids.contains(row.entryId)) && _rows.isNotEmpty) {
-      _held.begin(atTop: true);
+    if (state.queueId != _queueId) {
+      if (_queueId != null) _held.begin(atTop: true);
+      _queueId = state.queueId;
     }
     if (_removing case (:final entryId, :final around)?
         when !ids.contains(entryId)) {
@@ -197,11 +204,19 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
   /// A failure takes the place of the rows only where there are none.
   static LoadStatus _shownStatus(QueueState state) => switch (state.status) {
     _ when state.rows.isNotEmpty => const ReadyStatus(),
-    EmptyStatus() => const EmptyStatus(
-      message: 'Nothing queued.\nPlay or queue music and it shows here.',
-    ),
+    EmptyStatus() => EmptyStatus(message: _emptyWords(state.waitingFrom)),
     final status => status,
   };
+
+  static String _emptyWords(QueueOrigin? waitingFrom) {
+    const back = 'It shows here when you are back online.';
+    return switch (waitingFrom) {
+      null => 'Nothing queued.\nPlay or queue music and it shows here.',
+      LibraryOrigin() => 'Your queue is waiting.\n$back',
+      AlbumOrigin() || ArtistOrigin() =>
+        'Your queue from ${waitingFrom.name} is waiting.\n$back',
+    };
+  }
 
   Widget _part(
     QueueState state,

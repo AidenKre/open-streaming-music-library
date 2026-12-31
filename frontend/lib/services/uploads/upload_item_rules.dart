@@ -12,6 +12,12 @@ abstract final class UploadRunState {
   static const stoppedAtLimit = 'stopped_at_limit';
   static const done = 'done';
   static const cancelled = 'cancelled';
+
+  /// The states of a run whose prepared files are being sent.
+  static const sendingFiles = {sending, stoppedAtLimit};
+
+  /// The states of a run that can be cancelled.
+  static const cancellable = {preparing, needsFolder, sending, stoppedAtLimit};
 }
 
 /// The kinds of an upload run (`upload_runs.kind`), exactly the schema's list.
@@ -20,8 +26,10 @@ abstract final class UploadRunKind {
   static const folder = 'folder';
 }
 
-/// The label of a run of picked files; a folder's run has the folder's name.
-const selectedFilesLabel = 'Selected files';
+/// The label of a run of the picked files [names]: that of the one file there
+/// is, else 'Selected files'. A folder's run has the folder's name.
+String filesRunLabel(Iterable<String> names) =>
+    names.length == 1 ? names.single : 'Selected files';
 
 /// Whether an item in [state] reads as sent by another device: an adopted
 /// row ([bytesHere] false) the server is receiving, or one still waiting
@@ -47,18 +55,6 @@ const storageCodes = {
   'free_space_unknown',
 };
 
-/// The fallback for a `failed` item the server retries, used only while the
-/// server's own per-item `retryable` flag is unknown.
-const serverRetryableCodes = {
-  'probe_timeout',
-  'probe_unavailable',
-  'upload_source_missing',
-  'upload_validation_failed',
-  'insufficient_storage',
-  'free_space_unknown',
-  'upload_write_failed',
-};
-
 /// The error codes of a `review_ready` item the server will refuse again, so
 /// the user cannot fix it by confirming: it is shown as not
 /// importable, needs attention, and cannot be reviewed.
@@ -81,7 +77,7 @@ bool needsUserAttention(UploadItemState state, String? errorCode) =>
     isServerRefusedReview(state, errorCode);
 
 /// Whether a row offers Retry. [retryable]: the server's flag; null when
-/// unknown.
+/// unknown, which offers none.
 bool offersServerRetry(
   UploadItemState state,
   String? errorCode, {
@@ -89,7 +85,7 @@ bool offersServerRetry(
   required bool bytesHere,
 }) =>
     state == UploadItemState.failed &&
-    (retryable ?? serverRetryableCodes.contains(errorCode)) &&
+    retryable == true &&
     // The server's Retry of a lost received file waits for the bytes again,
     // which this device can't send without them.
     (errorCode != 'upload_source_missing' || bytesHere);

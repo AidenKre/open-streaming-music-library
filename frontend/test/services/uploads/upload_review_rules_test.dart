@@ -53,6 +53,8 @@ UploadIntentRecord _intent(
   displayName: 'song.flac',
   state: state,
   lastErrorCode: code,
+  // As the server flags a failed file.
+  lastErrorRetryable: true,
   localBindingId: 'bind',
   expectedSha256: sha256,
 );

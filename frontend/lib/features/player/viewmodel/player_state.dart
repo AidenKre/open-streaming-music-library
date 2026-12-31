@@ -118,6 +118,29 @@ final class PlayerTrack extends ValueEqual {
   ];
 }
 
+/// What the page of the player says of the current track besides [PlayerTrack].
+/// What is not known is null, or left out.
+final class PlayerFacts extends ValueEqual {
+  const PlayerFacts({
+    required this.format,
+    required this.place,
+    required this.album,
+  });
+
+  /// How it is heard: 'FLAC · 44.1 kHz', 'Downloaded copy · 192 kbps'.
+  final String? format;
+
+  /// 'Track 2 of 11'.
+  final String? place;
+
+  /// Its album's artist, year, number of tracks and length, each by itself.
+  /// Empty while the album is not known.
+  final List<String> album;
+
+  @override
+  List<Object?> get fields => [format, place, album];
+}
+
 /// What stands in the place of the title while nothing plays.
 const nothingPlayingTitle = 'Nothing playing';
 

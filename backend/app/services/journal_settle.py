@@ -45,7 +45,7 @@ from app.services.journal_recovery import (
     replay_staged_copy,
     row_root,
 )
-from app.services.master_paths import LibraryFolderAway, master_is_gone
+from app.services.lost_tracks import LossUnknown, is_gone
 from app.services.organizer import Organizer, OrganizerContext
 from app.services.path_sanitize import PathEscapesRoot, assert_name_within
 from app.services.recovery_audio import (
@@ -53,6 +53,7 @@ from app.services.recovery_audio import (
     MAKE_TRACK,
     PROBE_OK,
     PROBE_REFUSED,
+    PROBE_UNKNOWN,
     REDUNDANT,
     UNREADABLE,
     AudioReading,
@@ -121,7 +122,7 @@ def reconcile_journal(
         except Exception as e:  # noqa: BLE001
             reason = (
                 str(e)
-                if isinstance(e, (JournalOwnershipUnproven, JournalRowKept))
+                if isinstance(e, (JournalOwnershipUnproven, JournalRowKept, LossUnknown))
                 else type(e).__name__
             )
             operator_logger.warning(
@@ -205,15 +206,13 @@ class _Row:
         self.swap_outcome: str | None = None  # SWAP_DONE or a final job text
 
     def _examine_files(self) -> bool:
-        """Whether the track's file is in place; keeps the row if any file cannot be examined."""
+        """Whether the track's file is in place. Raises while one cannot be examined."""
+        for path in filter(None, (self.D, self.O, self.N, self.T, self.R)):
+            is_gone(Path(path), self.root)
         try:
-            for path in filter(None, (self.D, self.O, self.N, self.T, self.R)):
-                master_is_gone(path, self.root)
             return self.D is not None and Path(self.D).is_file()
-        except LibraryFolderAway as e:
-            raise JournalRowKept("the library folder is not there") from e
         except OSError as e:
-            raise JournalRowKept("one of its files cannot be examined") from e
+            raise JournalRowKept("the track's file cannot be examined") from e
 
     # --- predicates ------------------------------------------------------------------------------
 
@@ -414,9 +413,8 @@ class _Row:
                 self.compare.append(O)
 
     def _plan_gone(self, paths: list) -> None:
-        """The track is gone: nothing to compare with. Library files become
-        tracks when readable; a staged copy goes only when another copy is there,
-        else it is the only copy and is placed under the recovered name."""
+        """Nothing to compare with. Library files become tracks when readable; a staged
+        copy goes only when another copy is there, else it gets the recovered name."""
         self.orphans = [p for p in paths if self.usable(p, None)]
         if self.R is not None and self.S == self.R:
             self.orphans.append(self.R)
@@ -425,7 +423,7 @@ class _Row:
                 self.delete_temp = True
             else:
                 self.staged_orphan = True
-        self.phrases.append("the track is gone")
+        self.phrases.append("the track is gone" if self.O or self.T else "an import was cut off")
 
     def _staged_by_proof(self) -> None:
         """The track's own file is in place: the operation's staged copy goes (rule
@@ -532,6 +530,8 @@ class _Row:
                 self._apply_verdict(path, reference)
         for path in self.orphans:
             reading = self.read(path)
+            if reading.probe == PROBE_UNKNOWN:
+                raise JournalRowKept("a file could not be examined")
             if reading.probe == PROBE_OK:
                 self.in_library.append((path, reading))
             else:

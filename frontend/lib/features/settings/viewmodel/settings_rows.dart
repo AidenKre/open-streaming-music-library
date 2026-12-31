@@ -1,6 +1,7 @@
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/features/settings/viewmodel/appearance_rows.dart';
 import 'package:frontend/features/settings/viewmodel/sync_and_storage_rows.dart';
+import 'package:frontend/models/app/library_tool.dart';
 import 'package:frontend/services/library_tools.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -25,6 +26,7 @@ List<SettingsRow> _rowsOf(
       LinkRow(
         id: 'libraryTool.${tool.name}',
         title: tool.label,
+        keywords: _searchWordsOf(tool),
         destination: tool.destination,
       ),
     ...contributed,
@@ -39,4 +41,12 @@ List<SettingsRow> _rowsOf(
   SettingsSection.home ||
   SettingsSection.serverAndAccount ||
   SettingsSection.about => contributed,
+};
+
+List<String> _searchWordsOf(LibraryTool tool) => switch (tool) {
+  LibraryTool.conversions => const ['convert', 'format'],
+  LibraryTool.manageLibrary => const ['delete', 'remove'],
+  LibraryTool.uploads => const ['import', 'add music'],
+  LibraryTool.listeningStats => const ['statistics', 'plays'],
+  LibraryTool.possibleDuplicates || LibraryTool.downloads => const [],
 };

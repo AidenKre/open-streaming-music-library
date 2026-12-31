@@ -119,6 +119,7 @@ UploadsState uploadsState({
   bool isUploading = false,
   List<String> checkLines = const [],
   String? offReason,
+  UploadStorageState? storage,
 }) => UploadsState(
   status: status,
   filter: filter,
@@ -130,6 +131,7 @@ UploadsState uploadsState({
   isUploading: isUploading,
   checkLines: checkLines,
   offReason: offReason,
+  storage: storage,
 );
 
 final approvedUploads = uploadsState(isUploading: true);
@@ -155,20 +157,59 @@ UploadAddingState addingState({
   bool offersAddFolder = true,
   bool isAdding = false,
   bool importWithoutReview = false,
+  String? folderReadText,
+  FolderQuestion? question,
 }) => UploadAddingState(
   canAdd: canAdd,
   offReason: null,
   offersAddFolder: offersAddFolder,
   isAdding: isAdding,
-  folderReadText: null,
-  question: null,
+  folderReadText: folderReadText,
+  question: question,
   importWithoutReview: importWithoutReview,
 );
 
-UploadRunsState runsState([CancelRunQuestion? question]) => UploadRunsState(
-  runs: const [],
-  otherDeviceUploads: const [],
+UploadRunsState runsState([
+  CancelRunQuestion? question,
+  List<UploadRunEntry> runs = const [],
+  List<UploadBatchEntry> others = const [],
+]) => UploadRunsState(
+  runs: runs,
+  otherDeviceUploads: others,
   cancelQuestion: question,
+);
+
+/// An upload as a whole, which offers nothing unless it is said.
+UploadRunEntry runEntry(
+  String id, {
+  String name = 'New Music',
+  bool isFolder = true,
+  String? statusText,
+  String? tallyText,
+  UploadRunProgress? progress,
+  String? ignoredText,
+  String? limitText,
+  int? failedImports,
+  bool isRetryingImports = false,
+  bool offersReview = false,
+  bool offersChooseFolder = false,
+  bool offersCancel = false,
+  bool offersDismiss = false,
+}) => UploadRunEntry(
+  id: id,
+  name: name,
+  isFolder: isFolder,
+  statusText: statusText,
+  tallyText: tallyText,
+  progress: progress,
+  ignoredText: ignoredText,
+  limitText: limitText,
+  failedImports: failedImports,
+  isRetryingImports: isRetryingImports,
+  offersReview: offersReview,
+  offersChooseFolder: offersChooseFolder,
+  offersCancel: offersCancel,
+  offersDismiss: offersDismiss,
 );
 
 /// What the view models of the page say, set by the test.
@@ -178,10 +219,12 @@ class UploadsStage {
     UploadAddingState? adding,
     UploadsNotice? notice,
     List<UploadRowSlot>? rows,
+    UploadRunsState? runs,
   }) : state = testValue(state ?? approvedUploads),
        adding = testValue(adding ?? addingState()),
        notice = testValue(notice),
-       rows = testValue(rows ?? approvedRows);
+       rows = testValue(rows ?? approvedRows),
+       runs = testValue(runs ?? runsState());
 
   final NotifierProvider<TestValue<UploadsState>, UploadsState> state;
   final NotifierProvider<TestValue<UploadAddingState>, UploadAddingState>
@@ -189,7 +232,7 @@ class UploadsStage {
   final NotifierProvider<TestValue<UploadsNotice?>, UploadsNotice?> notice;
   final NotifierProvider<TestValue<List<UploadRowSlot>>, List<UploadRowSlot>>
   rows;
-  final runs = testValue(runsState());
+  final NotifierProvider<TestValue<UploadRunsState>, UploadRunsState> runs;
   final sent = testValue(_sent);
   final commands = FakeUploadsCommands();
 

@@ -23,9 +23,8 @@ import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_source_picker.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
+import 'package:frontend/services/uploads/upload_storage_use.dart';
 import 'package:frontend/services/uploads/uploads_notices.dart';
-import 'package:frontend/services/uploads/uploads_overview.dart'
-    show serverBusyText, waitingToCheckText;
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -63,6 +62,10 @@ class UploadsViewModel extends ViewModel<UploadsState>
           canRetry: true,
         ),
         null => const LoadingStatus(),
+        // An upload without a row, being prepared or refused as a whole, is
+        // an upload all the same.
+        0 when _filter == UploadFilter.all && _hasUploadWithoutRows =>
+          const ReadyStatus(),
         0 => EmptyStatus(message: noUploadsText(_filter)),
         _ => const ReadyStatus(),
       },
@@ -83,6 +86,11 @@ class UploadsViewModel extends ViewModel<UploadsState>
       offReason: _reading.overview?.actionsOffText,
       storage: uploadStorageOf(_reading.usage),
     );
+  }
+
+  bool get _hasUploadWithoutRows {
+    final overview = _reading.overview!;
+    return overview.runs.isNotEmpty || overview.otherBatches.isNotEmpty;
   }
 
   @override

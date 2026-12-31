@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/cover_size.dart';
@@ -14,6 +13,7 @@ import 'api_exception.dart';
 import 'authenticated_client.dart';
 import 'health_result.dart';
 import 'retry_policy.dart';
+import 'server_answer.dart';
 
 export 'api_exception.dart';
 export 'health_result.dart';
@@ -32,7 +32,7 @@ class UploadTransferAborted implements Exception {
 typedef DelayFn = Future<void> Function(Duration);
 
 /// A fresh [ApiClient] with the usual test seams
-/// applied (no-op delay, seeded jitter, no per-attempt timeout override).
+/// applied (no-op delay, seeded jitter, no silence limit override).
 @visibleForTesting
 ApiClient testApiClient(String url, http.Client client) =>
     ApiClient(url, client).._applyTestSeams();
@@ -105,7 +105,7 @@ class ApiClient {
     sibling._delay = _delay;
     sibling._now = _now;
     sibling._random = _random;
-    sibling._perAttemptTimeoutOverride = _perAttemptTimeoutOverride;
+    sibling._silenceLimitOverride = _silenceLimitOverride;
     sibling._logSink = _logSink;
     sibling.addNetworkFailureListener(_fireNetworkFailure);
     return sibling;
@@ -180,23 +180,23 @@ class ApiClient {
     if (stamp != null) await check(stamp);
   }
 
-  // Test seams. Tests inject a no-op delay + short timeout to run in
+  // Test seams. Tests inject a no-op delay + short limit to run in
   // milliseconds; production uses Future.delayed and the policy's own
-  // per-attempt timeout (10s by default).
+  // silence limit.
   DelayFn _delay = Future.delayed;
   DateTime Function() _now = DateTime.now;
   math.Random _random = math.Random();
 
-  // Optional instance-level override for the per-attempt timeout. When set,
-  // it takes precedence over `policy.perAttemptTimeout` so tests can shrink
+  // Optional instance-level override for the silence limit. When set,
+  // it takes precedence over `policy.silenceLimit` so tests can shrink
   // a long hang into a millisecond-scale assertion without rebuilding every
   // call site to pass a custom policy.
-  Duration? _perAttemptTimeoutOverride;
+  Duration? _silenceLimitOverride;
 
   void _applyTestSeams() {
     _delay = (_) async {};
     _random = math.Random(0);
-    _perAttemptTimeoutOverride = null;
+    _silenceLimitOverride = null;
   }
 
   void Function(String message) _logSink = (m) =>
@@ -220,8 +220,8 @@ class ApiClient {
   }
 
   @visibleForTesting
-  void setPerAttemptTimeoutForTest(Duration timeout) {
-    _perAttemptTimeoutOverride = timeout;
+  void setSilenceLimitForTest(Duration timeout) {
+    _silenceLimitOverride = timeout;
   }
 
   Uri _buildUri(List<String> pathSegments, {Map<String, String>? query}) {
@@ -287,7 +287,7 @@ class ApiClient {
   /// PUT with JSON body. Defaults to a **single attempt** — pass `retry: true`
   /// only when the endpoint is idempotent (setting the same value twice ends
   /// in the same state) or its duplicate execution is otherwise acceptable.
-  /// See the note at [_runAttempt] for why retry is opt-in for mutations.
+  /// See the note at [_runWithPolicy] for why retry is opt-in for mutations.
   Future<Map<String, dynamic>> putJson(
     List<String> pathSegments, {
     Map<String, dynamic>? body,
@@ -351,7 +351,7 @@ class ApiClient {
   /// POST with JSON body. Defaults to a **single attempt** — pass `retry: true`
   /// only when the endpoint is idempotent or advisory (failures are
   /// acceptable; duplicate execution does no harm). See the note at
-  /// [_runAttempt] for why retry is opt-in for mutations.
+  /// [_runWithPolicy] for why retry is opt-in for mutations.
   Future<Map<String, dynamic>> postJson(
     List<String> pathSegments, {
     Map<String, dynamic>? body,
@@ -447,47 +447,53 @@ class ApiClient {
     return triggerOfflineHook ? base : base.copyWith(triggerOfflineHook: false);
   }
 
-  /// Streaming send for callers that need a chunked response stream
-  /// (download progress, prefetch). Retries apply ONLY to the initial
-  /// handshake; once the StreamedResponse is returned, mid-stream failures
-  /// belong to the caller. The [requestFactory] is invoked per attempt
-  /// because `http.BaseRequest` is one-shot.
-  Future<http.StreamedResponse> send(
-    http.BaseRequest Function() requestFactory,
-  ) async {
-    return _runWithPolicy<http.StreamedResponse>(
-      () async {
-        final request = requestFactory();
-        final response = await _http.send(request);
-        try {
-          await _checkStamp(response.headers);
-        } catch (_) {
-          try {
-            await response.stream.drain<void>();
-          } catch (_) {}
-          rethrow;
-        }
-        // Method and path only: query strings may carry a token.
-        _log(
-          '${response.statusCode} (streamed) ${request.method} '
-          '${request.url.path}',
-        );
-        if (_isSuccess(response.statusCode)) {
-          return response;
-        }
-        // Read the error body (bounded) so it is parsed like every other
-        // answer's, and so we don't leak the connection across the retry
-        // boundary.
-        final bytes = await _readBounded(response.stream, 64 * 1024);
-        // Headers on StreamedResponse are case-insensitive map already.
-        throw _refusal(
-          response.statusCode,
-          utf8.decode(bytes, allowMalformed: true),
-          response.headers,
-        );
-      },
-      label: 'SEND',
-      policy: RetryPolicy.standard,
+  /// A GET whose body the caller reads as it comes (download progress). Retries
+  /// apply ONLY until an answer begins; failures after that belong to the
+  /// caller, and so does any limit on the body's silence. [abortTrigger]
+  /// ends the request, or the body, with an [http.RequestAbortedException].
+  Future<http.StreamedResponse> getStream(
+    Uri uri, {
+    RetryPolicy policy = RetryPolicy.standard,
+    Future<void>? abortTrigger,
+  }) {
+    final limit = _silenceLimitOverride ?? policy.silenceLimit;
+    Future<http.StreamedResponse> attempt() async {
+      final response = await openAnswer(
+        _http,
+        'GET',
+        uri,
+        silenceLimit: limit,
+        abortTrigger: abortTrigger,
+      );
+      try {
+        await _checkStamp(response.headers);
+      } catch (_) {
+        closeAnswer(response);
+        rethrow;
+      }
+      // Method and path only: query strings may carry a token.
+      _log('${response.statusCode} (streamed) GET ${uri.path}');
+      if (_isSuccess(response.statusCode)) return response;
+      // Read the error body (bounded) so it is parsed like every other
+      // answer's, and so we don't leak the connection across the retry
+      // boundary.
+      final bytes = await readBody(
+        response.stream,
+        maxBytes: 64 * 1024,
+        silenceLimit: limit,
+      );
+      throw _refusal(
+        response.statusCode,
+        utf8.decode(bytes, allowMalformed: true),
+        response.headers,
+      );
+    }
+
+    return _runWithPolicy(
+      attempt,
+      label: 'GET(stream) ${uri.path}',
+      policy: policy,
+      abortTrigger: abortTrigger,
     );
   }
 
@@ -497,7 +503,7 @@ class ApiClient {
   /// Content-Length; [onProgress] gets the bytes handed to the transport so
   /// far (monotonic, ending at [length]).
   ///
-  /// One attempt and no per-attempt timeout: a transfer retry restarts the
+  /// One attempt and no silence limit: a transfer retry restarts the
   /// file, which is the caller's decision. A caller that wants a
   /// stall bound completes [abortTrigger]; the call then stops reading
   /// [body], cancels it, and throws [UploadTransferAborted].
@@ -571,14 +577,16 @@ class ApiClient {
 
     Future<Map<String, dynamic>> attempt() async {
       final http.StreamedResponse response;
+      final sending = Future.sync(() => _http.send(request));
       try {
         response = await Future.any<http.StreamedResponse>([
-          _http.send(request),
+          sending,
           aborted.future.then<http.StreamedResponse>(
             (_) => throw const UploadTransferAborted(),
           ),
         ]);
       } on UploadTransferAborted {
+        sending.then(closeAnswer, onError: (Object _) {}).ignore();
         rethrow;
       } catch (_) {
         if (wasAborted) throw const UploadTransferAborted();
@@ -591,16 +599,10 @@ class ApiClient {
       try {
         await _checkStamp(response.headers);
       } catch (_) {
-        try {
-          unawaited(response.stream.listen((_) {}).cancel());
-        } catch (_) {}
+        closeAnswer(response);
         rethrow;
       }
-      final bytes = await _readBounded(
-        response.stream,
-        1 << 20,
-        abort: aborted.future,
-      );
+      final bytes = await _readPutAnswer(response.stream, aborted.future);
       _log('${response.statusCode} ${bytes.length}B');
       return _handleJsonResponse(
         http.Response.bytes(
@@ -615,49 +617,24 @@ class ApiClient {
       attempt,
       label: 'PUT(stream) ${uri.path}',
       policy: RetryPolicy.noRetry,
-      noTimeout: true,
     );
   }
 
-  /// Reads [stream] up to [limit] bytes, then cancels it. When [abort]
-  /// completes first the read is cancelled and [UploadTransferAborted] thrown.
-  Future<Uint8List> _readBounded(
-    Stream<List<int>> stream,
-    int limit, {
-    Future<void>? abort,
-  }) {
-    final done = Completer<Uint8List>();
-    final out = BytesBuilder(copy: false);
-    late StreamSubscription<List<int>> sub;
-    sub = stream.listen(
-      (chunk) {
-        final room = limit - out.length;
-        out.add(chunk.length <= room ? chunk : chunk.sublist(0, room));
-        if (out.length >= limit && !done.isCompleted) {
-          unawaited(sub.cancel());
-          done.complete(out.takeBytes());
-        }
-      },
-      onError: (Object e, StackTrace st) {
-        if (!done.isCompleted) done.completeError(e, st);
-      },
-      onDone: () {
-        if (!done.isCompleted) done.complete(out.takeBytes());
-      },
-      cancelOnError: true,
-    );
-    unawaited(
-      abort?.then((_) {
-        if (done.isCompleted) return;
-        unawaited(sub.cancel());
-        done.completeError(const UploadTransferAborted());
-      }),
-    );
-    return done.future;
+  /// The answer of a streamed PUT. An abort while it is read is the caller's,
+  /// whether [aborted] tells it or the transport does so in the body itself.
+  Future<Uint8List> _readPutAnswer(
+    Stream<List<int>> body,
+    Future<void> aborted,
+  ) async {
+    try {
+      return await readBody(body, maxBytes: 1 << 20, abortTrigger: aborted);
+    } on http.RequestAbortedException {
+      throw const UploadTransferAborted();
+    }
   }
 
   /// Central request method behind the JSON and bytes wrappers: the retry
-  /// loop, timeout, header handling, and offline-hook semantics live here.
+  /// loop, silence limit, header handling and offline-hook semantics are here.
   ///
   /// [acceptJson] controls whether `Accept: application/json` is auto-injected:
   /// JSON wrappers want it; `getBytes` does not.
@@ -675,32 +652,18 @@ class ApiClient {
     final encodedBody = jsonBody != null ? jsonEncode(jsonBody) : null;
     final mergedHeaders = _mergeHeaders(verb, headers, acceptJson: acceptJson);
 
+    final limit = _silenceLimitOverride ?? policy.silenceLimit;
+
     Future<T> attempt() async {
-      final http.Response response;
-      switch (verb) {
-        case _HttpVerb.get:
-          response = await _http.get(uri, headers: mergedHeaders);
-        case _HttpVerb.put:
-          response = await _http.put(
-            uri,
-            headers: mergedHeaders,
-            body: encodedBody,
-          );
-        case _HttpVerb.post:
-          response = await _http.post(
-            uri,
-            headers: mergedHeaders,
-            body: encodedBody,
-          );
-        case _HttpVerb.patch:
-          response = await _http.patch(
-            uri,
-            headers: mergedHeaders,
-            body: encodedBody,
-          );
-        case _HttpVerb.delete:
-          response = await _http.delete(uri, headers: mergedHeaders);
-      }
+      final answer = await openAnswer(
+        _http,
+        _verbLabel(verb),
+        uri,
+        headers: mergedHeaders,
+        body: encodedBody,
+        silenceLimit: limit,
+      );
+      final response = await readAnswer(answer, silenceLimit: limit);
       // The logged length counts characters, not bytes.
       _log('${response.statusCode} ${response.body.length}B');
       await _checkStamp(response.headers);
@@ -825,31 +788,15 @@ class ApiClient {
     return _buildUri(['cover_art', '$coverArtId'], query: query).toString();
   }
 
-  /// Runs [attempt] exactly once, wrapped in the per-attempt timeout. Logs
-  /// the attempt and rethrows its failure ([ApiException], [SocketException],
-  /// [OSError], [TimeoutException], [http.ClientException], [ArgumentError])
-  /// for [_runWithPolicy] to decide what to do with.
-  ///
-  /// `Future.timeout` abandons the wait but does NOT cancel the underlying
-  /// HTTP request — `package:http` has no public abort API, and even with
-  /// one most servers don't honor a mid-handler client disconnect. So when
-  /// a request times out locally the server may still finish the original.
-  /// That's why `postJson`/`putJson` default to `retry: false`: a retried
-  /// non-idempotent mutation could be processed twice. Opt in only when the
-  /// endpoint is idempotent (same call repeated → same state) or advisory
-  /// (failure is acceptable; duplicate execution does no harm).
-  Future<T> _runAttempt<T>(
-    Future<T> Function() attempt, {
-    required String label,
-    required int attemptNumber,
-    required int totalAttempts,
-    required Duration perAttemptTimeout,
-    bool noTimeout = false,
-  }) async {
-    _log('$label (attempt $attemptNumber/$totalAttempts)');
-    if (noTimeout) return await attempt();
-    return await attempt().timeout(perAttemptTimeout);
-  }
+  /// The pause before the next attempt. [abortTrigger] ends it with an
+  /// [http.RequestAbortedException].
+  Future<void> _pause(Duration delay, Future<void>? abortTrigger) =>
+      abortTrigger == null
+      ? _delay(delay)
+      : Future.any([
+          abortTrigger.then((_) => throw http.RequestAbortedException()),
+          _delay(delay),
+        ]);
 
   /// Runs [attempt] under [policy]. When `policy.maxAttempts == 1` this is
   /// effectively a single shot that converts failures to typed exceptions;
@@ -867,30 +814,28 @@ class ApiClient {
   /// On exhaustion throws [ApiException] (HTTP) or [NetworkException]
   /// (transport). No raw SocketException/OSError/TimeoutException/
   /// ClientException/ArgumentError escapes ApiClient via the request methods.
+  ///
+  /// A request that reached its silence limit may still be finished by the
+  /// server, so `postJson`/`putJson` default to `retry: false`: a retried
+  /// non-idempotent mutation could be processed twice. Opt in only when the
+  /// endpoint is idempotent (same call repeated → same state) or advisory
+  /// (failure is acceptable; duplicate execution does no harm).
   Future<T> _runWithPolicy<T>(
     Future<T> Function() attempt, {
     required String label,
     required RetryPolicy policy,
-    bool noTimeout = false,
+    Future<void>? abortTrigger,
   }) async {
-    // Waits once, outside the per-attempt timeout, for a verdict that is
+    // Waits once, outside any silence limit, for a verdict that is
     // already pending; the token decision itself is made at send time.
     final transport = _http;
     if (transport is AuthenticatedClient) await transport.verdictSettled();
     final maxAttempts = policy.maxAttempts;
-    final perAttemptTimeout =
-        _perAttemptTimeoutOverride ?? policy.perAttemptTimeout;
     Object? lastNetworkCause;
     for (var attemptNumber = 1; attemptNumber <= maxAttempts; attemptNumber++) {
       try {
-        return await _runAttempt(
-          attempt,
-          label: label,
-          attemptNumber: attemptNumber,
-          totalAttempts: maxAttempts,
-          perAttemptTimeout: perAttemptTimeout,
-          noTimeout: noTimeout,
-        );
+        _log('$label (attempt $attemptNumber/$maxAttempts)');
+        return await attempt();
       } on ApiException catch (e) {
         if (attemptNumber >= maxAttempts || !_canRetry(e, policy)) rethrow;
         final delay = e.headerRetryAfter ?? _backoff(attemptNumber, policy);
@@ -898,7 +843,7 @@ class ApiClient {
           '$label HTTP ${e.statusCode} — retrying in '
           '${delay.inMilliseconds}ms',
         );
-        await _delay(delay);
+        await _pause(delay, abortTrigger);
         continue;
       } catch (e) {
         final kind = _transportFailureKind(e);
@@ -907,7 +852,7 @@ class ApiClient {
         if (attemptNumber >= maxAttempts) break;
         final delay = _backoff(attemptNumber, policy);
         _log('$label $kind — retrying in ${delay.inMilliseconds}ms');
-        await _delay(delay);
+        await _pause(delay, abortTrigger);
         continue;
       }
     }
@@ -926,8 +871,8 @@ class ApiClient {
   ///   - a bare OSError: dart:io can throw one (not wrapped in
   ///     SocketException) when a connection is reset during connect, e.g. a
   ///     proxy or restarting server accepting and immediately dropping it
-  ///   - TimeoutException (the per-attempt timeout)
-  ///   - http.ClientException
+  ///   - TimeoutException (the silence limit)
+  ///   - http.ClientException, but not the caller's own abort
   ///   - ArgumentError: typically thrown by http when baseUrl is
   ///     empty/malformed and the resulting Uri has no scheme/host; treated as
   ///     a transport-level error so callers see a typed NetworkException
@@ -936,6 +881,7 @@ class ApiClient {
     if (e is SocketException) return 'socket error';
     if (e is OSError) return 'OS error';
     if (e is TimeoutException) return 'timeout';
+    if (e is http.RequestAbortedException) return null;
     if (e is http.ClientException) return 'client error';
     if (e is ArgumentError) return 'argument error';
     return null;

@@ -62,6 +62,18 @@ Stream<List<LibraryItem>> _watchRows(
         .map((tracks) => [for (final t in tracks) TrackItem(t)]),
 };
 
+/// Whether the Downloaded filter leaves out rows that [query] has without it.
+/// Null while that is read, and false when it cannot be. Has the caller of
+/// [ref] built again when it changes.
+bool? watchIsHiddenByFilter(Ref ref, ListQuery query) {
+  if (query.filter != LibraryFilter.downloaded) return false;
+  final count = ref.watch(listCountProvider(query.unfiltered.unordered));
+  return switch (count.value) {
+    final value? => value > 0,
+    null => count.hasError ? false : null,
+  };
+}
+
 /// The facts of the artists in [rows], those of the list of [query], by their
 /// id. While those of more artists are read, a provider of this has the ones
 /// from before.

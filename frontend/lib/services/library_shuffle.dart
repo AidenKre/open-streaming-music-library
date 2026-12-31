@@ -6,9 +6,7 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/shuffle_library_label.dart';
 import 'package:frontend/playback/media_token_binding.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
@@ -45,16 +43,12 @@ final downloadedTrackCountProvider = listCountProvider(_everyDownload);
 /// has no tracks, or has not been read.
 final libraryShuffleProvider = Provider.autoDispose<LibraryShuffle?>((ref) {
   final onlyDownloadsPlay = ref.watch(streamsUnavailableNowProvider);
-  final canPlay = ref.watch(canPlayListProvider(wholeLibrary));
+  final play = watchPlayOfList(ref, wholeLibrary);
   final trackCount = ref.watch(libraryTrackCountProvider).value;
   if (trackCount == null || trackCount == 0) return null;
   return LibraryShuffle(
     label: shuffleLibraryLabel(isOffline: onlyDownloadsPlay),
-    offReason: playOffReasonOfList(
-      isOffline: ref.watch(offlineModeProvider),
-      onlyDownloadsPlay: onlyDownloadsPlay,
-      canPlay: canPlay,
-    ),
+    offReason: play.offReason,
   );
 });
 
