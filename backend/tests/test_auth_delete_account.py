@@ -9,7 +9,7 @@ mark, the removal and the answer's ``deleted``, is in
 
 import logging
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from concurrent.futures import Future
 from pathlib import Path
 
@@ -18,6 +18,7 @@ import pytest
 
 from app.auth import accounts, passwords
 from app.config import Settings
+from app.database.database import Database
 from app.library import Library
 from app.services.disk_marks import MARK_FILE
 from app.services.user_delete import DeletePaths, resume_user_deletes
@@ -184,6 +185,7 @@ def test_no_session_answers_the_usual_401(app_client: AppClient) -> None:
     response = app_client.post("/auth/delete-account", json={"password": PASSWORD})
 
     assert _error(response) == (401, "auth_required")
+    assert response.headers["WWW-Authenticate"] == "Bearer"  # refused before the route
 
 
 @pytest.fixture
@@ -283,9 +285,9 @@ def test_a_password_reset_during_the_checks_leaves_the_account(
     database = app_client.app.state.database
     check = accounts.check_delete_guards
 
-    def reset_first(user: dict, paths: DeletePaths, others: Iterable[dict] = ()) -> None:
+    def reset_first(db: Database, user: dict, paths: DeletePaths) -> None:
         database.set_password_hash_and_revoke_sessions(sam["user"]["id"], "new hash", 1)
-        check(user, paths, others)
+        check(db, user, paths)
 
     monkeypatch.setattr(accounts, "check_delete_guards", reset_first)
 

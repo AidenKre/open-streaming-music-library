@@ -290,7 +290,7 @@ void main() {
       sampleRateHz: 44100,
       channels: 2,
       hasAlbumArt: false,
-      filePath: old,
+      filePath: p.basename(old),
       downloadedBitrateKbps: 128,
       downloadedQuality: '128',
     );
@@ -303,7 +303,7 @@ void main() {
             createdAt: 0,
             lastUpdated: 0,
             revision: 1,
-            filePath: Value(old),
+            filePath: Value(p.basename(old)),
             damagedFilePath: Value(damaged),
             downloadedBitrateKbps: const Value(128),
             downloadedQuality: const Value('128'),
@@ -377,7 +377,7 @@ void main() {
     test('a superseded damaged copy goes through the cleanup too', () async {
       final damaged = p.join(tracks.path, 'u1.bad.mp3');
       File(damaged).writeAsBytesSync([7]);
-      await insertDownloaded('u1', damaged: damaged);
+      await insertDownloaded('u1', damaged: p.basename(damaged));
       unlinkError = const FileSystemException('Cannot delete file');
       final manager = buildManager();
       await manager.enqueueTracksAtQuality([downloaded('u1')], quality: '320');
@@ -409,7 +409,7 @@ void main() {
       await manager.enqueueTracksAtQuality([downloaded('u1')], quality: '320');
       await _waitForFinish(manager);
 
-      expect((await row('u1')).filePath, old);
+      expect((await row('u1')).filePath, p.basename(old));
       expect(File(old).readAsBytesSync(), [9, 9]);
       expect([
         for (final r in await _cleanupRows(db)) r['path'],

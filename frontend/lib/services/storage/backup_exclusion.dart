@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 @visibleForTesting
-const backupChannel = MethodChannel('osml/backup');
+const backupChannel = MethodChannel('aiden_music/backup');
 
 /// Keeps [folder] and what is in it out of iCloud and computer backups. Only
 /// iPhone and iPad are asked. Never throws: a failure is logged.
