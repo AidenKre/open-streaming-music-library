@@ -10,7 +10,6 @@ real FLAC written to a pipe (no duration in its header).
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -277,7 +276,7 @@ def test_a_flac_written_to_a_pipe_is_measured_by_decoding(tmp_path: Path) -> Non
     # Precondition: the header really carries no duration.
     probed = subprocess.run(
         [
-            shutil.which("ffprobe"),
+            "ffprobe",
             "-v",
             "error",
             "-show_entries",

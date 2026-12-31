@@ -420,7 +420,7 @@ void main() {
     expect(errors, isEmpty);
   });
 
-  group('branch audit M1: credit withdrawn to zero', () {
+  group('credit withdrawn to zero', () {
     test('the draft of a listen withdrawn to zero is deleted; the next listen '
         'checkpoints; no phantom play', () async {
       await recorder.start();
@@ -450,7 +450,7 @@ void main() {
       ], reason: 'no phantom t1 at the next start');
     });
 
-    test('review: a stop whose own sample withdraws the credit leaves no '
+    test('a stop whose own sample withdraws the credit leaves no '
         'draft', () async {
       await recorder.start();
       await at(0, 0);
@@ -471,26 +471,23 @@ void main() {
       expect(errors, isEmpty, reason: 'the accumulating slot was free');
     });
 
-    test(
-      'review: a failed draft delete is retried before the next draft',
-      () async {
-        await recorder.start();
-        history.failDeletes = 1;
-        await at(0, 0);
-        await at(3, 3);
-        await at(3.5, 0, state: EngineProcessingState.buffering); // withdrawn
-        await at(4, 0, item: 2, cause: PlaybackTransitionCause.userSkip);
-        for (var t = 5; t <= 12; t++) {
-          await at(t.toDouble(), t - 4.0, item: 2);
-        }
-        expect(
-          (await history.drafts()).map((d) => d.trackUuid),
-          ['t2'],
-          reason: 'the leftover t1 draft was deleted on the retry',
-        );
-        expect(errors.where((e) => '$e'.contains('UNIQUE')), isEmpty);
-      },
-    );
+    test('a failed draft delete is retried before the next draft', () async {
+      await recorder.start();
+      history.failDeletes = 1;
+      await at(0, 0);
+      await at(3, 3);
+      await at(3.5, 0, state: EngineProcessingState.buffering); // withdrawn
+      await at(4, 0, item: 2, cause: PlaybackTransitionCause.userSkip);
+      for (var t = 5; t <= 12; t++) {
+        await at(t.toDouble(), t - 4.0, item: 2);
+      }
+      expect(
+        (await history.drafts()).map((d) => d.trackUuid),
+        ['t2'],
+        reason: 'the leftover t1 draft was deleted on the retry',
+      );
+      expect(errors.where((e) => '$e'.contains('UNIQUE')), isEmpty);
+    });
 
     test('a decrease in credit is checkpointed at once', () async {
       await recorder.start();
@@ -505,7 +502,7 @@ void main() {
     });
   });
 
-  group('PR 5B audit (c)', () {
+  group('clock corrections and the write in flight', () {
     test('credit and start time follow the monotonic clock across a wall '
         'clock correction', () async {
       await recorder.start();
@@ -537,7 +534,7 @@ void main() {
     });
   });
 
-  group('PR 5B audit (a)', () {
+  group('failing writes', () {
     test('a finalization that cannot even freeze is retried before the next '
         'draft; nothing floods', () async {
       await recorder.start();

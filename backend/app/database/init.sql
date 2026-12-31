@@ -86,14 +86,26 @@ CREATE TABLE IF NOT EXISTS tracks (
     "file_folder_fold" TEXT NOT NULL,
     -- Size in bytes of the master file; NULL = unknown (not zero).
     file_size INTEGER CHECK (file_size IS NULL OR file_size >= 0),
+    -- Bit depth of the master file; NULL = lossy, or not analysed yet.
+    bits_per_sample INTEGER,
+    -- Which file the master is: up by one with every new file (tags written, a
+    -- conversion, a move), never with an edit of the database alone. Once more when
+    -- the file of a saved tag edit came into place late, after the old one was served.
+    file_version INTEGER NOT NULL DEFAULT 1,
     "created_at" INTEGER NOT NULL DEFAULT (unixepoch()),
     "last_updated" INTEGER NOT NULL DEFAULT (unixepoch()),
-    -- Monotonic sync watermark, assigned from revision_counter on add/update.
+    -- The track's own version, assigned from revision_counter on add/update: the
+    -- base an edit names and what a download is compared with.
     "revision" INTEGER NOT NULL DEFAULT 0,
+    -- The change stream's watermark, from the same counter: equal to revision
+    -- after an add/update, above it after a write of file_size or
+    -- bits_per_sample alone.
+    "change_revision" INTEGER NOT NULL DEFAULT 0,
     "owner_id" INTEGER NOT NULL REFERENCES users("id")
 );
 
-CREATE INDEX IF NOT EXISTS idx_tracks_owner_revision ON tracks("owner_id", "revision");
+CREATE INDEX IF NOT EXISTS idx_tracks_owner_change_revision
+    ON tracks("owner_id", "change_revision");
 CREATE INDEX IF NOT EXISTS idx_tracks_owner_size ON tracks(owner_id, file_size);
 -- No two tracks name one file (stored paths are absolute and lie in their
 -- owner's library folder, so this holds across owners), and "is this path
@@ -176,6 +188,14 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value TEXT NOT NULL
 );
 
+-- One random mark for each start of the server, never deleted. A client sends back
+-- the mark that came with the last changes it read: a database without it is an
+-- older copy that was put back.
+CREATE TABLE IF NOT EXISTS start_marks (
+    "id"   INTEGER PRIMARY KEY,
+    "mark" TEXT NOT NULL UNIQUE
+);
+
 -- Tombstones for tracks deleted from the server. The frontend's incremental
 -- sync only sees rows currently in `tracks`/`trackmetadata` (hard deletes leave
 -- no trace), so without a record of removed uuids the client cannot tell that
@@ -191,9 +211,10 @@ CREATE TABLE IF NOT EXISTS track_tombstones (
 CREATE INDEX IF NOT EXISTS idx_track_tombstones_owner_revision
     ON track_tombstones("owner_id", "revision");
 
--- Single-row monotonic counter (id pinned to 0). Every add/update/delete
--- allocates the next value inside its write transaction, giving incremental
--- sync a gap-free, clock-independent ordering for tracks and tombstones.
+-- Single-row monotonic counter (id pinned to 0). Every add/update/delete, and
+-- every write of a file's size or bit depth alone, allocates the next value
+-- inside its write transaction, giving incremental sync a gap-free,
+-- clock-independent ordering for tracks and tombstones.
 CREATE TABLE IF NOT EXISTS revision_counter (
     "id"    INTEGER PRIMARY KEY CHECK ("id" = 0),
     "value" INTEGER NOT NULL
@@ -201,8 +222,8 @@ CREATE TABLE IF NOT EXISTS revision_counter (
 
 INSERT OR IGNORE INTO revision_counter ("id", "value") VALUES (0, 0);
 
--- Crash-safety journal for master-file edits. A row is written *before* the
--- destructive filesystem step (a relocate move, or an in-place tag overwrite)
+-- Crash-safety journal for master-file edits and imports. A row is written *before*
+-- the filesystem step (a relocate or import move, or an in-place tag overwrite)
 -- so a crash in the move<->commit window is finished or reverted by an
 -- idempotent reconcile pass at startup. `intent` dispatches the recovery;
 -- master-type conversion uses an "intent='convert'" row in this same table.
@@ -214,9 +235,13 @@ CREATE TABLE IF NOT EXISTS edit_journal (
     "old_path"   TEXT,
     "new_path"   TEXT,
     "temp_path"  TEXT,
+    "conversion_job_id" INTEGER, -- the job that wrote the staged file; NULL for a tag edit's
     "created_at" INTEGER NOT NULL,
     "owner_id"   INTEGER NOT NULL REFERENCES users("id")
 );
+-- "Has this track a row?" is asked once per track by the audio identity queue, and a large batch edit leaves a
+-- row for each of its tracks until their files are swapped in.
+CREATE INDEX IF NOT EXISTS idx_edit_journal_track ON edit_journal(uuid_id);
 
 -- Durable master-type conversion jobs. `status` is one of
 -- queued/running/done/failed/cancelled; the actual FS/DB commit for a
@@ -248,6 +273,29 @@ CREATE INDEX IF NOT EXISTS idx_conversion_jobs_owner_id ON conversion_jobs("owne
 CREATE UNIQUE INDEX IF NOT EXISTS idx_conversion_jobs_one_active
     ON conversion_jobs("uuid_id") WHERE "status" IN ('queued','running');
 CREATE INDEX IF NOT EXISTS idx_conversion_jobs_queue ON conversion_jobs(owner_id, id) WHERE status = 'queued';
+
+-- batch_edit_jobs: the batch edits accepted to run in the background, those of one owner in the order of their ids
+-- and one at a time. A row goes when its batch is saved, in the save's own transaction; the operation receipt holds
+-- the result from then on. A refused batch has no receipt: its row keeps the HTTP error (status_code and detail as
+-- JSON) until the batch id is sent again.
+CREATE TABLE IF NOT EXISTS batch_edit_jobs (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id         INTEGER NOT NULL REFERENCES users(id),
+  batch_id         TEXT NOT NULL,
+  request_hash     TEXT NOT NULL,
+  request          TEXT,
+  writes_files     INTEGER NOT NULL CHECK (writes_files IN (0,1)),
+  track_count      INTEGER NOT NULL,
+  tracks_prepared  INTEGER NOT NULL DEFAULT 0,
+  status           TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','running','refused')),
+  refusal          TEXT,
+  lease_boot_id    TEXT,
+  cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0,1)),
+  UNIQUE (owner_id, batch_id),
+  CHECK ((status = 'refused') = (refusal IS NOT NULL)),
+  CHECK ((status = 'refused') = (request IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_batch_edit_jobs_unended ON batch_edit_jobs(owner_id, id) WHERE status <> 'refused';
 
 CREATE TABLE IF NOT EXISTS history_events (
     "event_uuid" TEXT NOT NULL PRIMARY KEY,
@@ -290,7 +338,6 @@ CREATE TABLE IF NOT EXISTS track_audio_identity (
   attempts        INTEGER NOT NULL DEFAULT 0,
   next_attempt_at INTEGER,
   priority        INTEGER NOT NULL DEFAULT 1,
-  stat_size       INTEGER, stat_mtime_ns INTEGER, stat_inode INTEGER,
   computed_at     INTEGER,
   tool_versions   TEXT
 );
@@ -298,6 +345,9 @@ CREATE INDEX IF NOT EXISTS idx_tai_exact ON track_audio_identity(exact_kind, exa
   WHERE exact_digest IS NOT NULL AND exact_state IN ('current','pending');
 CREATE INDEX IF NOT EXISTS idx_tai_work  ON track_audio_identity(priority, next_attempt_at)
   WHERE exact_state = 'pending' OR fp_state = 'pending' OR match_state = 'pending';
+-- The next hash, found without reading the rows that wait only for their print or their comparison.
+CREATE INDEX IF NOT EXISTS idx_tai_exact_work ON track_audio_identity(priority, next_attempt_at)
+  WHERE exact_state = 'pending';
 
 -- Separate table: ~3.8 KB blobs stay out of identity scans.
 -- data = raw little-endian uint32 items, first 120 s.
@@ -398,6 +448,8 @@ CREATE TABLE IF NOT EXISTS upload_items (
   -- The expiry clock: set when the item moves forward or is handed back to the person.
   progress_at          INTEGER NOT NULL,
   auto_import          INTEGER NOT NULL DEFAULT 0 CHECK (auto_import IN (0,1)),
+  -- The person wants the file although the library has its audio.
+  import_duplicates    INTEGER NOT NULL DEFAULT 0 CHECK (import_duplicates IN (0,1)),
   hold_reason          TEXT CHECK (hold_reason IS NULL OR hold_reason IN ('needs_tags','check_incomplete','import_failed','same_audio_other_tags')),
   PRIMARY KEY (owner_id, item_uuid),
   UNIQUE (owner_id, batch_uuid, item_uuid),
@@ -462,7 +514,7 @@ CREATE TABLE IF NOT EXISTS upload_item_audio_identity (
 );
 CREATE INDEX IF NOT EXISTS idx_upload_identity_exact ON upload_item_audio_identity(owner_id, exact_kind, exact_digest) WHERE exact_digest IS NOT NULL;
 
--- operation_receipts: one row per idempotent operation. Canonical request hash; a replay returns result_ref; the same uuid with a
+-- operation_receipts: one row per idempotent operation. Canonical request hash; a replay returns the stored result; the same uuid with a
 -- different hash is 409 operation_conflict. Keyed (owner_id, operation_uuid) so another user's uuid is
 -- invisible. kind is an open set (each kind of operation adds its own). Never pruned, except an upload_auto_commit receipt (a commit the server made, with an
 -- operation uuid no client ever saw), which goes with its finished journal.
@@ -472,7 +524,7 @@ CREATE TABLE IF NOT EXISTS operation_receipts (
   kind           TEXT NOT NULL CHECK (kind <> ''),
   request_hash   TEXT NOT NULL CHECK (length(request_hash) = 64 AND request_hash NOT GLOB '*[^0-9a-f]*'),
   created_at     INTEGER NOT NULL,
-  result_ref     TEXT,
+  result         TEXT,
   PRIMARY KEY (owner_id, operation_uuid)
 );
 
@@ -561,6 +613,8 @@ CREATE TABLE IF NOT EXISTS deletion_jobs (
   operation_uuid TEXT NOT NULL,
   created_at     INTEGER NOT NULL,
   status         TEXT NOT NULL CHECK (status IN ('accepted','completed')),
+  -- The track without which nothing of the job is deleted; NULL: none.
+  must_remain    TEXT,
   PRIMARY KEY (owner_id, operation_uuid),
   FOREIGN KEY (owner_id, operation_uuid) REFERENCES operation_receipts(owner_id, operation_uuid)
 );
@@ -597,9 +651,10 @@ CREATE TABLE IF NOT EXISTS deletion_job_items (
 CREATE INDEX IF NOT EXISTS idx_deletion_job_items_pending ON deletion_job_items(owner_id, operation_uuid, position) WHERE status = 'pending';
 -- Journal: the deletion's file journal; its existence is the
 -- pending-deletion marker read by live_tracks. It outlives the track row until
--- storage cleanup, so it has no FK to tracks. Identity (dev, ino, size) and the
--- quarantine path are required unless the master was already missing; cover_art_id
--- has no FK (shared art may be released).
+-- storage cleanup, so it has no FK to tracks. The master's size and time of change,
+-- which a rename and another mount keep, and the quarantine path are required
+-- unless the master was already missing; cover_art_id has no FK (shared art may
+-- be released).
 CREATE TABLE IF NOT EXISTS deletion_journal (
   owner_id        INTEGER NOT NULL REFERENCES users(id),
   operation_uuid  TEXT NOT NULL,
@@ -607,9 +662,8 @@ CREATE TABLE IF NOT EXISTS deletion_journal (
   original_path   TEXT NOT NULL,
   quarantine_path TEXT,
   base_revision   INTEGER NOT NULL,
-  src_dev         INTEGER,
-  src_ino         INTEGER,
   src_size        INTEGER,
+  src_mtime_ns    INTEGER,
   cover_art_id    INTEGER,
   master_missing  INTEGER NOT NULL CHECK (master_missing IN (0,1)),
   stage           TEXT NOT NULL CHECK (stage IN ('intent','moved','committed')),
@@ -617,7 +671,7 @@ CREATE TABLE IF NOT EXISTS deletion_journal (
   updated_at      INTEGER NOT NULL,
   PRIMARY KEY (owner_id, operation_uuid, uuid_id),
   FOREIGN KEY (owner_id, operation_uuid, uuid_id) REFERENCES deletion_job_items(owner_id, operation_uuid, uuid_id),
-  CHECK (master_missing = 1 OR (quarantine_path IS NOT NULL AND src_dev IS NOT NULL AND src_ino IS NOT NULL AND src_size IS NOT NULL)),
+  CHECK (master_missing = 1 OR (quarantine_path IS NOT NULL AND src_size IS NOT NULL AND src_mtime_ns IS NOT NULL)),
   CHECK (master_missing = 0 OR quarantine_path IS NULL)
 );
 -- The journal is written under the track lock before the catalog delete, so at
