@@ -198,7 +198,7 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
             );
         if (walk == null) return false;
         if (walk.audioFiles.isEmpty) {
-          sayNotice(noAudioFolderNotice(p.basename(path), walk));
+          sayNotice(noReadableAudioNotice(p.basename(path), walk));
         } else {
           ignored.remember(runId, walk.otherFiles);
           sayNotice(unreadableNotice(walk));
@@ -223,7 +223,7 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
       ),
     );
     if (walk == null || add.isStopped || !ref.mounted) return null;
-    if (walk.audioFiles.isEmpty) return noAudioFolderNotice(name, walk);
+    if (walk.audioFiles.isEmpty) return noReadableAudioNotice(name, walk);
     add.question = FolderQuestion(
       foundText: folderFoundText(name, walk),
       leftOutLines: [

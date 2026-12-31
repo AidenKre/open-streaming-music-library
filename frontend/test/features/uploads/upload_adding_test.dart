@@ -507,9 +507,27 @@ void _unusableFolderTests() {
     expect(h.manager.folderAdds, isEmpty);
   });
 
+  test('a folder of unreadable audio is not said to hold none', () async {
+    final h = await _open(
+      walk: const FolderWalkResult(
+        audioFiles: [],
+        bytesFound: 0,
+        otherFiles: 0,
+        unreadablePaths: ['/music/Jazz/b.flac'],
+      ),
+    );
+    h.manager.continueAnswer = true;
+    h.overview = _waitingFor(['run']);
+
+    h.adding.pressChooseFolder('run');
+
+    await h.showsNotice("The folder Jazz couldn't be read.");
+  });
+
   test('a continued upload names the files that cannot be read and counts the '
       'folder', () async {
     final h = await _open(
+      folders: ['/music/Jazz', '/music/Jazz'],
       walk: FolderWalkResult(
         audioFiles: [File('/music/Jazz/a.flac')],
         bytesFound: 1,
@@ -530,5 +548,20 @@ void _unusableFolderTests() {
       "1 folder couldn't be read in full, so not all of its files are "
           'included.',
     ]);
+    await _ended(h);
+
+    h.manager.walkResult = FolderWalkResult(
+      audioFiles: [File('/music/Jazz/a.flac')],
+      bytesFound: 1,
+      otherFiles: 0,
+      unreadableFolders: 1,
+    );
+    h.adding.pressChooseFolder('run');
+
+    final folderOnly = await h.showsNotice(
+      "1 folder couldn't be read in full, so not all of its files are "
+      'included.',
+    );
+    expect(folderOnly!.lines, isEmpty);
   });
 }

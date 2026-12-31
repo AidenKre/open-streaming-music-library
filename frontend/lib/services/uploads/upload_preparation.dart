@@ -721,11 +721,11 @@ class UploadPreparation {
     return true;
   }
 
-  /// The rows of [files] as the batch [batchUuid] of the run.
-  /// Rises with each row, so that rows stored at once are listed in their
-  /// order, also when one is stored anew with its time.
+  /// The creation time of the last row. It rises with each row, so that rows
+  /// stored at once keep their order when one is stored anew with its time.
   int _createdAtMs = 0;
 
+  /// The rows of [files] as the batch [batchUuid] of the run.
   List<NewUploadIntent> _intentsOf(String batchUuid, List<_Prepared> files) => [
     for (final (i, file) in files.indexed)
       NewUploadIntent(

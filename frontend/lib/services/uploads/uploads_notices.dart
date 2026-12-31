@@ -33,9 +33,14 @@ UploadsNotice? leftOutNotice({
   );
 }
 
-/// That the folder [name], walked as [walk], holds no audio file.
-UploadsNotice noAudioFolderNotice(String name, FolderWalkResult walk) =>
-    UploadsNotice(noAudioFilesText(name, archives: walk.archivesSkipped));
+/// That the folder [name], walked as [walk], gave no audio file: it holds
+/// none, or what it holds could not be read.
+UploadsNotice noReadableAudioNotice(String name, FolderWalkResult walk) =>
+    UploadsNotice(
+      walk.unreadablePaths.isEmpty && walk.unreadableFolders == 0
+          ? noAudioFilesText(name, archives: walk.archivesSkipped)
+          : folderUnreadableText(name),
+    );
 
 /// What could not be read of the folder of a continued upload, as [walk] found
 /// it. Null when all of it could be.

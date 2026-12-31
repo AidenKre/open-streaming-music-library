@@ -96,12 +96,18 @@ final uploadDiagnosticsProvider = StreamProvider.autoDispose<UploadDiagnostics>(
 Stream<UploadDiagnostics> _watchDiagnostics(AppDatabase db, String token) => db
     .customSelect(
       "SELECT 'intent' AS kind, local_binding_id, last_state AS state, "
-      'IFNULL(run_id IN (SELECT run_id FROM upload_runs '
-      "WHERE state = '${UploadRunState.needsFolder}'), 0) AS for_folder, "
       'COUNT(*) AS n '
-      'FROM upload_intents GROUP BY local_binding_id, last_state, for_folder '
+      'FROM upload_intents GROUP BY local_binding_id, last_state '
       'UNION ALL '
-      "SELECT 'run' AS kind, local_binding_id, state, 0, COUNT(*) AS n "
+      // Read on its own, so that both counts stay in their indexes.
+      "SELECT 'for_folder' AS kind, i.local_binding_id, i.last_state, COUNT(*) "
+      'FROM upload_runs r CROSS JOIN upload_intents i '
+      'ON i.local_binding_id = r.local_binding_id AND i.run_id = r.run_id '
+      'WHERE r.local_binding_id = ?1 '
+      "AND r.state = '${UploadRunState.needsFolder}' "
+      'GROUP BY i.local_binding_id, i.last_state '
+      'UNION ALL '
+      "SELECT 'run' AS kind, local_binding_id, state, COUNT(*) AS n "
       'FROM upload_runs WHERE local_binding_id = ?1 AND state IN '
       "('${UploadRunState.preparing}', '${UploadRunState.needsFolder}') "
       'GROUP BY local_binding_id, state',
@@ -113,9 +119,14 @@ Stream<UploadDiagnostics> _watchDiagnostics(AppDatabase db, String token) => db
       var pending = 0, quarantined = 0, earlier = 0;
       var waitingForFolder = 0, preparing = 0;
       for (final r in rows) {
-        final n = r.read<int>('n');
+        var n = r.read<int>('n');
+        final kind = r.read<String>('kind');
         final state = r.read<String>('state');
-        if (r.read<String>('kind') == 'run') {
+        if (kind == 'for_folder') {
+          if (!UploadStateGroup.needsBytesHere.contains(.of(state))) continue;
+          n = -n;
+        }
+        if (kind == 'run') {
           if (state == UploadRunState.preparing) {
             preparing += n;
           } else if (state == UploadRunState.needsFolder) {
@@ -123,9 +134,6 @@ Stream<UploadDiagnostics> _watchDiagnostics(AppDatabase db, String token) => db
           }
         } else if (r.read<String>('local_binding_id') != token) {
           earlier += n;
-        } else if (r.read<bool>('for_folder') &&
-            UploadStateGroup.needsBytesHere.contains(.of(state))) {
-          continue;
         } else if (UploadStateGroup.pending.contains(.of(state))) {
           pending += n;
         } else if (UploadStateGroup.quarantined.contains(.of(state))) {
