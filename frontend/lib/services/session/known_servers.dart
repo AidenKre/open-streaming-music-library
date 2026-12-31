@@ -39,13 +39,13 @@ class KnownServers {
         server,
         ..._stored(prefs).where((s) => s.address != server.address),
       ].take(_limit);
-      await prefs.setString(
-        prefsKey,
-        jsonEncode([
-          for (final s in servers)
-            {_address: s.address, _signedInAt: s.signedInAtUtcMs},
-        ]),
-      );
+      final text = jsonEncode([
+        for (final s in servers)
+          {_address: s.address, _signedInAt: s.signedInAtUtcMs},
+      ]);
+      if (!await prefs.setString(prefsKey, text)) {
+        throw StateError('not saved');
+      }
     } catch (e) {
       developer.log(
         'known servers not written: ${e.runtimeType}',

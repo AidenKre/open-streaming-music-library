@@ -6,12 +6,10 @@ Future<ServerAnswer?> _askServer(Ref ref, String typed) async {
   final usable = _usableAddresses(ref, typed);
   if (usable.isEmpty) return null;
   final clock = ref.read(clockProvider);
-  final client = ref.read(unauthenticatedApiClientProvider);
-  for (final address in usable) {
-    late final SameHostRedirects redirects;
-    final api = client(
-      address,
-    ).withTransport((inner) => redirects = SameHostRedirects(inner));
+  final answer = await _atFirstAnswering<ServerAnswer>(ref, usable, (
+    api,
+    redirects,
+  ) async {
     final stopwatch = clock.stopwatch();
     try {
       final identity = await ServerIdentityApi(
@@ -23,11 +21,11 @@ Future<ServerAnswer?> _askServer(Ref ref, String typed) async {
       );
     } on NetworkException {
       // Nothing answered, unless it passed on to another host.
-      if (redirects.refusedTarget != null) break;
+      return redirects.refusedTarget == null ? null : const ServerSilent();
     } catch (_) {
       // Something answered there, so no other scheme is tried.
-      break;
+      return const ServerSilent();
     }
-  }
-  return const ServerSilent();
+  });
+  return answer ?? const ServerSilent();
 }

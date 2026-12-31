@@ -573,11 +573,10 @@ class _PrefsClearResettable implements LocalResettable {
   @override
   Future<void> resetLocalState() async {
     final prefs = await _ref.read(sharedPreferencesProvider.future);
-    // Everything but the servers signed in to before, which the connect page
-    // offers, and the pending-reset marker, which only a completed wipe
-    // removes (LocalResetService._wipe). A key that cannot be removed does
-    // not keep the rest: they go, and the step still fails (the marker
-    // stays, so the next launch tries again).
+    // Everything but the servers signed in to before and the pending-reset
+    // marker, which only a completed wipe removes (LocalResetService._wipe).
+    // A key that cannot be removed does not keep the rest: they go, and the
+    // step still fails (the marker stays, so the next launch tries again).
     final failed = <String>[];
     const kept = {LocalResetService.resetPendingKey, KnownServers.prefsKey};
     for (final key in prefs.getKeys().difference(kept)) {

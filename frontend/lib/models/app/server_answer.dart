@@ -7,17 +7,16 @@ sealed class ServerAnswer extends ValueEqual {
 }
 
 final class ServerAnswered extends ServerAnswer {
-  const ServerAnswered(this.after, {required this.signupEnabled});
+  const ServerAnswered(this.answerTime, {required this.signupEnabled});
 
-  /// How long the answer took.
-  final Duration after;
+  final Duration answerTime;
 
   /// Whether new accounts can be created there; null when the server does not
   /// say.
   final bool? signupEnabled;
 
   @override
-  List<Object?> get fields => [after, signupEnabled];
+  List<Object?> get fields => [answerTime, signupEnabled];
 }
 
 /// No public information came back.
