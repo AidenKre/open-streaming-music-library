@@ -61,8 +61,7 @@ class SizePassQueriesPart(DatabaseCore):
             owners = [
                 row[0]
                 for row in conn.execute(
-                    "SELECT id FROM users u WHERE u.deleting_at IS NULL"
-                    " AND EXISTS (SELECT 1 FROM tracks t"
+                    "SELECT id FROM live_users u WHERE EXISTS (SELECT 1 FROM tracks t"
                     " WHERE t.owner_id = u.id AND t.file_size IS NULL) ORDER BY u.id"
                 )
             ]

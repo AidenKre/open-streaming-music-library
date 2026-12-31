@@ -1,20 +1,18 @@
-// The user types the server address, so
-// the app may reach an `http://` server on Android, iOS and macOS, app-wide.
-// This pins that choice in the three platform files; changing any of them
-// fails here.
+// This pins the plain-HTTP settings of the three platform files; changing any
+// of them fails here. On Apple they govern system loads such as the audio
+// player's; the app's own requests are limited by its address rule.
 //
 // - Android: `android:usesCleartextTraffic="true"` on the main manifest's
 //   application element. A `networkSecurityConfig` would replace that
 //   attribute on Android 7 and later, so none is set, and no other source
 //   set's manifest (debug, profile, or any later build type or flavor,
 //   merged over the main one) sets either.
-// - iOS and macOS: App Transport Security holds exactly
-//   `NSAllowsArbitraryLoads` = true. `NSAllowsLocalNetworking`,
-//   `NSAllowsArbitraryLoadsForMedia` or `NSAllowsArbitraryLoadsInWebContent`
-//   would make the system ignore it, so no other key is allowed.
+// - iOS and macOS: no `NSAppTransportSecurity` entry at all, so no exception.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/plist.dart';
 
 const _androidMain = 'android/app/src/main/AndroidManifest.xml';
 
@@ -37,21 +35,8 @@ String? _androidAttribute(String tag, String name) => RegExp(
   'android:${RegExp.escape(name)}\\s*=\\s*"([^"]*)"',
 ).firstMatch(tag)?.group(1);
 
-/// The ATS dictionary as key → `true`/`false` (other value types as their
-/// element name), or null when the plist has no ATS entry.
-Map<String, String>? _atsEntries(String plist) {
-  final dict = RegExp(
-    r'<key>\s*NSAppTransportSecurity\s*</key>\s*<dict>(.*?)</dict>',
-    dotAll: true,
-  ).firstMatch(plist);
-  if (dict == null) return null;
-  return {
-    for (final m in RegExp(
-      r'<key>\s*([^<]+?)\s*</key>\s*<([A-Za-z]+)',
-    ).allMatches(dict.group(1)!))
-      m.group(1)!: m.group(2)!,
-  };
-}
+Map<String, Object?> _plist(String path) =>
+    parsePlist(File(path).readAsStringSync())! as Map<String, Object?>;
 
 void main() {
   group('Android', () {
@@ -88,10 +73,8 @@ void main() {
   });
 
   for (final path in _applePlists) {
-    test('$path allows arbitrary loads and nothing that cancels it', () {
-      expect(_atsEntries(File(path).readAsStringSync()), {
-        'NSAllowsArbitraryLoads': 'true',
-      });
+    test('$path has no App Transport Security exception', () {
+      expect(_plist(path).keys, isNot(contains('NSAppTransportSecurity')));
     });
   }
 
@@ -107,13 +90,16 @@ void main() {
       'false',
     );
     expect(
-      _atsEntries(
-        '<dict><key>NSAppTransportSecurity</key><dict>'
-        '<key>NSAllowsArbitraryLoads</key><false/>'
-        '<key>NSAllowsLocalNetworking</key><true/></dict></dict>',
+      parsePlist(
+        '<plist version="1.0"><dict><key>a</key><dict><key>b</key><dict>'
+        '<key>c</key><false/></dict></dict></dict></plist>',
       ),
-      {'NSAllowsArbitraryLoads': 'false', 'NSAllowsLocalNetworking': 'true'},
+      {
+        'a': {
+          'b': {'c': false},
+        },
+      },
     );
-    expect(_atsEntries('<dict></dict>'), isNull);
+    expect(parsePlist('<plist version="1.0"><dict></dict></plist>'), isEmpty);
   });
 }

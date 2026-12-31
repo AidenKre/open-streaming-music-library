@@ -153,7 +153,7 @@ def test_the_due_scan_walks_only_the_index_of_pending_rows(db: OwnedTestDatabase
         [
             "SCAN o USING COVERING INDEX idx_scrobble_outbox_due",
             "SEARCH c USING INDEX sqlite_autoindex_lastfm_connections_1 (owner_id=?)",
-            "SEARCH u USING INTEGER PRIMARY KEY (rowid=?)",
+            "SEARCH users USING INTEGER PRIMARY KEY (rowid=?)",
         ]
     ]
 

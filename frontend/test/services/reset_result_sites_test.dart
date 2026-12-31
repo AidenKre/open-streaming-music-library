@@ -447,7 +447,7 @@ void main() {
     );
     LocalResetFailure notSaved() =>
         SignInNotSavedFailure(StateError('keychain'), StackTrace.empty);
-    const sentence = 'Could not save the sign-in on this device.';
+    const sentence = 'Your sign-in could not be saved on this device.';
 
     final cases = <String, (List<LocalResetFailure> Function()?, String?)>{
       'no failure': (null, null),
