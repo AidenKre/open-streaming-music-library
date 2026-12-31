@@ -305,7 +305,7 @@ class TestProcessFileAfterStable:
         path = tmp_path / "ready.bin"
         path.write_bytes(b"x")
 
-        on_file = MagicMock(return_value=True)
+        on_file = MagicMock(return_value=ImportOutcome.IMPORTED)
         watcher = FileWatcher(
             tmp_path,
             on_file,
@@ -326,7 +326,7 @@ class TestProcessFileAfterStable:
         path = tmp_path / "not_ready.bin"
         path.write_bytes(b"x")
 
-        on_file = MagicMock(return_value=True)
+        on_file = MagicMock(return_value=ImportOutcome.IMPORTED)
         watcher = FileWatcher(
             tmp_path,
             on_file,
@@ -343,8 +343,8 @@ class TestProcessFileAfterStable:
 
 
 class TestWaitingCount:
-    """``waiting_count``: the files queued for an attempt and the files whose last attempt
-    ended ``TOOL_UNAVAILABLE`` (an existing file of the same name could not be hashed for now),
+    """``waiting_count``: the files queued for an attempt and the files tried again after
+    their last attempt (here: an existing file of the same name could not be hashed for now),
     with the oldest one's wait start in monotonic seconds."""
 
     @staticmethod
@@ -1196,7 +1196,7 @@ class TestStopDrainsTheExecutor:
         import threading
 
         waiting, ready = threading.Event(), threading.Event()
-        on_file = MagicMock(return_value=True)
+        on_file = MagicMock(return_value=ImportOutcome.IMPORTED)
 
         def slow_ready(path: Path, **kw: object) -> bool:
             waiting.set()
@@ -1555,8 +1555,7 @@ class TestAFileThatChangedDuringItsAttemptIsTriedAgain:
     @staticmethod
     def _run(
         tmp_path: Path,
-        # Reason: no honest type: the stand-ins answer bool where ImportOutcome is typed
-        on_file,  # noqa: ANN001
+        on_file: Callable[[Path], ImportOutcome | None],
     ) -> tuple[Path, FileWatcher, MagicMock]:
         path = tmp_path / "a.flac"
         path.write_bytes(b"x")
@@ -1578,10 +1577,10 @@ class TestAFileThatChangedDuringItsAttemptIsTriedAgain:
         return path, watcher, submit
 
     def test_a_file_that_grew_during_the_attempt_is_submitted_again(self, tmp_path: Path) -> None:
-        def attempt_while_the_copy_goes_on(path: Path) -> bool:
+        def attempt_while_the_copy_goes_on(path: Path) -> ImportOutcome:
             with open(path, "ab") as f:
                 f.write(b"more")
-            return False
+            return ImportOutcome.FAILS_CHECK
 
         path, watcher, submit = self._run(tmp_path, attempt_while_the_copy_goes_on)
 
@@ -1589,13 +1588,13 @@ class TestAFileThatChangedDuringItsAttemptIsTriedAgain:
         assert path in watcher.processed
 
     def test_an_unchanged_file_left_behind_is_not_submitted_again(self, tmp_path: Path) -> None:
-        path, watcher, submit = self._run(tmp_path, MagicMock(return_value=False))
+        path, watcher, submit = self._run(tmp_path, lambda p: ImportOutcome.FAILS_CHECK)
 
         submit.assert_not_called()
         assert path not in watcher.processed
 
     def test_a_file_that_was_imported_away_is_not_submitted_again(self, tmp_path: Path) -> None:
-        path, watcher, submit = self._run(tmp_path, lambda p: p.unlink() or True)
+        path, watcher, submit = self._run(tmp_path, lambda p: p.unlink())
 
         submit.assert_not_called()
         assert path not in watcher.processed
@@ -1608,7 +1607,7 @@ class TestAFileThatChangedDuringItsAttemptIsTriedAgain:
         path.write_bytes(b"x")
         watcher = FileWatcher(
             import_dir=tmp_path,
-            on_file=MagicMock(return_value=False),
+            on_file=MagicMock(return_value=ImportOutcome.FAILS_CHECK),
             pool=None,
             threads=8,
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
@@ -1675,7 +1674,7 @@ class TestTheStartupScanUsesTheNameRuleOfNewFiles:
         seen: list[Path] = []
         watcher = FileWatcher(
             import_dir=root,
-            on_file=lambda p: seen.append(p) or True,
+            on_file=seen.append,
             pool=None,
             threads=8,
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,

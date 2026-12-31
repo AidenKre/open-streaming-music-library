@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/auth/auth.dart';
+import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
@@ -13,9 +15,7 @@ import 'package:frontend/services/history/history_sync_triggers.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
-import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/home_visibility.dart';
-import 'package:frontend/ui/startup_gate.dart';
 
 import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
@@ -24,7 +24,6 @@ import '../helpers/pump_app.dart' show teardownTree;
 import '../helpers/test_database.dart';
 import '../helpers/upload_manager_harness.dart' show ManualTimers;
 import 'fake_home_suggestions_controls.dart';
-import 'fake_session_controls.dart';
 
 void main() {
   _historyTests();
@@ -44,9 +43,7 @@ Widget _app(List<String> requests, ManualTimers timers) {
     loadCredentials: () async => null,
     capabilities: androidDevice,
     testOverrides: [
-      sessionControlsProvider.overrideWith(
-        (_) => FakeSessionControls(phase: SessionPhase.starting),
-      ),
+      authStateProvider.overrideWithBuild((_, _) => const AuthStarting()),
       recoveryServiceProvider.overrideWith(NoRecovery.new),
       historySyncTriggersProvider.overrideWith((ref) {
         final triggers = HistorySyncTriggers(
@@ -66,7 +63,7 @@ void _historyTests() {
     final requests = <String>[];
     final timers = ManualTimers();
     ProviderContainer scope() =>
-        ProviderScope.containerOf(tester.element(find.byType(StartupGate)));
+        ProviderScope.containerOf(tester.element(find.byType(AuthGate)));
     tester.binding.resetInternalState();
     await tester.pumpWidget(_app(requests, timers));
     await tester.pump();

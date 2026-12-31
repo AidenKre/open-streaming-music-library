@@ -93,7 +93,7 @@ class StatsPickerGrid extends StatelessWidget {
   });
 
   final StatsPicker picker;
-  final StatsCommands commands;
+  final PeriodCommands commands;
   final PickerForm form;
 
   static const _belowWeekdays = 10.0;
@@ -197,7 +197,7 @@ class _Cell extends StatelessWidget {
   });
 
   final StatsPickerCell cell;
-  final StatsCommands commands;
+  final PeriodCommands commands;
   final PickerForm form;
   final double height;
 
