@@ -595,10 +595,8 @@ void main() {
       expect(await db.select(db.pendingEdits).get(), isEmpty);
     });
 
-    // A run bumps each counter once, and only for its own kind of change.
-    test('a sync that only adds tracks bumps no counter; one that removes a '
-        'queued track bumps each once; one that removes an unqueued track '
-        'bumps only the download counter; an empty pull bumps none', () async {
+    test('a run publishes the queued and the removed tracks of its own '
+        'changes only', () async {
       installClient(
         'http://localhost:8000',
         MockClient(
@@ -614,8 +612,6 @@ void main() {
       final notifier = c.read(trackSyncProvider.notifier);
       await notifier.sync();
       var state = c.read(trackSyncProvider).value!;
-      expect(state.queueMutationVersion, 0);
-      expect(state.downloadMutationVersion, 0);
 
       final id = await QueueRepository(db).createSessionFromExplicitList(
         sourceType: 'search',
@@ -628,8 +624,6 @@ void main() {
       );
       await notifier.sync();
       state = c.read(trackSyncProvider).value!;
-      expect(state.queueMutationVersion, 1);
-      expect(state.downloadMutationVersion, 1);
       expect(state.affectedQueueSessionIds, {id});
       expect(state.deletedTrackUuids, {'uuid-b'});
 
@@ -639,8 +633,6 @@ void main() {
       );
       await notifier.sync();
       state = c.read(trackSyncProvider).value!;
-      expect(state.queueMutationVersion, 1);
-      expect(state.downloadMutationVersion, 2);
       expect(state.affectedQueueSessionIds, isEmpty);
       expect(state.deletedTrackUuids, {'uuid-c'});
 
@@ -653,17 +645,12 @@ void main() {
       await notifier.sync();
       state = c.read(trackSyncProvider).value!;
       expect(state.error, isNull);
-      expect(state.queueMutationVersion, 1);
-      expect(state.downloadMutationVersion, 2);
+      expect(state.affectedQueueSessionIds, isEmpty);
+      expect(state.deletedTrackUuids, isEmpty);
     });
 
-    test('refreshTrack cannot publish the same mutation version as a '
-        'concurrent sync', () async {
-      // Both operations locally delete a track, so each publishes a
-      // mutation-version bump. The queue player drops any state whose
-      // version is <= the last one it saw, so two concurrent operations
-      // publishing the SAME version silently lose one reconciliation.
-      // refreshTrack must serialize with sync via the isSyncing guard.
+    test('refreshTrack is refused while a sync is in flight, and each run '
+        'publishes its own removal', () async {
       installClient(
         'http://localhost:8000',
         MockClient(
@@ -678,12 +665,11 @@ void main() {
       final notifier = c.read(trackSyncProvider.notifier);
       await notifier.sync();
 
-      // Every published version bump must be unique and increasing.
-      final publishedVersions = <int>[];
+      final removals = <Set<String>>[];
       c.listen<AsyncValue<TrackSyncState>>(trackSyncProvider, (_, next) {
         final v = next.value;
         if (v != null && v.deletedTrackUuids.isNotEmpty) {
-          publishedVersions.add(v.downloadMutationVersion);
+          removals.add(v.deletedTrackUuids);
         }
       });
 
@@ -712,16 +698,13 @@ void main() {
       // Serialized: the refresh is skipped while the sync is in flight
       // (its take_server marker is retried after the sync).
       expect(refreshedDuringSync, isFalse);
-      expect(c.read(trackSyncProvider).value!.downloadMutationVersion, 1);
-
       final refreshedAfterSync = await notifier.refreshTrack('uuid-b');
       expect(refreshedAfterSync, isTrue);
-      expect(c.read(trackSyncProvider).value!.downloadMutationVersion, 2);
       expect(await db.getTrackByUuid('uuid-b'), isEmpty);
-
-      // No version was ever published twice.
-      expect(publishedVersions.toSet().length, publishedVersions.length);
-      expect(publishedVersions, [1, 2]);
+      expect(removals, [
+        {'uuid-a'},
+        {'uuid-b'},
+      ]);
     });
 
     // The library status is the library sync's own.
@@ -2213,7 +2196,6 @@ void main() {
         'and search; the error is still published', () async {
       final c = createContainer();
       final notifier = await seedLibrary(c);
-      final before = c.read(trackSyncProvider).value!;
       expect(await ftsMatches(), hasLength(1));
 
       tombstoneThen(() => Response('boom', 500));
@@ -2228,9 +2210,7 @@ void main() {
       final state = c.read(trackSyncProvider).value!;
       expect(state.error, isNotNull);
       expect(state.isSyncing, isFalse);
-      expect(state.queueMutationVersion, before.queueMutationVersion + 1);
       expect(state.affectedQueueSessionIds, {sessionId});
-      expect(state.downloadMutationVersion, before.downloadMutationVersion + 1);
       expect(state.deletedTrackUuids, {'uuid-gone'});
       expect(
         await ftsMatches(),
@@ -2242,16 +2222,13 @@ void main() {
     test('a 401 on a later page: published too, and no error', () async {
       final c = createContainer();
       final notifier = await seedLibrary(c);
-      final before = c.read(trackSyncProvider).value!;
 
       tombstoneThen(unauthorized);
       await notifier.sync();
 
       final state = c.read(trackSyncProvider).value!;
       expect(state.error, isNull);
-      expect(state.queueMutationVersion, before.queueMutationVersion + 1);
       expect(state.affectedQueueSessionIds, {sessionId});
-      expect(state.downloadMutationVersion, before.downloadMutationVersion + 1);
       expect(state.deletedTrackUuids, {'uuid-gone'});
       expect(await ftsMatches(), isEmpty);
     });
@@ -2308,7 +2285,6 @@ void main() {
     test('a reset fence on a later page publishes only the error', () async {
       final c = createContainer();
       final notifier = await seedLibrary(c);
-      final before = c.read(trackSyncProvider).value!;
 
       var call = 0;
       installClient(
@@ -2332,8 +2308,6 @@ void main() {
       final state = c.read(trackSyncProvider).value!;
       expect(state.isSyncing, isFalse);
       expect(state.error, isNotNull);
-      expect(state.queueMutationVersion, before.queueMutationVersion);
-      expect(state.downloadMutationVersion, before.downloadMutationVersion);
       expect(state.affectedQueueSessionIds, isEmpty);
       expect(state.deletedTrackUuids, isEmpty);
       expect(state.endedQueueSessionIds, isEmpty);
@@ -2342,7 +2316,6 @@ void main() {
     test('nothing committed: nothing published (unchanged rule)', () async {
       final c = createContainer();
       final notifier = await seedLibrary(c);
-      final before = c.read(trackSyncProvider).value!;
 
       installClient(
         'http://localhost:8000',
@@ -2352,8 +2325,6 @@ void main() {
 
       final state = c.read(trackSyncProvider).value!;
       expect(state.error, isNotNull);
-      expect(state.queueMutationVersion, before.queueMutationVersion);
-      expect(state.downloadMutationVersion, before.downloadMutationVersion);
       expect(state.affectedQueueSessionIds, isEmpty);
       expect(state.deletedTrackUuids, isEmpty);
       expect(await ftsMatches(), hasLength(1));

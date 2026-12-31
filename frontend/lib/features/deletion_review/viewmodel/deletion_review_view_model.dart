@@ -64,14 +64,8 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
     _otherCopy = RemainingCopy(request.mustRemain, manager);
     _library = ReviewedLibrary(ref.watch(browseRepositoryProvider));
     manager.jobs.addListener(_show);
-    ref
-      ..onDispose(() => manager.jobs.removeListener(_show))
-      ..listen(trackSyncProvider, (before, now) {
-        final wasSyncing = before?.value?.isSyncing ?? false;
-        if (now.value case final sync? when wasSyncing && !sync.isSyncing) {
-          unawaited(_syncFinished(sync));
-        }
-      });
+    ref.onDispose(() => manager.jobs.removeListener(_show));
+    listenForSyncEnd(ref, (_, sync) => unawaited(_syncFinished(sync)));
 
     for (final SelectedTrack(:uuid, :baseRevision) in request.tracks) {
       if (_selection.contains(uuid)) continue;

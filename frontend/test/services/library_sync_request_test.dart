@@ -121,27 +121,19 @@ void _endTests() {
     });
   }
 
-  for (final (how, complete) in [
-    ('without a sync', (RecordingTrackSync s) => s.userSyncs[0].complete()),
-    (
-      'with an error',
-      (RecordingTrackSync s) =>
-          s.userSyncs[0].completeError(StateError('no database')),
-    ),
-  ]) {
-    test('a request that ends $how has failed, until any sync runs', () async {
-      final rig = await _Rig.create();
-      final pressed = rig.press();
-      complete(rig.sync);
-      await pressed;
-      expect(rig.line, const SyncFailedLine());
+  test('a request that ends without a sync has failed, until any sync '
+      'runs', () async {
+    final rig = await _Rig.create();
+    final pressed = rig.press();
+    rig.sync.userSyncs.single.complete();
+    await pressed;
+    expect(rig.line, const SyncFailedLine());
 
-      rig.tell(const SyncingLine());
-      expect(rig.line, const SyncingLine());
-      rig.tell(const NoSyncLine());
-      expect(rig.line, const NoSyncLine());
-    });
-  }
+    rig.tell(const SyncingLine());
+    expect(rig.line, const SyncingLine());
+    rig.tell(const NoSyncLine());
+    expect(rig.line, const NoSyncLine());
+  });
 }
 
 void _offTests() {

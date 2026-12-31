@@ -73,13 +73,8 @@ final downloadManagerProvider = Provider<DownloadManager>((ref) {
       ref.read(offlineModeProvider.notifier).enterOffline();
     },
   );
-  ref.listen<AsyncValue<TrackSyncState>>(trackSyncProvider, (previous, next) {
-    final previousValue = previous?.value;
-    final nextValue = next.value;
-    if (nextValue == null) return;
-    final previousVersion = previousValue?.downloadMutationVersion ?? 0;
-    if (nextValue.downloadMutationVersion <= previousVersion) return;
-    final deletedUuids = nextValue.deletedTrackUuids;
+  listenForSyncEnd(ref, (_, end) {
+    final deletedUuids = end.deletedTrackUuids;
     if (deletedUuids.isEmpty) return;
     unawaited(
       manager.deleteDownloadsForUuids(deletedUuids).catchError((
@@ -216,11 +211,7 @@ final artistIsDownloadingProvider = Provider.family<bool, int>(
 /// finishes: the catalog they count may have gained or lost tracks.
 /// Once per finished run, never per synced page.
 void _recomputeAfterSync(Ref ref) {
-  ref.listen<AsyncValue<TrackSyncState>>(trackSyncProvider, (prev, next) {
-    if (prev?.value?.isSyncing == true && next.value?.isSyncing == false) {
-      ref.invalidateSelf();
-    }
-  });
+  listenForSyncEnd(ref, (_, _) => ref.invalidateSelf());
 }
 
 /// Reads the counts of all ids that are asked for in one turn together. What a

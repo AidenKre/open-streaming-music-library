@@ -78,7 +78,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
       _readAgain();
       _show();
     });
-    ref.listen(trackSyncProvider, _onSync);
+    listenForSyncEnd(ref, _onSync);
     final before = _lastReading;
     final now = ref.watch(duplicatesReadingProvider);
     _lastReading = now;
@@ -142,18 +142,12 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   bool get _isSending =>
       _reading.decisions.values.any((decision) => decision.isBeingSent);
 
-  void _onSync(
-    AsyncValue<TrackSyncState>? before,
-    AsyncValue<TrackSyncState> now,
-  ) {
-    final wasSyncing = before?.value?.isSyncing ?? false;
-    final sync = now.value;
-    if (!wasSyncing || sync == null || sync.isSyncing) return;
+  void _onSync(TrackSyncState running, TrackSyncState sync) {
     final deleted = sync.deletedTrackUuids;
     _deletedTracks.addAll(deleted);
     // After a press of Refresh all is read again anyway.
     final hasSyncedLibrary =
-        before?.value?.library is SyncingLine &&
+        running.library is SyncingLine &&
         sync.library is NoSyncLine &&
         !_refresh.isOut;
     if (deleted.isNotEmpty || hasSyncedLibrary) unawaited(_readSummary());

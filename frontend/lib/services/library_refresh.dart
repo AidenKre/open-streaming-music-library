@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/sync_line.dart';
@@ -54,23 +53,14 @@ class LibraryRefresh {
   /// How the library sync ended: null when none did.
   Future<SyncLine?> _syncLibrary() async {
     final effects = _ref().read(effectsCommandsProvider);
-    SyncLine? end;
-    try {
-      // A sync that runs already can have missed what the user waits for.
-      end = await _ref()
-          .read(trackSyncProvider.notifier)
-          .syncFreshForUserAction();
-      final isOnline = _ref().mounted && !_ref().read(offlineModeProvider);
-      // No sync began, so no sync line tells of it.
-      if (end == null && isOnline) {
-        effects.showToast(ToastMessage(SyncFailedLine.sentence));
-      }
-    } catch (error) {
-      // The sync line tells of a sync that began and failed.
-      developer.log(
-        'Library sync ended with ${error.runtimeType}',
-        name: 'LibraryRefresh',
-      );
+    // A sync that runs already can have missed what the user waits for.
+    final end = await _ref()
+        .read(trackSyncProvider.notifier)
+        .syncFreshForUserAction();
+    final isOnline = _ref().mounted && !_ref().read(offlineModeProvider);
+    // With no end, no sync line tells of it.
+    if (end == null && isOnline) {
+      effects.showToast(ToastMessage(SyncFailedLine.sentence));
     }
     return end;
   }

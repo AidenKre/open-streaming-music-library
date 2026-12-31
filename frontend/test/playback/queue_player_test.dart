@@ -2510,8 +2510,8 @@ void main() {
   });
 
   group('a sync reaches the player', () {
-    test('a newer queue mutation version reconciles the affected session; '
-        'a stale or equal one does nothing', () async {
+    test('a sync that has ended reconciles the session it affected, and no '
+        'other one', () async {
       await fixture.insertSingles(['a', 'b']);
       final sync = _ScriptedSync();
       final c = createContainer(sync: sync);
@@ -2524,42 +2524,14 @@ void main() {
       await pumpEventQueue();
       final id = c.read(queuePlayerProvider).queue.sessionId!;
       await repo.removeTracksAsSyncDoes(['a', 'b']); // the server deleted them
-      sync.push(
-        const TrackSyncState(
-          queueMutationVersion: 0,
-          affectedQueueSessionIds: {},
-        ),
-      );
-      await pumpEventQueue();
-      expect(
-        c.read(queuePlayerProvider).queue.sessionId,
-        id,
-        reason: 'no newer version: nothing',
-      );
-      sync.push(
-        TrackSyncState(
-          queueMutationVersion: 1,
-          affectedQueueSessionIds: {id + 1},
-        ),
-      );
+      sync.end(TrackSyncState(affectedQueueSessionIds: {id + 1}));
       await pumpEventQueue();
       expect(
         c.read(queuePlayerProvider).queue.sessionId,
         id,
         reason: 'another session: nothing',
       );
-      sync.push(
-        TrackSyncState(queueMutationVersion: 1, affectedQueueSessionIds: {id}),
-      );
-      await pumpEventQueue();
-      expect(
-        c.read(queuePlayerProvider).queue.sessionId,
-        id,
-        reason: 'an equal version: nothing',
-      );
-      sync.push(
-        TrackSyncState(queueMutationVersion: 2, affectedQueueSessionIds: {id}),
-      );
+      sync.end(TrackSyncState(affectedQueueSessionIds: {id}));
       await pumpEventQueue();
       expect(
         c.read(queuePlayerProvider).queue.sessionId,
@@ -5532,11 +5504,9 @@ void main() {
       final seeds = fakePlayer.seedCalls.length;
 
       await tombstone(['b', 'd']);
-      sync.push(
+      sync.end(
         TrackSyncState(
-          queueMutationVersion: 1,
           affectedQueueSessionIds: {id},
-          downloadMutationVersion: 1,
           deletedTrackUuids: const {'b', 'd'},
         ),
       );
@@ -5589,12 +5559,7 @@ void main() {
         final item = c.read(queuePlayerProvider).queue.currentItemId;
 
         await tombstone(['c']);
-        sync.push(
-          TrackSyncState(
-            queueMutationVersion: 1,
-            affectedQueueSessionIds: {id},
-          ),
-        );
+        sync.end(TrackSyncState(affectedQueueSessionIds: {id}));
         await pumpEventQueue();
 
         expect((await sessionTracksOf(c)).map((e) => e.uuidId), ['a', 'b']);
@@ -5613,16 +5578,11 @@ void main() {
   // survivor in play order; only repeat-all wraps; at the end otherwise it
   // stops there (no restart from the first track, no autoplay).
   group('where playback lands after a sync removes the playing track', () {
-    var version = 0;
-    setUp(() => version = 0);
-
     /// The tombstone as the sync applies it, and the sync state it publishes.
     Future<void> tombstone(_ScriptedSync sync, List<String> uuids) async {
       final removal = await deleteTracksAsSync(uuids);
-      version++;
-      sync.push(
+      sync.end(
         TrackSyncState(
-          queueMutationVersion: version,
           affectedQueueSessionIds: removal.affectedQueueSessionIds,
           endedQueueSessionIds: removal.endedQueueSessionIds,
         ),
@@ -5960,9 +5920,8 @@ void main() {
 
       final removal = await repo.removeTracksAsSyncDoes(const ['b']);
       await c.read(queuePlayerProvider.notifier).pause();
-      sync.push(
+      sync.end(
         TrackSyncState(
-          queueMutationVersion: 1,
           affectedQueueSessionIds: removal.affectedSessionIds,
           endedQueueSessionIds: removal.endedSessionIds,
         ),
@@ -5981,9 +5940,8 @@ void main() {
       final item = c.read(queuePlayerProvider).queue.currentItemId;
       await repo.removeTracksAsSyncDoes(const ['c']);
 
-      sync.push(
+      sync.end(
         TrackSyncState(
-          queueMutationVersion: 1,
           affectedQueueSessionIds: {id},
           endedQueueSessionIds: {id},
         ),
@@ -12192,7 +12150,12 @@ class _FlakyHistory extends HistoryRepository {
 class _ScriptedSync extends TrackSyncNotifier {
   @override
   Future<TrackSyncState> build() async => const TrackSyncState();
-  void push(TrackSyncState next) => state = AsyncData(next);
+
+  /// A run that starts and ends as [ended].
+  void end(TrackSyncState ended) {
+    state = const AsyncData(TrackSyncState(isSyncing: true));
+    state = AsyncData(ended);
+  }
 }
 
 /// A scripted just_audio player: loads complete at once and are

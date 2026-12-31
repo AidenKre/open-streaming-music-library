@@ -265,10 +265,7 @@ class QueuePlayer extends Notifier<AudioState>
       }),
     );
 
-    ref.listen<AsyncValue<TrackSyncState>>(
-      trackSyncProvider,
-      (previous, next) => _onSyncState(previous?.value, next.value),
-    );
+    listenForSyncEnd(ref, (_, end) => _onSyncEnd(end));
 
     _subscriptions.add(
       _player.transportStateStream.listen(_onPlayerStateChanged),
@@ -341,21 +338,17 @@ class QueuePlayer extends Notifier<AudioState>
     return const AudioState();
   }
 
-  void _onSyncState(TrackSyncState? previous, TrackSyncState? now) {
-    if (now == null) return;
-    if (now.queueMutationVersion > (previous?.queueMutationVersion ?? 0) &&
-        now.affectedQueueSessionIds.isNotEmpty) {
+  void _onSyncEnd(TrackSyncState end) {
+    if (end.affectedQueueSessionIds.isNotEmpty) {
       _runTask(
         'sync reconcile',
         () => _reconcileInLane(
-          now.affectedQueueSessionIds,
-          endedSessionIds: now.endedQueueSessionIds,
+          end.affectedQueueSessionIds,
+          endedSessionIds: end.endedQueueSessionIds,
         ),
       );
     }
-    if ((previous?.isSyncing ?? false) && !now.isSyncing) {
-      _runTask('new files', _loadNewFiles);
-    }
+    _runTask('new files', _loadNewFiles);
   }
 
   /// The server has refused a stream of [trackUuid]: its file is [file] by now.

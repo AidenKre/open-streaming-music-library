@@ -1,5 +1,3 @@
-import 'dart:developer' as developer;
-
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -7,8 +5,8 @@ import 'package:frontend/services/library_sync_status.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The library sync for the place where the user asks for one: [SyncingLine]
-/// from the press on, and [SyncFailedLine] also when the request ended before
-/// any sync could begin.
+/// from the press on, and [SyncFailedLine] also when the request ended without
+/// telling how a sync ended.
 class LibrarySyncRequest extends Notifier<SyncLine> {
   /// Whether a request has not ended yet.
   bool _isOut = false;
@@ -43,15 +41,9 @@ class LibrarySyncRequest extends Notifier<SyncLine> {
     _isOut = true;
     _endedWithoutSync = false;
     ref.invalidateSelf();
-    SyncLine? end;
-    try {
-      end = await ref.read(trackSyncProvider.notifier).syncFreshForUserAction();
-    } catch (error) {
-      developer.log(
-        'Library sync ended with ${error.runtimeType}',
-        name: 'LibrarySyncRequest',
-      );
-    }
+    final end = await ref
+        .read(trackSyncProvider.notifier)
+        .syncFreshForUserAction();
     if (!ref.mounted) return;
     _isOut = false;
     _endedWithoutSync = end == null && !ref.read(offlineModeProvider);

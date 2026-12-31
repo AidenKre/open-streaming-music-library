@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/app/sync_line.dart';
@@ -25,8 +26,6 @@ class TrackSyncState {
   /// [NoSyncLine] after a good one and before the first. A refresh of a single
   /// track publishes only [error].
   final SyncLine library;
-  final int queueMutationVersion;
-  final int downloadMutationVersion;
   final Set<int> affectedQueueSessionIds;
   final Set<String> deletedTrackUuids;
 
@@ -38,8 +37,6 @@ class TrackSyncState {
     this.isSyncing = false,
     this.error,
     this.library = const NoSyncLine(),
-    this.queueMutationVersion = 0,
-    this.downloadMutationVersion = 0,
     this.affectedQueueSessionIds = const {},
     this.deletedTrackUuids = const {},
     this.endedQueueSessionIds = const {},
@@ -65,12 +62,12 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   /// after this call* has completed: if a sync is already in flight (whose
   /// pull may predate the caller's precondition) it is awaited first and
   /// then a fresh one is run. Returns true only when that fresh pull
-  /// succeeded; false when offline, when no connection is verified (it
-  /// never waits on the binding gate), when the session ended meanwhile, or
-  /// when the pull failed (the error is still published on [state]). Used
-  /// where a stale local revision would be sent to the server (e.g. the convert
-  /// flow's `base_revision`) and after a server-side change the client must
-  /// pick up (a finished conversion).
+  /// succeeded; false when offline, when no connection is verified (only a
+  /// check that is under way after such a wait is waited for), when the
+  /// session ended meanwhile, or when the pull failed (the error is still
+  /// published on [state]). Used where a stale local revision would be sent to
+  /// the server (e.g. the convert flow's `base_revision`) and after a
+  /// server-side change the client must pick up (a finished conversion).
   Future<bool> syncFresh() async =>
       await _syncFresh(sendsBatches: true) is NoSyncLine;
 
@@ -91,25 +88,22 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
 
   /// How the fresh sync ended; null when none did.
   Future<SyncLine?> _syncFresh({required bool sendsBatches}) async {
-    // No verified connection: fail now rather than wait on the gate (or on a
-    // run that waits on it) -- this is a user-facing, bounded call.
-    if (ref.read(serverBindingGateProvider).state is! BindingVerified) {
-      return null;
-    }
-    // Bounded: each in-flight run we wait out finishes in finite time, and
-    // a fresh entrant can't slip in between our null check and
-    // `_runGuarded`'s synchronous isSyncing claim (no awaits between them).
-    for (var i = 0; i < 5; i++) {
-      final inFlight = _inFlightRun;
-      if (inFlight != null) {
-        await inFlight;
-        if (!ref.mounted) return null;
-        continue;
+    while (true) {
+      // No verified connection: fail now rather than wait on the gate (or on
+      // a run that waits on it).
+      if (ref.read(serverBindingGateProvider).state is! BindingVerified) {
+        return null;
       }
-      if (ref.read(offlineModeProvider)) return null;
-      return _syncOnce(sendsBatches: sendsBatches);
+      // No await from here to [_syncOnce]'s claim, so no other run slips in.
+      final running = _inFlightRun;
+      if (running == null) break;
+      await running;
+      if (!ref.mounted) return null;
+      await ref.read(serverBindingGateProvider).verdictSettled();
+      if (!ref.mounted) return null;
     }
-    return null;
+    if (ref.read(offlineModeProvider)) return null;
+    return _syncOnce(sendsBatches: sendsBatches);
   }
 
   /// A user's own action (Convert) waits out a pending binding verdict, up to
@@ -117,10 +111,19 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   /// Background callers use [syncFresh] and keep failing fast.
   ///
   /// How the sync ended, [NoSyncLine] when it went well. Null when no library
-  /// sync ended: not verified, offline or signed out.
+  /// sync ended: not verified, offline or signed out. Null also when an error
+  /// got out of it, which is logged.
   Future<SyncLine?> syncFreshForUserAction() async {
-    await ref.read(serverBindingGateProvider).verdictSettled();
-    return ref.mounted ? _syncFresh(sendsBatches: true) : null;
+    try {
+      await ref.read(serverBindingGateProvider).verdictSettled();
+      return ref.mounted ? await _syncFresh(sendsBatches: true) : null;
+    } catch (error) {
+      developer.log(
+        'Library sync ended with ${error.runtimeType}',
+        name: 'TrackSync',
+      );
+      return null;
+    }
   }
 
   Future<SyncLine?> _syncOnce({bool sendsBatches = true}) async {
@@ -184,11 +187,8 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   }
 
   /// Runs one sync operation with the shared guards: offline no-ops,
-  /// `isSyncing` serializes concurrent entrants (two operations publishing
-  /// the same mutation version would make the queue player's
-  /// `<=`-version guard drop the second one's queue reconciliation), and the
-  /// result is mapped onto the state that is current AT PUBLISH TIME. [op]
-  /// takes the edit/sync mutex itself for all that it writes to the library.
+  /// `isSyncing` serializes concurrent entrants, so that each run's end is
+  /// published by itself. [op] takes the edit/sync mutex itself for all that it writes to the library.
   /// Returns how [op] ended, [NoSyncLine] when it went well; null when it did
   /// not run, waits for a sign-in or for the right server, or outlived its
   /// session.
@@ -246,8 +246,6 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       TrackSyncState(
         isSyncing: true,
         library: library ? const SyncingLine() : before,
-        queueMutationVersion: current?.queueMutationVersion ?? 0,
-        downloadMutationVersion: current?.downloadMutationVersion ?? 0,
       ),
     );
 
@@ -266,18 +264,13 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       if (!ref.mounted) return null;
       const end = NoSyncLine();
       state = AsyncData(
-        _publishedState(
-          state.value ?? current,
-          result,
-          library: library ? end : before,
-        ),
+        _publishedState(result, library: library ? end : before),
       );
       // Retries rows a failed cleanup attempt kept.
       ref.read(ownedFileCleanupRunnerProvider).request('sync');
       return end;
     } catch (e) {
       if (!ref.mounted) return null;
-      final latest = state.value ?? current;
       final committed = service?.committedChanges ?? const SyncResult();
       if ((e is ApiException && e.statusCode == 401) ||
           e is ServerInstanceChangedException) {
@@ -290,19 +283,13 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
           gate.reportDifferentInstance(connection, e);
         }
         state = AsyncData(
-          _publishedState(
-            latest,
-            committed,
-            error: current?.error,
-            library: before,
-          ),
+          _publishedState(committed, error: current?.error, library: before),
         );
         return null;
       }
       final end = _endOf(e);
       state = AsyncData(
         _publishedState(
-          latest,
           e is BindingFencedException ? const SyncResult() : committed,
           error: e.toString(),
           library: library ? end : before,
@@ -320,30 +307,18 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     return refusal == null ? const SyncFailedLine() : SyncRefusedLine(refusal);
   }
 
-  /// The one publication of what a run changed (success or failure): bumps
-  /// each mutation version once, and only when that kind of change happened.
-  TrackSyncState _publishedState(
-    TrackSyncState? latest,
+  /// The one publication of what a run changed, success or failure.
+  static TrackSyncState _publishedState(
     SyncResult changes, {
     String? error,
     required SyncLine library,
-  }) {
-    final queueVersion = latest?.queueMutationVersion ?? 0;
-    final downloadVersion = latest?.downloadMutationVersion ?? 0;
-    return TrackSyncState(
-      error: error,
-      library: library,
-      queueMutationVersion: changes.affectedQueueSessionIds.isEmpty
-          ? queueVersion
-          : queueVersion + 1,
-      downloadMutationVersion: changes.deletedTrackUuids.isEmpty
-          ? downloadVersion
-          : downloadVersion + 1,
-      affectedQueueSessionIds: changes.affectedQueueSessionIds,
-      deletedTrackUuids: changes.deletedTrackUuids,
-      endedQueueSessionIds: changes.endedQueueSessionIds,
-    );
-  }
+  }) => TrackSyncState(
+    error: error,
+    library: library,
+    affectedQueueSessionIds: changes.affectedQueueSessionIds,
+    deletedTrackUuids: changes.deletedTrackUuids,
+    endedQueueSessionIds: changes.endedQueueSessionIds,
+  );
 }
 
 final trackSyncProvider =
@@ -357,5 +332,10 @@ void listenForSyncEnd(
   Ref ref,
   void Function(TrackSyncState running, TrackSyncState end) onEnd,
 ) {
-  throw UnimplementedError();
+  ref.listen<AsyncValue<TrackSyncState>>(trackSyncProvider, (previous, next) {
+    final running = previous?.value;
+    final end = next.value;
+    if (running == null || end == null) return;
+    if (running.isSyncing && !end.isSyncing) onEnd(running, end);
+  });
 }

@@ -237,8 +237,6 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
       if (end is! NoSyncLine) return;
       await history.whenIdle();
       if (ref.mounted) unawaited(_takeSnapshot());
-    } catch (error) {
-      _log('The library sync ended', error);
     } finally {
       _isRefreshing = false;
     }
