@@ -228,6 +228,10 @@ void _reviewTests() => group('in the review', () {
       expect(state.pickedBytes, 5000);
       h.commands.pressReviewDeletion();
       expect(h.requested, [('d', 7), ('a', 9)]);
+
+      final next = h.request;
+      h.commands.pressReviewDeletion();
+      expect(h.request, next, reason: 'a second press asks for the same');
     }),
   );
 

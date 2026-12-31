@@ -12,6 +12,7 @@ import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/search_text.dart';
@@ -83,13 +84,15 @@ class ManageLibraryViewModel extends ViewModel<ManageLibraryState>
       OpenDeletionReview(
         DeletionRequest(
           _picks.selection.entries,
-          onSelectionChanged: (reviewed) {
-            // The review can outlast the page while it is sending.
-            if (ref.mounted) _picks.takeOver(reviewed);
-          },
+          onSelectionChanged: _takeOver,
         ),
       ),
     );
+  }
+
+  void _takeOver(TrackSelection reviewed) {
+    // The review can outlast the page while it is sending.
+    if (ref.mounted) _picks.takeOver(reviewed);
   }
 
   @override

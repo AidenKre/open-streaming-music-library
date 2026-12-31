@@ -4,20 +4,6 @@ import 'package:frontend/models/track_selection.dart';
 
 void main() {
   _remainingCopyTests();
-  _listenerTests();
-}
-
-void _listenerTests() {
-  test('requests for the same tracks are the same, whoever is told of the '
-      'changes', () {
-    DeletionRequest request(void Function(TrackSelection)? onChanged) =>
-        DeletionRequest(const [
-          SelectedTrack(uuid: 'b', baseRevision: 3),
-        ], onSelectionChanged: onChanged);
-
-    expect(request((_) {}), request((_) {}));
-    expect(request((_) {}), request(null));
-  });
 }
 
 void _remainingCopyTests() {

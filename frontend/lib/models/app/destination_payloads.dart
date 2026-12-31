@@ -106,12 +106,11 @@ final class DeletionRequest extends ValueEqual {
   final SelectedTrack? mustRemain;
 
   /// Told what is left to delete, at which revisions, when the review takes a
-  /// track out or refreshes one. Two requests that differ only in this are the
-  /// same.
+  /// track out or refreshes one.
   final void Function(TrackSelection selection)? onSelectionChanged;
 
   @override
-  List<Object?> get fields => [tracks, details, mustRemain];
+  List<Object?> get fields => [tracks, details, mustRemain, onSelectionChanged];
 }
 
 /// A page of Last.fm, by what it is; the service that opens it knows the
