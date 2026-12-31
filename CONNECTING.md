@@ -16,6 +16,22 @@ Tailscale is a separate app. It lets your device reach their server.
 2. Accept that person's invitation.
 3. Keep Tailscale on while you use the app.
 
+## Before you create an account: do you trust this person?
+
+Connect only to a server run by someone you trust. It is their computer, so they can see everything you keep on it:
+
+- **Your music:** every file you upload, with its tags and covers. They can play, copy, change or delete it.
+- **What you listen to:** what you played, when, and for how long.
+- **Your account:** your username, when you created it and when you signed in.
+- **Your uploads:** the name of each file and when you sent it.
+- **Your connection:** a log of requests, with your network address.
+
+They can also set a new password for your account, block it or delete it.
+
+**Use a password you use nowhere else** (you should be doing this anyway). The server stores it only in a scrambled form. But it does receive what you type, so someone who changed the server's software could read it.
+
+If you would not be comfortable with this person seeing all of this, do not create an account.
+
 ## Connect
 
 1. Open the app. Enter the address under **Server URL**. Tap **Connect**.
@@ -25,12 +41,6 @@ Tailscale is a separate app. It lets your device reach their server.
 3. Later, sign in with **Log in**.
 
 Cannot create an account? Ask the person who runs the server.
-
-## What that person can see
-
-- They run the server, so they can see what is on it: your username, your music and its tags, what you played and when, your sign-ins and uploads.
-- The server writes a log of requests. It can show your network address and the time.
-- Your password is stored only in a scrambled form, never as you typed it.
 
 ## Questions
 

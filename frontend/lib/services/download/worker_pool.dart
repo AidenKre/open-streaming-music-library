@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/services/download/bounded_wait.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/track_downloader.dart';
@@ -89,7 +88,7 @@ class WorkerPool {
   void resumeAfterNoSpace() {
     _spacePaused = false;
     for (final job in _queue.snapshot()) {
-      if (job.status case Failed(message: notEnoughSpaceMessage)) {
+      if (job.status is FailedNoSpace) {
         _queue.markJobByUuid(job.uuidId, (j) => j.withStatus(const Queued()));
       }
     }
@@ -402,13 +401,7 @@ class WorkerPool {
           ),
         );
       case DownloadOutcomeKind.noSpace:
-        _setActive(
-          uuidId,
-          const Failed(
-            message: notEnoughSpaceMessage,
-            serverSentence: notEnoughSpaceMessage,
-          ),
-        );
+        _setActive(uuidId, const FailedNoSpace());
       case DownloadOutcomeKind.cancelled:
         _queue.removeJob(uuidId);
     }
