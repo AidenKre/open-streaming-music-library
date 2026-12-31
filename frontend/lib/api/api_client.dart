@@ -754,31 +754,11 @@ class ApiClient {
       if (data['message'] == 'Healthy') {
         return const HealthResult(HealthStatus.ok);
       }
-      // An empty 2xx body reads as `{}`, like a literal `{}`: either comes
-      // from something in front of the server, not from OSML.
-      return HealthResult(
-        HealthStatus.serverError,
-        'Unexpected response from server',
-        null,
-        data.isEmpty,
-      );
+      return const HealthResult(HealthStatus.serverError);
     } on ApiException catch (e) {
-      return HealthResult(
-        HealthStatus.serverError,
-        'Server error: ${e.statusCode}',
-        e.statusCode,
-        e is MalformedBodyException,
-      );
-    } on NetworkException catch (e) {
-      return HealthResult(
-        HealthStatus.unreachable,
-        'Could not reach server: ${e.message}',
-      );
-    } catch (e) {
-      return HealthResult(
-        HealthStatus.unreachable,
-        'Could not reach server: $e',
-      );
+      return HealthResult(HealthStatus.serverError, e.statusCode);
+    } catch (_) {
+      return const HealthResult(HealthStatus.unreachable);
     }
   }
 

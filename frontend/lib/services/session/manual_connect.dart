@@ -12,7 +12,9 @@ class _ManualConnect {
   /// The server-address screen's sentences when the address cannot be used
   /// (fixed sentences; the detail goes to the session log).
   static const _unreachable = 'Could not reach the server.';
-  static const _identityUnreadable = "Could not read the server's identity.";
+  static const _noMusicServer =
+      'No music server answered at this address. '
+      'Check the address and the port.';
 
   void _log(String line) => _ref.read(sessionEventLogProvider)(line);
 
@@ -61,28 +63,44 @@ class _ManualConnect {
       }
       if (result.status == HealthStatus.unreachable) return null;
       if (result.status != HealthStatus.ok) {
-        // A server error's message is the app's fixed text with its status.
-        return ConnectFailed(result.message ?? _unreachable);
+        _log(
+          'Connect failed: reason=not_a_music_server '
+          'status=${result.statusCode ?? 'unknown'}',
+        );
+        return const ConnectFailed(_noMusicServer);
       }
       return _saveAfterIdentity(serverAddressOf(redirects.answeredAt));
     });
-    if (outcome != null) return outcome;
-    // The transport's own text (a socket error) goes to no screen.
+    return outcome ?? _serverUnreachable();
+  }
+
+  /// The transport's own text (a socket error) goes to no screen.
+  ConnectFailed _serverUnreachable() {
     _log('Connect failed: reason=unreachable');
     return const ConnectFailed(_unreachable);
   }
 
   /// The identity probe of the healthy server at [url], and the save.
   Future<ConnectOutcome> _saveAfterIdentity(String url) async {
+    late final SameHostRedirects redirects;
     final api = _ref
         .read(unauthenticatedApiClientProvider)(url)
-        .withTransport(SameHostRedirects.new);
+        .withTransport((inner) => redirects = SameHostRedirects(inner));
     final ServerIdentity identity;
     try {
       identity = await readServerIdentity(_ref, api, reportOffline: false);
     } catch (e) {
-      _log('Connect failed: reason=identity_unreadable error=${e.runtimeType}');
-      return const ConnectFailed(_identityUnreadable);
+      // A redirect that is not followed is an answer, though it reaches here
+      // as a network failure.
+      if (e is NetworkException && redirects.refusedTarget == null) {
+        return _serverUnreachable();
+      }
+      final status = e is ApiException ? ' status=${e.statusCode}' : '';
+      _log(
+        'Connect failed: reason=identity_unreadable '
+        'error=${e.runtimeType}$status',
+      );
+      return const ConnectFailed(_noMusicServer);
     }
     if (identity.instanceId == null) {
       return const ConnectFailed("The server did not report an identity.");
