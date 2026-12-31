@@ -666,12 +666,13 @@ void main() {
       await notifier.sync();
 
       final removals = <Set<String>>[];
-      c.listen<AsyncValue<TrackSyncState>>(trackSyncProvider, (_, next) {
-        final v = next.value;
-        if (v != null && v.deletedTrackUuids.isNotEmpty) {
-          removals.add(v.deletedTrackUuids);
-        }
-      });
+      final listening = Provider<void>(
+        (ref) => listenForSyncEnd(
+          ref,
+          (_, end) => removals.add(end.deletedTrackUuids),
+        ),
+      );
+      c.listen(listening, (_, _) {});
 
       // /changes carrying a delete, held until the refresh has been
       // tried; single-track GET reports gone.
