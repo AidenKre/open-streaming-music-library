@@ -65,7 +65,7 @@ class AuthenticatedClient extends http.BaseClient {
   }
 
   /// Completes once the permit has no verdict pending (bounded); never
-  /// throws. Called once per [ApiClient] request, before its first attempt.
+  /// throws. [ApiClient] calls it before each attempt of a request.
   Future<void> verdictSettled() async {
     try {
       await _permit.verdictSettled();

@@ -103,7 +103,6 @@ class ApiClient {
   ApiClient _sibling(http.Client transport) {
     final sibling = ApiClient(baseUrl, transport);
     sibling._delay = _delay;
-    sibling._now = _now;
     sibling._random = _random;
     sibling._perAttemptTimeoutOverride = _perAttemptTimeoutOverride;
     sibling._logSink = _logSink;
@@ -184,7 +183,6 @@ class ApiClient {
   // milliseconds; production uses Future.delayed and the policy's own
   // per-attempt timeout (10s by default).
   DelayFn _delay = Future.delayed;
-  DateTime Function() _now = DateTime.now;
   math.Random _random = math.Random();
 
   // Optional instance-level override for the per-attempt timeout. When set,
@@ -212,11 +210,6 @@ class ApiClient {
   @visibleForTesting
   void setDelayFnForTest(DelayFn fn) {
     _delay = fn;
-  }
-
-  @visibleForTesting
-  void setNowForTest(DateTime Function() now) {
-    _now = now;
   }
 
   @visibleForTesting
@@ -438,13 +431,9 @@ class ApiClient {
     required bool retry,
     required bool triggerOfflineHook,
   }) {
-    if (explicit != null) {
-      return triggerOfflineHook
-          ? explicit
-          : explicit.copyWith(triggerOfflineHook: false);
-    }
-    final base = retry ? RetryPolicy.standard : RetryPolicy.noRetry;
-    return triggerOfflineHook ? base : base.copyWith(triggerOfflineHook: false);
+    final policy =
+        explicit ?? (retry ? RetryPolicy.standard : RetryPolicy.noRetry);
+    return triggerOfflineHook ? policy : policy.withoutOfflineHook;
   }
 
   /// Streaming send for callers that need a chunked response stream
@@ -479,7 +468,6 @@ class ApiClient {
         // answer's, and so we don't leak the connection across the retry
         // boundary.
         final bytes = await _readBounded(response.stream, 64 * 1024);
-        // Headers on StreamedResponse are case-insensitive map already.
         throw _refusal(
           response.statusCode,
           utf8.decode(bytes, allowMalformed: true),
@@ -831,9 +819,7 @@ class ApiClient {
   /// for [_runWithPolicy] to decide what to do with.
   ///
   /// `Future.timeout` abandons the wait but does NOT cancel the underlying
-  /// HTTP request — `package:http` has no public abort API, and even with
-  /// one most servers don't honor a mid-handler client disconnect. So when
-  /// a request times out locally the server may still finish the original.
+  /// HTTP request: when it times out locally the server may still finish it.
   /// That's why `postJson`/`putJson` default to `retry: false`: a retried
   /// non-idempotent mutation could be processed twice. Opt in only when the
   /// endpoint is idempotent (same call repeated → same state) or advisory
@@ -854,12 +840,12 @@ class ApiClient {
   /// Runs [attempt] under [policy]. When `policy.maxAttempts == 1` this is
   /// effectively a single shot that converts failures to typed exceptions;
   /// otherwise it retries on transient signals with full-jitter exponential
-  /// backoff (honoring `Retry-After` up to `policy.maxRetryAfter`).
+  /// backoff (honoring `Retry-After` up to [RetryPolicy.maxRetryAfter]).
   ///
   /// Retries on:
-  ///   - HTTP codes in `policy.retryableStatusCodes`, except that an answer
-  ///     whose body says `retryable: false` is final at once, for every
-  ///     status of that set
+  ///   - HTTP codes in [RetryPolicy.retryableStatusCodes], except that an
+  ///     answer whose body says `retryable: false` is final at once, for
+  ///     every status of that set
   ///   - SocketException, OSError, TimeoutException, http.ClientException
   ///   - ArgumentError (treated as a transport failure — typically a
   ///     malformed URL caused by an empty/invalid baseUrl)
@@ -873,15 +859,16 @@ class ApiClient {
     required RetryPolicy policy,
     bool noTimeout = false,
   }) async {
-    // Waits once, outside the per-attempt timeout, for a verdict that is
-    // already pending; the token decision itself is made at send time.
     final transport = _http;
-    if (transport is AuthenticatedClient) await transport.verdictSettled();
     final maxAttempts = policy.maxAttempts;
     final perAttemptTimeout =
         _perAttemptTimeoutOverride ?? policy.perAttemptTimeout;
     Object? lastNetworkCause;
     for (var attemptNumber = 1; attemptNumber <= maxAttempts; attemptNumber++) {
+      // A server check can start between two attempts. The wait for it is
+      // outside the per-attempt timeout; the token decision itself is made at
+      // send time.
+      if (transport is AuthenticatedClient) await transport.verdictSettled();
       try {
         return await _runAttempt(
           attempt,
@@ -892,8 +879,8 @@ class ApiClient {
           noTimeout: noTimeout,
         );
       } on ApiException catch (e) {
-        if (attemptNumber >= maxAttempts || !_canRetry(e, policy)) rethrow;
-        final delay = e.headerRetryAfter ?? _backoff(attemptNumber, policy);
+        if (attemptNumber >= maxAttempts || !_canRetry(e)) rethrow;
+        final delay = e.headerRetryAfter ?? _backoff(attemptNumber);
         _log(
           '$label HTTP ${e.statusCode} — retrying in '
           '${delay.inMilliseconds}ms',
@@ -905,7 +892,7 @@ class ApiClient {
         if (kind == null) rethrow;
         lastNetworkCause = e;
         if (attemptNumber >= maxAttempts) break;
-        final delay = _backoff(attemptNumber, policy);
+        final delay = _backoff(attemptNumber);
         _log('$label $kind — retrying in ${delay.inMilliseconds}ms');
         await _delay(delay);
         continue;
@@ -941,22 +928,22 @@ class ApiClient {
     return null;
   }
 
-  /// Whether [policy] allows another try after [e]. A wait longer than its
-  /// cap is not shortened into early, useless retries: the caller honours it.
-  static bool _canRetry(ApiException e, RetryPolicy policy) {
+  /// Whether [e] allows another try. A wait longer than the cap is not
+  /// shortened into early, useless retries: the caller honours it.
+  static bool _canRetry(ApiException e) {
     final serverWait = e.headerRetryAfter;
-    return policy.retryableStatusCodes.contains(e.statusCode) &&
+    return RetryPolicy.retryableStatusCodes.contains(e.statusCode) &&
         e.retryable != false &&
-        (serverWait == null || serverWait <= policy.maxRetryAfter);
+        (serverWait == null || serverWait <= RetryPolicy.maxRetryAfter);
   }
 
   /// The wait before the next attempt when the server asked for none:
-  /// full-jitter exponential backoff anchored on policy.baseDelay.
-  Duration _backoff(int attemptNumber, RetryPolicy policy) {
+  /// full-jitter exponential backoff anchored on [RetryPolicy.baseDelay].
+  Duration _backoff(int attemptNumber) {
     // attemptNumber is 1-based; for n=1, window is baseDelay = 250ms.
     // Using 2^(n-1) gives 250/500/1000 windows starting at n=1.
     final windowMs =
-        policy.baseDelay.inMilliseconds * (1 << (attemptNumber - 1));
+        RetryPolicy.baseDelay.inMilliseconds * (1 << (attemptNumber - 1));
     final jittered = _random.nextInt(windowMs + 1);
     return Duration(milliseconds: jittered);
   }
@@ -970,41 +957,15 @@ class ApiClient {
   ) => ApiException(
     statusCode,
     body,
-    headerRetryAfter: _parseRetryAfter(
-      _headerIgnoreCase(headers, 'retry-after'),
-    ),
+    headerRetryAfter: _parseRetryAfter(headers['retry-after']),
     servedBy: instanceStampFrom(headers),
   );
 
-  /// Case-insensitive header lookup. `http.Response` preserves whatever
-  /// case the constructor was given (real IOClient lowercases, but tests
-  /// and some intermediaries don't), so we look up tolerantly.
-  String? _headerIgnoreCase(Map<String, String> headers, String name) {
-    final lower = name.toLowerCase();
-    for (final entry in headers.entries) {
-      if (entry.key.toLowerCase() == lower) return entry.value;
-    }
-    return null;
-  }
-
-  /// Parses a `Retry-After` header value, which can be either a non-negative
-  /// integer (seconds) or an HTTP-date. Returns null on parse failure.
-  Duration? _parseRetryAfter(String? value) {
-    if (value == null) return null;
-    final trimmed = value.trim();
-    if (trimmed.isEmpty) return null;
-    final seconds = int.tryParse(trimmed);
-    if (seconds != null) {
-      if (seconds < 0) return null;
-      return Duration(seconds: seconds);
-    }
-    try {
-      final date = HttpDate.parse(trimmed);
-      final delta = date.difference(_now());
-      return delta.isNegative ? Duration.zero : delta;
-    } catch (_) {
-      return null;
-    }
+  /// The whole seconds of a `Retry-After` header; null when it is missing or
+  /// is no wait.
+  static Duration? _parseRetryAfter(String? value) {
+    final seconds = int.tryParse(value ?? '');
+    return seconds == null || seconds < 0 ? null : Duration(seconds: seconds);
   }
 }
 

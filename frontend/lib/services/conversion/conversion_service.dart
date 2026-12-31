@@ -200,7 +200,7 @@ class ConversionService {
           // The server's own wait; its busy answer always carries one. A wait
           // past the client's cap is not waited: the busy sentence shows.
           final wait = e.retryAfter ?? const Duration(seconds: 1);
-          if (wait <= RetryPolicy.standard.maxRetryAfter) {
+          if (wait <= RetryPolicy.maxRetryAfter) {
             await _delay(wait);
             continue;
           }
