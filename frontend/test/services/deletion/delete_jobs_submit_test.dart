@@ -392,6 +392,37 @@ void main() {
 
   // A library folder the server may not enter will not pass by itself: a
   // deletion it refused that way must not be carried out days later.
+  _finalServerRefusalTests(() => h);
+
+  test(
+    'the frozen body survives as stored text: a resend is byte-identical',
+    () async {
+      var first = true;
+      h.api.onCreateJob = (body) async {
+        if (first) {
+          first = false;
+          throw apiError(503, 'unavailable', retryable: true);
+        }
+        final m = jsonDecode(body) as Map<String, dynamic>;
+        return DeletionJobDto.fromJson(
+          deletionJobJson(m['operation_uuid'] as String, [
+            deletionItemJson('a'),
+          ]),
+        );
+      };
+      await h.submitAll([('a', 1)]);
+      await h.pump();
+      h.timers.fire();
+      await h.pump();
+
+      expect(h.api.createBodies, hasLength(2));
+      expect(h.api.createBodies[1], h.api.createBodies[0]);
+      expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
+    },
+  );
+}
+
+void _finalServerRefusalTests(DeleteJobsHarness Function() harness) {
   group('a server error the server calls final ends a deletion', () {
     const sentence =
         'The server cannot use its library folder. Ask the person who runs '
@@ -399,6 +430,7 @@ void main() {
 
     test('a 503 that says retryable: false with its sentence: refused, never '
         'resent, and its reason is the sentence word for word', () async {
+      final h = harness();
       h.api.onCreateJob = (_) async => throw ApiException(
         503,
         jsonEncode({
@@ -415,6 +447,7 @@ void main() {
       final job = h.job('op-1')!;
       expect(job.phase, DeleteJobPhase.rejected);
       expect(job.rejectionMessage, sentence);
+      expect(job.rejectionCode, 'library_folder_unusable');
       final shown = deletionErrorText(
         job.rejectionCode,
         sentence: job.rejectionMessage,
@@ -448,6 +481,7 @@ void main() {
       ),
     ]) {
       test('$name stays unconfirmed, as before', () async {
+        final h = harness();
         h.api.onCreateJob = (_) async => throw error;
         await h.submitAll([('a', 1)]);
         await h.pump();
@@ -459,31 +493,4 @@ void main() {
       });
     }
   });
-
-  test(
-    'the frozen body survives as stored text: a resend is byte-identical',
-    () async {
-      var first = true;
-      h.api.onCreateJob = (body) async {
-        if (first) {
-          first = false;
-          throw apiError(503, 'unavailable', retryable: true);
-        }
-        final m = jsonDecode(body) as Map<String, dynamic>;
-        return DeletionJobDto.fromJson(
-          deletionJobJson(m['operation_uuid'] as String, [
-            deletionItemJson('a'),
-          ]),
-        );
-      };
-      await h.submitAll([('a', 1)]);
-      await h.pump();
-      h.timers.fire();
-      await h.pump();
-
-      expect(h.api.createBodies, hasLength(2));
-      expect(h.api.createBodies[1], h.api.createBodies[0]);
-      expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
-    },
-  );
 }

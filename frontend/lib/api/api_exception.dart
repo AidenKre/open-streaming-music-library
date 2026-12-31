@@ -6,7 +6,8 @@ const databaseBusyCode = 'database_busy';
 class ApiException implements Exception {
   final int statusCode;
 
-  /// The raw text of the answer, which a person must not read.
+  /// The raw text of the answer, or why it could not be read. Never shown to
+  /// a person.
   final String body;
 
   /// The wait the answer's `Retry-After` header asked for, kept by the client

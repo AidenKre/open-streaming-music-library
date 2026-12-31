@@ -19,6 +19,7 @@ void main() {
   _waitingEditTests();
   _waitingBatchTests();
   _maybeSavedBatchTests();
+  _unreadSuccessTests();
   _takeServerTests();
 }
 
@@ -118,6 +119,27 @@ void _maybeSavedBatchTests() {
     expect(server.http.requestsMatching('PATCH'), isEmpty);
     expect(await h.shown('b', 'artist'), 'Other');
     expect(await h.shown('b', 'genre'), 'Jazz');
+  });
+}
+
+void _unreadSuccessTests() {
+  test('an edit of an album answered with a success that cannot be read is '
+      'sent again as it was', () async {
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+    final held = server.holdOnce(savedFirst: true);
+    final sending = h.outbox.flush();
+    await held.arrived;
+    held.release((200, ['saved']));
+    await sending;
+    // The batch would leave 'b' out if it could still be changed.
+    server.change('b', {'artist': 'Other', 'album_artist': 'Other'});
+    await h.sync();
+    await h.outbox.flush();
+    expect(server.batches.last, server.batches.first);
+    expect(server.saved, [id]);
+    expect(await h.entries(), isEmpty);
   });
 }
 

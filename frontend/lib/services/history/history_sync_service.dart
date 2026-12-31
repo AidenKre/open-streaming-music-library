@@ -281,7 +281,7 @@ class HistorySyncService {
       case NetworkException():
         _update(lastError: error.toString());
         return const PassFailed(BackoffReason.transient);
-      case ApiException(statusCode: 401):
+      case _ when isUnauthorized(error):
         return const PassParked();
       case ApiException():
         _showRefusal(error);

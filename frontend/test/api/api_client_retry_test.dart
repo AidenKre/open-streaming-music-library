@@ -1152,7 +1152,7 @@ void main() {
           throwsA(
             isA<ApiException>()
                 .having((e) => e.statusCode, 'statusCode', 200)
-                .having((e) => e.body, 'message', contains('Malformed JSON')),
+                .having((e) => e.body, 'body', contains('Malformed JSON')),
           ),
         );
       },

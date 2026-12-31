@@ -215,9 +215,10 @@ class BatchEditSender {
       );
       rethrow;
     } on ApiException catch (e) {
-      // A 5xx that is not the server's own answer says nothing about the
-      // request.
-      final isAnswered = e.statusCode < 500 || e.errorCode != null;
+      // A 5xx without a code is an error the server did not expect, which can
+      // come after the save.
+      final isOpen =
+          e.leavesOutcomeOpen || e.statusCode >= 500 && e.errorCode == null;
       return recordRefusal(
         (
           entryId: next.entryId,
@@ -227,7 +228,7 @@ class BatchEditSender {
         ),
         e,
         token,
-        maybeSaved: next.sentBefore || !isAnswered,
+        maybeSaved: next.sentBefore || isOpen,
       );
     }
   }
