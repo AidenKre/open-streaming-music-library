@@ -132,7 +132,9 @@ void _clearTests() {
     h.commands().pressClear();
     await pumpEventQueue();
     expect(queuedToasts(h.container), isEmpty);
-    expect(h.listen(), state);
+    expect(h.player.calls, ['clear']);
+    expect(h.listen().entryIds, state.entryIds);
+    expect(h.listen().headingTexts, state.headingTexts);
   });
 
   test('the toast counts the cleared tracks', () async {
