@@ -32,8 +32,8 @@ import 'package:uuid/uuid.dart';
 ///   retried after the next successful finalization and at the next start,
 ///   never re-accumulated. A fenced write (the binding was replaced) drops
 ///   the listen.
-/// * Every write that fails is told to the error sink, and a listen that is
-///   saved when it ends is told as saved.
+/// * A failed write is told to the error sink (a failed checkpoint once per
+///   listen), and a listen that is saved when it ends is told as saved.
 /// * All writes run on one serialized chain; the tracker itself is pure and
 ///   runs on arrival.
 class ListenRecorder {
@@ -158,8 +158,7 @@ class ListenRecorder {
     // A listen's credit can be withdrawn (a stall settles, a stale anchor is
     // corrected): one that proves nothing keeps no draft, which would else
     // block the next draft (one accumulating row) and land as a play at the
-    // next start. The tracker never closes a listen whose credit just fell
-    // to zero without first observing it here.
+    // next start.
     if (current != null) {
       unawaited(
         _enqueue(

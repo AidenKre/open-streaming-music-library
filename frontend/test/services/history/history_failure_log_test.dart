@@ -13,6 +13,7 @@ import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
 import '../../helpers/fake_clock.dart';
+import '../../helpers/listen_fixtures.dart';
 import '../../helpers/logged_failures.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
@@ -66,7 +67,9 @@ void _listenFailure() {
         overrides: [
           log.override,
           listenObservationsProvider.overrideWithValue(observations.stream),
-          historyRepositoryProvider.overrideWith((ref) => _FailsOnce(db)),
+          historyRepositoryProvider.overrideWith(
+            (ref) => FlakyHistory(db)..failFinalizations = 1,
+          ),
         ],
       );
       final recorder = c.read(listenRecorderProvider);
@@ -74,7 +77,7 @@ void _listenFailure() {
       var sequence = 0;
       Future<void> heard(int item, int seconds) async {
         clock.advance(Duration(seconds: seconds));
-        observations.add(_observed(++sequence, item, seconds));
+        observations.add(playingObservation(++sequence, item, seconds));
         await pumpEventQueue();
         await recorder.idle;
       }
@@ -93,26 +96,6 @@ void _listenFailure() {
   });
 }
 
-PlaybackObservation _observed(int sequence, int item, int position) =>
-    PlaybackObservation(
-      runtimeId: 1,
-      sequence: sequence,
-      playlistRevision: 1,
-      source: EngineSourceIdentity(
-        sourceId: item,
-        sessionId: 1,
-        itemId: item,
-        trackUuid: 't$item',
-      ),
-      position: Duration(seconds: position),
-      duration: null,
-      playing: true,
-      processingState: EngineProcessingState.ready,
-      transitionCause: null,
-      rate: 1.0,
-      uncertain: false,
-    );
-
 class _BrokenBatches extends HistoryRepository {
   _BrokenBatches(super.db);
   @override
@@ -121,20 +104,4 @@ class _BrokenBatches extends HistoryRepository {
     int maxEvents = HistoryRepository.maxBatchEvents,
     int maxBytes = HistoryRepository.maxBatchBytes,
   }) async => throw StateError('disk I/O error');
-}
-
-class _FailsOnce extends HistoryRepository {
-  _FailsOnce(super.db);
-  var _failed = false;
-  @override
-  Future<DraftFinalization> finalizeDraft(
-    String bindingToken,
-    HistoryEventPayload play,
-  ) {
-    if (!_failed) {
-      _failed = true;
-      throw StateError('disk full');
-    }
-    return super.finalizeDraft(bindingToken, play);
-  }
 }

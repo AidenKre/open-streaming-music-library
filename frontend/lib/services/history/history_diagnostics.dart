@@ -54,7 +54,7 @@ class HistoryDiagnostics {
   /// retried.
   final int frozenListens;
 
-  /// The last listen recording failure this run.
+  /// The last listen recording failure, null once a listen is saved after it.
   final String? listenError;
 
   /// The name a person reads for each conflict's track, by the event's

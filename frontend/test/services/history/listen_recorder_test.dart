@@ -12,65 +12,9 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 
 import '../../helpers/fake_clock.dart';
+import '../../helpers/listen_fixtures.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
-
-class FlakyHistory extends HistoryRepository {
-  FlakyHistory(super.db);
-  int failFinalizations = 0;
-
-  /// Tracks whose listens cannot be saved for as long as they are in here.
-  final refused = <String>{};
-  @override
-  Future<DraftFinalization> finalizeDraft(
-    String bindingToken,
-    HistoryEventPayload play,
-  ) {
-    if (failFinalizations > 0) {
-      failFinalizations--;
-      throw StateError('disk full');
-    }
-    if (refused.contains(play.entityRef)) throw StateError('disk full');
-    return super.finalizeDraft(bindingToken, play);
-  }
-
-  int failFreezes = 0;
-  @override
-  Future<void> freezeDraft(
-    String bindingToken,
-    String listenUuid,
-    HistoryEventPayload play,
-  ) {
-    if (failFreezes > 0) {
-      failFreezes--;
-      throw StateError('disk full');
-    }
-    return super.freezeDraft(bindingToken, listenUuid, play);
-  }
-
-  int failDeletes = 0;
-  @override
-  Future<void> deleteDraft(String bindingToken, String listenUuid) {
-    if (failDeletes > 0) {
-      failDeletes--;
-      throw StateError('disk full');
-    }
-    return super.deleteDraft(bindingToken, listenUuid);
-  }
-
-  int failCheckpoints = 0;
-  Completer<void>? checkpointGate;
-  @override
-  Future<void> checkpointDraft(String bindingToken, ListenDraft draft) async {
-    final gate = checkpointGate;
-    if (gate != null) await gate.future;
-    if (failCheckpoints > 0) {
-      failCheckpoints--;
-      throw StateError('disk full');
-    }
-    return super.checkpointDraft(bindingToken, draft);
-  }
-}
 
 late AppDatabase db;
 late FlakyHistory history;
@@ -463,17 +407,13 @@ void main() {
     test('a stop whose own sample withdraws the credit leaves no '
         'draft', () async {
       await recorder.start();
-      await at(0, 0);
-      await at(1.5, 1.5); // drafted, under 2 s: still provisional
+      await at(0, 10);
+      await at(1.5, 11.5); // drafted, under 2 s: still provisional
       expect(await history.drafts(), hasLength(1));
-      await at(
-        2,
-        0,
-        playing: false,
-        state: EngineProcessingState.idle,
-        cause: PlaybackTransitionCause.stop,
-      ); // the closing sample is behind
+      // The closing sample is behind.
+      await at(2, 0, cause: PlaybackTransitionCause.stop);
       expect(await history.drafts(), isEmpty, reason: 'nothing was heard');
+      expect(await plays(), isEmpty);
       for (var t = 3; t <= 10; t++) {
         await at(t.toDouble(), t - 3.0, item: 2);
       }
@@ -643,6 +583,25 @@ void _noticeAndFacts() {
       await listenTo(3, 8);
       await skipTo(4, 12);
       expect(noticeShown, isFalse);
+    });
+
+    test('is shown for a listen that conflicts with a stored event', () async {
+      await recorder.start();
+      await history.insertLocal(
+        token,
+        const HistoryEventPayload(
+          eventUuid: '00000000-0000-4000-8000-000000000001',
+          kind: HistoryKind.play,
+          entityType: 'track',
+          entityRef: 'other',
+          occurredAt: 1800000000000,
+          secondsPlayed: 1,
+        ),
+      );
+      await listenTo(1, 0);
+      await skipTo(2, 4);
+      expect(errors, hasLength(1));
+      expect(noticeShown, isTrue);
     });
 
     test('is not taken away by a listen with nothing heard', () async {

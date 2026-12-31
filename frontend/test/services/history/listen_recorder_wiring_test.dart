@@ -5,13 +5,13 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/playback/playback_engine.dart';
-import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
 
 import '../../helpers/fake_clock.dart';
+import '../../helpers/listen_fixtures.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
@@ -75,33 +75,16 @@ void main() {
       clock: clock,
       overrides: [
         listenObservationsProvider.overrideWithValue(observations.stream),
-        historyRepositoryProvider.overrideWith((ref) => _FailingHistory(db)),
+        historyRepositoryProvider.overrideWith(
+          (ref) => FlakyHistory(db)..failCheckpoints = 1,
+        ),
       ],
     );
     final recorder = c.read(listenRecorderProvider);
     await recorder.start();
     for (var t = 0; t <= 2; t++) {
       clock.advance(Duration(seconds: t == 0 ? 0 : 1));
-      observations.add(
-        PlaybackObservation(
-          runtimeId: 1,
-          sequence: t + 1,
-          playlistRevision: 1,
-          source: const EngineSourceIdentity(
-            sourceId: 1,
-            sessionId: 1,
-            itemId: 1,
-            trackUuid: 't1',
-          ),
-          position: Duration(seconds: t),
-          duration: null,
-          playing: true,
-          processingState: EngineProcessingState.ready,
-          transitionCause: null,
-          rate: 1.0,
-          uncertain: false,
-        ),
-      );
+      observations.add(playingObservation(t + 1, 1, t));
       await pumpEventQueue();
       await recorder.idle;
     }
@@ -115,11 +98,4 @@ void main() {
     ).readAsStringSync();
     expect(source, isNot(contains('playbackIssueBusProvider')));
   });
-}
-
-class _FailingHistory extends HistoryRepository {
-  _FailingHistory(super.db);
-  @override
-  Future<void> checkpointDraft(String bindingToken, ListenDraft draft) async =>
-      throw StateError('disk full');
 }
