@@ -66,7 +66,7 @@ void _settingTests() {
     expectAllowed(rain: true, motion: true);
 
     expect(tester.element(find.byType(HomePage)), same(home));
-    expect(_stage.session.calls, ['start', 'activated']);
+    expect((_stage.service.starts, _stage.service.activations), (1, 1));
     await teardownTree(tester);
   });
 

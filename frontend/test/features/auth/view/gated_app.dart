@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/features/auth/auth.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:http/testing.dart';
@@ -14,7 +15,14 @@ import '../../../helpers/signed_in_app.dart';
 import '../../../helpers/test_credentials.dart';
 import '../../../helpers/test_database.dart';
 import '../../../ui/browse_harness.dart';
-import 'auth_stage.dart' show motionOf, storedServers;
+import 'auth_stage.dart' show storedServers;
+
+const _still = AllowedMotion(
+  rain: false,
+  animations: false,
+  visualizer: false,
+  reduceMotion: ReduceMotion.chosenByUser,
+);
 
 /// Stands for the signed-in app where a test needs no page of it.
 const signedInMarker = 'the signed-in app';
@@ -71,7 +79,8 @@ class GatedApp {
               ),
               credentialStoreTestOverride(),
               sessionServiceProvider.overrideWithValue(service),
-              allowedMotionProvider.overrideWithValue(motionOf(rain: false)),
+              // Still, so that the pages before the app come to rest.
+              allowedMotionProvider.overrideWithValue(_still),
               ...overrides,
             ],
           ),
@@ -96,6 +105,9 @@ class GatedApp {
   /// Whether the signed-in app is in the tree, which it is only while a session
   /// is open.
   bool get isOpen => find.byType(AuthPages).evaluate().isEmpty;
+
+  /// The title of the question that is open, or null.
+  String? get question => container.read(activePromptProvider)?.title;
 
   /// The next build of the providers launches into [kind].
   void thenLaunches(SessionStartKind kind) =>

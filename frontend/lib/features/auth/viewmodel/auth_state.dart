@@ -8,6 +8,21 @@ import 'package:frontend/services/session/session_outcomes.dart';
 sealed class AuthState extends ValueEqual {
   const AuthState();
 
+  /// Whether the signed-in app is shown.
+  bool get isAppOpen => switch (this) {
+    AuthLive() || AuthBlocked() => true,
+    AuthStarting() ||
+    AuthConnect() ||
+    AuthSignIn() ||
+    AuthCredentialsUnreadable() ||
+    AuthLaunchFailed() ||
+    AuthDatabaseOlder() ||
+    AuthDatabaseNewer() ||
+    AuthResetting() ||
+    AuthSigningOut() ||
+    AuthResetIncomplete() => false,
+  };
+
   @override
   List<Object?> get fields => const [];
 }

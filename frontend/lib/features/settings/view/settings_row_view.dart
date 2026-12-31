@@ -85,8 +85,9 @@ class SettingsRowView extends StatelessWidget {
         );
       case ValueControl():
         return _value(control, isWide: isWide);
-      case ServerControl():
-        throw UnimplementedError();
+      case ServerControl(:final address, :final isOnline):
+        final connection = isOnline ? 'online' : 'offline';
+        return _texts([?address, connection], isWide: isWide);
     }
   }
 

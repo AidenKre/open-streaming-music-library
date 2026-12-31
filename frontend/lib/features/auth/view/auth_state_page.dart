@@ -2,20 +2,13 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/auth/view/auth_card.dart';
 import 'package:frontend/features/auth/view/auth_columns.dart';
 import 'package:frontend/features/auth/view/auth_text.dart';
+import 'package:frontend/features/auth/viewmodel/auth_questions.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/button_lines.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/tokens.dart';
-
-/// What a reset deletes from this device.
-const _deleted = [
-  'the local library database',
-  'downloaded tracks',
-  'caches, the queue and playback state',
-  'saved settings',
-];
 
 /// Where the card and what is on it stand, as drawn.
 typedef _Measures = ({
@@ -180,7 +173,7 @@ class AuthStatePage extends StatelessWidget {
           ),
     ),
     SizedBox(height: measures.aboveItems),
-    for (final (index, item) in _deleted.indexed)
+    for (final (index, item) in deletedByReset.indexed)
       Padding(
         padding: EdgeInsets.only(top: index == 0 ? 0 : measures.betweenItems),
         child: Row(

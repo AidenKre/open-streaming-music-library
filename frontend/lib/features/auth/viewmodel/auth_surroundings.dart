@@ -1,3 +1,5 @@
+import 'package:frontend/database/database.dart' show databaseVersionRefusalIn;
+import 'package:frontend/features/auth/viewmodel/auth_state.dart';
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/services/account_rules.dart';
 import 'package:frontend/services/allowed_motion.dart';
@@ -16,3 +18,13 @@ final authTimesProvider = Provider<DeviceTimeFormatter>(
 
 /// What a new password has to be.
 const passwordRule = 'At least $minPasswordLength characters.';
+
+/// The state for [error] where it is the refusal of the database, which another
+/// version of the app made; else null.
+AuthState? databaseStateOf(Object error) {
+  final refusal = databaseVersionRefusalIn(error);
+  if (refusal == null) return null;
+  return refusal.found > refusal.expected
+      ? const AuthDatabaseNewer()
+      : const AuthDatabaseOlder();
+}

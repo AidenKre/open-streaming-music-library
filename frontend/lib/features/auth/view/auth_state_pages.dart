@@ -66,7 +66,11 @@ AuthStatePage resetIncompletePage(
 );
 
 /// The open app's network work waits, for the reason of [state].
-AuthStatePage blockedPage(AuthBlocked state, AuthCommands commands) {
+AuthStatePage blockedPage(
+  AuthBlocked state,
+  AuthCommands commands, {
+  void Function()? onBack,
+}) {
   final texts = serverBlockedTexts(state.reason)!;
   final offersReset = state.answers.any(
     (answer) => switch (answer) {
@@ -79,6 +83,7 @@ AuthStatePage blockedPage(AuthBlocked state, AuthCommands commands) {
     message: texts.detail,
     deletionLead: offersReset ? 'A reset deletes, on this device only:' : null,
     buttons: [
+      if (onBack != null) Button(label: 'Back', kind: .quiet, onTap: onBack),
       for (final answer in state.answers.reversed)
         switch (answer) {
           .logIn => Button(

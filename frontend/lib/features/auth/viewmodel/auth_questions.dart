@@ -1,12 +1,25 @@
 import 'package:frontend/models/app/confirm_prompt.dart';
 
+/// What a reset deletes from this device.
+const deletedByReset = [
+  'the local library database',
+  'downloaded tracks',
+  'caches, the queue and playback state',
+  'saved settings',
+];
+
+const _serversStay = 'The list of servers stays on this device.';
+
 const _resetsThisDevice =
     'resets this device: the local library, downloads, queue and settings are '
     'deleted.';
 
 /// The body of a question before a reset.
-String _beforeReset(String lead, List<String> losses) => [
-  '$lead The list of servers stays on this device.',
+String _beforeReset(String lead, List<String> losses) =>
+    _withLosses(['$lead $_serversStay'], losses);
+
+String _withLosses(List<String> paragraphs, List<String> losses) => [
+  ...paragraphs,
   if (losses.isNotEmpty) 'These will be lost:\n${losses.join('\n')}',
 ].join('\n\n');
 
@@ -73,11 +86,13 @@ ConfirmPrompt reconnectQuestion(List<String> losses, PromptAnswer onAnswer) =>
 ConfirmPrompt disconnectQuestion(List<String> losses, PromptAnswer onAnswer) =>
     _question(
       title: 'Reset and disconnect?',
-      body: _beforeReset(
-        'This deletes the local library database, downloads, caches, '
-        'queue, playback state, and saved settings on this device.',
-        losses,
-      ),
+      body: _withLosses([
+        [
+          'This deletes, on this device only:',
+          for (final deleted in deletedByReset) '·  $deleted',
+        ].join('\n'),
+        'Your library on the server is not touched. $_serversStay',
+      ], losses),
       confirmLabel: 'Reset and disconnect',
       onAnswer: onAnswer,
     );

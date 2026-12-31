@@ -66,7 +66,7 @@ void _switchTests() {
     await type(tester, 'Server address', 'https://other.example.org');
     await press(tester, 'Connect');
     await tester.pumpAndSettle();
-    expect(find.text('Connect to a different server?'), findsOneWidget);
+    expect(app.question, 'Connect to a different server?');
     expect(app.service.calls, isEmpty);
     await press(tester, 'Reset and connect');
     await tester.pumpAndSettle();
@@ -74,7 +74,7 @@ void _switchTests() {
       'resetForNewServer https://other.example.org',
       'reloadSession',
     ]);
-    expect(find.text('Connect to a different server?'), findsNothing);
+    expect(app.question, isNull);
   });
 
   testWidgets('another user asks, and a sign-in that could not be saved is '
@@ -86,7 +86,7 @@ void _switchTests() {
         SignInNotSavedFailure(StateError('keychain'), StackTrace.empty),
       ]);
     await _signIn(app);
-    expect(find.text('Sign in as noor?'), findsOneWidget);
+    expect(app.question, 'Sign in as noor?');
     await press(tester, 'Remove and sign in');
     await tester.pumpAndSettle();
     expect(app.service.calls, ['login noor', 'confirmPendingSignIn']);

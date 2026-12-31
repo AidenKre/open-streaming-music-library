@@ -982,7 +982,7 @@ export 'parts/cover.dart';
 void _lowerLayerTests() {
   test('the model imports neither ui/ nor features/', () {
     const forbidden = [
-      'ui/login_page.dart',
+      'ui/queue_page.dart',
       'features/album/album.dart',
       'main.dart',
     ];
@@ -1182,7 +1182,7 @@ void _scenarioTests() {
   test('only the scenario code imports the scenario code', () {
     const scenarioCode = ['scenarios/runner.dart', 'scenario_main.dart'];
 
-    for (final file in ['main.dart', 'ui/login_page.dart', 'services/a.dart']) {
+    for (final file in ['main.dart', 'ui/queue_page.dart', 'services/a.dart']) {
       expect(
         _offences({file: _importing(scenarioCode)}),
         containsAll([
@@ -1193,7 +1193,7 @@ void _scenarioTests() {
     expect(
       _offences({
         'scenario_main.dart': _importing(['scenarios/runner.dart']),
-        'scenarios/runner.dart': _importing(['ui/login_page.dart']),
+        'scenarios/runner.dart': _importing(['ui/queue_page.dart']),
       }),
       isEmpty,
     );
@@ -1348,7 +1348,7 @@ void _shellTests() {
     const frame = 'ui/shell/app_frame.dart';
     const insets = 'ui/shell/shell_chrome.dart';
 
-    for (final file in ['ui/startup_gate.dart', 'ui/session/a_host.dart']) {
+    for (final file in ['ui/queue_page.dart', 'ui/session/a_host.dart']) {
       expect(
         _offences({
           file: _importing([frame, insets]),
@@ -1394,7 +1394,7 @@ void _oldPageTests() {
       'database/x.dart',
     ];
 
-    for (final page in ['ui/login_page.dart', 'ui/uploads/review.dart']) {
+    for (final page in [oldSessionViews.first, 'ui/uploads/review.dart']) {
       expect(_offences({page: _importing(forbidden)}), [
         for (final target in forbidden) '$page imports $target',
       ]);

@@ -36,6 +36,7 @@ import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
+import 'package:frontend/ui/shell/blocked_server_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
@@ -170,7 +171,7 @@ final destinationRows = <DestinationRow>[
     const OpenRanking(ItemKind.album, LocalAllTimeRange()),
     ListeningStatsPage,
   ),
-  _above(const OpenChangeServer(), SettingsPage),
+  _above(const OpenChangeServer(), BlockedServerPage),
   _action(OpenItemMenu(LibraryItemSubject(songScope), Rect.zero)),
   _action(const OpenExternalLink(LastfmTermsLink())),
 ];

@@ -69,7 +69,7 @@ void _oldSettingsTests() {
       app.thenLaunches(SessionStartKind.serverAddress);
       await _answer(app, 'Reset and disconnect');
       expect(app.service.calls, ['resetLocalData', 'reloadSession']);
-      expect(find.text('Reset and disconnect?'), findsNothing);
+      expect(app.question, isNull);
       expect(find.byType(SettingsPage), findsNothing);
       expect(app.isOpen, isFalse);
     });
@@ -136,7 +136,7 @@ void _oldSyncLineTests() {
     app.thenLaunches(SessionStartKind.serverAddress);
     await _answer(app, 'Reset and disconnect');
     expect(app.service.calls, ['resetLocalData', 'reloadSession']);
-    expect(find.text('Reset and disconnect?'), findsNothing);
+    expect(app.question, isNull);
     expect(app.isOpen, isFalse);
   });
 }
