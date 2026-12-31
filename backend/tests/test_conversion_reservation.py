@@ -10,7 +10,6 @@ crash leaves the row to the startup reconcile.
 
 import inspect
 import shutil
-import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,7 +37,7 @@ from tests.identity_conversion_fixtures import _ComputeSpy
 from tests.owned_database import OwnedTestDatabase
 from tests.recorded_conversion_tools import _RecordedTools
 from tests.rows import must
-from tests.sqlite_helpers import sql_rows
+from tests.sqlite_helpers import sql_rows, sqlite_error
 from tests.test_conversion import _cancel_race_setup
 from tests.test_identity_conversion import _failed, _mismatched, _recorded_world
 from tests.test_identity_conversion_stale_digest import STALE, _failing_source_rehash
@@ -308,13 +307,20 @@ def _pending_recovery(
 
 
 @pytest.mark.parametrize(
-    "before_run",
-    [_cancel_first, _bump_revision, _remove_master, _squat_target, _pending_recovery],
+    ("before_run", "status"),
+    [
+        (_cancel_first, "cancelled"),
+        (_bump_revision, "failed"),
+        (_remove_master, "failed"),
+        (_squat_target, "failed"),
+        (_pending_recovery, "failed"),
+    ],
 )
 def test_an_exit_before_the_job_starts_its_work_never_holds_or_releases(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     before_run: Callable[[OwnedTestDatabase, ConversionOrchestrator, Track, Path, int], None],
+    status: str,
 ) -> None:
     db, orch, coordinator, spy, track, source, job_id = _fake_world(tmp_path)
     before_run(db, orch, track, source, job_id)
@@ -324,7 +330,7 @@ def test_an_exit_before_the_job_starts_its_work_never_holds_or_releases(
 
     conv._run_submitted(coordinator)
 
-    assert must(db.get_conversion_job(job_id))["status"] in ("failed", "cancelled")
+    assert must(db.get_conversion_job(job_id))["status"] == status
     _assert_never_held(spy, db)
 
 
@@ -409,20 +415,27 @@ def _unexpected_error(
 
 
 @pytest.mark.parametrize(
-    "inject",
-    [_transcode_fails, _cancel_mid_transcode, _tag_write_fails, _probe_fails, _unexpected_error],
+    ("inject", "status"),
+    [
+        (_transcode_fails, "failed"),
+        (_cancel_mid_transcode, "cancelled"),
+        (_tag_write_fails, "failed"),
+        (_probe_fails, "failed"),
+        (_unexpected_error, "failed"),
+    ],
 )
 def test_every_failure_after_the_start_releases_the_reservation_exactly_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     inject: Callable[[pytest.MonkeyPatch, ConversionOrchestrator, int], None],
+    status: str,
 ) -> None:
     db, orch, coordinator, spy, track, source, job_id = _fake_world(tmp_path)
     inject(monkeypatch, orch, job_id)
 
     conv._run_submitted(coordinator)
 
-    assert must(db.get_conversion_job(job_id))["status"] in ("failed", "cancelled")
+    assert must(db.get_conversion_job(job_id))["status"] == status
     conv._assert_track_untouched(db, track, source, b"fake")
     _assert_held_once_and_released_once(spy, db)
 
@@ -432,7 +445,7 @@ def test_a_release_that_fails_keeps_the_jobs_own_outcome_and_leaves_the_row(
 ) -> None:
     db, orch, coordinator, spy, _track, _source, job_id = _fake_world(tmp_path)
     _transcode_fails(monkeypatch, orch, job_id)
-    spy.release_error = sqlite3.OperationalError("database is locked")
+    spy.release_error = sqlite_error("database is locked")
 
     conv._run_submitted(coordinator)
 
@@ -556,7 +569,7 @@ def test_an_in_place_identity_write_failure_keeps_the_job_done_and_releases_once
     )
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "write_conversion_identity", boom)
 
@@ -722,22 +735,31 @@ TODAYS_FIGURE = int(7199 * 2.2) + 16 * MIB  # 0.3 s of 192 kbps AAC, no cover ar
 class _ArtWorld(TypedDict):
     has_art: bool
     art_size: NotRequired[int]
+    stored_in: NotRequired[Path]
 
 
 def _world_with_art(
-    tmp_path: Path, *, has_art: bool, art_size: int | None = None, free: int | None = None
+    tmp_path: Path,
+    *,
+    has_art: bool,
+    art_size: int | None = None,
+    stored_in: Path | None = None,
+    free: int | None = None,
 ) -> tuple[OwnedTestDatabase, ConversionOrchestrator, _FakeCoordinator, SpyLedger, Track | None]:
     """A flac track queued for AAC. ``art_size``: the stored cover's size on disk
-    (None: no cover row, so the picture's size is not known)."""
+    (None: no cover row, so the picture's size is not known). ``stored_in``: the folder
+    its row names, when that is not the present folder of covers."""
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     spy = _spy(orch, db, tmp_path, free=free)
     source = conv._root(tmp_path) / "song.flac"
     source.write_bytes(b"fake")
     track = conv._add_track(db, source, codec="flac", has_album_art=has_art)
     if art_size is not None:
-        cover = tmp_path / "cover.jpg"
+        cover = tmp_path / "cover_art" / "cover.jpg"
+        cover.parent.mkdir()
         cover.write_bytes(b"x" * art_size)
-        cover_id = db.insert_cover_art("sha", "phash", "ph", str(cover))
+        stored = (stored_in or cover.parent) / cover.name
+        cover_id = db.insert_cover_art("sha", "phash", "ph", str(stored))
         assert db.update_track_cover_art_id(track.uuid_id, cover_id)
         track = db.get_track_by_uuid(track.uuid_id)
     return db, orch, coordinator, spy, track
@@ -790,6 +812,16 @@ def test_a_stored_cover_is_counted_once_per_temporary_file(
     assert asked == [("check", TODAYS_FIGURE + 20 * MIB), ("reserve", TODAYS_FIGURE + 20 * MIB)]
 
 
+def test_a_cover_whose_folder_has_moved_is_counted_by_its_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = _enqueue_and_run(
+        tmp_path, monkeypatch, has_art=True, art_size=10 * MIB, stored_in=tmp_path / "old"
+    )
+
+    assert asked == [("check", TODAYS_FIGURE + 20 * MIB), ("reserve", TODAYS_FIGURE + 20 * MIB)]
+
+
 def test_a_track_without_a_cover_reserves_todays_figure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -811,7 +843,7 @@ def test_a_cover_file_that_is_gone_reserves_the_unknown_figure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _db, orch, coordinator, _, track = _world_with_art(tmp_path, has_art=True, art_size=1000)
-    (tmp_path / "cover.jpg").unlink()
+    (tmp_path / "cover_art" / "cover.jpg").unlink()
     asked = _figures(orch, monkeypatch)
     _fail_the_transcode(monkeypatch)
 

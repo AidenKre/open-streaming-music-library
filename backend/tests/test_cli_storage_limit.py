@@ -22,6 +22,7 @@ from tests.cli_fixtures import (
     sql,
 )
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 GIB = 1024**3
 DEFAULT = 100 * GIB
@@ -333,9 +334,7 @@ def test_a_busy_database_says_nothing_was_changed(
     db: Database, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     add_user(db, "alice")
-    monkeypatch.setattr(
-        type(db), "set_storage_limit", _raise(sqlite3.OperationalError("database is locked"))
-    )
+    monkeypatch.setattr(type(db), "set_storage_limit", _raise(sqlite_error("database is locked")))
 
     result = run_cli(settings, tmp_path, "users", "set-storage-limit", "alice", "200G")
 
@@ -367,9 +366,7 @@ def test_a_usage_read_that_fails_after_the_write_says_the_limit_was_changed(
     db: Database, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     alice = add_user(db, "alice")
-    monkeypatch.setattr(
-        type(db), "owner_usage", _raise(sqlite3.OperationalError("database is locked"))
-    )
+    monkeypatch.setattr(type(db), "owner_usage", _raise(sqlite_error("database is locked")))
 
     result = run_cli(settings, tmp_path, "users", "set-storage-limit", "alice", "200G")
 

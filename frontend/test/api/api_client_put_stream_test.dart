@@ -177,7 +177,7 @@ void main() {
 
   group('putStream failures', () {
     test(
-      'an error answer is an ApiException with the SC-22 envelope',
+      'an error answer is an ApiException with the server\'s error envelope',
       () async {
         transport.respond = (_) async => _json(409, {
           'detail': {
@@ -286,7 +286,7 @@ void main() {
   });
 
   group('putStream abort', () {
-    test('review r1 #3: an abort while the answer is read is an abort, '
+    test('an abort while the answer is read is an abort, '
         'not a network failure', () async {
       final abort = Completer<void>();
       final answer = StreamController<List<int>>();
@@ -311,7 +311,7 @@ void main() {
       await answer.close();
     });
 
-    test('review r1 #6: an abort trigger that fails still aborts, '
+    test('an abort trigger that fails still aborts, '
         'and leaves no unhandled error', () async {
       final abort = Completer<void>();
       final never = Completer<http.StreamedResponse>();
@@ -414,7 +414,7 @@ void main() {
     );
   });
 
-  group('putStream instance stamp (SC-01 rule 6)', () {
+  group('putStream instance stamp', () {
     test(
       'a foreign stamp throws the check error, never an ApiException',
       () async {

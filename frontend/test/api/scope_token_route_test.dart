@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/scope_token_route.dart';
-import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:http/http.dart' as http;
@@ -26,14 +25,8 @@ const _bob = Credentials(
   username: 'bob',
 );
 
-class _Permit implements TokenPermit {
-  _Permit(this.allow);
-  bool allow;
-  @override
-  bool allowsTokenTo(Uri url) => allow;
-  @override
-  Future<void> verdictSettled() async {}
-}
+Map<String, String> aliceHeader() =>
+    bearerAuthHeader(testCredentials.sessionToken);
 
 void main() {
   late List<http.BaseRequest> wire;
@@ -49,7 +42,6 @@ void main() {
 
   String? auth(http.BaseRequest r) => r.headers['Authorization'];
   final art = Uri.parse('http://s/cover_art/1');
-  Map<String, String> aliceHeader() => bearerAuthHeader(testCredentials.token);
 
   group('the route', () {
     test('no live scope: withheld, nothing reaches the transport', () async {
@@ -81,14 +73,14 @@ void main() {
         await route.client.send(
           http.Request('GET', art)..headers.addAll(aliceHeader()),
         );
-        expect(auth(wire.single), 'Bearer ${testCredentials.token}');
+        expect(auth(wire.single), 'Bearer ${testCredentials.sessionToken}');
       },
     );
 
     test('a request queued while allowed and sent after the permit turned '
         'no is withheld at the send', () async {
       final route = ScopeTokenRoute();
-      final permit = _Permit(true);
+      final permit = SettablePermit(allow: true);
       route.attach(
         AuthenticatedClient(transport, testCredentials, permit: permit),
       );
@@ -132,7 +124,7 @@ void main() {
     test('the cover cache file service sends through it (the exact call the '
         'cache makes), asking the permit at the send', () async {
       final route = ScopeTokenRoute();
-      final permit = _Permit(false);
+      final permit = SettablePermit(allow: false);
       route.attach(
         AuthenticatedClient(transport, testCredentials, permit: permit),
       );
@@ -148,7 +140,7 @@ void main() {
         headers: aliceHeader(),
       );
       expect(response.statusCode, 200);
-      expect(auth(wire.single), 'Bearer ${testCredentials.token}');
+      expect(auth(wire.single), 'Bearer ${testCredentials.sessionToken}');
     });
   });
 
@@ -187,7 +179,7 @@ void main() {
           );
           await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
           await route.client.send(http.Request('GET', art));
-          expect(auth(wire.single), 'Bearer ${testCredentials.token}');
+          expect(auth(wire.single), 'Bearer ${testCredentials.sessionToken}');
 
           c.dispose();
           disposed = true;

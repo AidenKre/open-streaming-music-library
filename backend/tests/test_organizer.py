@@ -3,10 +3,10 @@ from __future__ import annotations
 import dataclasses
 import logging
 import os
-import sqlite3
 import stat
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, ClassVar, NoReturn, Self, TypedDict, Unpack
 from unittest.mock import Mock, patch
@@ -27,7 +27,8 @@ from app.services.organizer import Organizer
 from app.services.path_sanitize import PathEscapesRoot
 from tests.name_clash_rig import Rig
 from tests.owned_database import OwnedTestDatabase
-from tests.rows import must
+from tests.rows import must, stored_tracks
+from tests.sqlite_helpers import sql_rows, sqlite_error
 
 
 class _MetaFields(TypedDict, total=False):
@@ -42,7 +43,7 @@ class _CtxOptions(TypedDict, total=False):
 
 
 class _WatchedLocks(KeyedLocks[Path]):
-    """``file_ops``' folder locks, watched. ``lock_for`` hands out the real
+    """``file_ops``' folder locks, watched. ``lock`` wraps the real
     per-key lock in a wrapper that records each entry as (thread, lock). On the
     ``contender`` thread the entry first tries the shared lock without blocking:
     ``contended`` records whether that try was refused (False: the lock was
@@ -56,11 +57,10 @@ class _WatchedLocks(KeyedLocks[Path]):
         self.contended: bool | None = None
         self.tried = threading.Event()
 
-    def raw(self, key: Path) -> threading.Lock:
-        return super().lock_for(key)
-
-    def lock_for(self, key: Path) -> _WatchedLock:
-        return _WatchedLock(self, super().lock_for(key))
+    @contextmanager
+    def lock(self, key: Path) -> Iterator[None]:
+        with _WatchedLock(self, self.lock_for(key)):
+            yield
 
 
 class _WatchedLock:
@@ -139,7 +139,7 @@ class TestMoveFile:
         src.write_bytes(b"B")
         dest = dest_parent / "b.mp3"
 
-        lock = watched_locks.raw(file_ops.directory_lock_key(dest_parent))
+        lock = watched_locks.lock_for(file_ops.directory_lock_key(dest_parent))
         lock.acquire()
         results = {}
         t = _contender(watched_locks, lambda: results.update(ok=organizer.move_file(src, dest)))
@@ -164,7 +164,7 @@ class TestMoveFile:
         dest = tmp_path / "music" / "song.mp3"
 
         # Simulates a concurrent move_file already in its critical section.
-        lock = watched_locks.raw(file_ops.directory_lock_key(dest.parent))
+        lock = watched_locks.lock_for(file_ops.directory_lock_key(dest.parent))
         lock.acquire()
         results = {}
         t = _contender(watched_locks, lambda: results.update(a=organizer.move_file(src_a, dest)))
@@ -270,15 +270,6 @@ class TestOrganizer:
         )
         return organizer.Organizer(ctx)
 
-    def _create_nonorganizing_organizer(self, music_dir: Path) -> Organizer:
-        ctx = organizer.OrganizerContext(
-            music_library_dir=music_dir,
-            should_organize_files=False,
-            should_copy_files=False,
-            add_to_database=lambda x: True,
-        )
-        return organizer.Organizer(ctx)
-
     def test_organize__organizing_moving_source_does_not_exist__does_not_organize(
         self, tmp_path: Path
     ) -> None:
@@ -309,9 +300,7 @@ class TestOrganizer:
             trackmetadata = TrackMetaData()
             get_track_metadata.return_value = trackmetadata
 
-            result = organize.organize(file_path=file_path) is ImportOutcome.IMPORTED
-
-            assert result is False
+            assert organize.organize(file_path=file_path) is ImportOutcome.FAILS_CHECK
             assert not music_dir.exists()
             assert not Path(music_dir / "file.mp3").exists()
 
@@ -466,7 +455,7 @@ class TestOrganizer:
     ) -> None:
         music_dir = Path(tmp_path / "music")
         added = []
-        add_cover_art = Mock(side_effect=sqlite3.OperationalError("database is locked"))
+        add_cover_art = Mock(side_effect=sqlite_error("database is locked"))
         release_cover_art = Mock(return_value=True)
         organize = self._create_organizing_moving_organizer(
             music_dir=music_dir,
@@ -689,7 +678,7 @@ class TestOrganizer:
     ) -> None:
         music_dir = Path(tmp_path / "music")
         add_cover_art = Mock(return_value=CoverArtAddResult(cover_art_id=11, was_created=True))
-        release_cover_art = Mock(side_effect=sqlite3.OperationalError("database is locked"))
+        release_cover_art = Mock(side_effect=sqlite_error("database is locked"))
         organize = self._create_organizing_moving_organizer(
             music_dir=music_dir,
             add_to_database=lambda _: False,
@@ -726,7 +715,7 @@ class TestOrganizer:
         results = iter(
             [
                 CoverArtAddResult(cover_art_id=5, was_created=False),
-                sqlite3.OperationalError("database is locked"),
+                sqlite_error("database is locked"),
             ]
         )
 
@@ -1042,11 +1031,7 @@ class TestImportedTextIsNfc:
             return org.organize(source)
 
     def _rows(self, db: OwnedTestDatabase, query: str) -> list[Any]:
-        conn = sqlite3.connect(db.context.database_path)
-        try:
-            return conn.execute(query).fetchall()
-        finally:
-            conn.close()
+        return sql_rows(db, query)
 
     def test_an_nfd_artist_joins_the_nfc_artist_row_and_folder(self, tmp_path: Path) -> None:
         from app.services.import_outcome import ImportOutcome
@@ -1060,7 +1045,7 @@ class TestImportedTextIsNfc:
 
         assert self._rows(db, "SELECT name FROM artists") == [(self.NFC,)]
         assert len(self._rows(db, "SELECT id FROM albums")) == 1
-        folders = {t.file_path.parent for t in db.get_tracks(owner_id=db.owner_id)}
+        folders = {t.file_path.parent for t in stored_tracks(db)}
         assert folders == {org.ctx.music_library_dir / self.NFC / "I Am"}
 
     def test_every_text_tag_is_stored_nfc(self, tmp_path: Path) -> None:
@@ -1080,7 +1065,7 @@ class TestImportedTextIsNfc:
 
         self._import(org, tmp_path, "cafe.mp3", meta)
 
-        [track] = db.get_tracks(owner_id=db.owner_id)
+        [track] = stored_tracks(db)
         stored = track.metadata
         for value in (
             stored.title,
@@ -1402,7 +1387,7 @@ class TestNamesNeverReplaceAFile:
         from app.services.import_outcome import ImportOutcome
 
         def broken(folder: Path) -> NoReturn:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
 
         org, released = self._organizer(tmp_path, folder_tracks=broken)
         source = self._source(tmp_path)
@@ -1488,7 +1473,7 @@ class TestNamesNeverReplaceAFile:
         def taken_once(track: Track) -> bool:
             if not refused:
                 refused.append(track)
-                raise TrackPathTaken()
+                raise TrackPathTaken(track.uuid_id)
             return True
 
         org, _ = self._organizer(tmp_path)
@@ -1539,13 +1524,13 @@ class TestCaseVariantRowsAreEachCompared:
 
         rig = Rig(tmp_path, monkeypatch)
         rig.seed_track("Song.flac", b"one|t")
-        # Its case twin: only the row (a case-insensitive disk cannot hold both files),
-        # and only without the unique index, which refuses the twin on any disk.
+        # Its case twin; only the row where the disk cannot hold both files.
+        twin = rig.folder / "song.flac"
+        if not twin.exists():
+            twin.write_bytes(b"two|t")
         allow_two_tracks_on_one_path(rig.db)
         assert rig.db.add_track(
-            Track(
-                file_path=rig.folder / "song.flac", metadata=META, audio_identity=identity_of("two")
-            )
+            Track(file_path=twin, metadata=META, audio_identity=identity_of("two"))
         )
         incoming = rig.source("b", "song.flac", b"two|retagged")
 
@@ -1579,7 +1564,7 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
         from tests.pending_deletion import mark_pending_deletion
 
         rig.seed_track("song.flac", b"one|t")
-        [track] = rig.db.get_tracks(owner_id=rig.db.owner_id)
+        [track] = stored_tracks(rig.db)
         mark_pending_deletion(rig.tmp / "db.sqlite", track.uuid_id)
         incoming = rig.source("b", "song.flac", b"one|t")
 
@@ -1638,7 +1623,7 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
         assert not archive.exists() and not (imported_dir / "a.zip").exists()
         assert rig.names() == ["a.flac"] and rig.track_names() == ["a.flac"]
         assert leftover.read_bytes() == b"one|tags"
-        [track] = rig.db.get_tracks(owner_id=rig.db.owner_id)
+        [track] = stored_tracks(rig.db)
         assert must(rig.db.get_track_file(track.uuid_id, owner_id=rig.db.owner_id)).size == 8
 
     def test_a_leftover_with_other_bytes_sets_the_archive_aside(
@@ -1769,7 +1754,7 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
         def refusing(track: Track, *args: object, **kwargs: object) -> bool:
             if Path(track.file_path) == leftover:
                 refused.append(track)
-                raise TrackPathTaken()
+                raise TrackPathTaken(track.uuid_id)
             return real_add(track, *args, **kwargs)
 
         monkeypatch.setattr(rig.db, "add_track", refusing)
