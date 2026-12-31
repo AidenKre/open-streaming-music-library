@@ -4,7 +4,7 @@ A leaf module: the core and the parts import it, and it imports no database modu
 """
 
 # Identity-value columns of the identity tables only. Lifecycle columns
-# (generation, match_state, attempts, priority, stat_*, ...) belong to the
+# (generation, match_state, attempts, priority, ...) belong to the
 # database writers.
 IDENTITY_COLUMNS: tuple[str, ...] = (
     "exact_state",

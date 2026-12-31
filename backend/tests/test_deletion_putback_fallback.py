@@ -2,13 +2,14 @@
 ``put_back_file`` places the quarantined file back
 with the shared ``file_ops.place_no_replace`` (hard link first, a rename when
 the filesystem refuses it, never a copy) and never replaces anything at the
-original path. After a rename the restored file is proven by the journaled
-identity (dev, inode, size), else by the quarantine's own identity taken just
-before the rename; a proof that fails (a filesystem whose inode numbers are
-not stable: on exFAT under macOS they survive a rename and a re-mount, but an
-empty file's made-up number changes once data is written; Linux vfat/exfat was
-not measured) keeps the journal: the track stays hidden as recovery_required
-and no file is removed."""
+original path. After a rename the restored file is proven by the quarantine's
+own device and inode taken just before the rename, and by the journaled size
+and time of change when there is a journal; a proof that fails (a filesystem
+whose inode numbers are not stable: on exFAT under macOS they survive a rename
+and a re-mount, but an empty file's made-up number changes once data is
+written; Linux vfat/exfat was not measured) keeps the journal and removes no
+file: the track stays hidden as recovery_required until the next pass finds the
+file at its place."""
 
 import errno
 import os
@@ -35,6 +36,7 @@ from tests.deletion_world import (
     revision,
     sql,
 )
+from tests.disk_numbers import shifted
 from tests.rows import must
 
 _real_rename = os.rename
@@ -185,37 +187,39 @@ def test_a_name_that_appears_at_the_original_just_before_the_rename_is_never_rep
     _assert_kept(world, uuid_id, op, before)
 
 
-def test_a_rename_whose_identity_changes_keeps_the_journal_and_removes_nothing(
+def test_a_rename_that_changes_the_inode_removes_nothing_and_is_settled_by_the_next_pass(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A restored file whose inode number differs from the quarantine's (exFAT
     on macOS keeps numbers across a rename except an empty file's made-up one;
-    other filesystems were not measured) cannot be proven. The put-back answers
-    False: the file stays at its original path, the journal stays, the track
-    stays hidden as recovery_required, and a later pass still keeps it (never a
-    deletion on a failed proof)."""
+    other filesystems were not measured) cannot be proven by the rename. The
+    put-back answers False: the file stays at its original path, the journal
+    stays and the track stays hidden as recovery_required. The next pass finds
+    the file at its place by size and time of change, and takes the note back."""
     uuid_id, _rev, op = crashed_at(world, "after_rename", data=b"")
     master = path_of(world, uuid_id)
     q = _quarantine(world, uuid_id)
     _no_links(monkeypatch)
+    renumbered = shifted(_real_lstat, inode=1_000_000)
 
     def lstat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
-        st = _real_lstat(path, *args, **kwargs)
-        if Path(path) == master:  # the number the filesystem made up after the rename
-            fields = list(st)
-            fields[1] = st.st_ino + 1_000_000
-            return os.stat_result(fields)
-        return st
+        # The number the filesystem made up after the rename.
+        look = renumbered if Path(path) == master else _real_lstat
+        return look(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "lstat", lstat)
     before = journal(world, uuid_id)
 
     recover(world)
-    recover(world)
 
     assert master.exists() and master.read_bytes() == b""
     assert not os.path.lexists(q)
     _assert_kept(world, uuid_id, op, before)
+
+    recover(world)
+
+    assert master.exists() and master.read_bytes() == b""
+    assert journal(world, uuid_id) is None and live(world, uuid_id)
 
 
 # ── the worker's own put-backs ──────────────────────────────────────────────
@@ -262,7 +266,8 @@ def test_a_file_replaced_right_after_the_move_is_put_back_by_rename(
         if moved.moved and Path(source) == master:
             copy = Path(str(destination) + ".copy")
             shutil.copyfile(destination, copy)
-            os.replace(copy, destination)  # same bytes, another inode
+            os.utime(copy, (1, 1))
+            os.replace(copy, destination)  # same bytes, another time of change
         return moved
 
     monkeypatch.setattr(file_ops, "move_file", move)
@@ -345,13 +350,11 @@ def test_without_a_journaled_identity_a_rename_is_proven_by_the_quarantines_own(
     original = tmp_path / "lib" / "x.flac"
     _no_links(monkeypatch)
 
+    another = shifted(_real_lstat, inode=1_000_000)
+
     def lstat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
-        st = _real_lstat(path, *args, **kwargs)
-        if Path(path) == original:  # another file than the one renamed
-            fields = list(st)
-            fields[1] = st.st_ino + 1_000_000
-            return os.stat_result(fields)
-        return st
+        look = another if Path(path) == original else _real_lstat  # not the file renamed
+        return look(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "lstat", lstat)
 

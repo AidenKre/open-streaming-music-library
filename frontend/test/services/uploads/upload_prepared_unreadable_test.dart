@@ -44,9 +44,9 @@ UploadIntentRecord _intent() => intentRecord(
 void main() {
   test('the detail says exactly the approved words; the status stays '
       '"Ready for review"', () {
-    expect(uploadDetailText('review_ready', errorCode: _code), _words);
+    expect(uploadDetailText(.reviewReady, errorCode: _code), _words);
     expect(
-      uploadStatusText('review_ready', errorCode: _code),
+      uploadStatusText(.reviewReady, errorCode: _code),
       'Ready for review',
     );
   });
