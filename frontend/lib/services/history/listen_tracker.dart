@@ -23,9 +23,9 @@ class ListenOccurrence {
   int creditedMicros = 0;
 }
 
-/// What one observation changed. [closed]: a listen that ended with credit
-/// (zero-credit occurrences end silently). [checkpoint]: a moment to persist
-/// the current listen (pause, buffering, a transition).
+/// What one observation changed. [closed]: a listen that ended, also with no
+/// credit. [checkpoint]: a moment to persist the current listen (pause,
+/// buffering, a transition).
 class ListenUpdate {
   const ListenUpdate({this.closed, this.current, this.checkpoint = false});
   final ListenOccurrence? closed;
@@ -47,9 +47,9 @@ class ListenUpdate {
 ///   it and starts a new generation of that item.
 /// * A listen starts with audio: a paused or buffering item (a restored
 ///   queue) has no listen until it plays.
-/// * A user seek, a queue edit, a quality or source rebuild or a reconcile
-///   that keeps the item re-anchors the same listen: the jump is not
-///   credited, the listen continues.
+/// * A user seek, a queue edit, a quality or source rebuild, a reconcile or
+///   any other transition that keeps the item re-anchors the same listen: the
+///   jump is not credited, the listen continues.
 /// * Pausing or buffering credits the tail and closes the interval (a
 ///   checkpoint), without closing the listen; resuming re-anchors.
 class ListenTracker {
@@ -68,14 +68,6 @@ class ListenTracker {
     PlaybackTransitionCause.userSkip,
   };
   static const restartWindow = Duration(seconds: 2);
-
-  static const _continuations = {
-    PlaybackTransitionCause.userSeek,
-    PlaybackTransitionCause.queueEdit,
-    PlaybackTransitionCause.qualityRebuild,
-    PlaybackTransitionCause.sourceRefresh,
-    PlaybackTransitionCause.reconcileContinuation,
-  };
 
   ListenUpdate observe(
     PlaybackObservation o, {
@@ -130,8 +122,7 @@ class ListenTracker {
       }
       closed = _close() ?? closed;
       return ListenUpdate(closed: closed, current: null, checkpoint: true);
-    } else if (cause != null &&
-        (_continuations.contains(cause) || _wraps.contains(cause))) {
+    } else if (cause != null) {
       _accumulator.close(); // re-anchor below; the jump is not credited
       checkpoint = true;
     }
@@ -207,9 +198,8 @@ class ListenTracker {
     _current = null;
     // What the closing observation itself proved (a stop or completion
     // sample) belongs to this listen.
-    if (current != null) current.creditedMicros = _accumulator.creditedMicros;
+    current?.creditedMicros = _accumulator.creditedMicros;
     _accumulator.reset();
-    if (current == null || current.creditedMicros <= 0) return null;
     return current;
   }
 }

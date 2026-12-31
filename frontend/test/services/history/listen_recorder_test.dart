@@ -15,9 +15,12 @@ import '../../helpers/fake_clock.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 
-class _FlakyHistory extends HistoryRepository {
-  _FlakyHistory(super.db);
+class FlakyHistory extends HistoryRepository {
+  FlakyHistory(super.db);
   int failFinalizations = 0;
+
+  /// Tracks whose listens cannot be saved for as long as they are in here.
+  final refused = <String>{};
   @override
   Future<DraftFinalization> finalizeDraft(
     String bindingToken,
@@ -27,6 +30,7 @@ class _FlakyHistory extends HistoryRepository {
       failFinalizations--;
       throw StateError('disk full');
     }
+    if (refused.contains(play.entityRef)) throw StateError('disk full');
     return super.finalizeDraft(bindingToken, play);
   }
 
@@ -68,27 +72,70 @@ class _FlakyHistory extends HistoryRepository {
   }
 }
 
-void main() {
-  late AppDatabase db;
-  late _FlakyHistory history;
-  late StreamController<PlaybackObservation> engine;
-  late FakeClock clock;
-  late ListenRecorder recorder;
-  late String token;
-  var sequence = 0;
-  var uuids = 0;
-  final errors = <Object>[];
-  var elapsedSoFar = Duration.zero;
+late AppDatabase db;
+late FlakyHistory history;
+late StreamController<PlaybackObservation> engine;
+late FakeClock clock;
+late ListenRecorder recorder;
+late String token;
+int sequence = 0;
+int uuids = 0;
+final errors = <Object>[];
+Duration elapsedSoFar = Duration.zero;
+bool noticeShown = false;
 
+/// Advances the clock to monotonic [t] s, then observes position [pos] s.
+Future<void> at(
+  double t,
+  double pos, {
+  int item = 1,
+  bool playing = true,
+  EngineProcessingState state = EngineProcessingState.ready,
+  PlaybackTransitionCause? cause,
+  bool settle = true,
+}) async {
+  final target = Duration(microseconds: (t * 1000000).round());
+  clock.advance(target - elapsedSoFar);
+  elapsedSoFar = target;
+  engine.add(
+    PlaybackObservation(
+      runtimeId: 1,
+      sequence: ++sequence,
+      playlistRevision: 1,
+      source: EngineSourceIdentity(
+        sourceId: item * 10,
+        sessionId: 1,
+        itemId: item,
+        trackUuid: 't$item',
+      ),
+      position: Duration(microseconds: (pos * 1000000).round()),
+      duration: const Duration(seconds: 200),
+      playing: playing,
+      processingState: state,
+      transitionCause: cause,
+      rate: 1.0,
+      uncertain: false,
+    ),
+  );
+  if (!settle) return;
+  await pumpEventQueue();
+  await recorder.idle;
+}
+
+Future<List<HistoryEvent>> plays() =>
+    (db.select(db.historyEvents)..where((e) => e.kind.equals('play'))).get();
+
+void main() {
   setUp(() async {
     db = testDatabase(closeAtEnd: false);
     token = await seedTestBinding(db);
-    history = _FlakyHistory(db);
+    history = FlakyHistory(db);
     engine = StreamController<PlaybackObservation>.broadcast();
     clock = FakeClock();
     sequence = 0;
     uuids = 0;
     errors.clear();
+    noticeShown = false;
     elapsedSoFar = Duration.zero;
     recorder = ListenRecorder(
       observations: engine.stream,
@@ -97,7 +144,11 @@ void main() {
       clock: clock,
       newListenUuid: () =>
           '00000000-0000-4000-8000-${(++uuids).toString().padLeft(12, '0')}',
-      onError: errors.add,
+      onError: (error, _) {
+        errors.add(error);
+        noticeShown = true;
+      },
+      onSaved: () => noticeShown = false,
     );
   });
 
@@ -106,47 +157,6 @@ void main() {
     await engine.close();
     await db.close();
   });
-
-  /// Advances the clock to monotonic [t] s, then observes position [pos] s.
-  Future<void> at(
-    double t,
-    double pos, {
-    int item = 1,
-    bool playing = true,
-    EngineProcessingState state = EngineProcessingState.ready,
-    PlaybackTransitionCause? cause,
-    bool settle = true,
-  }) async {
-    final target = Duration(microseconds: (t * 1000000).round());
-    clock.advance(target - elapsedSoFar);
-    elapsedSoFar = target;
-    engine.add(
-      PlaybackObservation(
-        runtimeId: 1,
-        sequence: ++sequence,
-        playlistRevision: 1,
-        source: EngineSourceIdentity(
-          sourceId: item * 10,
-          sessionId: 1,
-          itemId: item,
-          trackUuid: 't$item',
-        ),
-        position: Duration(microseconds: (pos * 1000000).round()),
-        duration: const Duration(seconds: 200),
-        playing: playing,
-        processingState: state,
-        transitionCause: cause,
-        rate: 1.0,
-        uncertain: false,
-      ),
-    );
-    if (!settle) return;
-    await pumpEventQueue();
-    await recorder.idle;
-  }
-
-  Future<List<HistoryEvent>> plays() =>
-      (db.select(db.historyEvents)..where((e) => e.kind.equals('play'))).get();
 
   test('first progress creates a draft; a pause checkpoints it', () async {
     await recorder.start();
@@ -591,6 +601,101 @@ void main() {
         containsAll(['t4', 't35', 't999']),
         reason: 'the newest are kept',
       );
+    });
+  });
+
+  _noticeAndFacts();
+}
+
+/// Plays [item] from [from] s on the clock for 4 s.
+Future<void> listenTo(int item, double from) async {
+  await at(from, 0, item: item, cause: PlaybackTransitionCause.userSkip);
+  await at(from + 4, 4, item: item);
+}
+
+/// Ends the listen under way by skipping to [item] at [time] s.
+Future<void> skipTo(int item, double time) =>
+    at(time, 0, item: item, cause: PlaybackTransitionCause.userSkip);
+
+void _noticeAndFacts() {
+  group('the notice of a failure', () {
+    test('goes with the next listen that is saved', () async {
+      await recorder.start();
+      history.failFinalizations = 1;
+      await listenTo(1, 0);
+      await skipTo(2, 4);
+      expect(noticeShown, isTrue);
+      await listenTo(2, 4);
+      await skipTo(3, 8);
+      expect(noticeShown, isFalse);
+    });
+
+    test('stays when the retry after the next listen fails too, until '
+        'another listen is saved', () async {
+      await recorder.start();
+      history.refused.add('t1');
+      await listenTo(1, 0);
+      await listenTo(2, 4);
+      await skipTo(3, 8);
+      expect((await plays()).map((p) => p.entityRef), ['t2']);
+      expect(noticeShown, isTrue);
+      history.refused.clear();
+      await listenTo(3, 8);
+      await skipTo(4, 12);
+      expect(noticeShown, isFalse);
+    });
+
+    test('is not taken away by a listen with nothing heard', () async {
+      await recorder.start();
+      history.failFinalizations = 1;
+      await listenTo(1, 0);
+      await skipTo(2, 4);
+      await skipTo(3, 4);
+      expect(noticeShown, isTrue);
+      await listenTo(3, 4);
+      await skipTo(4, 8);
+      expect(noticeShown, isFalse);
+    });
+  });
+
+  group('a listen found again after a crash', () {
+    test('is stored with the same facts as one that ended', () async {
+      await recorder.start();
+      final startMs = clock.nowUtcMs();
+      await listenTo(1, 0);
+      await skipTo(2, 4);
+      await listenTo(2, 4);
+      await recorder.checkpoint();
+      await recorder.quiesce(); // cut off: the listen to t2 never ends
+      final next = ListenRecorder(
+        observations: engine.stream,
+        history: history,
+        binding: ServerBindingRepository(db),
+        clock: clock,
+        onError: (error, _) => errors.add(error),
+      );
+      addTearDown(next.quiesce);
+      await next.start();
+      final rows = await plays()
+        ..sort((a, b) => a.entityRef.compareTo(b.entityRef));
+      expect(
+        rows.map(
+          (r) => (
+            r.entityRef,
+            r.kind,
+            r.entityType,
+            r.occurredAt - startMs,
+            r.secondsPlayed,
+            r.trackLength,
+            r.pendingUpload,
+          ),
+        ),
+        [
+          ('t1', 'play', 'track', 0, 4.0, 200.0, true),
+          ('t2', 'play', 'track', 4000, 4.0, 200.0, true),
+        ],
+      );
+      expect(errors, isEmpty);
     });
   });
 }

@@ -1,9 +1,12 @@
+import 'dart:developer' as developer;
+
 import 'package:flutter/foundation.dart';
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/history_api.dart';
 import 'package:frontend/models/history_event.dart';
+import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
@@ -79,7 +82,9 @@ class HistorySyncService {
     this.maxBatchesPerPass = 10,
     this.maxPagesPerPass = 10,
     this.pageSize = 200,
-  }) : _repository = repository,
+    FailureLog log = developer.log,
+  }) : _log = log,
+       _repository = repository,
        _api = api,
        _cursors = cursors,
        _verifiedToken = verifiedToken,
@@ -91,6 +96,7 @@ class HistorySyncService {
        _startRun = startRun,
        _status = status ?? ValueNotifier(const HistorySyncStatus());
 
+  final FailureLog _log;
   final HistoryRepository _repository;
   final HistoryApi _api;
   final SyncCursorStore _cursors;
@@ -194,9 +200,15 @@ class HistorySyncService {
     } on BindingFencedException {
       // A reset fenced this session's store: nothing left to sync.
       return const PassDone();
-    } catch (error) {
-      // Anything else (a local database error, a bug) is visible in the
-      // diagnostics instead of only in the runner's log.
+    } catch (error, stack) {
+      // Anything else (a local database error, a bug) is shown in the
+      // diagnostics too.
+      _log(
+        'History sync failed',
+        name: 'HistorySyncService',
+        error: error,
+        stackTrace: stack,
+      );
       _update(lastError: '$error');
       return const PassFailed(BackoffReason.transient);
     }

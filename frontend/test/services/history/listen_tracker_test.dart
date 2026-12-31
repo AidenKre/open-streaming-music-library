@@ -5,13 +5,63 @@ import 'package:frontend/services/history/listen_tracker.dart';
 
 const _s = 1000000;
 
-void main() {
-  late ListenTracker tracker;
-  var sequence = 0;
-  final closed = <ListenOccurrence>[];
-  ListenOccurrence? current;
-  var checkpoints = 0;
+late ListenTracker tracker;
+int sequence = 0;
+final closed = <ListenOccurrence>[];
+ListenOccurrence? current;
+int checkpoints = 0;
 
+EngineSourceIdentity id(
+  int item, {
+  int source = 0,
+  int session = 1,
+  String? uuid,
+}) => EngineSourceIdentity(
+  sourceId: source == 0 ? item * 10 : source,
+  sessionId: session,
+  itemId: item,
+  trackUuid: uuid ?? 't$item',
+);
+
+/// One observation at [t] seconds monotonic, [pos] seconds position.
+void obs(
+  double t,
+  double pos, {
+  int item = 1,
+  int? source,
+  int session = 1,
+  bool playing = true,
+  EngineProcessingState state = EngineProcessingState.ready,
+  PlaybackTransitionCause? cause,
+  bool uncertain = false,
+  int runtime = 1,
+  Duration? duration,
+  String? uuid,
+  int? seq,
+}) {
+  final update = tracker.observe(
+    PlaybackObservation(
+      runtimeId: runtime,
+      sequence: seq ?? ++sequence,
+      playlistRevision: 1,
+      source: id(item, source: source ?? 0, session: session, uuid: uuid),
+      position: Duration(microseconds: (pos * _s).round()),
+      duration: duration,
+      playing: playing,
+      processingState: state,
+      transitionCause: cause,
+      rate: 1.0,
+      uncertain: uncertain,
+    ),
+    monotonicMicros: (t * _s).round(),
+    nowUtcMs: 1800000000000 + (t * 1000).round(),
+  );
+  if (update.closed != null) closed.add(update.closed!);
+  current = update.current;
+  if (update.checkpoint) checkpoints++;
+}
+
+void main() {
   setUp(() {
     tracker = ListenTracker();
     sequence = 0;
@@ -19,56 +69,6 @@ void main() {
     current = null;
     checkpoints = 0;
   });
-
-  EngineSourceIdentity id(
-    int item, {
-    int source = 0,
-    int session = 1,
-    String? uuid,
-  }) => EngineSourceIdentity(
-    sourceId: source == 0 ? item * 10 : source,
-    sessionId: session,
-    itemId: item,
-    trackUuid: uuid ?? 't$item',
-  );
-
-  /// One observation at [t] seconds monotonic, [pos] seconds position.
-  void obs(
-    double t,
-    double pos, {
-    int item = 1,
-    int? source,
-    int session = 1,
-    bool playing = true,
-    EngineProcessingState state = EngineProcessingState.ready,
-    PlaybackTransitionCause? cause,
-    bool uncertain = false,
-    int runtime = 1,
-    Duration? duration,
-    String? uuid,
-    int? seq,
-  }) {
-    final update = tracker.observe(
-      PlaybackObservation(
-        runtimeId: runtime,
-        sequence: seq ?? ++sequence,
-        playlistRevision: 1,
-        source: id(item, source: source ?? 0, session: session, uuid: uuid),
-        position: Duration(microseconds: (pos * _s).round()),
-        duration: duration,
-        playing: playing,
-        processingState: state,
-        transitionCause: cause,
-        rate: 1.0,
-        uncertain: uncertain,
-      ),
-      monotonicMicros: (t * _s).round(),
-      nowUtcMs: 1800000000000 + (t * 1000).round(),
-    );
-    if (update.closed != null) closed.add(update.closed!);
-    current = update.current;
-    if (update.checkpoint) checkpoints++;
-  }
 
   test('steady playback credits one listen', () {
     for (var i = 0; i <= 4; i++) {
@@ -178,12 +178,6 @@ void main() {
     obs(2, 2);
     obs(2, 2, playing: false, cause: PlaybackTransitionCause.stop);
     expect(closed.single.creditedMicros, 2 * _s);
-  });
-
-  test('an item left without progress produces no listen', () {
-    obs(0, 0);
-    obs(0, 0, item: 2, cause: PlaybackTransitionCause.userSkip);
-    expect(closed, isEmpty);
   });
 
   test('buffering while playing credits nothing while it lasts', () {
@@ -378,6 +372,28 @@ void main() {
       obs(3602, 2);
       expect(current!.startedAtUtcMs, 1800000000000 + 3600 * 1000);
       expect(current!.creditedMicros, 2 * _s);
+    });
+  });
+
+  _endsAndJumps();
+}
+
+void _endsAndJumps() {
+  group('ends and jumps', () {
+    test('a listen that ends with nothing heard is told as ended', () {
+      obs(0, 0);
+      obs(0, 0, item: 2, cause: PlaybackTransitionCause.userSkip);
+      expect((closed.single.itemId, closed.single.creditedMicros), (1, 0));
+    });
+
+    test('a jump whose cause starts no new listen is not time listened', () {
+      obs(0, 0);
+      obs(10, 10);
+      // 5 s pass while the position leaps 50 s.
+      obs(15, 60, cause: PlaybackTransitionCause.queueReplacement);
+      obs(17, 62);
+      expect(closed, isEmpty);
+      expect(current!.creditedMicros, 12 * _s);
     });
   });
 }

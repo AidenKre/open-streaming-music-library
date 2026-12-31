@@ -27,17 +27,14 @@ class ClickRecorder {
     required HistoryRepository history,
     required ServerBindingRepository binding,
     required Clock clock,
-    String Function()? newEventUuid,
   }) : _history = history,
        _binding = binding,
-       _clock = clock,
-       _newEventUuid = newEventUuid ?? (() => const Uuid().v4());
+       _clock = clock;
 
   static const maxPending = 50;
   final HistoryRepository _history;
   final ServerBindingRepository _binding;
   final Clock _clock;
-  final String Function() _newEventUuid;
 
   /// Unsaved clicks with the binding each was accepted under.
   final List<({String token, HistoryEventPayload event})> _pending = [];
@@ -45,7 +42,7 @@ class ClickRecorder {
 
   Future<void> record(HistoryIntent intent) async {
     final event = HistoryEventPayload(
-      eventUuid: _newEventUuid(),
+      eventUuid: const Uuid().v4(),
       kind: HistoryKind.clicked,
       entityType: intent.entityType,
       entityRef: intent.entityRef,

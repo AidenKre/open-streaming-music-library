@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:frontend/api/history_api.dart';
+import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_repository.dart';
@@ -15,8 +16,8 @@ import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// The last listen recording failure of this scope, written by the
-/// ListenRecorder's error sink, shown by the history diagnostics.
+/// The last listen recording failure of this scope, null again once the
+/// ListenRecorder saves a listen; shown by the history diagnostics.
 final listenRecordingErrorProvider = Provider<ValueNotifier<String?>>((ref) {
   final error = ValueNotifier<String?>(null);
   ref.onDispose(error.dispose);
@@ -56,6 +57,7 @@ final historySyncServiceProvider = Provider<HistorySyncService>((ref) {
     api: ref.read(historyApiProvider),
     cursors: SyncCursorStore(ref.read(databaseProvider)),
     status: ref.read(historySyncStatusProvider),
+    log: ref.read(failureLogProvider),
     verifiedToken: () => switch (gate.state) {
       BindingVerified(:final token) => token,
       _ => null,
