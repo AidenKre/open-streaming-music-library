@@ -305,12 +305,7 @@ void _offerTests() {
     final runs = [
       uploadRun('ended', state: stopped, notSentLimit: 4, imported: 1),
       uploadRun('sending', state: stopped, notSentLimit: 4, queued: 1),
-      uploadRun(
-        'review',
-        state: stopped,
-        notSentLimit: 4,
-        reviewBatches: ['batch'],
-      ),
+      uploadRun('review', state: stopped, notSentLimit: 4, forReview: 1),
       uploadRun('under', state: UploadRunState.done, imported: 1),
     ];
 
