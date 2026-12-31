@@ -692,8 +692,7 @@ class TestDatabaseGetTracks:
 
         main_id = get_artist_id(database, "MainArtist")
         assert main_id is not None
-        results = _tracks_under(database, main_id)
-        assert len(results) == 1
+        assert [t.metadata.artist for t in _tracks_under(database, main_id)] == ["feat_artist"]
 
 
 class TestGetArtists:

@@ -7,6 +7,7 @@ import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';

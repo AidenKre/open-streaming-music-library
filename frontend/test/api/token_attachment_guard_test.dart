@@ -56,6 +56,7 @@ import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
+import '../helpers/upload_manager_harness.dart' show ManualTimers;
 
 /// Pattern name -> regular expression (applied per line, comments removed).
 final _patterns = <String, RegExp>{
@@ -400,9 +401,6 @@ void main() {
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      final originalPoll = ConversionJobsNotifier.pollInterval;
-      addTearDown(() => ConversionJobsNotifier.pollInterval = originalPoll);
-      ConversionJobsNotifier.pollInterval = const Duration(days: 1);
       db = testDatabase(closeAtEnd: false);
       dir = await Directory.systemTemp.createTemp('osml-token-guard-');
       seen = [];
@@ -444,6 +442,9 @@ void main() {
           coverArtDirectoryProvider.overrideWithValue(dir),
           downloadDirectoryProvider.overrideWithValue(() async => dir),
           queueWarmServiceProvider.overrideWithValue(_NoWarmTimer()),
+          conversionJobsProvider.overrideWith(
+            () => ConversionJobsNotifier(timer: ManualTimers().call),
+          ),
           streamQualityProvider.overrideWithValue('320'),
         ],
       );
@@ -479,8 +480,8 @@ void main() {
             uuidId: 'u1',
             createdAt: 0,
             lastUpdated: 0,
+            revision: 1,
             title: 't',
-            artist: 'a',
             duration: 120,
             bitrateKbps: 320,
             sampleRateHz: 44100,

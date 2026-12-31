@@ -113,8 +113,10 @@ void _tapTests() {
 
 void _menuTests() {
   for (final screen in RowScreen.values) {
-    testWidgets('every way to the menu gives the id and where the whole row '
-        'stands on the screen, ${screen.name}', (tester) async {
+    testWidgets('every way to the menu gives the id and where it was asked '
+        'for: the pointer, the button or the row, ${screen.name}', (
+      tester,
+    ) async {
       final reports = RowReports();
       await showRow(tester, _row(reports), screen: screen);
 
@@ -123,25 +125,17 @@ void _menuTests() {
       final before = rowPlace(tester);
       expect((before.left, before.top), (screen.left, 120));
       expect(before.width, screen.width);
-      for (final (index, anchor) in reports.anchors.indexed) {
-        expect(
-          anchor,
-          rectMoreOrLessEquals(before, epsilon: 0.1),
-          reason: '$index: ${reports.all[index]}',
-        );
-      }
+      expectMenuAnchors(tester, reports, pressed: before.center);
 
       // As after the list has scrolled.
       reports.anchors.clear();
       await showRow(tester, _row(reports), screen: screen, top: 300);
       await _askForMenu(tester);
-      expect(reports.anchors, hasLength(_menuReports.length));
-      for (final anchor in reports.anchors) {
-        expect(
-          anchor,
-          rectMoreOrLessEquals(before.translate(0, 180), epsilon: 0.1),
-        );
-      }
+      expectMenuAnchors(
+        tester,
+        reports,
+        pressed: before.center.translate(0, 180),
+      );
     });
   }
 }

@@ -110,11 +110,16 @@ def _fpcalc() -> FpcalcFingerprinter:
     return FpcalcFingerprinter("fpcalc", "1.5.1", timeout_s=30)
 
 
+class _Run(TypedDict):
+    registry: str
+    job_id: int
+
+
 def _probe(
     path_text: object,
     *,
     registry: str | None = None,
-    job_id: str | tuple[str, int, int] | None = None,
+    job_id: str | int | tuple[str, int, int] | None = None,
     low_priority: bool = False,
     forced: Sequence[str] = (),
 ) -> _Record:
@@ -144,10 +149,11 @@ def _hash(
     path_text: object,
     *,
     registry: str | None = None,
-    job_id: str | tuple[str, int, int] | None = None,
+    job_id: str | int | tuple[str, int, int] | None = None,
     low_priority: bool = False,
     forced: Sequence[str] = (),
     in_slot: bool = False,
+    codec: str = "pcm_s32le",
 ) -> _Record:
     threads = ["-threads", "1"] if in_slot else []  # an ffmpeg run under a pool slot
     return (
@@ -163,7 +169,7 @@ def _hash(
             "-map",
             "0:a:0",
             "-c:a",
-            "pcm_s32le",
+            codec,
             *threads,
             "-f",
             "hash",
@@ -181,7 +187,7 @@ def _hash(
 def _version(
     *,
     registry: str | None = None,
-    job_id: str | tuple[str, int, int] | None = None,
+    job_id: str | int | tuple[str, int, int] | None = None,
     low_priority: bool = False,
 ) -> _Record:
     return (
@@ -658,6 +664,8 @@ def test_upload_validation_and_commit(tmp_path: Path, monkeypatch: pytest.Monkey
             False,
         ),
         _metadata_probe(work, forced=WHITELIST_FLAC, registry="C", job_id="<object>"),
+        _hash(work, forced=WHITELIST_FLAC, registry="C", job_id=c_job, codec="copy"),
+        _hash(source, forced=WHITELIST_FLAC, registry="C", job_id=c_job, codec="copy"),
         (
             "upload_validation.run_capture",
             [*upload_probe, work],
@@ -708,7 +716,7 @@ def test_conversion_lossless_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     src = "<tmp>/owner/song.flac"
     converted = f"<tmp>/.staging/{track.uuid_id}.{job_id}.convert.m4a"
     tagged = f"<tmp>/.staging/{track.uuid_id}.{job_id}.tagged.m4a"
-    run = {"registry": "orch", "job_id": job_id}
+    run: _Run = {"registry": "orch", "job_id": job_id}
     threads = ["-threads", "1"]  # every ffmpeg of the job runs under its pool slot
     assert calls.records == [
         _metadata_probe(src, job_id="<object>"),

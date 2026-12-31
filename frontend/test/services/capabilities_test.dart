@@ -77,6 +77,11 @@ final _answers =
         app: {_windows, _linux, _iOS, _android, _fuchsia},
         web: {_windows, _linux, _iOS, _android, _fuchsia},
       ),
+      'requiresHttps': (
+        (c) => c.requiresHttps,
+        app: {_iOS, _macOS},
+        web: {_iOS, _macOS},
+      ),
       'canSaveThroughPanel': (
         (c) => c.canSaveThroughPanel,
         app: _desktop,

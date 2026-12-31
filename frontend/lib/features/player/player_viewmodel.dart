@@ -6,6 +6,6 @@ export 'package:frontend/features/player/viewmodel/player_state.dart';
 export 'package:frontend/features/player/viewmodel/player_view_model.dart'
     show playerCommandsProvider, playerStateProvider;
 export 'package:frontend/features/player/viewmodel/preview_commands.dart'
-    show PreviewCommands;
+    show PreviewCommands, togglePreview;
 export 'package:frontend/features/player/viewmodel/preview_view_model.dart'
     show previewCommandsProvider, previewStateProvider;

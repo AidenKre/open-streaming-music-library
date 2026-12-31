@@ -319,7 +319,12 @@ class HistoryRepository {
   /// their payload and pending flag; missing server metadata is filled from
   /// the echo. A different payload for a known UUID throws
   /// [HistoryPayloadConflict].
-  Future<void> applyPage(
+  ///
+  /// A page taken from a restored place ([serverWasRestored]) means that the
+  /// database this device read from is back. What another one acknowledged may
+  /// be missing in it, so every acknowledged event that has no server metadata
+  /// by then waits for upload again. Returns whether there is one.
+  Future<bool> applyPage(
     String bindingToken, {
     required int requestedAfter,
     required HistoryPage page,
@@ -342,6 +347,7 @@ class HistoryRepository {
           event,
     ];
     if (conflicts.isNotEmpty) throw HistoryPayloadConflict(conflicts);
+    final wasRestored = await serverWasRestored();
 
     for (final event in page.events) {
       final local = existing[event.payload.eventUuid];
@@ -373,7 +379,44 @@ class HistoryRepository {
         startMark: page.startMark,
       );
     }
+    if (!wasRestored) return false;
+    final waiting =
+        await (_db.update(_db.historyEvents)..where(
+              (t) => t.pendingUpload.equals(false) & t.serverRevision.isNull(),
+            ))
+            .write(const HistoryEventsCompanion(pendingUpload: Value(true)));
+    return waiting > 0;
   });
+
+  /// For a server that was restored: it may lack any listen of this device, so
+  /// every stored event waits for upload again. The history goes back to its
+  /// beginning and keeps its mark: the server goes on answering that it was
+  /// restored, and this is done once. Returns whether an event has to be sent.
+  Future<bool> sendAllAgain(String bindingToken) =>
+      _binding.runFenced(bindingToken, () async {
+        final cursors = SyncCursorStore(_db);
+        final place = await cursors.place(SyncStream.history);
+        if (place.value == 0) return false;
+        await cursors.write(SyncStream.history, 0, startMark: place.startMark);
+        final events = await _db
+            .update(_db.historyEvents)
+            .write(
+              const HistoryEventsCompanion(
+                pendingUpload: Value(true),
+                // The restored server gives out the same revisions again.
+                serverRevision: Value(null),
+                receivedAt: Value(null),
+              ),
+            );
+        return events > 0;
+      });
+
+  /// Whether the server was restored since this device read its listens
+  /// ([sendAllAgain]).
+  Future<bool> serverWasRestored() async {
+    final place = await SyncCursorStore(_db).place(SyncStream.history);
+    return place.value == 0 && place.startMark != null;
+  }
 
   /// "Keep the server's version": archive the local payload, replace it in
   /// place with [server] (UPDATE, so local_id is kept and history_content

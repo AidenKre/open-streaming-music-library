@@ -66,7 +66,12 @@ SearchSeeAllState buildSearchSeeAllState(
 LoadStatus searchStatus(SearchReading reading) {
   final lists = [for (final list in reading.lists.values) list.rows];
   if (lists.any((rows) => rows.items.isNotEmpty)) return const ReadyStatus();
-  if (lists.any((rows) => rows.failed)) return _failedStatus(reading);
+  if (lists.any((rows) => rows.failed)) {
+    return statusOfFailedLibrary(
+      downloadedCount: reading.downloadedCount,
+      offersFilter: !reading.isDownloadedOnly,
+    );
+  }
   if (reading.libraryCount == 0) {
     return statusOfEmptyLibrary(
       hasSynced: reading.hasSynced,
@@ -79,18 +84,6 @@ LoadStatus searchStatus(SearchReading reading) {
   return EmptyStatus(
     message: noResultsMessage(reading.text),
     actions: [if (reading.isHiddenByFilter) PageAction.browseServer],
-  );
-}
-
-LoadStatus _failedStatus(SearchReading reading) {
-  final hasDownloads = (reading.downloadedCount ?? 0) > 0;
-  return ErrorStatus(
-    message: libraryLoadFailedMessage,
-    canRetry: true,
-    actions: [
-      if (hasDownloads && !reading.isDownloadedOnly) PageAction.playOffline,
-      if (hasDownloads) PageAction.shuffleDownloaded,
-    ],
   );
 }
 

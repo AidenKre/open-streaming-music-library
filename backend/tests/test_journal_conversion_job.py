@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.track_editor import finish_kept_journal_rows
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.track_locks import TrackLocks
 from tests import test_conversion as conversion_tests
 from tests.replace_matrix_rig import WRITERS, World, Writer

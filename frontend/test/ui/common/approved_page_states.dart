@@ -386,7 +386,7 @@ Widget _syncLine(SyncLine line) => SliverPadding(
   sliver: SliverToBoxAdapter(
     child: SyncLineView(
       line: line,
-      onTryAgain: _ignore,
+      onTryAgain: () async {},
       onOpenSettings: _ignore,
     ),
   ),
@@ -416,7 +416,6 @@ final _smallScenes = [
   StateScene(
     'sync_lines',
     ({required isWide}) => [
-      _syncLine(const SyncingLine()),
       _syncLine(const SyncFailedLine()),
       _syncLine(
         const SyncRefusedLine(

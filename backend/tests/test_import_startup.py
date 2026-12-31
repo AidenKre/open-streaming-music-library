@@ -9,6 +9,7 @@
 
 import errno
 import logging
+import os
 from collections.abc import Callable
 from concurrent.futures import Future
 from pathlib import Path
@@ -97,6 +98,7 @@ def test_a_file_that_fails_is_logged_moved_to_imported_and_not_tried_at_the_next
         sam = add_test_user(c.app.state.database, "sam")
     bad.parent.mkdir(parents=True, exist_ok=True)
     bad.write_bytes(b"not audio")
+    os.utime(bad, (0, 0))  # long at rest: no copy that pauses
 
     expected = [
         f"broken.mp3 of user {sam} was not imported (fails_check) and was moved to .imported/.",

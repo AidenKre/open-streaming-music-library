@@ -17,7 +17,7 @@ before that step, in two ways, and then lets the real recovery run:
   followed by a third start;
 - **an interruption the server survives**: the ``Crash`` propagates through the
   writer's own handlers, then the same track's next edit, its next conversion
-  request, or the idle pass meets what is left, and then the next start.
+  request, or the regular pass meets what is left, and then the next start.
 
 The expected outcome of each cell is written in the tables below, from the
 guarantees of the write order, not read off the code:
@@ -56,7 +56,7 @@ in this matrix; these run real ffmpeg where marked):
   ``test_recovery_audio.py``;
 - runtime recovery's proofs and containment of a row's paths:
   ``test_journal_finish_proof.py``, ``test_journal_recovery_ownership.py``,
-  ``test_identity_journal_finisher.py`` (the idle pass: a held lock, a track
+  ``test_identity_journal_finisher.py`` (the regular pass: a held lock, a track
   pending deletion);
 - the conversion's re-checks under the lock, a cancel between the journal and
   the commit, a conversion that keeps the audio (``audio_unchanged``):

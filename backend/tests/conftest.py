@@ -1070,14 +1070,14 @@ def _data_version(observer: sqlite3.Connection) -> int:
 
 
 def _stop_background_writers(client: AppClient) -> None:
-    """Stop a started app's work monitor, after taking its one measurement in
-    line (so the ``work_status`` setting is stored), and its size pass: nothing
-    then writes or opens a connection behind a test. The app's shutdown asks
-    them to stop again, which does nothing to an ended thread."""
+    """Stop a started app's work monitor, after taking its one measurement in line
+    (so the ``work_status`` setting is stored), its size pass and its journal finisher:
+    nothing then works behind a test. The app's shutdown may ask them again."""
     monitor = client.app.state.work_monitor
     assert monitor.stop()
     monitor.measure()
     assert client.app.state.size_pass.stop()
+    assert client.app.state.journal_finisher.stop()
 
 
 @pytest.fixture(scope="module")
@@ -1091,9 +1091,9 @@ def _module_app(
     before the first test runs. Yields the client and a read-only connection
     to its database that observes commits; the client's block shuts the app
     down at the module's end, also after a failed test. The module app runs
-    without its work monitor's and its size pass's threads (the monitor's one
-    measurement is taken here, so nothing writes later); a test of the monitor
-    or of the size pass asks for ``app_client``."""
+    without the threads of ``_stop_background_writers`` (the monitor's one
+    measurement is taken here, so nothing writes later); a test of one of them
+    asks for ``app_client``."""
     root = tmp_path_factory.mktemp("module-app")
     with contextlib.ExitStack() as stack:
         with pytest.MonkeyPatch.context() as patch:
