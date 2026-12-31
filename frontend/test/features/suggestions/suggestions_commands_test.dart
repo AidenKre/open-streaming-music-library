@@ -65,6 +65,7 @@ void _offTests() {
       (state) => !state.of(rediscover)!.rows.first.canPlay,
     );
     expect(state.playOffReason, 'Unavailable until the server answers');
+    expect(state.of(rediscover)!.rows[1].canPlay, isTrue);
     h.commands.pressRowAction(rediscover, oldId(1), .playNext);
     expect(h.actions.calls, isEmpty);
     h.commands.tapRow(rediscover, oldId(1));
@@ -72,10 +73,18 @@ void _offTests() {
     expect(h.actions.calls, ['playFromList ${oldId(1)} @0 suggestions']);
     expect(h.toasts, ['Unavailable until the server answers']);
 
+    final told = h.recordStates();
     h.goOffline();
     await h.shows(
       (state) => state.playOffReason == 'Nothing here plays offline.',
     );
+    expect(told.last.playOffReason, 'Nothing here plays offline.');
+
+    h.actions
+      ..playOutcome = const Accepted(1)
+      ..calls.clear();
+    h.commands.tapRow(rediscover, oldId(2));
+    expect(h.actions.calls, ['playFromList ${oldId(2)} @0 suggestions']);
   });
 }
 
