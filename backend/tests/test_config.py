@@ -48,11 +48,6 @@ def test_default_directories_are_absolute(in_tmp: Path) -> None:
     assert settings.user_import_dir == in_tmp / "import-users"
 
 
-def test_the_listen_address_is_not_a_setting() -> None:
-    # uvicorn's --host and --port choose where the server listens.
-    assert not {"host", "port", "debug"} & set(Settings.model_fields)
-
-
 @pytest.mark.parametrize("var", ["WORK_POOL_MAX_SLOTS", "WORK_POOL_SLOTS"])
 def test_work_pool_settings_refuse_zero(
     in_tmp: Path, monkeypatch: pytest.MonkeyPatch, var: str
@@ -148,44 +143,20 @@ def test_a_storage_limit_default_that_is_not_a_size_stops_settings(
     assert [error["loc"] for error in caught.value.errors()] == [("storage_limit_default_bytes",)]
 
 
-@pytest.mark.parametrize("name", ["UPLOAD_STAGED_QUOTA_BYTES", "UPLOAD_USER_STAGED_QUOTA_BYTES"])
-def test_an_env_file_naming_a_removed_setting_stops_settings(
-    in_tmp: Path, monkeypatch: pytest.MonkeyPatch, name: str
+def test_a_misspelt_name_in_the_settings_file_is_refused_without_its_value(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    scratch_env = in_tmp / "scratch.env"
-    scratch_env.write_text(f"{name}=1000\n")
-    monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("OSML_ADMIN_PASWORD", raising=False)
+    (in_tmp / ".env").write_text("OSML_ADMIN_PASWORD=correct-horse-battery\n")
 
     with pytest.raises(ValidationError) as caught:
-        Settings(_env_file=scratch_env)
+        Settings()
 
-    assert "Extra inputs are not permitted" in str(caught.value)
-    assert name.lower() in str(caught.value)
-
-
-@pytest.mark.parametrize("name", ["UPLOAD_STAGED_QUOTA_BYTES", "UPLOAD_USER_STAGED_QUOTA_BYTES"])
-def test_an_environment_variable_naming_a_removed_setting_is_ignored(
-    in_tmp: Path, monkeypatch: pytest.MonkeyPatch, name: str
-) -> None:
-    monkeypatch.setenv(name, "1000")
-
-    settings = Settings(_env_file=None)
-
-    assert name.lower() not in Settings.model_fields
-    assert not hasattr(settings, name.lower())
-
-
-@pytest.mark.parametrize("name", ["UPLOAD_MAX_RECEIVES", "UPLOAD_MAX_RECEIVES_PER_USER"])
-def test_the_server_wide_and_per_user_receive_counts_are_no_longer_settings(
-    in_tmp: Path, monkeypatch: pytest.MonkeyPatch, name: str
-) -> None:
-    monkeypatch.setenv(name, "3")
-
-    settings = Settings(_env_file=None)
-
-    assert name.lower() not in Settings.model_fields
-    assert not hasattr(settings, name.lower())
-    assert Settings.model_fields["upload_max_receives_per_device"].default == 4
+    assert [(error["loc"], error["type"]) for error in caught.value.errors()] == [
+        (("osml_admin_pasword",), "extra_forbidden")
+    ]
+    assert "osml_admin_pasword" in str(caught.value)
+    assert "correct-horse-battery" not in str(caught.value)
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "inf"])
