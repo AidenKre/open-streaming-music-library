@@ -39,32 +39,31 @@ Future<void> _insertRun(
   "VALUES ('$id', '$token', 'folder', '$id', 0, '$state', 1, 1)",
 );
 
+/// The line for 500 files of an upload in [state].
+Future<String> _summaryOf500(String state) async {
+  final db = testDatabase();
+  final token = await seedTestBinding(db, reconciled: true);
+  final c = testContainer(db: db);
+  await _insertRun(db, 'r', state, token: token);
+  for (var i = 0; i < 500; i++) {
+    await _insert(db, 'i$i', 'allocated', token: token);
+  }
+  if (state == 'needs_folder') {
+    await _insert(db, 'again', 'needs_reselect', token: token);
+  }
+  await db.customStatement("UPDATE upload_intents SET run_id = 'r'");
+  c.listen(uploadDiagnosticsProvider, (_, _) {});
+  return (await c.read(uploadDiagnosticsProvider.future)).summary;
+}
+
 void _waitingTests() {
   test('files of an upload that waits for its folder do not wait to be sent, '
       'and those of one that sends are told as files', () async {
-    final db = testDatabase();
-    final token = await seedTestBinding(db, reconciled: true);
-    final c = testContainer(db: db);
-    await _insertRun(db, 'r', 'needs_folder', token: token);
-    for (var i = 0; i < 500; i++) {
-      await _insert(db, 'i$i', 'allocated', token: token);
-    }
-    await _insert(db, 'again', 'needs_reselect', token: token);
-    await db.customStatement("UPDATE upload_intents SET run_id = 'r'");
-    Future<String> summary() async {
-      c.invalidate(uploadDiagnosticsProvider);
-      final sub = c.listen(uploadDiagnosticsProvider, (_, _) {});
-      final d = await c.read(uploadDiagnosticsProvider.future);
-      sub.close();
-      return d.summary;
-    }
-
-    expect(await summary(), '1 upload waiting for its folder');
-    await db.customStatement("UPDATE upload_runs SET state = 'sending'");
-    await db.customStatement(
-      "DELETE FROM upload_intents WHERE item_uuid = 'again'",
+    expect(
+      await _summaryOf500('needs_folder'),
+      '1 upload waiting for its folder',
     );
-    expect(await summary(), '500 files waiting to send');
+    expect(await _summaryOf500('sending'), '500 files waiting to send');
   });
 }
 

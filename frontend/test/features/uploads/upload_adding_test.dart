@@ -276,7 +276,14 @@ void _waitingRunTests() {
 
   test('offline, the own folder continues an upload and another one is refused '
       'with the reason', () async {
-    final h = await _open(folders: ['/music/Jazz', '/music/Rock']);
+    final h = await _open(
+      folders: ['/music/Jazz', '/music/Rock'],
+      walk: FolderWalkResult(
+        audioFiles: [File('/music/Jazz/a.flac')],
+        bytesFound: 1,
+        otherFiles: 0,
+      ),
+    );
     h.overview = _waitingFor(['run'], isOffline: true);
     h.manager.continueAnswer = true;
     h.adding.pressChooseFolder('run');

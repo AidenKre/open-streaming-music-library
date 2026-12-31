@@ -1,6 +1,8 @@
 // What the uploads diagnostics row shows. Model state: counts of this
 // binding's upload intents and of its runs that are preparing or waiting for
-// their folder, plus rows left by an earlier sign-in, which are never sent.
+// their folder, plus rows left by an earlier sign-in, which are never sent. A
+// file that needs its bytes while its run waits for its folder is counted by
+// the run alone.
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
 import 'package:frontend/database/database.dart' show AppDatabase;
@@ -43,15 +45,15 @@ class UploadDiagnostics {
     if (quarantined > 0) {
       return countText(
         quarantined,
-        '1 upload needs your attention',
-        'uploads need your attention',
+        '1 file needs your attention',
+        'files need your attention',
       );
     }
     if (pending > 0) {
       return countText(
         pending,
-        '1 upload waiting to send',
-        'uploads waiting to send',
+        '1 file waiting to send',
+        'files waiting to send',
       );
     }
     if (waitingForFolder > 0) {
@@ -94,10 +96,12 @@ final uploadDiagnosticsProvider = StreamProvider.autoDispose<UploadDiagnostics>(
 Stream<UploadDiagnostics> _watchDiagnostics(AppDatabase db, String token) => db
     .customSelect(
       "SELECT 'intent' AS kind, local_binding_id, last_state AS state, "
+      'IFNULL(run_id IN (SELECT run_id FROM upload_runs '
+      "WHERE state = '${UploadRunState.needsFolder}'), 0) AS for_folder, "
       'COUNT(*) AS n '
-      'FROM upload_intents GROUP BY local_binding_id, last_state '
+      'FROM upload_intents GROUP BY local_binding_id, last_state, for_folder '
       'UNION ALL '
-      "SELECT 'run' AS kind, local_binding_id, state, COUNT(*) AS n "
+      "SELECT 'run' AS kind, local_binding_id, state, 0, COUNT(*) AS n "
       'FROM upload_runs WHERE local_binding_id = ?1 AND state IN '
       "('${UploadRunState.preparing}', '${UploadRunState.needsFolder}') "
       'GROUP BY local_binding_id, state',
@@ -119,6 +123,9 @@ Stream<UploadDiagnostics> _watchDiagnostics(AppDatabase db, String token) => db
           }
         } else if (r.read<String>('local_binding_id') != token) {
           earlier += n;
+        } else if (r.read<bool>('for_folder') &&
+            UploadStateGroup.needsBytesHere.contains(.of(state))) {
+          continue;
         } else if (UploadStateGroup.pending.contains(.of(state))) {
           pending += n;
         } else if (UploadStateGroup.quarantined.contains(.of(state))) {

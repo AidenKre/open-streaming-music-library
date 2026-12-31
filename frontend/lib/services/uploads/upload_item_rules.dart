@@ -12,6 +12,12 @@ abstract final class UploadRunState {
   static const stoppedAtLimit = 'stopped_at_limit';
   static const done = 'done';
   static const cancelled = 'cancelled';
+
+  /// The states of a run whose prepared files are being sent.
+  static const sendingFiles = {sending, stoppedAtLimit};
+
+  /// The states of a run that can be cancelled.
+  static const cancellable = {preparing, needsFolder, sending, stoppedAtLimit};
 }
 
 /// The kinds of an upload run (`upload_runs.kind`), exactly the schema's list.
@@ -20,12 +26,10 @@ abstract final class UploadRunKind {
   static const folder = 'folder';
 }
 
-/// The label of a run of picked files; a folder's run has the folder's name.
-const selectedFilesLabel = 'Selected files';
-
 /// The label of a run of the picked files [names]: that of the one file there
-/// is, else 'Selected files'.
-String filesRunLabel(Iterable<String> names) => throw UnimplementedError();
+/// is, else 'Selected files'. A folder's run has the folder's name.
+String filesRunLabel(Iterable<String> names) =>
+    names.length == 1 ? names.single : 'Selected files';
 
 /// Whether an item in [state] reads as sent by another device: an adopted
 /// row ([bytesHere] false) the server is receiving, or one still waiting

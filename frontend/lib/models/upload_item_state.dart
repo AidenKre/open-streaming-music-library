@@ -130,7 +130,7 @@ enum UploadItemState {
   ),
   expired(
     'expired',
-    chip: .all,
+    chip: .failed,
     groups: {.ended, .pastTheirBytes, .failedForGood, .noArrival},
   ),
   cancelled(

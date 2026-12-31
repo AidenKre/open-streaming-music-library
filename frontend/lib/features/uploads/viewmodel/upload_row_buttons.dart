@@ -1,5 +1,4 @@
 import 'package:frontend/features/uploads/viewmodel/uploads_state.dart';
-import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
@@ -10,8 +9,6 @@ List<UploadRowButton> uploadRowButtons(
   UploadsOverview overview, {
   required bool hasFileManager,
 }) {
-  // A file of an archive is listed under the archive, never as a row.
-  if (upload.parentItemUuid != null) return const [];
   final row = overview.rowFor(upload);
   return [
     for (final action in UploadRowAction.values)
@@ -47,10 +44,7 @@ List<UploadRowButton> uploadRowButtons(
               true,
             ),
             UploadRowAction.cancel => (row.offersCancel, row.canCancel),
-            UploadRowAction.dismiss => (
-              UploadStateGroup.ended.contains(upload.state),
-              true,
-            ),
+            UploadRowAction.dismiss => (row.offersDismiss, true),
           }
           case (true, final isOn))
         UploadRowButton(action, isOn: isOn),

@@ -110,6 +110,22 @@ class FolderWalkResult {
 
   final List<File> audioFiles;
 
+  /// The files of an upload that is continued with this walk: those that
+  /// cannot be read are of it and are left out.
+  int get filesOfUpload => audioFiles.length + unreadablePaths.length;
+
+  /// This walk with [paths] as its unreadable audio files.
+  FolderWalkResult withUnreadable(List<String> paths) => FolderWalkResult(
+    audioFiles: audioFiles,
+    audioFileStats: audioFileStats,
+    bytesFound: bytesFound,
+    otherFiles: otherFiles,
+    unreadableFolders: unreadableFolders,
+    unreadablePaths: paths,
+    linksSkipped: linksSkipped,
+    archivesSkipped: archivesSkipped,
+  );
+
   /// Each kept audio file's size and modification time by path; a file
   /// absent from it is opened when it is prepared.
   final Map<String, WalkedFileStat> audioFileStats;
@@ -123,7 +139,7 @@ class FolderWalkResult {
   final int linksSkipped;
   final int archivesSkipped;
 
-  /// The source of each audio file, in the walk's order, and the names of
+  /// The source of each audio file, in the walk's order, and the paths of
   /// those that [open] could not open.
   Future<({List<FileUploadSource> sources, List<String> unreadable})> openAll({
     required Future<FileUploadSource> Function(String path) open,
@@ -134,7 +150,7 @@ class FolderWalkResult {
       try {
         sources.add(await _sourceOf(file, open));
       } on UploadSourceUnavailable {
-        unreadable.add(p.basename(file.path));
+        unreadable.add(file.path);
       }
     }
     return (sources: sources, unreadable: unreadable);
@@ -156,6 +172,22 @@ class FolderWalkResult {
       mtimeMs: stat.mtimeMs,
     );
   }
+}
+
+/// Whether the two folders are one: each resolved through its links, then
+/// compared exactly; as given when either cannot be resolved.
+bool isSameFolder(String picked, String root) {
+  String? resolved(String path) {
+    try {
+      return Directory(path).resolveSymbolicLinksSync();
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  final a = resolved(picked);
+  final b = resolved(root);
+  return a == null || b == null ? picked == root : a == b;
 }
 
 /// Walks a folder and its subfolders without following links.

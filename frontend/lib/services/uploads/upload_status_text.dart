@@ -25,9 +25,9 @@ import 'package:frontend/services/operations/submission_failure_rules.dart'
     show valuesRefusedCode;
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show archivesNotIncludedText;
-import 'package:frontend/services/uploads/upload_storage_use.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show UploadRunState;
+import 'package:frontend/services/uploads/upload_storage_use.dart';
 import 'package:frontend/services/uploads/upload_types.dart'
     show LeftOutReason, ReselectOutcome, RetryOutcome, batchForgottenCode;
 import 'package:frontend/services/uploads/uploads_overview.dart'

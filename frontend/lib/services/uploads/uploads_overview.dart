@@ -2,7 +2,6 @@
 // running transfers' progress and whether network work is possible.
 import 'dart:math' as math;
 
-import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadTally;
@@ -163,7 +162,11 @@ class UploadRow {
     required this.canOpenChildren,
     required this.offersRetry,
     required this.canRetry,
+    required this.offersDismiss,
   });
+
+  /// The upload ended: it can be taken off the list.
+  final bool offersDismiss;
 
   /// A failed item the server will retry (see [serverRetryableCodes]).
   final bool offersRetry;
@@ -206,9 +209,6 @@ class UploadRow {
   final bool offersReselect;
   final bool offersReviewTags;
   final bool offersChildren;
-
-  /// The upload ended: it can be taken off the list.
-  bool get offersDismiss => throw UnimplementedError();
 
   /// Sent / total in 0..1; null when either is unknown.
   double? get fraction {
@@ -391,11 +391,12 @@ class UploadRunSummary {
                   ? math.max(0, notAdded)
                   : 0) +
               tallyNeedBytes;
+    final isSendingFiles = UploadRunState.sendingFiles.contains(state);
     nothingLeftToCancel =
         state == UploadRunState.done ||
-        (state == UploadRunState.sending && nothingLeftToDo) ||
-        ((state == UploadRunState.preparing ||
-                state == UploadRunState.sending ||
+        (isSendingFiles && nothingLeftToDo) ||
+        ((isSendingFiles ||
+                state == UploadRunState.preparing ||
                 state == UploadRunState.needsFolder) &&
             cancelCount == 0);
   }
@@ -412,9 +413,10 @@ class UploadRunSummary {
   /// in it. Null while the tally is unknown, never 0.
   final int? keptCount;
 
-  /// Cancel would end nothing: the run is done; or it is sending and has
-  /// nothing left to do; or it is preparing, sending or waiting for its
-  /// folder and [cancelCount] is 0. False while [cancelCount] is unknown.
+  /// Cancel would end nothing: the run is done; or it is sending, or stopped
+  /// at the storage limit, and has nothing left to do; or it is one of those,
+  /// preparing or waiting for its folder, and [cancelCount] is 0. False while
+  /// [cancelCount] is unknown.
   late final bool nothingLeftToCancel;
 
   /// The files that still need the folder: those not prepared yet and those the
@@ -453,10 +455,12 @@ class UploadRunSummary {
   final bool nothingLeftToDo;
 
   /// The run's line offers Cancel: it is not finished, and something is left
-  /// for this device to do.
+  /// for this device to do. One stopped at the storage limit offers it while
+  /// files of it are still to send.
   bool get offersCancel =>
       state == UploadRunState.preparing ||
       (state == UploadRunState.sending && !nothingLeftToDo) ||
+      (state == UploadRunState.stoppedAtLimit && unsent > 0) ||
       state == UploadRunState.needsFolder;
 
   /// Its files that need their bytes from this device (the four states
@@ -913,6 +917,7 @@ class UploadsOverview {
       canOpenChildren: offersChildren && online,
       offersRetry: offersRetry,
       canRetry: offersRetry && online,
+      offersDismiss: UploadStateGroup.ended.contains(state),
     );
   }
 

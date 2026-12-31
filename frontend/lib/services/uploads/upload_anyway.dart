@@ -103,7 +103,7 @@ class UploadAnyway {
     final run = await _runs.create(
       token,
       kind: UploadRunKind.files,
-      label: selectedFilesLabel,
+      label: filesRunLabel([old.displayName]),
       autoImport: true,
       filesFound: 1,
       bytesFound: file.length,

@@ -31,6 +31,7 @@ import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
+import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 /// The most files one call to [ServerKnownFiles.lookup] carries.
@@ -340,12 +341,12 @@ class UploadPreparation {
   final _batch = <_Prepared>[];
   int _batchBytes = 0;
 
-  /// Prepares [files] for [run] in order. Ends early after [stop].
-  /// [onLeftOut] hears of each file left out for a reason a person is told
-  /// (not of a file repeated in the run); [onBatchUuid] of each batch
-  /// stored, in order. [unreadable] are the display names of walked files
-  /// that could not be opened. [resumed]: the run was prepared before (an
-  /// app restart); its counts start again as for a new run but are written
+  /// Prepares [files] for [run] in order. Ends early after [stop]. [onLeftOut]
+  /// hears of each file left out for a reason a person is told (not of a file
+  /// repeated in the run); [onBatchUuid] of each batch stored, in order.
+  /// [unreadable] are the paths of walked files that could not be read; one the
+  /// run already holds is not left out. [resumed]: the run was prepared before
+  /// (an app restart); its counts start again as for a new run but are written
   /// only once they pass the stored ones, and at the end; a file the run
   /// already holds is counted, never read or queued again.
   Future<void> run(
@@ -368,10 +369,8 @@ class UploadPreparation {
     // Walked files that could not be opened count as prepared and left out
     // before the first file, so the counts add up to the files found.
     if (unreadable.isNotEmpty) {
-      for (final name in unreadable) {
-        _onLeftOut?.call(LeftOutFile(name, LeftOutReason.unreadable));
-        _leftOut++;
-        _prepared++;
+      for (final path in unreadable) {
+        await _countUnreadable(path);
       }
       await _writeCounts();
     }
@@ -389,6 +388,16 @@ class UploadPreparation {
     if (_batch.isNotEmpty && !_stopping) await _storeBatch();
     // The recount's own counts are final, even below the stored ones.
     if (_resumed && !_stopping) await _writeCounts(always: true);
+  }
+
+  Future<void> _countUnreadable(String path) async {
+    _prepared++;
+    if (_resumed &&
+        await _intents.findInRunByPath(_token, _runId, path) != null) {
+      return;
+    }
+    _onLeftOut?.call(LeftOutFile(p.basename(path), LeftOutReason.unreadable));
+    _leftOut++;
   }
 
   /// Completes with [stop].
@@ -713,6 +722,10 @@ class UploadPreparation {
   }
 
   /// The rows of [files] as the batch [batchUuid] of the run.
+  /// Rises with each row, so that rows stored at once are listed in their
+  /// order, also when one is stored anew with its time.
+  int _createdAtMs = 0;
+
   List<NewUploadIntent> _intentsOf(String batchUuid, List<_Prepared> files) => [
     for (final (i, file) in files.indexed)
       NewUploadIntent(
@@ -722,6 +735,7 @@ class UploadPreparation {
         displayName: file.source.displayName,
         descriptor: _descriptorOf(file.source, file.key),
         runId: _runId,
+        createdAtMs: _createdAtMs = max(_clock.nowUtcMs(), _createdAtMs + 1),
       ),
   ];
 

@@ -420,28 +420,29 @@ void _offerTests() {
 }
 
 void _placeTests() {
-  test('files stored at once keep their order when the first and the middle '
-      'one are sent again', () async {
+  test('files the library had, added at once, keep their order when the first '
+      'and the middle one are sent again', () async {
     final h = await _harness();
+    h.known = FakeKnownFiles(
+      answer: (files) async => {
+        for (final f in files) f: KnownFileStatus.inLibrary,
+      },
+    );
+    await h.manager.quiesce();
+    h.manager = h.build();
     const names = ['z.flac', 'm.flac', 'a.flac'];
-    await h.store.insertAll(h.token, [
-      for (final (i, name) in names.indexed)
-        NewUploadIntent(
-          itemUuid: 'i-$i',
-          batchUuid: 'batch',
-          selectionIndex: i,
-          displayName: name,
-          descriptor: UploadSourceDescriptor(
-            path: (await h.file(name, 'abc')).path,
-            length: 3,
-            sha256: _shaAbc,
-            mtimeMs: null,
-          ),
-        ),
-    ], state: UploadItemState.duplicate);
+    await h.manager.addFiles([
+      for (final name in names) await h.file(name, name),
+    ]);
+    final added = await _listed(h);
 
-    await h.manager.uploadAnyway('i-0', picked: await h.file('z.flac', 'abc'));
-    await h.manager.uploadAnyway('i-1', picked: await h.file('m.flac', 'abc'));
+    for (final row in [added[0], added[1]]) {
+      h.clock.advance(const Duration(seconds: 1));
+      await h.manager.uploadAnyway(
+        row.itemUuid,
+        picked: await h.file(row.displayName, row.displayName),
+      );
+    }
 
     expect([for (final r in await _listed(h)) r.displayName], names);
   });
