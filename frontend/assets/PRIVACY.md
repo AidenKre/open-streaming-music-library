@@ -27,7 +27,7 @@ If you test the app through TestFlight, Apple collects crash reports and the fee
 
 ## How long it is kept
 
-Your data is kept for as long as your account exists. Records of finished uploads are deleted after about 30 days. The request log and backups are kept for at most 30 days.
+Your data is kept for as long as your account exists. The list of your uploads is deleted after about 30 days. The request log and backups are kept for at most 30 days.
 
 ## Deleting your data
 
