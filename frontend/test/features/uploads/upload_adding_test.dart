@@ -19,6 +19,7 @@ void main() {
   _waitingRunTests();
   _readingTests();
   _closedPageTests();
+  _keptMessageTests();
   _switchTests();
   _unusableFolderTests();
 }
@@ -434,6 +435,55 @@ void _closedPageTests() {
     await h.container.pump();
     expect(h.manager.calls, ['continueFolderRun']);
     expect(h.picker.folderPicks, 1);
+  });
+}
+
+void _keptMessageTests() {
+  group('the message of the page', () {
+    test('what was left out of files read after the page was closed is told '
+        'on the next one until it is dismissed, and what failed then is '
+        'not', () async {
+      final h = await _open(folders: ['/music/Jazz', '/music/Rock']);
+      h.picker.enqueueSelection([pickedFile('a.flac'), pickedFile('b.flac')]);
+      final read = h.manager.addGate = Completer();
+      h.manager.addResult = const AddFilesResult(
+        batchUuids: ['batch'],
+        leftOut: [LeftOutFile('b.flac', LeftOutReason.tooLarge)],
+      );
+      h.adding.pressAddFiles();
+      await h.called('addFiles');
+      await h.closePage();
+      read.complete();
+      await h.container.pump();
+      h.openPage();
+      final told = h.container.read(uploadsNoticeProvider);
+      expect(told?.title, '1 file was left out');
+      expect(told!.lines, [
+        'b.flac: The file is larger than the server accepts.',
+      ]);
+
+      for (final error in const [
+        UploadSourceUnavailable(),
+        FormatException('gone'),
+      ]) {
+        final walk = h.manager.walkGate = Completer();
+        h.manager
+          ..calls.clear()
+          ..walkError = error;
+        h.adding.pressAddFolder();
+        await h.called('walkFolder');
+        await h.closePage();
+        walk.complete();
+        await h.container.pump();
+        h.openPage();
+        expect(h.container.read(uploadsNoticeProvider), told);
+      }
+
+      h.container.read(uploadsNoticeCommandsProvider).dismissNotice();
+      await h.closePage();
+      h.openPage();
+      expect(h.noticeTitle, isNull);
+    });
   });
 }
 

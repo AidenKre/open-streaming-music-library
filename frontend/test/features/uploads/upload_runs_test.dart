@@ -12,6 +12,7 @@ void main() {
   _entryTests();
   _cancelTests();
   _retryTests();
+  _readAgainTests();
   _reviewTests();
 }
 
@@ -253,6 +254,32 @@ void _retryTests() {
       expect(h.runsState.otherDeviceUploads.single.isRetryingImports, isFalse);
     },
   );
+}
+
+void _readAgainTests() {
+  group('after Retry', () {
+    test('the uploads are read again as soon as the retry is answered, not '
+        'before', () async {
+      final h = await _open(
+        [uploadRun('run', importFailed: 5)],
+        others: [_otherDevice],
+      );
+      h.manager.retrySends = 5;
+      for (final (press, sent) in [
+        (() => h.runs.pressRetryRunImports('run'), 'run'),
+        (() => h.runs.pressRetryBatchImports('phone'), 'phone'),
+      ]) {
+        final answer = h.manager.retryGate = Completer();
+        h.manager.calls.clear();
+        press();
+        await h.container.pump();
+        expect(h.manager.calls, ['retryFailedImports $sent']);
+        answer.complete();
+        await h.container.pump();
+        expect(h.manager.calls, ['retryFailedImports $sent', 'pollNow']);
+      }
+    });
+  });
 }
 
 void _reviewTests() {
