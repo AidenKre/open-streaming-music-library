@@ -7,6 +7,7 @@ import 'package:flutter/painting.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/local_resettable.dart';
+import 'package:frontend/services/storage/backup_exclusion.dart';
 import 'package:path/path.dart' as p;
 
 /// Persists cover art on disk using only the cover-art id (no sha256/phash).
@@ -41,6 +42,7 @@ class LocalCoverArtStore implements LocalResettable {
     final base = await (directoryProvider ?? appFilesDirectory)();
     final dir = Directory(p.join(base.path, 'cover_art'));
     await dir.create(recursive: true);
+    await excludeFromBackup(dir);
     return dir;
   }
 

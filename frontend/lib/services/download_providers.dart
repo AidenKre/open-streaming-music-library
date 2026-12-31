@@ -39,7 +39,8 @@ final coverArtDirectoryProvider = Provider<Directory>((ref) {
 });
 
 final downloadDirectoryProvider = Provider<Future<Directory> Function()>((ref) {
-  return appFilesDirectory;
+  final folder = ref.read(filesDirectoryProvider);
+  return folder == null ? appFilesDirectory : () async => folder;
 });
 
 final downloadManagerProvider = Provider<DownloadManager>((ref) {
@@ -116,6 +117,7 @@ final downloadReconciliationServiceProvider =
       return DownloadReconciliationService(
         db: ref.read(databaseProvider),
         statusReader: manager.statusReader,
+        filesFolder: ref.read(downloadDirectoryProvider),
       );
     });
 

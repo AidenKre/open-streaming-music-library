@@ -11,6 +11,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/download/download_paths.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/services/download/track_downloader.dart';
@@ -51,6 +52,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   final AppDatabase _db;
   final LocalCoverArtStore _coverArtStore;
   final OwnedFileCleanup _ownedCleanup;
+  final Future<Directory> Function() _filesFolder;
   final void Function()? _onOwnedCleanupPending;
 
   /// How many tracks one transaction of [deleteDownloadsForUuids] clears.
@@ -157,6 +159,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     int deleteChunkSize = 200,
   }) : _db = db,
        _coverArtStore = coverArtStore,
+       _filesFolder = directoryProvider ?? appFilesDirectory,
        _ownedCleanup =
            ownedFileCleanup ??
            OwnedFileCleanup(
@@ -183,7 +186,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
         TrackDownloader(
           db: db,
           coverArtStore: coverArtStore,
-          directoryProvider: directoryProvider ?? appFilesDirectory,
+          directoryProvider: _filesFolder,
           apiClient: apiClient,
           ownedFileCleanup: _ownedCleanup,
           onOwnedCleanupPending: onOwnedCleanupPending,
@@ -250,7 +253,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
           replacements[t.uuidId] ?? (t.isDownloadDamaged ? t.filePath : null);
       if (replaces == null &&
           t.isDownloaded &&
-          await File(t.filePath!).exists()) {
+          await downloadExists(_filesFolder, t.filePath!)) {
         continue; // already downloaded
       }
       seenUuids.add(t.uuidId);
@@ -327,7 +330,8 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     final toEnqueue = <TrackUI>[];
     final replacements = <String, String>{};
     for (final t in tracks) {
-      final hasFile = t.filePath != null && await File(t.filePath!).exists();
+      final hasFile =
+          t.filePath != null && await downloadExists(_filesFolder, t.filePath!);
       // A damaged download is never "already at this quality".
       if (hasFile &&
           !force &&
