@@ -109,7 +109,7 @@ class DuplicateSummary extends ValueEqual {
       : 'No matches among what could be compared';
 
   static List<String> _footnotes(List<UploadItem> items) {
-    var noTool = false;
+    var exactOnly = false;
     var pending = 0, failed = 0, notComparable = 0;
     var unknown = false;
     void count(int? n, void Function(int) take) {
@@ -129,7 +129,7 @@ class DuplicateSummary extends ValueEqual {
       count(check.exact.libraryFailed, (n) => failed = _max(failed, n));
       final fp = check.fingerprint;
       if (fp.subjectState == 'unavailable') {
-        noTool = true;
+        exactOnly = true;
         continue;
       }
       count(fp.libraryPending, (n) => pending = _max(pending, n));
@@ -140,7 +140,7 @@ class DuplicateSummary extends ValueEqual {
       );
     }
     return [
-      if (noTool) exactCopiesOnlyText,
+      if (exactOnly) exactCopiesOnlyText,
       if (pending > 0)
         countText(
           pending,

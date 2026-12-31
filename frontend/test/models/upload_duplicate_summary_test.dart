@@ -3,7 +3,7 @@
 // be in your library · 2 files may be duplicates within this upload'. When any
 // item's report has partial coverage, a footnote derived from the layer
 // coverage is added: 'Only exact copies are detected on this server' (no
-// fingerprint tool), 'N library tracks not yet scanned' (library_pending),
+// comparison by sound), 'N library tracks not yet scanned' (library_pending),
 // or 'N library tracks could not be checked' (library_failed). Tracks the
 // library cannot fingerprint by design are disclosed in the details, not as
 // an unfinished scan. Never 'No duplicates' unless coverage is complete.
