@@ -10,6 +10,11 @@ import 'package:path/path.dart' as p;
 File disk(Directory files, String name) =>
     File(p.join(files.path, 'tracks', name));
 
+extension StoredName on File {
+  /// What a row stores for this downloaded file.
+  String get name => p.basename(path);
+}
+
 /// A fresh in-memory [AppDatabase], opened through the normal `onCreate`.
 /// With [interceptor] every statement goes through it, once. With
 /// [closeAtEnd] the close is registered as a teardown of the current case at
