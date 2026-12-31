@@ -105,6 +105,8 @@ OWNED = {
     "count_duplicate_candidates",
     # The reader-side pending-deletion predicate (open_track_source).
     "is_pending_deletion",
+    # The import's last look before it deletes an archive.
+    "tracks_stay",
     # The upload API, reached only through the caller's Library.
     "allocate_upload_batch",
     "get_upload_batch",

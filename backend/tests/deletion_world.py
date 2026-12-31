@@ -29,7 +29,7 @@ from app.services.track_locks import TrackLocks
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
-from tests.sqlite_helpers import SqlParams
+from tests.sqlite_helpers import SqlParams, sql_rows
 
 if TYPE_CHECKING:
     from app.services.deletion_worker import DeletionExecutor
@@ -243,6 +243,19 @@ def accept_deletion(
     )
     assert Library(db, owner).create_deletion_job(request, now=now)
     return op
+
+
+def accept_deletion_of(db: OwnedTestDatabase, uuid_id: str) -> str:
+    """Accept a job for one track of the owner, as it is now."""
+    [(revision_now,)] = sql_rows(db, "SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,))
+    return accept_deletion(db, db.owner_id, (uuid_id, revision_now))
+
+
+def end_next_item(db: OwnedTestDatabase, status: str) -> None:
+    """The worker claims the next item and ends it with ``status``, its track untouched."""
+    claimed = must(db.claim_next_deletion_item(boot_id=BOOT))
+    del claimed["base_revision"], claimed["must_remain"]
+    assert db.finish_deletion_item(**claimed, boot_id=BOOT, status=status)
 
 
 def item(world: World, op: str, uuid_id: str, owner: int | None = None) -> dict:

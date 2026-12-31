@@ -51,6 +51,8 @@ OWNED_METHODS = frozenset(
         "get_track_file",
         # Reader-side pending-deletion predicate.
         "is_pending_deletion",
+        # The import's last look before it deletes an archive.
+        "tracks_stay",
         "get_all_track_uuids",
         "get_changes",
         "get_history_changes",

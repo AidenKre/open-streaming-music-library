@@ -7,7 +7,7 @@ core and never another part.
 import json
 import sqlite3
 import uuid
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 
 from app.core import job_runtime
 from app.core.deletion_states import (
@@ -98,6 +98,10 @@ class DeletionPart(DatabaseCore):
             "SELECT 1 FROM live_tracks WHERE uuid_id = ? AND owner_id = ?", (uuid_id, owner)
         ).fetchone()
         return live is not None and not DeletionPart._awaits_deletion_in(conn, uuid_id, owner)
+
+    def tracks_stay(self, uuid_ids: Collection[str], *, owner_id: int) -> bool:
+        """True when each of these is a track of the owner that no accepted deletion names."""
+        raise NotImplementedError
 
     def get_deletion_preview_facts(self, uuid_ids: list[str], *, owner_id: int) -> dict[str, dict]:
         """What the deletion preview needs per requested UUID, for the owner only:
