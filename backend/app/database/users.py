@@ -192,18 +192,25 @@ class UsersPart(DatabaseCore):
 
     def mark_user_deleting(self, user_id: int, now: int) -> None:
         with self._connection(commit=True, immediate=True) as conn:
-            conn.execute(
-                "UPDATE users SET deleting_at = COALESCE(deleting_at, ?) WHERE id = ?",
-                (now, user_id),
-            )
-            conn.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user_id,))
-            conn.execute(
-                "INSERT OR IGNORE INTO user_delete_art_capture (user_id, cover_art_id) "
-                "SELECT DISTINCT ?, tm.cover_art_id FROM trackmetadata tm "
-                "JOIN tracks t ON t.id = tm.track_id "
-                "WHERE t.owner_id = ? AND tm.cover_art_id IS NOT NULL",
-                (user_id, user_id),
-            )
+            self._mark_deleting_in(conn, user_id, now)
+
+    def close_account(self, user_id: int, now: int, *, session_hash: str) -> bool:
+        """``mark_user_deleting`` for a person's own request, in one transaction:
+        it also clears the password hash. The username stays taken until the row
+        is gone. False, and nothing written, unless the sign-in that asked is
+        still live."""
+        with self._connection(commit=True, immediate=True) as conn:
+            live = conn.execute(
+                "SELECT 1 FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+                "WHERE s.token_hash = ? AND u.id = ? AND s.revoked_at IS NULL "
+                "AND u.disabled_at IS NULL AND u.deleting_at IS NULL AND u.is_master_admin = 0",
+                (session_hash, user_id),
+            ).fetchone()
+            if live is None:
+                return False
+            conn.execute("UPDATE users SET password_hash = '' WHERE id = ?", (user_id,))
+            self._mark_deleting_in(conn, user_id, now)
+            return True
 
     def purge_user_rows(self, user_id: int, table_order: list[str]) -> None:
         """Step 3 of ``users delete``: one transaction; any error rolls back."""
@@ -244,6 +251,21 @@ class UsersPart(DatabaseCore):
         with self._connection(commit=True) as conn:
             conn.execute("DELETE FROM user_delete_art_capture WHERE user_id = ?", (user_id,))
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
+    @staticmethod
+    def _mark_deleting_in(conn: sqlite3.Connection, user_id: int, now: int) -> None:
+        conn.execute(
+            "UPDATE users SET deleting_at = COALESCE(deleting_at, ?) WHERE id = ?",
+            (now, user_id),
+        )
+        conn.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user_id,))
+        conn.execute(
+            "INSERT OR IGNORE INTO user_delete_art_capture (user_id, cover_art_id) "
+            "SELECT DISTINCT ?, tm.cover_art_id FROM trackmetadata tm "
+            "JOIN tracks t ON t.id = tm.track_id "
+            "WHERE t.owner_id = ? AND tm.cover_art_id IS NOT NULL",
+            (user_id, user_id),
+        )
 
     @staticmethod
     def _insert_auth_session_in(

@@ -164,6 +164,8 @@ SERVER_WIDE = {
     "get_master_admin",
     "create_master_admin",
     "rename_user",
+    # The signed-in person's own deletion request (auth/delete-account).
+    "close_account",
     "set_password_hash",
     "get_live_session",
     "get_live_session_by_media_hash",
@@ -772,10 +774,10 @@ def test_nothing_outside_the_library_reads_its_private_database() -> None:
 
 # Routes that may read the raw Database: only server-wide facts.
 # register, login: the users and auth_sessions tables (server-wide),
-# never owned data. logout, me: the caller's own auth_sessions row and
-# users row (server-wide), never owned data. (get_app_info reads the server
+# never owned data. logout, me, delete_account: the caller's own auth_sessions
+# rows and users row (server-wide), never owned data. (get_app_info reads the server
 # identity cached at start-up, app.state.server_instance_id.)
-DATABASE_ROUTES = {"register", "login", "logout", "me"}
+DATABASE_ROUTES = {"register", "login", "logout", "me", "delete_account"}
 
 
 def test_no_route_reaches_the_database_directly(configure_app: ConfigureApp) -> None:
