@@ -49,7 +49,7 @@ const uploadTooLargeCode = 'upload_too_large';
 const archiveChildrenHeldCode = 'upload_archive_children_held';
 
 /// The refusals the app ends a file with and cancels on the server itself.
-const _refusalCodes = [
+const appCancelledCodes = [
   storageLimitExceededCode,
   uploadTooLargeCode,
   libraryPermissionDeniedCode,
@@ -400,7 +400,7 @@ class UploadIntentStore {
             // The server's cancelled after the app's own cancel of a refused
             // file is not a cancel the person made.
             if (item.state == UploadItemState.cancelled) {
-              takes = takes & holds(_refusalCodes).not();
+              takes = takes & holds(appCancelledCodes).not();
             }
             if (failedAgain) {
               final agrees =
@@ -411,7 +411,10 @@ class UploadIntentStore {
               takes =
                   takes |
                   failed &
-                      holds([..._refusalCodes, archiveChildrenHeldCode]).not() &
+                      holds([
+                        ...appCancelledCodes,
+                        archiveChildrenHeldCode,
+                      ]).not() &
                       coalesce([agrees, const Constant(false)]).not();
             }
             return t.itemUuid.equals(item.itemUuid) &

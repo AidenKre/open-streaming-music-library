@@ -2221,6 +2221,7 @@ class UploadManager {
   /// server changes on its own, and stores each such item's new state. Also
   /// reads the batches of rows waiting for another device (their stored
   /// state is left to the mirror rule), to tell whether it is sending them.
+  /// The failed rows of a batch it reads follow the mirror rule too.
   Future<_StepResult> _pollStatuses(
     String token, {
     Set<String>? only,
@@ -2249,6 +2250,14 @@ class UploadManager {
     ...UploadStateGroup.serverDriven.states,
     UploadItemState.onOtherDevice,
   };
+
+  /// The states of the rows a read of the poll follows by the mirror rule.
+  static const _mirroredStates = {
+    UploadItemState.onOtherDevice,
+    UploadItemState.failed,
+  };
+
+  static final _batchRowStates = {..._polledStates, ..._mirroredStates};
 
   Future<_StepResult> _readStatuses(
     String token, {
@@ -2303,12 +2312,12 @@ class UploadManager {
     _StepResult? retry;
     for (final batch in batches) {
       final local = <String, UploadIntentRecord>{};
-      final waiting = <String, UploadIntentRecord>{};
+      final mirrored = <String, UploadIntentRecord>{};
       for (final i in await _intents.forBatches(token, {
         batch,
-      }, _polledStates)) {
-        if (i.state == UploadItemState.onOtherDevice) {
-          waiting[i.itemUuid] = i;
+      }, _batchRowStates)) {
+        if (_mirroredStates.contains(i.state)) {
+          mirrored[i.itemUuid] = i;
         } else {
           local[i.itemUuid] = i;
         }
@@ -2324,7 +2333,7 @@ class UploadManager {
           // A waiting row whose file arrived takes the server's state.
           await _intents.mirrorServerStates(token, [
             for (final item in items)
-              if (waiting.containsKey(item.itemUuid)) item,
+              if (mirrored.containsKey(item.itemUuid)) item,
           ]);
           for (final item in items) {
             final intent = local[item.itemUuid];
@@ -2349,7 +2358,7 @@ class UploadManager {
       } catch (e) {
         if (await _endIfBatchForgotten(token, e, [
           ...local.keys,
-          ...waiting.keys,
+          ...mirrored.keys,
         ], onlyIfStateIn: _polledStates)) {
           continue;
         }

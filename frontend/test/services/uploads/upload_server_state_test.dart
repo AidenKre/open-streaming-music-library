@@ -1,6 +1,7 @@
 // What the server says about a file is written to its row in one way: state,
 // error code and Retry flag together.
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
@@ -279,9 +280,9 @@ void _serverFailed(UploadHarness h) =>
       ),
     );
 
-Future<(String, bool?)> _stored(UploadHarness h) async {
+Future<_Said> _stored(UploadHarness h) async {
   final row = (await h.store.find(h.token, 'u-2'))!;
-  return (row.lastState, row.lastErrorRetryable);
+  return (row.lastState, row.lastErrorCode, row.lastErrorRetryable);
 }
 
 void _answersThatEndAFile() {
@@ -294,7 +295,20 @@ void _answersThatEndAFile() {
       );
       await h.pump();
 
-      expect(await _stored(h), ('failed', true));
+      // The file's own reason, not the refusal of the send.
+      expect(await _stored(h), ('failed', 'probe_timeout', true));
+    });
+
+    test('an accepted upload of the bytes', () async {
+      final h = await _sending();
+      h.api.openPuts.single.complete(
+        state: 'failed',
+        batchUuid: 'u-1',
+        error: {'code': 'probe_timeout', 'retryable': true},
+      );
+      await h.pump();
+
+      expect(await _stored(h), ('failed', 'probe_timeout', true));
     });
 
     test('a refused Cancel', () async {
@@ -308,7 +322,7 @@ void _answersThatEndAFile() {
       await h.manager.cancel('u-2');
       await h.pump();
 
-      expect(await _stored(h), ('failed', true));
+      expect(await _stored(h), ('failed', 'probe_timeout', true));
     });
 
     test('a refused review answer', () async {
@@ -325,7 +339,7 @@ void _answersThatEndAFile() {
       );
       await h.pump();
 
-      expect(await _stored(h), ('failed', true));
+      expect(await _stored(h), ('failed', 'upload_item_not_committable', true));
     });
 
     test('a refused Retry', () async {
@@ -338,8 +352,68 @@ void _answersThatEndAFile() {
 
       expect(await h.manager.retry('u-2'), RetryOutcome.changed);
 
-      expect(await _stored(h), ('failed', true));
+      expect(await _stored(h), ('failed', 'probe_timeout', true));
     });
+  });
+}
+
+/// A shown page whose batch `b-1` counts the same here and on the server, so
+/// only the status poll reads its files.
+Future<void> _pollReads(
+  List<Map<String, dynamic>> items,
+  Future<void> Function(UploadHarness h) check,
+) async {
+  final visible = ValueNotifier(false);
+  final h = await UploadHarness.create(visible: visible);
+  addTearDown(() async {
+    await h.dispose();
+    visible.dispose();
+  });
+  await h.verify();
+  await h.store.adoptListedItems(h.token, [
+    _item('checking', 'validating'),
+    _item('f', 'failed', code: 'probe_timeout', retryable: true),
+  ]);
+  h.api.onListBatches = (_) async => UploadBatchPage.fromJson({
+    'batches': [
+      {
+        ...batchJson('b-1'),
+        'state_counts': {'validating': 1, 'failed': 1},
+      },
+    ],
+    'next_after': null,
+  });
+  h.api.onListItems = (_, _) async =>
+      UploadItemPage.fromJson({'items': items, 'next_after': null});
+  visible.value = true;
+  await h.pump();
+  await check(h);
+}
+
+void _statusPoll() {
+  group('the status poll', () {
+    test(
+      'gives a failed row of a batch it reads the newer reason and flag',
+      () {
+        return _pollReads(
+          [
+            itemJson('checking', state: 'validating'),
+            itemJson(
+              'f',
+              state: 'failed',
+              error: {'code': 'upload_invalid_audio', 'retryable': false},
+            ),
+          ],
+          (h) async {
+            final row = (await h.store.find(h.token, 'f'))!;
+            expect(
+              (row.lastState, row.lastErrorCode, row.lastErrorRetryable),
+              ('failed', 'upload_invalid_audio', false),
+            );
+          },
+        );
+      },
+    );
   });
 }
 
@@ -348,4 +422,5 @@ void main() {
   _cancelledThere();
   _oneWrite();
   _answersThatEndAFile();
+  _statusPoll();
 }
