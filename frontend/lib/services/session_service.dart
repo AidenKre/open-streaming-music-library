@@ -10,6 +10,7 @@ import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart'
     show DatabaseVersionRefused, databaseVersionRefusalIn;
 import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/providers/https_required_provider.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart'
@@ -23,6 +24,7 @@ import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/session/server_address.dart';
 import 'package:frontend/services/session/session_outcomes.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_readiness.dart';
@@ -47,6 +49,10 @@ void _logDatabaseRefusal(Ref ref, Object e) {
     'expected=${refusal.expected}',
   );
 }
+
+/// [cleanServerAddress] with this platform's answer: null when refused.
+String? _usableAddress(Ref ref, String address) =>
+    cleanServerAddress(address, requiresHttps: ref.read(httpsRequiredProvider));
 
 /// Whether [error] is this device's database refused for being of another
 /// schema version: the controller then shows the refusal screen, whose
