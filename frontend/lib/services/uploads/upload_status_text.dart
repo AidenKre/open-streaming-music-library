@@ -10,9 +10,11 @@ import 'package:frontend/api/api_client.dart'
 import 'package:frontend/api/authenticated_client.dart'
     show TokenWithheldException;
 import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
-import 'package:frontend/models/byte_text.dart' show formatBytesBriefly;
+import 'package:frontend/models/byte_text.dart'
+    show formatBytes, formatBytesBriefly;
 import 'package:frontend/models/count_text.dart' show countText, formatCount;
-import 'package:frontend/models/dto/upload_dtos.dart' show UploadHoldReason;
+import 'package:frontend/models/dto/upload_dtos.dart'
+    show UploadHoldReason, UploadUsage;
 import 'package:frontend/models/library_permission_text.dart'
     show
         libraryFolderUnusableCode,
@@ -23,6 +25,7 @@ import 'package:frontend/services/operations/submission_failure_rules.dart'
     show valuesRefusedCode;
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show archivesNotIncludedText;
+import 'package:frontend/services/uploads/upload_storage_use.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show UploadRunState;
 import 'package:frontend/services/uploads/upload_types.dart'
@@ -420,6 +423,38 @@ String leftOutReasonText(LeftOutReason reason) => switch (reason) {
 
 /// A file of a run waiting for its folder, which needs its bytes.
 const waitingForFolderText = 'Waiting for the folder';
+
+/// The storage line: what the library and the uploads waiting on
+/// the server take, against the limit. Null while a field it needs is
+/// unknown, so an unknown size is never shown as zero. When the bytes queued
+/// to upload are known and above 0, ", {size} queued to upload" follows;
+/// an unknown or 0 figure adds nothing.
+String? usageLineText(UploadUsage? usage) {
+  final used = usage?.usedText;
+  if (used == null) return null;
+  final line = '$used used';
+  final queued = usage!.queuedBytes;
+  if (queued == null || queued <= 0) return line;
+  return '$line, ${formatBytes(queued)} queued to upload';
+}
+
+/// How many files wait to be checked by the server; null at 0
+/// and while the count is unknown.
+String? waitingToCheckText(UploadUsage? usage) {
+  final n = usage?.waitingToCheck;
+  if (n == null || n <= 0) return null;
+  return '${countText(n, '1 file', 'files')} waiting to be checked';
+}
+
+/// Said while the server holds its background work back and files wait to be
+/// checked; null otherwise and while either is unknown.
+String? serverBusyText(UploadUsage? usage) {
+  final waiting = usage?.waitingToCheck;
+  if (usage?.backgroundPaused != true || waiting == null || waiting <= 0) {
+    return null;
+  }
+  return 'The server is busy. Checking is slower until it is quieter.';
+}
 
 /// The notice when a folder holds no audio file.
 String noAudioFilesText(String folderName, {int archives = 0}) => archives == 0

@@ -122,6 +122,8 @@ void main() {
   _limitTests();
   _fileTests();
   _offerTests();
+  _placeTests();
+  _nameTests();
 }
 
 void _sendTests() {
@@ -414,5 +416,55 @@ void _offerTests() {
       );
     }
     expect(await _stored(h), before);
+  });
+}
+
+void _placeTests() {
+  test('files stored at once keep their order when the first and the middle '
+      'one are sent again', () async {
+    final h = await _harness();
+    const names = ['z.flac', 'm.flac', 'a.flac'];
+    await h.store.insertAll(h.token, [
+      for (final (i, name) in names.indexed)
+        NewUploadIntent(
+          itemUuid: 'i-$i',
+          batchUuid: 'batch',
+          selectionIndex: i,
+          displayName: name,
+          descriptor: UploadSourceDescriptor(
+            path: (await h.file(name, 'abc')).path,
+            length: 3,
+            sha256: _shaAbc,
+            mtimeMs: null,
+          ),
+        ),
+    ], state: UploadItemState.duplicate);
+
+    await h.manager.uploadAnyway('i-0', picked: await h.file('z.flac', 'abc'));
+    await h.manager.uploadAnyway('i-1', picked: await h.file('m.flac', 'abc'));
+
+    expect([for (final r in await _listed(h)) r.displayName], names);
+  });
+}
+
+void _nameTests() {
+  test('an upload of one file carries its name, also when it is sent again; '
+      'one of two files does not', () async {
+    final h = await _harness();
+    await _seedRow(h, 'old', name: 'again.flac');
+
+    await h.manager.uploadAnyway('old');
+    h.clock.advance(const Duration(seconds: 1));
+    await h.manager.addFiles([await h.file('one.flac', 'one')]);
+    h.clock.advance(const Duration(seconds: 1));
+    await h.manager.addFiles([
+      await h.file('two.flac', 'two'),
+      await h.file('three.flac', 'three'),
+    ]);
+
+    expect(
+      [for (final run in await h.runs.forBinding(h.token)) run.label],
+      ['again.flac', 'one.flac', 'Selected files'],
+    );
   });
 }

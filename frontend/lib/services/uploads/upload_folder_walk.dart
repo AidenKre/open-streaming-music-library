@@ -102,7 +102,7 @@ class FolderWalkResult {
     required this.bytesFound,
     required this.otherFiles,
     this.unreadableFolders = 0,
-    this.unreadableAudioFiles = 0,
+    this.unreadablePaths = const [],
     this.linksSkipped = 0,
     this.archivesSkipped = 0,
     this.audioFileStats = const {},
@@ -116,7 +116,10 @@ class FolderWalkResult {
   final int bytesFound;
   final int otherFiles;
   final int unreadableFolders;
-  final int unreadableAudioFiles;
+
+  /// The audio files that could not be read or opened.
+  final List<String> unreadablePaths;
+  int get unreadableAudioFiles => unreadablePaths.length;
   final int linksSkipped;
   final int archivesSkipped;
 
@@ -190,7 +193,7 @@ class FolderWalk {
     var bytes = 0;
     var other = 0;
     var unreadableFolders = 0;
-    var unreadableAudioFiles = 0;
+    final unreadable = <String>[];
     var linksSkipped = 0;
     var archivesSkipped = 0;
     FolderWalkResult result() => FolderWalkResult(
@@ -199,7 +202,7 @@ class FolderWalk {
       bytesFound: bytes,
       otherFiles: other,
       unreadableFolders: unreadableFolders,
-      unreadableAudioFiles: unreadableAudioFiles,
+      unreadablePaths: unreadable,
       linksSkipped: linksSkipped,
       archivesSkipped: archivesSkipped,
     );
@@ -250,13 +253,13 @@ class FolderWalk {
           try {
             stat = await entity.stat();
           } on FileSystemException {
-            unreadableAudioFiles++;
+            unreadable.add(entity.path);
             continue;
           }
           // A file that is gone, or no longer a file, is skipped as one
           // whose size could not be read.
           if (stat.type != FileSystemEntityType.file) {
-            unreadableAudioFiles++;
+            unreadable.add(entity.path);
             continue;
           }
           // A stat needs only the folder's permission: open the file once
@@ -269,7 +272,7 @@ class FolderWalk {
               // The file opened; a failed close does not drop it.
             }
           } on FileSystemException {
-            unreadableAudioFiles++;
+            unreadable.add(entity.path);
             continue;
           }
           bytes += stat.size;

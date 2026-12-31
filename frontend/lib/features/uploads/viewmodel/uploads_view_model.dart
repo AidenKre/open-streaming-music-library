@@ -24,8 +24,6 @@ import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_source_picker.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/uploads_notices.dart';
-import 'package:frontend/services/uploads/uploads_overview.dart'
-    show serverBusyText, waitingToCheckText;
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
 

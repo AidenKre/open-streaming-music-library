@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart'
-    show UploadBatch, UploadTally, UploadUsage;
+    show UploadBatch, UploadTally;
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
@@ -18,39 +18,6 @@ import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart'
     show UploadRun, UploadRunStore;
 import 'package:frontend/services/uploads/upload_status_text.dart';
-import 'package:frontend/services/uploads/upload_storage_use.dart';
-
-/// The storage line: what the library and the uploads waiting on
-/// the server take, against the limit. Null while a field it needs is
-/// unknown, so an unknown size is never shown as zero. When the bytes queued
-/// to upload are known and above 0, ", {size} queued to upload" follows;
-/// an unknown or 0 figure adds nothing.
-String? usageLineText(UploadUsage? usage) {
-  final used = usage?.usedText;
-  if (used == null) return null;
-  final line = '$used used';
-  final queued = usage!.queuedBytes;
-  if (queued == null || queued <= 0) return line;
-  return '$line, ${formatBytes(queued)} queued to upload';
-}
-
-/// How many files wait to be checked by the server; null at 0
-/// and while the count is unknown.
-String? waitingToCheckText(UploadUsage? usage) {
-  final n = usage?.waitingToCheck;
-  if (n == null || n <= 0) return null;
-  return '${countText(n, '1 file', 'files')} waiting to be checked';
-}
-
-/// Said while the server holds its background work back and files wait to be
-/// checked; null otherwise and while either is unknown.
-String? serverBusyText(UploadUsage? usage) {
-  final waiting = usage?.waitingToCheck;
-  if (usage?.backgroundPaused != true || waiting == null || waiting <= 0) {
-    return null;
-  }
-  return 'The server is busy. Checking is slower until it is quieter.';
-}
 
 /// The line over one tally: "{n} files", then the groups that are above 0,
 /// joined with " · ", and the run's files left out. A null [total] (the run
@@ -239,6 +206,9 @@ class UploadRow {
   final bool offersReselect;
   final bool offersReviewTags;
   final bool offersChildren;
+
+  /// The upload ended: it can be taken off the list.
+  bool get offersDismiss => throw UnimplementedError();
 
   /// Sent / total in 0..1; null when either is unknown.
   double? get fraction {

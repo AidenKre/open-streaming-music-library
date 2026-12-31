@@ -21,7 +21,9 @@ FolderWalkResult _walk(
   bytesFound: bytes,
   otherFiles: other,
   unreadableFolders: unreadableFolders,
-  unreadableAudioFiles: unreadableAudioFiles,
+  unreadablePaths: [
+    for (var i = 0; i < unreadableAudioFiles; i++) '/music/bad$i.flac',
+  ],
   linksSkipped: linksSkipped,
   archivesSkipped: archivesSkipped,
 );

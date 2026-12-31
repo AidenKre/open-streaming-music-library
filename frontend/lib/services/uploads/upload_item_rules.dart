@@ -23,6 +23,10 @@ abstract final class UploadRunKind {
 /// The label of a run of picked files; a folder's run has the folder's name.
 const selectedFilesLabel = 'Selected files';
 
+/// The label of a run of the picked files [names]: that of the one file there
+/// is, else 'Selected files'.
+String filesRunLabel(Iterable<String> names) => throw UnimplementedError();
+
 /// Whether an item in [state] reads as sent by another device: an adopted
 /// row ([bytesHere] false) the server is receiving, or one still waiting
 /// while this device sees its upload's files arrive lately ([batchSending],

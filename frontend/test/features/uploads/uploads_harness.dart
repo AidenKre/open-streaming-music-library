@@ -129,9 +129,9 @@ class UploadsHarness {
           )
           as UploadRowReady;
 
-  /// Waits until [count] panels in all were opened to pick files.
-  Future<void> panelOpened({int count = 1}) =>
-      turnsUntil(() => picker.picks == count, reason: 'panel $count');
+  /// Waits until a panel to pick files was opened.
+  Future<void> panelOpened() =>
+      turnsUntil(() => picker.picks == 1, reason: 'the panel');
 
   /// Waits until the manager was asked for [call].
   Future<void> called(String call) => turnsUntil(
@@ -162,11 +162,9 @@ class UploadsHarness {
     String id,
     String state, {
     int index = 0,
-    String? code,
     bool? retryable,
     bool isPickedHere = true,
     String? runId,
-    String? parent,
   }) => db
       .into(db.uploadIntents)
       .insert(
@@ -176,13 +174,11 @@ class UploadsHarness {
           selectionIndex: index,
           displayName: '$id.flac',
           lastState: state,
-          lastErrorCode: Value(code),
           lastErrorRetryable: Value(retryable),
           expectedLength: const Value(4000000),
           expectedSha256: Value(isPickedHere ? 'ab' * 32 : null),
           sourcePath: Value(isPickedHere ? '/music/$id.flac' : null),
           runId: Value(runId),
-          parentItemUuid: Value(parent),
           localBindingId: token,
           createdAt: index,
           updatedAt: index,

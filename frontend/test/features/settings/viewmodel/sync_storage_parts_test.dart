@@ -241,12 +241,12 @@ void _uploadTests() {
           (
             uploads(pending: 2, quarantined: 1),
             _moving,
-            ['1 upload needs your attention'],
+            ['1 file needs your attention'],
           ),
           (
             uploads(pending: 2),
             {const SameStateUploads(UploadItemState.allocated): 2},
-            ['2 uploads waiting to send'],
+            ['2 files waiting to send'],
           ),
           (
             uploads(waitingForFolder: 1, preparing: 2),

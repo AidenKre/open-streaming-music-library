@@ -20,6 +20,7 @@ void main() {
   _readingTests();
   _closedPageTests();
   _switchTests();
+  _unusableFolderTests();
 }
 
 /// A walk that found one file and left something of each kind out.
@@ -28,7 +29,7 @@ FolderWalkResult _walk({int archives = 1}) => FolderWalkResult(
   bytesFound: 3145728,
   otherFiles: 1200,
   unreadableFolders: 1,
-  unreadableAudioFiles: 2,
+  unreadablePaths: ['/music/Jazz/b.flac', '/music/Jazz/c.flac'],
   linksSkipped: 1,
   archivesSkipped: archives,
 );
@@ -470,4 +471,57 @@ class _FullSettings extends SettingsNotifier {
   @override
   Future<void> set<T extends Object>(Setting<T> setting, T value) async =>
       throw StateError('not saved');
+}
+
+void _unusableFolderTests() {
+  test('a waiting upload is told of a folder without audio files, however the '
+      'folder was chosen', () async {
+    final h = await _open(
+      folders: ['/music/Jazz', '/music/Jazz'],
+      walk: _emptyWalk,
+    );
+    h.manager.continueAnswer = true;
+    h.overview = _waitingFor(['run']);
+    final presses = [
+      () => h.adding.pressChooseFolder('run'),
+      () => h.adding.pressAddFolder(),
+    ];
+
+    for (final press in presses) {
+      press();
+      final notice = await h.showsNotice(
+        'No audio files in Jazz. 2 archives are not included.',
+      );
+      expect(notice!.lines, isEmpty);
+      await _ended(h);
+      h.container.read(uploadsNoticeCommandsProvider).dismissNotice();
+    }
+    expect(h.manager.walked, isEmpty);
+    expect(h.manager.folderAdds, isEmpty);
+  });
+
+  test('a continued upload names the files that cannot be read and counts the '
+      'folder', () async {
+    final h = await _open(
+      walk: FolderWalkResult(
+        audioFiles: [File('/music/Jazz/a.flac')],
+        bytesFound: 1,
+        otherFiles: 0,
+        unreadableFolders: 1,
+        unreadablePaths: ['/music/Jazz/c.flac', '/music/Jazz/b.flac'],
+      ),
+    );
+    h.manager.continueAnswer = true;
+    h.overview = _waitingFor(['run']);
+
+    h.adding.pressChooseFolder('run');
+
+    final notice = await h.showsNotice('2 files were left out');
+    expect(notice!.lines, [
+      "c.flac: The file couldn't be read.",
+      "b.flac: The file couldn't be read.",
+      "1 folder couldn't be read in full, so not all of its files are "
+          'included.',
+    ]);
+  });
 }

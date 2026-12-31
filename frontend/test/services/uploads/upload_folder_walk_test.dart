@@ -385,6 +385,7 @@ void main() {
       expect(names(result), ['a.mp3']);
       expect(result.bytesFound, 1);
       expect(result.unreadableAudioFiles, 1);
+      expect(result.unreadablePaths, [bad.path]);
       expect(result.unreadableFolders, 0);
       expect(result.linksSkipped, 0);
     },
