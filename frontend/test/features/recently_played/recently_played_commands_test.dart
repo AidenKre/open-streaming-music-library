@@ -121,48 +121,36 @@ void _expiredPlayTests() {
     expect(after.listValue, before.listValue);
   });
 
-  test('Play and Shuffle do nothing more until the new snapshots of all kinds '
-      'are shown', () async {
+  test('when one kind cannot be read again a further press is answered and '
+      'reads all again', () async {
     final h = await RecentlyPlayedHarness.create();
     await h.open(overview);
     await h.shows(overview, (state) => state.canPlay);
     await h.playLastOnes();
     h.snapshots.asked.clear();
-    final gate = Completer<void>();
-    h.snapshots
-      ..captureGate = gate.future
-      ..isFailing = (key) => (key as RecentsFilterKey).kind == .albums;
+    h.snapshots.isFailing = (key) => (key as RecentsFilterKey).kind == .albums;
     h.actions.scopeOutcome = const RejectedExpiredSnapshot();
     await h.run(overview, (commands) => commands.pressPlay());
-    void pressBoth() => h.commands(overview)
-      ..pressPlay()
-      ..pressShuffle();
-    pressBoth();
-
-    // All but the albums are new.
-    gate.complete();
     await h.shows(
       overview,
       (state) =>
           state.list(.albums).moreStatus is ErrorStatus &&
           state.names(.artists).first == 'Echo' &&
           state.names(.singles).first == 'Hail' &&
-          state.names(.tracks).first == 'Hail',
+          state.names(.tracks).first == 'Hail' &&
+          state.canPlay,
     );
-    expect(h.state(overview).canPlay, isTrue);
-    pressBoth();
-    expect(h.actions.calls, ['playList']);
-    expect(h.toasts, ['This list was out of date. Try again.']);
-    expect(h.snapshots.asked, unorderedEquals(snapshotOfEach(overview)));
-
-    h.snapshots.isFailing = (_) => false;
-    h.commands(overview).retry();
-    await h.showsLastOnes(overview);
-    h.actions.scopeOutcome = const RejectedEmpty();
     await h.run(overview, (commands) => commands.pressShuffle());
-    expect(h.startedSnapshots, [
-      for (final kind in _pageOrder) h.lastSnapshot(kind),
-    ]);
+    const message = 'This list was out of date. Try again.';
+    expect(h.actions.calls, ['playList', 'shuffleList']);
+    expect(h.toasts, [message, message]);
+    expect(
+      h.snapshots.asked,
+      unorderedEquals([
+        ...snapshotOfEach(overview),
+        ...snapshotOfEach(overview),
+      ]),
+    );
   });
 
   test('another refusal is told and takes no new snapshot', () async {

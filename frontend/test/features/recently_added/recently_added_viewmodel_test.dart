@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/recently_added/recently_added_viewmodel.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_sort.dart';
@@ -56,6 +57,7 @@ const _downloaded = {
 
 void main() {
   _overviewTests();
+  _sectionSeeAllTests();
   _rowTests();
   _dayTests();
   _sortTests();
@@ -109,6 +111,23 @@ void _overviewTests() {
     expect(h.state(homeSection), section);
     expect(h.reads.listReads, reads);
   });
+}
+
+void _sectionSeeAllTests() {
+  for (final isOn in [false, true]) {
+    test("See all of Home's section opens Recently added with its Downloaded "
+        'filter ${isOn ? 'on' : 'off'}', () async {
+      final h = await RecentlyAddedHarness.create();
+      await h.open(homeSection);
+      h.commands(homeSection).setDownloadedOnly(isOn);
+      await h.shows(
+        (state) => state.isDownloadedOnly == isOn,
+        page: homeSection,
+      );
+      h.commands(homeSection).pressSeeAll(MediaKind.tracks);
+      expect(h.destinations, [OpenRecentlyAdded(downloadedOnly: isOn)]);
+    });
+  }
 }
 
 void _rowTests() {

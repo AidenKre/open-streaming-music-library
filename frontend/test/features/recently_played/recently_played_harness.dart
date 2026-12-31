@@ -88,19 +88,23 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
     required bool hasHistory,
     required bool hasSyncedLibrary,
     required this.clock,
-  }) : _onDevice = onDevice,
+    required Future<void>? syncTimesGate,
+  }) : _syncTimesGate = syncTimesGate,
+       _onDevice = onDevice,
        _hasHistory = hasHistory,
        _hasSyncedLibrary = hasSyncedLibrary,
        super(codecs: const CodecSupport.unknown());
 
   /// Not listened to yet. The tracks [onDevice] are downloaded. No sync is
-  /// known to have ended on this device.
+  /// known to have ended on this device; with a [syncTimesGate] that is not
+  /// known before it completes.
   static Future<RecentlyPlayedHarness> create({
     bool offline = false,
     Set<String> onDevice = const {'a3', 's5', 'a6'},
     bool hasHistory = true,
     bool hasSyncedLibrary = true,
     FakeClock? clock,
+    Future<void>? syncTimesGate,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final harness = RecentlyPlayedHarness._(
@@ -109,6 +113,7 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
       hasHistory: hasHistory,
       hasSyncedLibrary: hasSyncedLibrary,
       clock: clock ?? clockAtStart(),
+      syncTimesGate: syncTimesGate,
     );
     await harness.start();
     return harness;
@@ -120,6 +125,7 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
   final Set<String> _onDevice;
   final bool _hasHistory;
   final bool _hasSyncedLibrary;
+  final Future<void>? _syncTimesGate;
   final FakeClock clock;
   late final snapshots = SteeredSnapshots(db, clock: clock);
   late final CatalogSeed _seed;
@@ -138,6 +144,11 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
   List<Override> get overrides => [
     ...super.overrides,
     clockProvider.overrideWithValue(clock),
+    if (_syncTimesGate case final gate?)
+      lastSyncsProvider.overrideWithBuild((_, _) async {
+        await gate;
+        return LastSyncs();
+      }),
     historySnapshotServiceProvider.overrideWithValue(snapshots),
     historyRunnerProvider.overrideWithValue(
       SingleFlightRunner(
@@ -260,6 +271,12 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
     }
     await container.read(lastSyncsProvider.notifier).start(job).endedWell();
     await container.pump();
+  }
+
+  /// Both syncs that bring what was played have ended well.
+  Future<void> endsBothSyncs() async {
+    await endsWell(SyncJob.history);
+    await endsWell(SyncJob.library);
   }
 
   /// The user plays the track [uuid] now.

@@ -213,6 +213,7 @@ void _emptyTests() {
     test('without a play ${place.runtimeType} says so, in other words with the '
         'filter on', () async {
       final h = await RecentlyPlayedHarness.create(hasHistory: false);
+      await h.endsBothSyncs();
       final state = await h.open(place);
       const none = EmptyStatus(message: 'No recently played items');
       expect({state.status, for (final l in state.lists) l.status}, {none});
@@ -232,9 +233,10 @@ void _emptyTests() {
 }
 
 void _emptyOfflineTests() {
-  test('offline with the filter off a history without a play gives no reason '
-      'why Play is off', () async {
+  test('offline with the filter off a history without a play says why Play is '
+      'off', () async {
     final h = await RecentlyPlayedHarness.create(hasHistory: false);
+    await h.endsBothSyncs();
     await h.open(overview);
     h.goOffline();
     await h.shows(overview, (state) => state.isDownloadedOnly);
@@ -247,7 +249,10 @@ void _emptyOfflineTests() {
     );
     await h.knowsWhatPlays(overview);
     final state = h.state(overview);
-    expect((state.canPlay, state.playOffReason), (false, null));
+    expect(
+      (state.canPlay, state.playOffReason),
+      (false, 'Nothing here plays offline.'),
+    );
   });
 }
 

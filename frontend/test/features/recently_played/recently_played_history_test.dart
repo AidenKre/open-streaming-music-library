@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
@@ -13,10 +14,16 @@ import 'recently_played_harness.dart';
 
 const _albums = MediaKind.albums;
 const _tracks = MediaKind.tracks;
+const _unsynced = EmptyStatus(
+  message: 'Your listening history has not synced to this device yet.',
+);
 
 void main() {
   _firstHistoryTests();
+  _unsyncedTests();
+  _unknownSyncTests();
   _laterSyncTests();
+  _homeSyncTests();
   _refreshTests();
 }
 
@@ -86,6 +93,74 @@ void _firstHistoryTests() {
       'Rust',
       ...played[_albums]!.where((name) => name != 'Rust'),
     ]);
+  });
+}
+
+void _unsyncedTests() {
+  for (final (first, second) in const [
+    (SyncJob.history, SyncJob.library),
+    (SyncJob.library, SyncJob.history),
+  ]) {
+    test('lists without rows say that the history has not synced, with the '
+        'filter too, until the ${second.name} sync has ended after the '
+        '${first.name} sync', () async {
+      final h = await RecentlyPlayedHarness.create(hasHistory: false);
+      final opened = await h.open(overview);
+      expect(
+        {opened.status, for (final list in opened.lists) list.status},
+        {_unsynced},
+      );
+      h.commands(overview).pressDownloaded();
+      await h.shows(
+        overview,
+        (state) => state.isDownloadedOnly && state.status == _unsynced,
+      );
+
+      await h.endsWell(first);
+      expect((await h.showsRead(overview)).status, _unsynced);
+      await h.endsWell(second);
+      const none = EmptyStatus(message: 'No downloaded recents');
+      await h.shows(overview, (state) => state.status == none);
+    });
+  }
+}
+
+void _unknownSyncTests() {
+  test('a list without rows is loading while it is not known which syncs have '
+      'ended', () async {
+    final gate = Completer<void>();
+    final h = await RecentlyPlayedHarness.create(
+      hasHistory: false,
+      syncTimesGate: gate.future,
+    );
+    h.listen(home);
+    final read = await h.shows(
+      home,
+      (state) => state.list(_albums).moreStatus == const ReadyStatus(),
+    );
+    expect(read.status, const LoadingStatus());
+    gate.complete();
+    await h.shows(home, (state) => state.status == _unsynced);
+  });
+}
+
+void _homeSyncTests() {
+  test("Home's section with rows takes the newer listens of a later history "
+      'sync, and an open page keeps its rows', () async {
+    final h = await RecentlyPlayedHarness.create();
+    await h.endsBothSyncs();
+    const page = RecentlyPlayedFullList(_albums);
+    await h.open(home);
+    await h.open(page);
+    await h.showsNames(home, _albums, played[_albums]!);
+    await h.playLastOnes();
+    final asked = h.snapshots.asked.length;
+    await h.endsWell(SyncJob.history);
+    await h.showsNames(home, _albums, const [
+      ...['Rust', 'Sand', 'Olive', 'Umber', 'Plum', 'Teal'],
+    ]);
+    expect(h.snapshots.asked, hasLength(asked + 1));
+    expect(h.state(page).names(_albums), played[_albums]);
   });
 }
 
