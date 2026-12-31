@@ -267,6 +267,9 @@ void _parentTests() {
   );
 }
 
+/// The widths of the letters are rounded, by more in a larger type.
+Matcher _near(double width) => closeTo(width, width / 1000);
+
 void _textScaleTests() {
   testWidgets('each step grows with the text up to 130%', (tester) async {
     for (final step in _titleSteps) {
@@ -279,8 +282,8 @@ void _textScaleTests() {
       }
       final [plain, larger, largest] = sizes;
 
-      expect(plain.width, closeTo(width, 0.1), reason: step.name);
-      expect(larger.width, closeTo(width * 1.3, 0.1), reason: step.name);
+      expect(plain.width, _near(width), reason: step.name);
+      expect(larger.width, _near(width * 1.3), reason: step.name);
       expect(largest, larger, reason: step.name);
     }
   });
