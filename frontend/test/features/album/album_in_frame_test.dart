@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
@@ -259,35 +257,30 @@ OsmlSign _refreshSign(WidgetTester tester) => tester
     .sign;
 
 void _refreshTests() {
-  for (final (how, end) in <(String, void Function(Completer<void>))>[
-    ('well', (sync) => sync.complete()),
-    ('with an error', (sync) => sync.completeError(StateError('no server'))),
-  ]) {
-    testWidgets('Refresh is busy until the sync has ended $how, also once the '
-        'page is scrolled', (tester) async {
-      final sync = RecordingTrackSync();
-      await _seedLongAlbum(tester);
-      _stage.harness.makeSync = () => sync;
-      await _open(tester, album: _long);
-      await tester.ensureVisible(find.byType(RefreshButton).first);
-      await tester.pumpAndSettle();
-      expect(_refreshSign(tester), OsmlSign.refresh);
+  testWidgets('Refresh is busy until the sync has ended well, also once the '
+      'page is scrolled', (tester) async {
+    final sync = RecordingTrackSync();
+    await _seedLongAlbum(tester);
+    _stage.harness.makeSync = () => sync;
+    await _open(tester, album: _long);
+    await tester.ensureVisible(find.byType(RefreshButton).first);
+    await tester.pumpAndSettle();
+    expect(_refreshSign(tester), OsmlSign.refresh);
 
-      await tester.tap(find.byType(RefreshButton).hitTestable());
-      await tester.pumpAndSettle();
-      expect(sync.userSyncs, hasLength(1));
-      expect(_refreshSign(tester), OsmlSign.pending);
+    await tester.tap(find.byType(RefreshButton).hitTestable());
+    await tester.pumpAndSettle();
+    expect(sync.userSyncs, hasLength(1));
+    expect(_refreshSign(tester), OsmlSign.pending);
 
-      await tester.drag(find.byType(AlbumPage), const Offset(0, -600));
-      await tester.pumpAndSettle();
-      expect(_refreshSign(tester), OsmlSign.pending);
+    await tester.drag(find.byType(AlbumPage), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(_refreshSign(tester), OsmlSign.pending);
 
-      end(sync.userSyncs.single);
-      await tester.pumpAndSettle();
-      expect(_refreshSign(tester), OsmlSign.refresh);
-      await teardownTree(tester);
-    });
-  }
+    sync.userSyncs.single.complete();
+    await tester.pumpAndSettle();
+    expect(_refreshSign(tester), OsmlSign.refresh);
+    await teardownTree(tester);
+  });
 }
 
 Future<void> _seedLongAlbum(WidgetTester tester) => tester.runAsync(

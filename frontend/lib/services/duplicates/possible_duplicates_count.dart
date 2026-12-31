@@ -20,12 +20,9 @@ final possibleDuplicatesCountProvider = FutureProvider.autoDispose<int?>((ref) {
     ),
   );
   if (!offered || ref.watch(offlineModeProvider)) return null;
-  ref.listen(
-    trackSyncProvider.select((sync) => sync.value?.library is SyncingLine),
-    (_, syncing) {
-      if (!syncing) ref.invalidateSelf();
-    },
-  );
+  listenForSyncEnd(ref, (running, _) {
+    if (running.library is SyncingLine) ref.invalidateSelf();
+  });
   // Ends a wait for the server check that nobody needs any more.
   final abandoned = Completer<void>();
   ref.onDispose(abandoned.complete);

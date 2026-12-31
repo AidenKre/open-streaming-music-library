@@ -62,12 +62,13 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   /// after this call* has completed: if a sync is already in flight (whose
   /// pull may predate the caller's precondition) it is awaited first and
   /// then a fresh one is run. Returns true only when that fresh pull
-  /// succeeded; false when offline, when no connection is verified (only a
-  /// check that is under way after such a wait is waited for), when the
-  /// session ended meanwhile, or when the pull failed (the error is still
-  /// published on [state]). Used where a stale local revision would be sent to
-  /// the server (e.g. the convert flow's `base_revision`) and after a
-  /// server-side change the client must pick up (a finished conversion).
+  /// succeeded; false when offline, when no connection is verified (it does not
+  /// wait for one, save for a check that is under way when the sync in flight
+  /// ends), when the session ended meanwhile, or when the pull failed (the
+  /// error is still published on [state]). Used where a stale local revision
+  /// would be sent to the server (e.g. the convert flow's `base_revision`) and
+  /// after a server-side change the client must pick up (a finished
+  /// conversion).
   Future<bool> syncFresh() async =>
       await _syncFresh(sendsBatches: true) is NoSyncLine;
 
@@ -94,7 +95,8 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       if (ref.read(serverBindingGateProvider).state is! BindingVerified) {
         return null;
       }
-      // No await from here to [_syncOnce]'s claim, so no other run slips in.
+      // Nothing is awaited from the break to [_syncOnce]'s claim, so no other
+      // run slips in.
       final running = _inFlightRun;
       if (running == null) break;
       await running;

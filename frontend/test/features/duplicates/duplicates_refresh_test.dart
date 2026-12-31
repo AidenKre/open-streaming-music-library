@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/providers/providers.dart';
 
 import '../../helpers/run_async_until.dart';
 import 'duplicates_harness.dart';
@@ -297,6 +298,11 @@ void _syncTests() {
     h.runSync();
     expect(h.summaries, 2);
     expect(h.lists, hasLength(1));
+    // A refresh of a single track is no library sync.
+    h.sync
+      ..set(const TrackSyncState(isSyncing: true))
+      ..set(const TrackSyncState());
+    expect(h.summaries, 2);
   });
 }
 

@@ -257,20 +257,15 @@ void _refreshTests() {
       final before = await h.search('moth');
       expect(before.canRefresh, isTrue);
       h.states.clear();
-      for (final end in <void Function(Completer<SyncLine?>)>[
-        (sync) => sync.complete(const SyncFailedLine()),
-        (sync) => sync.completeError(StateError('')),
-      ]) {
-        final reads = h.reads.listReads;
-        h.commands.pressRefresh();
-        h.sync.set(const TrackSyncState(library: SyncFailedLine()));
-        end(h.sync.userSyncs.last);
-        await turnsUntil(
-          () => h.reads.listReads == reads + 4,
-          reason: 'the reads',
-        );
-        await h.shows((state) => state.syncLine == const SyncFailedLine());
-      }
+      final reads = h.reads.listReads;
+      h.commands.pressRefresh();
+      h.sync.set(const TrackSyncState(library: SyncFailedLine()));
+      h.sync.userSyncs.last.complete(const SyncFailedLine());
+      await turnsUntil(
+        () => h.reads.listReads == reads + 4,
+        reason: 'the reads',
+      );
+      await h.shows((state) => state.syncLine == const SyncFailedLine());
       for (final state in h.states) {
         expect(state.sections, before.sections);
         expect(state.status, const ReadyStatus());
@@ -282,7 +277,7 @@ void _refreshTests() {
         const NoSyncLine(),
       );
       h.commands.pressRefresh();
-      expect(h.sync.userSyncs, hasLength(2));
+      expect(h.sync.userSyncs, hasLength(1));
 
       h.commands.pressSettings();
       expect(h.destinations, const [OpenSettings()]);

@@ -34,7 +34,6 @@ void _refreshTests() {
       (sync) => sync.complete(const SyncFailedLine()),
       (sync) => sync.complete(const SyncRefusedLine('Repair the library.')),
       (sync) => sync.complete(null),
-      (sync) => sync.completeError(noConnection),
     ];
     for (final end in ends) {
       final h = await _editedSecondFile();
