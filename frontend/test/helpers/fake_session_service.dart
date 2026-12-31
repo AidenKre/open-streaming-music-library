@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/session_service.dart';
@@ -49,6 +50,9 @@ class FakeSessionService implements SessionService {
   /// When set, [connect] waits for it.
   Completer<void>? connectGate;
   int connects = 0;
+
+  @override
+  Future<ServerAnswer?> askServer(String typed) async => null;
 
   @override
   Future<ConnectOutcome> connect(String url) async {
@@ -186,6 +190,9 @@ class FakeSessionService implements SessionService {
   /// The test sets its value to block or unblock the session.
   final blocked = ValueNotifier(ServerBlockedReason.none);
   int syncs = 0;
+
+  /// When set, [syncLibrary] waits for it.
+  Completer<void>? syncGate;
   int activations = 0;
   int unauthorized = 0;
 
@@ -193,7 +200,10 @@ class FakeSessionService implements SessionService {
   ValueListenable<ServerBlockedReason> get serverBlocked => blocked;
 
   @override
-  Future<void> syncLibrary() async => syncs++;
+  Future<void> syncLibrary() async {
+    syncs++;
+    await syncGate?.future;
+  }
 
   @override
   Future<void> onSessionActivated() async => activations++;

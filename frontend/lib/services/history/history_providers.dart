@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/history_api.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -8,10 +7,13 @@ import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/history/history_sync_service.dart';
 import 'package:frontend/services/history/history_sync_triggers.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The last listen recording failure of this scope, written by the
 /// ListenRecorder's error sink, shown by the history diagnostics.
@@ -27,6 +29,7 @@ final Provider<HistoryRepository> historyRepositoryProvider =
       (ref) => HistoryRepository(
         ref.read(databaseProvider),
         binding: ref.read(serverBindingRepositoryProvider),
+        clock: ref.read(clockProvider),
         onLocalInsert: () {
           if (ref.mounted) ref.read(historySyncTriggersProvider).localInsert();
         },
@@ -39,6 +42,11 @@ final historyApiProvider = Provider<HistoryApi>(
   (ref) => HistoryApi(api: ref.read(boundApiClientProvider)),
 );
 
+/// How the history sync of this scope stands, written by its passes.
+final historySyncStatusProvider = Provider<ValueNotifier<HistorySyncStatus>>(
+  (ref) => ValueNotifier(const HistorySyncStatus()),
+);
+
 /// The history pass, wired to the binding gate (verified token), offline
 /// mode and the `history` capability.
 final historySyncServiceProvider = Provider<HistorySyncService>((ref) {
@@ -47,11 +55,13 @@ final historySyncServiceProvider = Provider<HistorySyncService>((ref) {
     repository: ref.read(historyRepositoryProvider),
     api: ref.read(historyApiProvider),
     cursors: SyncCursorStore(ref.read(databaseProvider)),
+    status: ref.read(historySyncStatusProvider),
     verifiedToken: () => switch (gate.state) {
       BindingVerified(:final token) => token,
       _ => null,
     },
     verifiedConnection: () => gate.verifiedConnection,
+    startRun: () => ref.read(lastSyncsProvider.notifier).start(SyncJob.history),
     onServerInstanceChanged: (e, connection) {
       // The gate drops the report unless that connection is still the
       // verified one.

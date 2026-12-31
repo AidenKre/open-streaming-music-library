@@ -20,6 +20,7 @@ from tests.import_startup_fixtures import (
     _tone,
     requires_ffmpeg,
 )
+from tests.rows import stored_tracks
 from tests.test_import_startup import _titles
 
 pytestmark = pytest.mark.usefixtures("fast_stability_poll")
@@ -68,7 +69,7 @@ def test_signup_adopts_a_prestaged_folder_and_imports_it(
     _tone(tmp_path / "import-users" / "Sam" / "Airbag.mp3", "Airbag")
     with open_app_client(env=WATCH) as client:
         _drain_imports(client)  # the startup scan: Sam/ belongs to nobody yet
-        assert client.app.state.admin_library.get_tracks() == []
+        assert stored_tracks(client.app.state.admin_library) == []
 
         sam_id = _register_and_wait_for_the_scan(client, "Sam", monkeypatch)
         _drain_imports(client)

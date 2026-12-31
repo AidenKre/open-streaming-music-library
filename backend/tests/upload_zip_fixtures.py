@@ -189,10 +189,10 @@ class LedgerSpy(StorageLedger):
 
     def __init__(self, ledger: StorageLedger) -> None:
         self._ledger = ledger
-        self.reserves: list[dict] = []
+        self.reserves: list[ReserveArgs] = []
 
     def reserve(self, **kw: Unpack[ReserveArgs]) -> int:
-        self.reserves.append(dict(kw))
+        self.reserves.append(kw.copy())
         return self._ledger.reserve(**kw)
 
     def __getattr__(self, name: str) -> object:
