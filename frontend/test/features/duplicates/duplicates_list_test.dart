@@ -366,4 +366,24 @@ void _droppedConnectionTests() => group('a read that the network dropped', () {
     h.server.bindingVerified = true;
     await h.showsSummed('x 3 of 5, 0 dismissed');
   });
+
+  test('a scan status is read again with the next verdict on the '
+      'server', () async {
+    final h = DuplicatesHarness();
+    h.server.errors[DuplicatesCall.summary] = dropped();
+    await h.open();
+    await h.shows(
+      (state) =>
+          state.status is ReadyStatus && state.summaryStatus is ErrorStatus,
+    );
+    await h.goTo('f');
+
+    h.server.errors.clear();
+    // The refused page waits for the verdict.
+    h.server.bindingVerified = false;
+    h.commands.pressNext();
+    await h.shows((state) => state.moreStatus is ErrorStatus);
+    h.server.bindingVerified = true;
+    await h.showsSummed('x 3 of 5, 0 dismissed');
+  });
 });

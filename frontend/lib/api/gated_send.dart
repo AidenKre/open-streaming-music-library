@@ -17,7 +17,7 @@ class BindingNotVerified implements Exception {
   String toString() => 'BindingNotVerified';
 }
 
-/// Why a call was refused without being sent.
+/// Why a call did not reach the server.
 enum BindingRefusal {
   /// No verdict yet, or a failed probe that is retried: it may still verify.
   notYet,
