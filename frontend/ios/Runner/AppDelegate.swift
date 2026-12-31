@@ -38,7 +38,7 @@ import UIKit
       result(nil)
     }
     FlutterMethodChannel(
-      name: "osml/app_version",
+      name: "aiden_music/app_version",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     ).setMethodCallHandler { call, result in
       guard call.method == "read" else {
