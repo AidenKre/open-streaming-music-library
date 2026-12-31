@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/playback/media_token_binding.dart';
@@ -18,6 +16,7 @@ class TopBarViewModel extends ViewModel<TopBarState> implements TopBarCommands {
     () => ref,
     onBusy: (_) => state = _currentState(),
   );
+  late final _libraryShuffle = LibraryShuffleStart(_runner);
   late _Reading _reading;
 
   @override
@@ -36,16 +35,12 @@ class TopBarViewModel extends ViewModel<TopBarState> implements TopBarCommands {
     return TopBarState(
       isOffline: isOffline,
       trackCount: isSynced && !isOffline ? trackCount : null,
-      shuffle: shuffle?.withBusy(_runner.busy),
+      shuffle: shuffle?.withBusy(_libraryShuffle.isBusy),
     );
   }
 
   @override
-  void pressShuffle() {
-    final shuffle = state.shuffle;
-    if (shuffle == null || shuffle.offReason != null) return;
-    unawaited(_runner.run((actions) => actions.shuffleList(wholeLibrary)));
-  }
+  void pressShuffle() => _libraryShuffle.press(state.shuffle);
 }
 
 typedef _Reading = ({

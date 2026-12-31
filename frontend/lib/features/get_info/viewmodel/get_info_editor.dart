@@ -13,9 +13,9 @@ import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/field_suggester.dart';
+import 'package:frontend/services/run_or_tell.dart';
 
 /// What a Get info page holds itself, beside what the model says.
 typedef TagEditing = ({
@@ -156,31 +156,21 @@ abstract class GetInfoEditor<S extends GetInfoEditState> extends ViewModel<S>
 
   Future<void> _save() async {
     final effects = ref.read(effectsCommandsProvider);
-    final log = ref.read(failureLogProvider);
+    final runOrTell = ref.read(runOrTellProvider);
     final changes = _edit.changesFrom(state.stored).submitted;
     final mode = state.writesFile
         ? EditWriteMode.dbAndMaster
         : EditWriteMode.dbOnly;
     _setSaving(true);
-    final SendEdit? send;
-    try {
+    SendEdit? send;
+    await runOrTell(() async {
       send = await store(changes, mode);
       if (send != null) {
         _dropEdit();
         _justSaved = changes;
       }
-    } catch (error, stack) {
-      log(
-        'An edit could not be stored',
-        name: 'GetInfoEditor',
-        error: error,
-        stackTrace: stack,
-      );
-      effects.showToast(const ToastMessage("Couldn't save the changes."));
-      return;
-    } finally {
-      _setSaving(false);
-    }
+    }, failure: "Couldn't save the changes.");
+    _setSaving(false);
     final message = await send?.call();
     if (message != null) effects.showToast(ToastMessage(message));
   }

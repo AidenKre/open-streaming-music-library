@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
+import 'package:flutter_riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -34,11 +34,13 @@ class PlayerHarness {
       reduceMotion: ReduceMotion.off,
     ),
     CodecSupport codecs = const CodecSupport.unknown(),
+    List<Override> overrides = const [],
   }) : player = RecordingQueuePlayer(playing) {
     container = testContainer(
       db: db,
       overrides: [
         ...conditions.overrides,
+        ...overrides,
         queuePlayerProvider.overrideWith(() => player),
         allowedMotionProvider.overrideWithValue(motion),
         codecSupportProvider.overrideWithValue(codecs),
@@ -118,6 +120,13 @@ TrackUI playerTrack(
   int? coverArtId,
   String? codec,
   Duration? length = const Duration(minutes: 3),
+  int? albumId,
+  int? artistId,
+  int? number,
+  int? disc,
+  int? sampleRateHz,
+  double? bitrateKbps,
+  String? downloadedQuality,
 }) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
@@ -128,8 +137,13 @@ TrackUI playerTrack(
   album: album,
   codec: codec,
   duration: length == null ? null : length.inMilliseconds / 1000,
-  bitrateKbps: null,
-  sampleRateHz: null,
+  bitrateKbps: bitrateKbps,
+  sampleRateHz: sampleRateHz,
+  albumId: albumId,
+  artistId: artistId,
+  trackNumber: number,
+  discNumber: disc,
+  downloadedQuality: downloadedQuality,
   channels: null,
   hasAlbumArt: hasAlbumArt,
   coverArtId: coverArtId,

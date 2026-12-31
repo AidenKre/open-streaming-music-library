@@ -860,29 +860,34 @@ class UploadsOverview {
     // Its run waits for the folder pick, which covers this file.
     final forFolder =
         waitsForFolder && UploadStateGroup.needsBytesHere.contains(state);
-    // An adopted row whose bytes another device is sending.
     final fromOtherDevice = sentFromOtherDevice(
       state,
       bytesHere: i.bytesOnThisDevice,
       online: online,
       batchSending: otherDeviceSending.contains(i.batchUuid),
     );
-    // The server's Retry of a lost received file waits for the bytes again,
-    // which this device can't send without them.
-    final needsBytesHere = i.lastErrorCode == 'upload_source_missing';
-    final offersRetry =
-        state == UploadItemState.failed &&
-        (serverRetryable ?? serverRetryableCodes.contains(i.lastErrorCode)) &&
-        (!needsBytesHere || i.bytesOnThisDevice);
-    final texts = uploadItemTexts(
+    final offersRetry = offersServerRetry(
       state,
-      errorCode: i.lastErrorCode,
+      i.lastErrorCode,
+      retryable: serverRetryable,
       bytesHere: i.bytesOnThisDevice,
-      paused: !online,
-      fromOtherDevice: fromOtherDevice,
-      retryOffered: offersRetry && online,
-      displayName: i.displayName,
     );
+    final skippedUnsent = wasSkippedUnsent(
+      state,
+      transferOperationUuid: i.transferOperationUuid,
+      runId: i.runId,
+    );
+    final texts = skippedUnsent
+        ? skippedUnsentTexts
+        : uploadItemTexts(
+            state,
+            errorCode: i.lastErrorCode,
+            bytesHere: i.bytesOnThisDevice,
+            paused: !online,
+            fromOtherDevice: fromOtherDevice,
+            retryOffered: offersRetry && online,
+            displayName: i.displayName,
+          );
     // Without network nothing is moving, whatever state was last stored.
     final sending =
         online &&
@@ -903,12 +908,7 @@ class UploadsOverview {
       displayName: i.displayName,
       statusText: forFolder ? waitingForFolderText : texts.status,
       detailText: forFolder ? null : texts.detail,
-      sizeText: switch ((sent, total)) {
-        (final s?, final t?) => '${formatBytes(s)} of ${formatBytes(t)}',
-        (final s?, null) => '${formatBytes(s)} sent',
-        (null, final t?) => formatBytes(t),
-        _ => null,
-      },
+      sizeText: skippedUnsent ? null : uploadSizeText(sent: sent, total: total),
       sending: sending,
       sentBytes: sent,
       totalBytes: total,

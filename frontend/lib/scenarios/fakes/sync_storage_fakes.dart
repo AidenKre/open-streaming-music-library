@@ -100,7 +100,6 @@ class ScenarioSyncStorage implements HistoryDiagnosticsActions {
           quarantined: 0,
           waitingForFolder: 0,
           preparing: 0,
-          earlierSignIn: 0,
         ),
       ),
     ),

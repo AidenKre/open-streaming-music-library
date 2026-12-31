@@ -149,7 +149,7 @@ class ScenarioItems {
     }),
     albumSummaryProvider.overrideWith((ref, album) {
       _follow(ref);
-      return Stream.value(_summaryOf(album));
+      return Stream.value(summaryOf(album));
     }),
     artistSummaryProvider.overrideWith((ref, id) {
       _follow(ref);
@@ -211,7 +211,8 @@ class ScenarioItems {
     );
   }
 
-  AlbumSummary? _summaryOf(AlbumScope scope) {
+  /// Null while the library has none of its tracks.
+  AlbumSummary? summaryOf(AlbumScope scope) {
     final tracks = tracksOf(scope);
     if (tracks.isEmpty) return null;
     return AlbumSummary(
