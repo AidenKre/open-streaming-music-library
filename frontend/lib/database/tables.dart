@@ -94,8 +94,7 @@ class Tracks extends Table {
   // "usable download" rule ([usableDownloadPredicate]) excludes it: online
   // the track streams, offline it is skipped. The file is never deleted
   // automatically; a re-download or the user's Delete removes it. Null = not
-  // damaged. (An older store may hold a damaged path with `file_path`
-  // cleared; cleanup reads both columns.)
+  // damaged.
   TextColumn get damagedFilePath => text().nullable()();
 
   @override
