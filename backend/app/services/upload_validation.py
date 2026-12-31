@@ -1060,10 +1060,10 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         self, claimed: dict, error: upload_errors.UploadError, path: Path | None
     ) -> CheckOutcome:
         """Writes the failure. One the full database refused keeps this boot's lease and waits on
-        the list until the database lets it (the same failure again, never a new check), and so
-        does a late write the busy database refused; the wait ends once it is written or is no
-        longer this boot's to write."""
-        if path is not None and not self._uploads_root.is_dir():
+        the list until the database lets it (written again, never a new check), and so does a
+        late write the busy database refused; the wait ends once it is written or is no longer
+        this boot's to write."""
+        if not os.path.isdir(self._uploads_root):  # also false when it cannot be looked at
             error = upload_errors.upload_validation_failed()  # nothing is known of the file
         key = ("upload check failure", claimed["owner_id"], claimed["item_uuid"])
         late = key in self._unrecorded

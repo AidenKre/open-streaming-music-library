@@ -5,7 +5,9 @@ step takes the next item, probes it, computes its identity, and in one
 transaction stores the identity, the detected metadata and the report and moves
 it to review_ready."""
 
+import errno
 import json
+import os
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -179,6 +181,25 @@ def test_a_probe_that_loses_the_uploads_folder_does_not_judge_the_file(
     staged = stage_item(db, root, content=b"audio-A")
     probe = FakeProbe(ValidationFailed(upload_errors.upload_invalid_audio()))
     probe.mid = lambda: root.rename(root.with_name("away"))
+
+    make_worker(db, root, probe=probe).process_one()
+
+    _assert_kept_for_a_retry(db, staged)
+
+
+def test_an_uploads_folder_that_cannot_be_looked_at_counts_as_away(
+    db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staged = stage_item(db, root, content=b"audio-A")
+    probe = FakeProbe(ValidationFailed(upload_errors.upload_invalid_audio()))
+    real_stat = os.stat
+
+    def stale(path: str | os.PathLike[str], *, follow_symlinks: bool = True) -> os.stat_result:
+        if os.fspath(path) == str(root):
+            raise OSError(errno.ESTALE, "stale file handle")
+        return real_stat(path, follow_symlinks=follow_symlinks)
+
+    probe.mid = lambda: monkeypatch.setattr(os, "stat", stale)
 
     make_worker(db, root, probe=probe).process_one()
 

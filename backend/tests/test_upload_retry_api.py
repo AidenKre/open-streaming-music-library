@@ -21,7 +21,6 @@ from typing import TypedDict, Unpack
 import pytest
 from httpx import Response
 
-import app.services.uploads
 from app.services.audio_identity import AudioIdentity
 from app.services.fingerprinter import Fingerprinter
 from app.services.storage_ledger import UPLOAD_SOURCE
@@ -366,7 +365,7 @@ class LstatCalls:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, source: Path) -> None:
         self._real, self._source = os.lstat, str(source)
         self.paths: list[str] = []
-        monkeypatch.setattr(app.services.uploads.os, "lstat", self)
+        monkeypatch.setattr(os, "lstat", self)
 
     def __call__(
         self, path: str | os.PathLike[str], *args: object, **kwargs: object
