@@ -17,6 +17,7 @@ class AuthPages extends ConsumerWidget {
     final commands = ref.watch(authCommandsProvider);
     return AuthGround(
       isRaining: ref.watch(authRainProvider),
+      hasPatches: state is AuthSignIn && !state.isCreatingAccount,
       child: switch (state) {
         final AuthConnect page => ConnectPage(
           page,

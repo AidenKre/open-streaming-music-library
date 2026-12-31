@@ -8,13 +8,21 @@ import 'package:frontend/ui/design/page_ground.dart';
 import 'package:frontend/ui/design/rain_layer.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
-/// The paper, the rain and the wandering patches, with [child] over them. The
-/// child is at least as high as the window, and scrolls where the keyboard,
-/// large text or a small window leaves it too little height.
+/// The paper and the rain, with [child] over them. The child is at least as
+/// high as the window, and scrolls where the keyboard, large text or a small
+/// window leaves it too little height.
 class AuthGround extends StatelessWidget {
-  const AuthGround({super.key, required this.isRaining, required this.child});
+  const AuthGround({
+    super.key,
+    required this.isRaining,
+    required this.hasPatches,
+    required this.child,
+  });
 
   final bool isRaining;
+
+  /// Whether the wandering patches stand behind [child].
+  final bool hasPatches;
   final Widget child;
 
   @override
@@ -31,7 +39,7 @@ class AuthGround extends StatelessWidget {
             secondInk: color(.secondInk),
             background: color(.background),
           ),
-          WanderingPatches(isWide: layout.atLeast(.wide)),
+          if (hasPatches) WanderingPatches(isWide: layout.atLeast(.wide)),
           _Scrolling(child: child),
         ],
       ),
