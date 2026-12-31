@@ -1,12 +1,12 @@
 """Startup check: folders on another filesystem than the music library
 directory."""
 
-import errno
 import os
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
+from app.core.errno_name import errno_name
 from app.core.operator_log import operator_logger
 from app.database.database import Database
 from app.library import library_root
@@ -20,9 +20,7 @@ def device_of(path: Path) -> int:
 
 def _reason(e: BaseException) -> str:
     """The errno name of an ``OSError``, else the exception's type name."""
-    if isinstance(e, OSError) and e.errno is not None:
-        return str(errno.errorcode.get(e.errno, e.errno))
-    return type(e).__name__
+    return errno_name(e) if isinstance(e, OSError) else type(e).__name__
 
 
 def warn_other_filesystems(

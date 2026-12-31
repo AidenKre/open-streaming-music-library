@@ -24,6 +24,7 @@ from app.core import job_runtime
 from app.core.bounded_body import BodyTooLarge, capped_chunks
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_dir
+from app.core.errno_name import errno_name
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
@@ -497,8 +498,7 @@ class _Receipt:
             or self.current_step is None
         ):
             return
-        name = None if exc.errno is None else errno.errorcode.get(exc.errno)
-        key = (self.current_step, name or "unknown error")
+        key = (self.current_step, errno_name(exc))
         if key in self.runtime.write_failures_logged:
             return
         self.runtime.write_failures_logged.add(key)

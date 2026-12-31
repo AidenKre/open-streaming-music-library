@@ -152,7 +152,7 @@ def test_a_control_character_in_a_name_cannot_break_the_line(
         )
 
     [line] = _lines(caplog)
-    assert 'on "u7/a?b?.flac" in the music folder' in line
+    assert 'on "u7/a\\nb\\x7f.flac" in the music folder' in line
     assert "\n" not in line
 
 
@@ -457,7 +457,7 @@ def test_two_paths_that_differ_only_by_a_control_character_are_two_entries(
 
     lines = _lines(caplog)
     assert len(lines) == 2
-    assert all('on "u7/a?b" in the music folder' in line for line in lines)
+    assert [line.split('"')[1] for line in lines] == ["u7/a\\nb", "u7/a?b"]
     assert all("\n" not in line for line in lines)
 
 
@@ -493,7 +493,7 @@ def test_each_admitted_path_counts_once_toward_the_bound_whatever_its_display(
         "The server was refused permission on 3 paths since it started;"
         " further refused paths are not named until the next start."
     )
-    assert [line.split('"')[1] for line in lines[:3]] == ["u7/a?b", "u7/a?b", "u7/c"]
+    assert [line.split('"')[1] for line in lines[:3]] == ["u7/a\\nb", "u7/a?b", "u7/c"]
     assert str(tmp_path) not in "".join(lines)
 
 

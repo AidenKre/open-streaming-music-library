@@ -4,10 +4,10 @@ upload's staging all ask it, so a full disk reads the same everywhere.
 A leaf module: it imports nothing from the app."""
 
 import errno
+import os
 import sqlite3
 
 DISK_FULL_CATEGORY = "disk full"
-NO_SPACE_TEXT = "No space left on device"
 
 _FULL_ERRNOS = (errno.ENOSPC, errno.EDQUOT)
 
@@ -26,4 +26,4 @@ def output_says_disk_full(output: str | bytes) -> bool:
     """True when a tool's error output says the disk is full."""
     if isinstance(output, bytes):
         output = output.decode("utf-8", errors="replace")
-    return NO_SPACE_TEXT in output
+    return any(os.strerror(code) in output for code in _FULL_ERRNOS)

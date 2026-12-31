@@ -15,6 +15,7 @@ from fastapi import HTTPException
 
 from app.core.api_errors import api_error
 from app.core.invariant import not_none
+from app.core.log_text import escape_unprintable
 from app.core.operator_log import operator_logger
 
 PERMISSION_REFUSED_MESSAGE = (
@@ -24,7 +25,7 @@ PERMISSION_REFUSED_MESSAGE = (
 ENTER_FOLDER = "enter the folder"
 READ_DETAILS = "read the file's details"
 OPEN_FOR_READING = "open the file for reading"
-WRITE_HERE = "open the file for writing"
+WRITE_HERE = "change a file here, which needs the right to write in the folder"
 MAKE_FOLDER_IN_IT = "make a folder in it"
 RENAME_FILE_IN_IT = "rename a file in it"
 
@@ -101,10 +102,6 @@ def _named_in_music_folder(path: str | os.PathLike[str], root: str | os.PathLike
         return "(a path outside the music folder)"
 
 
-def _fit_for_a_line(name: str) -> str:
-    return "".join("?" if ord(c) < 32 or ord(c) == 127 else c for c in name)
-
-
 def report_permission_refusal(
     *,
     user_id: int,
@@ -113,11 +110,8 @@ def report_permission_refusal(
     attempt: str,
     exc: OSError,
 ) -> None:
-    # Admitted by the name as it is: two paths that differ only by a control
-    # character are two paths, though a line shows them alike.
     root = not_none(root, "the library folder")
     name = _named_in_music_folder(path, root)
-    shown = _fit_for_a_line(name)
     named = _named
     admitted = named.admit((os.fspath(PurePath(root).parent), user_id, name))
     if admitted == "name":
@@ -131,7 +125,7 @@ def report_permission_refusal(
             'Permission refused for user %s on "%s" in the music folder: the server tried to %s,'
             ' and the system answered "%s".',
             user_id,
-            shown,
+            escape_unprintable(name),
             attempt,
             text,
         )
