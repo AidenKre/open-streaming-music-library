@@ -203,6 +203,9 @@ StatsBar _barOf(
       StatsFrame.year => DateFormat('MMM').format(start),
       StatsFrame.allTime => '${start.year}',
     },
+    spokenLabel: frame == StatsFrame.day
+        ? DeviceTimeFormatter(offsetAt: offsetAt).time(bucket.startUtcMs)
+        : null,
     number: hasBegun ? scale?.numberOf(bucket.listeningSeconds) ?? '0' : null,
     share: scale?.shareOf(bucket.listeningSeconds) ?? 0,
     isListed:

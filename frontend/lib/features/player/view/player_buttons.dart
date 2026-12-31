@@ -7,19 +7,30 @@ import 'package:frontend/ui/design/sign.dart';
 
 enum _Control { shuffle, previous, playOrPause, next, repeat }
 
-/// The buttons of a player bar while a track plays or is paused, their middles
-/// [apart] pixels from each other.
+typedef _Shown = ({
+  bool hasTrack,
+  bool playing,
+  bool shuffleOn,
+  QueueRepeatMode repeatMode,
+});
+
+/// The buttons of the player, their middles [apart] pixels from each other.
+/// They are off while there is no track.
 class PlayerButtons extends ConsumerWidget {
   const PlayerButtons({
     super.key,
     required this.size,
     required this.apart,
     required this.hasShuffleAndRepeat,
+    this.largestRingScale = double.infinity,
   });
 
   final RoundButtonSize size;
   final double apart;
   final bool hasShuffleAndRepeat;
+
+  /// See [RoundButton.largestRingScale].
+  final double largestRingScale;
 
   /// How wide the buttons are together.
   static double widthOf({
@@ -38,7 +49,17 @@ class PlayerButtons extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final player = ref.watch(playerStateProvider);
+    // Not the rest of the state: the volume changes all along a drag.
+    final player = ref.watch(
+      playerStateProvider.select<_Shown>(
+        (player) => (
+          hasTrack: player.track != null,
+          playing: player.playing,
+          shuffleOn: player.shuffleOn,
+          repeatMode: player.repeatMode,
+        ),
+      ),
+    );
     final commands = ref.watch(playerCommandsProvider);
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -53,11 +74,7 @@ class PlayerButtons extends ConsumerWidget {
     );
   }
 
-  Widget _button(
-    _Control control,
-    PlayerState player,
-    PlayerCommands commands,
-  ) {
+  Widget _button(_Control control, _Shown player, PlayerCommands commands) {
     final (
       OsmlSign sign,
       String label,
@@ -95,6 +112,8 @@ class PlayerButtons extends ConsumerWidget {
       label: label,
       size: size,
       isOn: isOn,
+      enabled: player.hasTrack,
+      largestRingScale: largestRingScale,
       onTap: onTap,
     );
   }

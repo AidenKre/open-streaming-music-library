@@ -24,11 +24,7 @@ from app.database import DatabaseError, DatabaseRefused
 from app.database.batch_edits import BatchPlanChanged, PreparedCopy, SavedBatch, batch_answer
 from app.database.core import TrackNotFound
 from app.database.errors import TrackPendingDeletion
-from app.database.tracks import (
-    SIZE_UNCHANGED,
-    RevisionConflict,
-    normalize_edit_fields,
-)
+from app.database.tracks import SIZE_UNCHANGED, RevisionConflict, normalize_edit_fields
 from app.library import Library
 from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
 from app.models.track import Track
@@ -43,6 +39,7 @@ from app.services.import_outcome import FileSignature, file_signature, is_replac
 # Journal recovery lives in ``journal_recovery`` (runtime) and ``journal_settle``
 # (start-up); these names stay importable from here.
 from app.services.journal_recovery import (  # noqa: F401
+    EarlierChangeRefused,
     JournalOwnershipUnproven,
     JournalRecoveryDeferred,
     PendingOldMasters,
@@ -186,6 +183,8 @@ def _batch_step(uuid_id: str, title: str | None) -> Iterator[None]:
         NewPathOccupied,
         MasterFileRefused,
         MasterWriteError,
+        NewFolderRefused,
+        EarlierChangeRefused,
         TagWriteError,
     ) as error:
         raise TrackStopsBatch(uuid_id, title, error) from error
@@ -235,7 +234,7 @@ class TrackEditor:
         # Anything with notify() (the app passes the identity worker's wake-up); None = no wake-up.
         self._identity_signal = identity_signal
         self._staging = Path(staging_dir)
-        # Old masters kept after a failed durable point (shared with conversion).
+        # Old masters still to be deleted (shared with conversion).
         self._pending = (
             pending_old_masters if pending_old_masters is not None else PendingOldMasters()
         )
@@ -485,13 +484,13 @@ class TrackEditor:
         return rev, False
 
     def _finish_kept_rows(self, library: Library, uuid_id: str) -> None:
-        """Finish this track's kept journal rows (runtime recovery,
-        ``journal_recovery.reconcile_one``) before staging or writing; refuse
-        the edit if any row remains."""
-        finish_track_journal_rows(
+        """Finish this track's kept journal rows; refuse the edit if any remains."""
+        refusal = finish_track_journal_rows(
             library, uuid_id, self._library, self._identity_signal, self._pending
         )
         if library.has_journal_entry_for_uuid(uuid_id):
+            if refusal is not None:
+                raise EarlierChangeRefused() from refusal
             raise MasterWriteError("an earlier file operation on this track could not be finished")
 
     def _plan_copy(self, library: Library, track: Track, fields: dict) -> PlannedCopy | None:

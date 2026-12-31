@@ -21,6 +21,7 @@ from app.services.upload_recovery import CoverArt
 from tests.conftest import ConfigureApp, OpenAppClient
 from tests.identity_worker_fixtures import sql
 from tests.manual_clock import ManualClock
+from tests.rows import must
 from tests.sqlite_helpers import sql_rows
 from tests.test_upload_publish_app import tool_version_cache  # noqa: F401
 from tests.upload_validation_fixtures import stage_item
@@ -140,13 +141,13 @@ class FakeJanitor:
         self.calls = 0
         self.stop_after = stop_after
         self.raise_first = raise_first
-        self.thread = None
+        self.thread: UploadJanitorThread | None = None
         self.done = threading.Event()
 
     def run_once(self) -> None:
         self.calls += 1
         if self.calls >= self.stop_after:
-            self.thread.request_stop()
+            must(self.thread).request_stop()
             self.done.set()
         if self.raise_first and self.calls == 1:
             raise RuntimeError("one bad pass")
@@ -216,22 +217,23 @@ class ParkingEvent(threading.Event):
         return super().wait(timeout)
 
 
-def waiting_thread(janitor: SignallingJanitor) -> UploadJanitorThread:
+def waiting_thread(janitor: SignallingJanitor) -> tuple[UploadJanitorThread, threading.Semaphore]:
     thread = UploadJanitorThread(janitor, interval_s=10**6)
-    thread._wake = ParkingEvent()
+    wake = ParkingEvent()
+    thread._wake = wake
     thread.start()
-    assert thread._wake.parked.acquire(timeout=5)  # waiting for its interval
-    return thread
+    assert wake.parked.acquire(timeout=5)  # waiting for its interval
+    return thread, wake.parked
 
 
 def test_a_wake_makes_the_waiting_janitor_run_one_pass_at_once() -> None:
     janitor = SignallingJanitor()
-    thread = waiting_thread(janitor)
+    thread, parked = waiting_thread(janitor)
 
     thread.wake()
 
     assert janitor.ended.acquire(timeout=5)
-    assert thread._wake.parked.acquire(timeout=5)  # back to waiting for the interval
+    assert parked.acquire(timeout=5)  # back to waiting for the interval
     assert janitor.calls == 1
     assert thread.stop(timeout=5)
     assert janitor.calls == 1
@@ -240,7 +242,7 @@ def test_a_wake_makes_the_waiting_janitor_run_one_pass_at_once() -> None:
 def test_two_wakes_during_a_pass_give_one_more_pass_not_two() -> None:
     hold = threading.Event()
     janitor = SignallingJanitor(hold=hold)
-    thread = waiting_thread(janitor)
+    thread, parked = waiting_thread(janitor)
     thread.wake()
     assert janitor.entered.wait(5)
 
@@ -250,7 +252,7 @@ def test_two_wakes_during_a_pass_give_one_more_pass_not_two() -> None:
 
     assert janitor.ended.acquire(timeout=5)
     assert janitor.ended.acquire(timeout=5)
-    assert thread._wake.parked.acquire(timeout=5)  # waiting again, nothing pending
+    assert parked.acquire(timeout=5)  # waiting again, nothing pending
     assert janitor.calls == 2
     assert thread.stop(timeout=5)
     assert janitor.calls == 2
@@ -287,7 +289,7 @@ def test_done_resolves_only_when_the_thread_has_ended() -> None:
 
     janitor.release.set()
     thread.done.result(timeout=5)
-    assert not thread.is_alive()
+    assert thread.join(timeout=5)
 
 
 def test_a_never_started_thread_is_done() -> None:

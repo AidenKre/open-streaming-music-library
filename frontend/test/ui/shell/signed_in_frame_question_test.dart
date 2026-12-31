@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -12,7 +13,6 @@ import 'package:frontend/ui/design/toast.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings_page.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../features/player/view/player_stage.dart';
 import '../../helpers/frame_parts.dart';
@@ -71,10 +71,10 @@ void _playerTests() {
       expect(answers, isEmpty);
 
       await tester.tap(_inPlayer(find.text('Kept Song')));
-      await tester.pumpAndSettle();
+      await drawMotion(tester);
       expect(answers, ['cancelled']);
       expect(_question, findsNothing);
-      expect(find.byType(FullPlayer), findsOneWidget);
+      expect(find.byType(PlayerPage), findsOneWidget);
       expect(navigationStateOf(tester).tab, ShellTab.home);
       await teardownTree(tester);
     });
@@ -109,9 +109,9 @@ void _qualityTests() {
       expect(answers, isEmpty);
 
       await tester.tap(_inPlayer(find.text('Kept Song')));
-      await tester.pumpAndSettle();
+      await drawMotion(tester);
       expect(answers, [QualityAnswer.cancelled]);
-      expect(find.byType(FullPlayer), findsOneWidget);
+      expect(find.byType(PlayerPage), findsOneWidget);
       await teardownTree(tester);
     });
   }

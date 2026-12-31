@@ -16,10 +16,16 @@ import 'package:frontend/ui/design/tokens.dart';
 /// The title of the current track in at most two lines. Its second print slips
 /// where things may move.
 class NowPlayingTitle extends StatelessWidget {
-  const NowPlayingTitle(this.title, {super.key, required this.step});
+  const NowPlayingTitle(
+    this.title, {
+    super.key,
+    required this.step,
+    this.textAlign = .start,
+  });
 
   final String title;
   final OsmlType step;
+  final TextAlign textAlign;
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
@@ -28,6 +34,7 @@ class NowPlayingTitle extends StatelessWidget {
       builder: (_, time) => Display(
         title,
         step: step,
+        textAlign: textAlign,
         maxLines: 2,
         slip: time == null ? .none : TitleSlip.at(time),
       ),
@@ -85,16 +92,32 @@ class NowPlayingDetail extends StatelessWidget {
 /// Null while it is not known.
 String? _sourceWords(PlayerState state) {
   if (state.addedByHand) return 'Added by you';
-  final name = switch (state.source) {
+  final (:name, :order) = _originOf(state);
+  return name == null ? null : 'From $name${RowWords.betweenFacts}$order';
+}
+
+/// 'Now playing · from album: Salt and Signal, shuffled', or that the user
+/// added the track of [state]. What is not known is left out.
+String nowPlayingFrom(PlayerState state) {
+  final (:name, :order) = _originOf(state);
+  return [
+    'Now playing',
+    if (state.addedByHand)
+      'added by you'
+    else if (name != null)
+      'from $name, $order',
+  ].join(' · ');
+}
+
+({String? name, String order}) _originOf(PlayerState state) => (
+  name: switch (state.source) {
     null => null,
     AlbumOrigin(:final name) => 'album: $name',
     ArtistOrigin(:final name) => 'artist: $name',
     LibraryOrigin(:final name) => name,
-  };
-  if (name == null) return null;
-  final order = queueOrderName(isShuffled: state.shuffleOn);
-  return 'From $name${RowWords.betweenFacts}$order';
-}
+  },
+  order: queueOrderName(isShuffled: state.shuffleOn),
+);
 
 String? _nextWords(NextTrack? next) => next == null
     ? null
@@ -102,20 +125,38 @@ String? _nextWords(NextTrack? next) => next == null
 
 /// The sentence that says why nothing plays.
 class NowPlayingHint extends StatelessWidget {
-  const NowPlayingHint(this.hint, {super.key});
+  const NowPlayingHint(this.hint, {super.key, this.textAlign});
 
   final NothingPlayingHint hint;
+  final TextAlign? textAlign;
 
   @override
-  Widget build(BuildContext context) => _SmallWords(hint.sentence);
+  Widget build(BuildContext context) =>
+      _SmallWords(hint.sentence, textAlign: textAlign);
+}
+
+/// Says below the transport that this device cannot decode the current track.
+class PlayerCodecSentence extends StatelessWidget {
+  const PlayerCodecSentence(this.sentence, {super.key});
+
+  final String sentence;
+
+  static const _above = 10.0;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: _above),
+    child: _SmallWords(sentence, textAlign: .center),
+  );
 }
 
 /// The small muted letters of [words], in at most [maxLines] lines.
 class _SmallWords extends StatelessWidget {
-  const _SmallWords(this.words, {this.maxLines});
+  const _SmallWords(this.words, {this.maxLines, this.textAlign});
 
   final String words;
   final int? maxLines;
+  final TextAlign? textAlign;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -123,6 +164,7 @@ class _SmallWords extends StatelessWidget {
     child: Text(
       words,
       maxLines: maxLines,
+      textAlign: textAlign,
       overflow: maxLines == null ? null : .ellipsis,
       style: context.osml
           .type(.detail)

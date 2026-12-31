@@ -60,6 +60,7 @@ def test_an_album_edit_changes_every_track_of_the_album_under_their_locks(
     assert response.json() == {
         "batch_id": body["batch_id"],
         "changed_count": 3,
+        "files_pending": 0,
         "renamed_albums": [],
         "tracks": _answer(rig, album),
     }

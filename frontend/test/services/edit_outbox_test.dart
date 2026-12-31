@@ -384,7 +384,7 @@ void main() {
       onPatch: (_) async {
         container.read(serverBindingGateProvider).closeSignedOut();
         return http.Response(
-          '{"detail":{"code":"invalid_token","message":"Sign in again."}}',
+          '{"detail":{"message":"Sign in again.","retryable":false}}',
           401,
           headers: {'content-type': 'application/json'},
         );

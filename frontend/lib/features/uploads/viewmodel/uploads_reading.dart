@@ -1,7 +1,9 @@
-import 'package:frontend/features/uploads/viewmodel/upload_storage.dart';
-import 'package:frontend/features/uploads/viewmodel/upload_storage_state.dart';
+import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
 import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/ignored_files.dart';
+import 'package:frontend/services/uploads/upload_item_rules.dart'
+    show UploadRunState;
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
@@ -19,8 +21,11 @@ typedef UploadsReading = ({
   /// Whether something the list needs could not be read.
   bool isUnreadable,
 
-  /// Null while it has no line.
-  UploadStorageState? storage,
+  /// The states of the files that were added on this device, by their upload.
+  Map<String, Map<UploadItemState, int>> runCounts,
+
+  /// Null while unknown.
+  UploadUsage? usage,
 
   /// By upload, where it is known.
   Map<String, int> ignoredFiles,
@@ -34,7 +39,29 @@ final uploadsReadingProvider = Provider.autoDispose<UploadsReading>(
       ref.watch(uploadStateCountsProvider),
       ref.watch(uploadRunCountsProvider),
     ].any((read) => read.hasError && !read.hasValue),
-    storage: uploadStorageOf(ref.watch(uploadUsageProvider)),
+    runCounts: ref.watch(uploadRunCountsProvider).value ?? const {},
+    usage: ref.watch(uploadUsageProvider),
     ignoredFiles: ref.watch(ignoredFilesProvider),
   ),
 );
+
+/// Whether a file of this device is being uploaded or waits for it. One that
+/// waits for the person, such as for its folder, does not.
+bool isUploadingIn(UploadsReading reading) {
+  final runs = reading.overview?.runs ?? const [];
+  final groups = reading.counts.value ?? const {};
+  return runs.any((run) => run.state == UploadRunState.preparing) ||
+      reading.runCounts.values.any(
+        (counts) => (counts[UploadItemState.receiving] ?? 0) > 0,
+      ) ||
+      groups.entries.any((group) => group.value > 0 && _isSentHere(group.key));
+}
+
+bool _isSentHere(UploadGroup group) => switch (group) {
+  SameStateUploads(:final state) =>
+    UploadStateGroup.needsBytesHere.contains(state) &&
+        UploadStateGroup.inProgress.contains(state),
+  RefusedReviewUploads() ||
+  WaitingForFolderUploads() ||
+  OtherDeviceUploads() => false,
+};

@@ -173,7 +173,7 @@ class _SideLinePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) =>
       InkMarks(canvas, weight: FontWeight.w400)
         ..strikeLine(
-          const MarkLine(":.:'|:", gap: 9, size: 9.5, missing: 0.2),
+          MarkLine.sideEdge,
           Offset.zero,
           Offset(0, size.height),
           ink: ink,

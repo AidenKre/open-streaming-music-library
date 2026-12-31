@@ -16,7 +16,9 @@ void main() {
 
   _labelTests();
   _onTests();
+  _openTests();
   _signTests();
+  _speakerTests();
   _ringTests();
 }
 
@@ -81,6 +83,39 @@ void _onTests() {
   }
 }
 
+void _openTests() {
+  for (final (isOpen, ink) in [
+    (true, OsmlColor.firstInk),
+    (false, OsmlColor.text),
+  ]) {
+    testWidgets('a round button that opens something is drawn and spoken as '
+        '${isOpen ? 'open' : 'closed'}, and not as on or off', (tester) async {
+      await showPressables(tester, [
+        RoundButton(
+          sign: .speaker,
+          label: 'Volume',
+          isOpen: isOpen,
+          onTap: () {},
+        ),
+      ]);
+
+      expect(
+        textStylesIn(tester, _button).map((style) => style.color),
+        contains(OsmlTokens.dark.color(ink)),
+      );
+      expect(
+        spokenNode('Volume'),
+        isSemantics(
+          isButton: true,
+          hasExpandedState: true,
+          isExpanded: isOpen,
+          hasToggledState: false,
+        ),
+      );
+    });
+  }
+}
+
 /// The characters a button with [sign] is typed in, and its size.
 Future<(Set<String>, Size)> _shown(
   WidgetTester tester,
@@ -129,6 +164,42 @@ void _signTests() {
         before = width;
       }
     }
+  });
+}
+
+/// How many marks the ring of a button with [sign] is typed in.
+Future<int> _ringMarks(
+  WidgetTester tester,
+  OsmlSign sign,
+  RoundButtonSize size,
+) async {
+  await _shown(tester, sign, size);
+  final ring = find.descendant(
+    of: _button,
+    matching: find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter != null,
+    ),
+  );
+  final canvas = TestRecordingCanvas();
+  tester.widget<CustomPaint>(ring).painter!.paint(canvas, tester.getSize(ring));
+  return canvas.invocations
+      .where((call) => call.invocation.memberName == #drawParagraph)
+      .length;
+}
+
+void _speakerTests() {
+  testWidgets('the speaker is as large in a large round button as in a regular '
+      'one, and its ring is typed in more marks than that of another sign', (
+    tester,
+  ) async {
+    final signs = <Size>{};
+    for (final size in [RoundButtonSize.regular, RoundButtonSize.large]) {
+      final others = await _ringMarks(tester, .next, size);
+      final marks = await _ringMarks(tester, .speaker, size);
+      expect(marks, greaterThan(others), reason: size.name);
+      signs.add(tester.getSize(find.byType(Sign)));
+    }
+    expect(signs, hasLength(1));
   });
 }
 

@@ -58,6 +58,9 @@ class QueueRowsWindow {
   /// moves to.
   _OnScreen? _movesTo;
 
+  /// The stored queue whose rows these are; null while nothing plays.
+  int? get sessionId => _sessionId;
+
   List<QueueTrackEntry> get entries => _stretch?.entries ?? const [];
 
   bool get _hasBefore => !_startsAfterCurrent && (_stretch?.start ?? 0) > 0;
@@ -96,11 +99,14 @@ class QueueRowsWindow {
   /// The place of the current track in the play order, as of the last read.
   /// Null when that does not tell it.
   int? get currentPlayPosition {
-    if (_indexOf(_currentId) case final index?) {
-      return entries[index].playPosition;
+    // Rows that begin after the current track never have it, also while the
+    // rows from before a step still have the track that plays by now.
+    if (_startsAfterCurrent) {
+      final start = _stretch?.start;
+      return start == null ? null : start - 1;
     }
-    final stretch = _stretch;
-    return _startsAfterCurrent && stretch != null ? stretch.start - 1 : null;
+    final index = _indexOf(_currentId);
+    return index == null ? null : entries[index].playPosition;
   }
 
   bool get showsCurrent => _currentOnScreen != null;
@@ -119,6 +125,13 @@ class QueueRowsWindow {
       offset: offset,
       rowsBelow: rowsBelow - rowsAbove,
     );
+  }
+
+  /// Whether the list stands above the first row that is there, where the
+  /// title is, or what the page has there.
+  bool get _isAboveRows {
+    final top = _top;
+    return top != null && top.offset < 0 && _indexOf(top.entryId) == 0;
   }
 
   int? _indexOf(int? entryId) {
@@ -237,10 +250,13 @@ class QueueRowsWindow {
     final at = entries[around].playPosition;
     final before = at - stretch.start;
     final after = stretch.end - 1 - at;
+    // Above the rows the list goes on to the first of the queue, which is then
+    // read at once and not page by page.
+    final addedBefore = _isAboveRows ? stretch.start : _page;
     return (
       anchors: [entries[around].itemId, ..._fromTop(top), _currentId!],
       before: _hasBefore
-          ? before + (_addsBefore ? _page : 0)
+          ? before + (_addsBefore ? addedBefore : 0)
           : max(before, _rowsBefore),
       after: _hasAfter
           ? after + (_addsAfter ? _page : 0)
@@ -268,6 +284,7 @@ class QueueRowsWindow {
     final top = _indexOf(_top?.entryId);
     final goesTo = top == null ? const <int>[] : _fromTop(top);
     final onScreen = _currentOnScreen;
+    final isAboveRows = _isAboveRows;
     final hasNewOrder = _hasNewOrder(stretch);
     _stretch = stretch;
     _addsBefore = _addsAfter = false;
@@ -276,7 +293,10 @@ class QueueRowsWindow {
       _moveToCurrent();
     } else if (_top case (entryId: _, :final offset, :final rowsBelow)?) {
       final kept = {for (final entry in entries) entry.itemId};
-      final entryId = goesTo.where(kept.contains).firstOrNull;
+      // There the list stays, also when rows come in before the first.
+      final entryId = isAboveRows
+          ? entries.firstOrNull?.itemId
+          : goesTo.where(kept.contains).firstOrNull;
       _top = entryId == null
           ? null
           : (entryId: entryId, offset: offset, rowsBelow: rowsBelow);
