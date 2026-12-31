@@ -71,21 +71,59 @@ class DuplicatesListing {
       _pairs.isNotEmpty && compareDuplicatePairs(pair, _pairs.last) <= 0;
 }
 
-/// The place in [shown] of the pair [at], or without it of the one after it;
-/// null when there is none. With [isPast] always of the one after it.
-int? placeFrom(
-  List<DuplicatePairDto> shown,
-  DuplicatePairDto? at, {
-  bool isPast = false,
-}) {
-  var place = 0;
-  if (at != null) {
-    place = shown.indexWhere((pair) => pair.key == at.key);
-    if (place >= 0) {
-      if (isPast) place++;
-    } else {
-      place = shown.indexWhere((pair) => compareDuplicatePairs(pair, at) > 0);
-    }
+/// The pair of a list that the user went to, and whether the one after it was
+/// asked for and is not read yet.
+class ChosenPair {
+  /// Null for the first one. It may have left the list.
+  DuplicatePairDto? pair;
+
+  bool _isNextAwaited = false;
+
+  void choose(DuplicatePairDto? chosen) {
+    pair = chosen;
+    _isNextAwaited = false;
   }
-  return place >= 0 && place < shown.length ? place : null;
+
+  void awaitNextAfter(DuplicatePairDto chosen) {
+    pair = chosen;
+    _isNextAwaited = true;
+  }
+
+  /// Goes to the pair that was awaited, if [shown] now has it.
+  void takeListing(List<DuplicatePairDto> shown) {
+    if (!_isNextAwaited) return;
+    _isNextAwaited = false;
+    final place = _placeIn(shown, skipsChosen: true);
+    if (place != null) pair = shown[place];
+  }
+
+  bool isThereToShow(List<DuplicatePairDto> shown) =>
+      _placeIn(shown, skipsChosen: _isNextAwaited) != null;
+
+  /// The place in [shown] of the pair on screen; null when there is none. The
+  /// last one stands in where none comes after [pair], unless more are on the
+  /// way.
+  int? placeOnScreen(
+    List<DuplicatePairDto> shown, {
+    required bool isMoreAwaited,
+  }) {
+    final place = _placeIn(shown);
+    if (place != null || shown.isEmpty || isMoreAwaited) return place;
+    return shown.length - 1;
+  }
+
+  /// The place of [pair], or of the one after it where it is not in [shown] or
+  /// [skipsChosen].
+  int? _placeIn(List<DuplicatePairDto> shown, {bool skipsChosen = false}) {
+    var place = 0;
+    if (pair case final chosen?) {
+      place = shown.indexWhere((it) => it.key == chosen.key);
+      if (place >= 0) {
+        if (skipsChosen) place++;
+      } else {
+        place = shown.indexWhere((it) => compareDuplicatePairs(it, chosen) > 0);
+      }
+    }
+    return place >= 0 && place < shown.length ? place : null;
+  }
 }

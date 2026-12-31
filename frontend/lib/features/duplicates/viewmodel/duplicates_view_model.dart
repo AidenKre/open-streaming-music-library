@@ -14,7 +14,6 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duplicate_pair_status.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
@@ -49,12 +48,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   DuplicatePairStatus _filter = DuplicatePairStatus.open;
   DuplicatesListing? _listing;
 
-  /// The pair the user went to last; null for the first one. Once it has left
-  /// the list the one after it is on screen.
-  DuplicatePairDto? _at;
-
-  /// Whether Next was pressed at [_at], with the one after it not read yet.
-  bool _goesOn = false;
+  final _chosen = ChosenPair();
 
   bool _isReading = false;
 
@@ -89,6 +83,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
       _takeDecisions(before.decisions, now.decisions);
       if (before.isOffline && !now.isOffline) _onReconnect();
     }
+    _readOnIfNeeded();
     return _stateNow();
   }
 
@@ -226,14 +221,14 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
               status: _filter.name,
               after: next.nextAfter,
               // Many pages may lie before the pair on screen.
-              limit: again && _at != null ? 100 : null,
+              limit: again && _chosen.pair != null ? 100 : null,
               waitForBinding: false,
             );
         if (!ref.mounted || number != _listReads) return;
         next = next.withPage(page);
         if (again) _keepShownPair();
       } while (next.hasMore && !_hasPairToShow(next));
-      _land(next);
+      _takeListing(next);
     } catch (error) {
       if (!ref.mounted || number != _listReads) return;
       _isReading = false;
@@ -243,28 +238,20 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     _show();
   }
 
-  /// Makes the pair on screen the one that a list read again is searched for.
-  void _keepShownPair() => _at = shownPair ?? _at;
+  /// So that a list read again is searched for the pair on screen.
+  void _keepShownPair() => _chosen.pair = shownPair ?? _chosen.pair;
 
-  void _land(DuplicatesListing next) {
+  void _takeListing(DuplicatesListing next) {
     _listing = next;
     _isReading = false;
-    if (!_goesOn) return;
-    _goesOn = false;
-    final now = _shownOf(next);
-    final placeAfter = placeFrom(now, _at, isPast: true);
-    if (placeAfter != null) _at = now[placeAfter];
+    _chosen.takeListing(_shownOf(next));
   }
 
   List<DuplicatePairDto> _shownOf(DuplicatesListing? listing) =>
       listing?.shownWith(_reading.decisions, _deletedTracks) ?? const [];
 
   bool _hasPairToShow(DuplicatesListing listing) =>
-      placeFrom(_shownOf(listing), _at, isPast: _goesOn) != null;
-
-  /// Reads the list again once the library on this device has a copy of the
-  /// pair on screen at a newer revision than the list.
-  void hearOfCopies(Map<String, TrackUI?> copies) => throw UnimplementedError();
+      _chosen.isThereToShow(_shownOf(listing));
 
   /// The pair on screen as the server listed it last.
   DuplicatePairDto? get shownPair {
@@ -273,14 +260,11 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     return place == null ? null : shown[place];
   }
 
-  /// The place of the pair on screen in [shown], the pairs of [_listing]. The
-  /// last one stands in where none comes after [_at], unless one is on its way.
-  int? _placeIn(List<DuplicatePairDto> shown) {
-    final place = placeFrom(shown, _at);
-    final isAwaited = _isReading && (_listing?.hasMore ?? false);
-    if (place != null || shown.isEmpty || isAwaited) return place;
-    return shown.length - 1;
-  }
+  /// In [shown], the pairs of [_listing].
+  int? _placeIn(List<DuplicatePairDto> shown) => _chosen.placeOnScreen(
+    shown,
+    isMoreAwaited: _isReading && (_listing?.hasMore ?? false),
+  );
 
   /// Reads on when the pair to show is on a page that was not read yet.
   void _readOnIfNeeded() {
@@ -296,7 +280,6 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   }
 
   DuplicatesState _stateNow() {
-    _readOnIfNeeded();
     final shown = _shownOf(_listing);
     return buildDuplicatesState(_reading, _summary, (
       filter: _filter,
@@ -309,14 +292,17 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     ), areDeletionsKnown: _areDeletionsKnown);
   }
 
-  void _show() => state = _stateNow();
+  void _show() {
+    _readOnIfNeeded();
+    state = _stateNow();
+  }
 
   @override
   void setFilter(DuplicatePairStatus filter) {
     if (filter == _filter) return;
     _filter = filter;
     _listing = null;
-    _goTo(null);
+    _chosen.choose(null);
     _listError = null;
     if (_reading.isOffline) {
       _listReads++;
@@ -327,16 +313,11 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     _show();
   }
 
-  void _goTo(DuplicatePairDto? pair) {
-    _at = pair;
-    _goesOn = false;
-  }
-
   @override
   void pressPrevious() {
     if (!state.canGoPrevious) return;
     final shown = _shownOf(_listing);
-    _goTo(shown[_placeIn(shown)! - 1]);
+    _chosen.choose(shown[_placeIn(shown)! - 1]);
     _show();
   }
 
@@ -346,10 +327,9 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     final shown = _shownOf(_listing);
     final place = _placeIn(shown)!;
     if (place + 1 < shown.length) {
-      _goTo(shown[place + 1]);
+      _chosen.choose(shown[place + 1]);
     } else {
-      _at = shown[place];
-      _goesOn = true;
+      _chosen.awaitNextAfter(shown[place]);
       unawaited(_readList(again: false));
     }
     _show();
@@ -376,7 +356,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   }) {
     if (_filter != on || !state.canDecide || state.pair?.id != id) return;
     final pair = shownPair!;
-    _goTo(pair);
+    _chosen.choose(pair);
     decide(pair);
   }
 
