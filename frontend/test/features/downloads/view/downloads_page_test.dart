@@ -415,29 +415,19 @@ void _offlineTests() {
 
   testWidgets('online, while the server could not be checked, nothing on the '
       'page says offline: it waits until the server answers', (tester) async {
-    for (final (damaged, skipped) in [
-      (
-        twoDamaged,
-        '2 downloads couldn’t be played (the files look damaged). They are '
-            'skipped until the server answers. Re-download them then.',
-      ),
-      (
-        twoDamaged.take(1).toList(),
-        '1 download couldn’t be played (the file looks damaged). It is '
-            'skipped until the server answers. Re-download it then.',
-      ),
-    ]) {
-      await showDownloads(
-        tester,
-        downloadsState(isWaitingForServer: true, damaged: damaged),
-        width: 390,
-      );
-      expect(find.text('Unavailable until the server answers'), findsOneWidget);
-      expect(find.text(skipped), findsOneWidget);
-      expect(
-        find.textContaining(RegExp('offline|online', caseSensitive: false)),
-        findsNothing,
-      );
-    }
+    await showDownloads(
+      tester,
+      downloadsState(isWaitingForServer: true, damaged: twoDamaged),
+      width: 390,
+    );
+    expect(find.text('Unavailable until the server answers'), findsOneWidget);
+    expect(
+      find.textContaining('Skipped until the server answers.'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining(RegExp('offline|online', caseSensitive: false)),
+      findsNothing,
+    );
   });
 }

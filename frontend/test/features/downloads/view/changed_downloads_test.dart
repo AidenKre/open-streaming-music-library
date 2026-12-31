@@ -267,20 +267,49 @@ void _offTests() {
     expect(commands.calls, ['dismiss changed c9']);
   });
 
-  testWidgets('a changed download that is being downloaded again says so in '
-      'the place of Re-download, and the others keep theirs', (tester) async {
-    await _showSheet(tester, oddChanged);
+  testWidgets('a changed download whose new download is under way says that it '
+      'was asked for and has Re-download turned off', (tester) async {
+    final commands = await _showSheet(tester, oddChanged);
     expect(
       spokenLabels(tester),
       contains(
-        'Second Sky, Re-downloading…, '
+        'Second Sky, New download requested, '
         'The server changed the tags or artwork. Yours: 192 kbps',
       ),
     );
-    expect(downloadButton('Second Sky', 'Re-download'), findsNothing);
+    await tester.tap(downloadButton('Second Sky', 'Re-download'));
+    expect(commands.calls, isEmpty);
     expect(downloadButton('Second Sky', 'Dismiss'), findsOneWidget);
     expect(downloadButton('Soft Moon', 'Re-download'), findsOneWidget);
-    expect(find.textContaining('Re-downloading…'), findsOneWidget);
+    expect(find.textContaining('New download requested'), findsOneWidget);
+  });
+
+  testWidgets('offline a changed download whose new download waits does not '
+      'say that it is being downloaded', (tester) async {
+    await showDownloads(
+      tester,
+      downloadsState(
+        isOffline: true,
+        changed: [
+          changedRow(
+            'c9',
+            'Soft Moon',
+            isRedownloading: true,
+            offersRedownload: false,
+          ),
+        ],
+      ),
+      width: 390,
+    );
+    await _review(tester);
+    expect(
+      spokenLabels(tester),
+      contains(
+        'Soft Moon, New download requested, '
+        'The server changed the tags or artwork. Yours: 192 kbps',
+      ),
+    );
+    expect(find.textContaining('Re-downloading'), findsNothing);
   });
 }
 

@@ -12,7 +12,6 @@ import 'downloads_harness.dart';
 const _gone = 'This track is no longer in your library.';
 const _notTriedAgain = "Couldn't queue the download.";
 const _notQueued = "Couldn't queue re-download.";
-const _isQueued = 'Re-download queued';
 
 void main() {
   _destinationTests();
@@ -153,17 +152,17 @@ void _tryAgainTests() {
 }
 
 void _redownloadChangedTests() {
-  test('a changed track is downloaded again on its own, and the toast says '
-      'whether it is queued', () async {
+  test('a changed track is downloaded again on its own, and a toast comes only '
+      'when it could not be queued', () async {
     final h = await DownloadsHarness.create();
     await h.keep('t6', changed: true);
     await h.keep('t5', changed: true);
     await h.open();
+    // Queued: nothing is told.
     h.commands.pressRedownloadChanged('t5');
-    await _expectToasts(h, [_isQueued]);
     h.downloads.notQueued = 1;
     h.commands.pressRedownloadChanged('t6');
-    await _expectToasts(h, [_isQueued, _notQueued]);
+    await _expectToasts(h, [_notQueued]);
     expect(h.downloads.calls, ['changed t5 else 192', 'changed t6 else 192']);
     expect(h.failures.lines, isEmpty);
   });
@@ -180,15 +179,15 @@ void _redownloadChangedTests() {
       job('t3', status: const Completed(sizeBytes: 5)),
     ]);
     await h.open();
+    // All queued: nothing is told.
+    h.commands.pressRedownloadAllChanged();
     h.downloads.notQueued = 1;
     h.commands.pressRedownloadAllChanged();
     await _expectToasts(h, ["Couldn't queue re-download for 1 of 2 tracks."]);
-    expect(h.downloads.calls, ['changed t6,t3 else 192']);
-
-    h.downloads.notQueued = 0;
-    h.commands.pressRedownloadAllChanged();
-    await turnsUntil(() => h.toasts.length == 2, reason: 'the second toast');
-    expect(h.toastTexts.last, _isQueued);
+    expect(h.downloads.calls, [
+      'changed t6,t3 else 192',
+      'changed t6,t3 else 192',
+    ]);
   });
 
   test('a re-download does nothing where it is not offered', () async {
@@ -218,7 +217,6 @@ void _redownloadChangedTests() {
     h.commands
       ..pressRedownloadChanged('t5')
       ..pressRedownloadDamaged('t2');
-    await _expectToasts(h, [_isQueued]);
     expect(h.downloads.calls, ['changed t5 else 192', 'damaged t2 else 192']);
   });
 }

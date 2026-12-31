@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/typed_parts.dart';
@@ -13,6 +15,7 @@ void main() {
   _sentenceTests();
   _commandTests();
   _offTests();
+  _doubleTapTests();
   _focusTests();
 }
 
@@ -22,36 +25,25 @@ bool _hasHeading(WidgetTester tester) =>
 void _sentenceTests() {
   testWidgets('the page says how many files do not play and what happens to '
       'their tracks meanwhile, and nothing without one', (tester) async {
-    for (final (count, isOffline, said) in const [
-      (
-        2,
-        false,
-        '2 downloads couldn’t be played (the files look damaged). They stream '
-            'until you re-download them.',
-      ),
-      (
-        1,
-        false,
-        '1 download couldn’t be played (the file looks damaged). It streams '
-            'until you re-download it.',
-      ),
-      (
-        2,
-        true,
-        '2 downloads couldn’t be played (the files look damaged). They are '
-            'skipped while offline. Re-download them when you are back online.',
-      ),
-      (
-        1,
-        true,
-        '1 download couldn’t be played (the file looks damaged). It is '
-            'skipped while offline. Re-download it when you are back online.',
-      ),
+    const one = '1 download couldn’t be played (the file looks damaged). ';
+    const two = '2 downloads couldn’t be played (the files look damaged). ';
+    const streamed = 'Streamed until downloaded again.';
+    const offline =
+        'Skipped while offline. Re-download when you are back online.';
+    const waiting = 'Skipped until the server answers. Re-download then.';
+    for (final (count, isOffline, isWaiting, said) in const [
+      (2, false, false, '$two$streamed'),
+      (1, false, false, '$one$streamed'),
+      (2, true, false, '$two$offline'),
+      (1, true, false, '$one$offline'),
+      (2, false, true, '$two$waiting'),
+      (1, false, true, '$one$waiting'),
     ]) {
       await showDownloads(
         tester,
         downloadsState(
           isOffline: isOffline,
+          isWaitingForServer: isWaiting,
           damaged: twoDamaged.take(count).toList(),
         ),
         width: 390,
@@ -128,11 +120,10 @@ void _offTests() {
     expect(commands.calls, ['delete damaged d3']);
   });
 
-  testWidgets('a damaged download that is being downloaded again says so in '
-      'the place of Re-download, and its file can still be deleted', (
-    tester,
-  ) async {
-    await showDownloads(
+  testWidgets('a damaged download whose new download is under way says that '
+      'it was asked for, has Re-download turned off, and its file can still be '
+      'deleted', (tester) async {
+    final commands = await showDownloads(
       tester,
       downloadsState(
         damaged: [
@@ -150,13 +141,40 @@ void _offTests() {
     expect(
       spokenLabels(tester),
       containsAllInOrder([
-        'Slow Light, Re-downloading…, Mira Velde, Night Ferry',
+        'Slow Light, New download requested, Mira Velde, Night Ferry',
         'Low Bridge, Mira Velde, Night Ferry',
       ]),
     );
-    expect(downloadButton('Slow Light', 'Re-download'), findsNothing);
+    await tester.tap(downloadButton('Slow Light', 'Re-download'));
+    expect(commands.calls, isEmpty);
     expect(downloadButton('Slow Light', 'Delete file'), findsOneWidget);
     expect(downloadButton('Low Bridge', 'Re-download'), findsOneWidget);
+  });
+}
+
+void _doubleTapTests() {
+  testWidgets('on a phone a second tap where Re-download was pressed leaves '
+      'the damaged file, and its new download waits once', (tester) async {
+    final track = sampleLibrary.withDownload(
+      sampleLibrary.tracks.firstWhere((track) => track.title == 'Slow Light'),
+      isDownloaded: false,
+      isDamaged: true,
+    );
+    final downloads = ScenarioDownloads(damaged: [track]);
+    await pumpDownloads(tester, width: 390, overrides: downloads.overrides);
+    await tester.pump();
+    final place = tester.getCenter(downloadButton('Slow Light', 'Re-download'));
+
+    for (var tap = 0; tap < 2; tap++) {
+      await tester.tapAt(place);
+      await tester.pump();
+      await tester.pump();
+    }
+    expect(downloadButton('Slow Light', 'Delete file'), findsOneWidget);
+    expect(
+      [for (final job in downloads.state.jobs) job.uuidId],
+      [track.uuidId],
+    );
   });
 }
 

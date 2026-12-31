@@ -15,6 +15,7 @@ void main() {
   _connectionTests();
   _jobRowTests();
   _failedRowTests();
+  _finishedOrderTests();
   _changedTests();
   _convertedTests();
   _knownChangeTests();
@@ -297,6 +298,32 @@ void _failedRowTests() {
     h.downloads.put([job('a', status: refused)]);
     await h.container.pump();
     expect(_failedRow(h.state).offersTryAgain, isFalse);
+  });
+}
+
+void _finishedOrderTests() {
+  test('of 300 downloads with 3 failed in between, the failed ones are the '
+      'first of the finished, and both kinds keep the order of the '
+      'queue', () async {
+    final h = await DownloadsHarness.create();
+    // The ids count down, so that their order is not that of the queue.
+    String idAt(int index) => 'j${999 - index}';
+    const failures = {40: failed, 150: refused, 299: failed};
+    h.downloads.put([
+      for (var i = 0; i < 300; i++)
+        job(idAt(i), status: failures[i] ?? const Completed(sizeBytes: 5)),
+    ]);
+    final state = await h.open();
+    expect(
+      [for (final row in state.finished) row.id],
+      [
+        'j959',
+        'j849',
+        'j700',
+        for (var i = 0; i < 300; i++)
+          if (i != 40 && i != 150 && i != 299) idAt(i),
+      ],
+    );
   });
 }
 

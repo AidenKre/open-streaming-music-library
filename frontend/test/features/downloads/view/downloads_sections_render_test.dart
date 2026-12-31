@@ -166,7 +166,7 @@ void _damagedTests() {
       ),
       name: 'damaged_under_way',
       expectDrawn: (_) =>
-          expect(find.textContaining('Re-downloading…'), findsOneWidget),
+          expect(find.textContaining('New download requested'), findsOneWidget),
     );
   });
 }
