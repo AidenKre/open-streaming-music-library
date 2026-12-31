@@ -132,7 +132,7 @@ def test_no_transition_enters_review(db: OwnedTestDatabase, tmp_path: Path) -> N
     before = item_row(db, staged)
 
     with pytest.raises(
-        ValueError, match="an item enters review_ready only through its three writers"
+        ValueError, match="an item enters review_ready only through its own writers"
     ):
         move(db, staged, from_state="validating", to_state="review_ready")
 
