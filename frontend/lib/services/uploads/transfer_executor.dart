@@ -25,7 +25,6 @@ import 'package:frontend/services/operations/submission_failure_rules.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/uploads/forgotten_uploads.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -261,12 +260,7 @@ class TransferExecutor {
     _heldAnswers.removeWhere((id, _) => !ids.contains(id));
     _heldNotBefore.removeWhere((id, _) => !ids.contains(id));
     // A run waiting for its folder starts no transfer until the pick.
-    final waitingForFolder = startable.any((i) => i.runId != null)
-        ? {
-            for (final r in await _runs.forBinding(bindingToken))
-              if (r.state == UploadRunState.needsFolder) r.runId,
-          }
-        : const <String>{};
+    final waitingForFolder = await _runs.waitingForFolder(bindingToken);
     for (final intent in startable) {
       if (_isClosed()) break;
       if (_cancelRequested(intent.itemUuid)) continue;

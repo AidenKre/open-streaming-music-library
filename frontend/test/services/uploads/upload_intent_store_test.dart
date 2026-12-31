@@ -1402,7 +1402,7 @@ void main() {
       expect(await store.countInStates(token, {UploadItemState.imported}), 0);
     });
 
-    test('countInStates leaves out the rows of a run in the excluded state, '
+    test('countInStates leaves out the rows of a run waiting for its folder, '
         'in one statement through the state index', () async {
       final runs = UploadRunStore(db: db, binding: binding, clock: clock);
       final waiting = await runs.create(
@@ -1429,18 +1429,11 @@ void main() {
         inRun('none', 3, null),
       ], state: .allocated);
 
-      expect(
-        await store.countInStates(token, {
-          UploadItemState.allocated,
-          UploadItemState.transferring,
-        }),
-        4,
-      );
       counter.reset();
       final counted = await store.countInStates(token, {
         UploadItemState.allocated,
         UploadItemState.transferring,
-      }, excludeRunsInState: 'needs_folder');
+      });
       final intentSql = _intentReads(counter);
       expect(counted, 2);
       expect(intentSql, hasLength(1));

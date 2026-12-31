@@ -173,7 +173,7 @@ class UploadRunEnds {
   }
 
   /// Writes a stop at the storage limit in one transaction, with
-  /// [writeRefused] when given: the run's batches never sent and the refused
+  /// [writeRefused]: the run's batches never sent and the refused
   /// files are deleted and counted as not sent. A run that was preparing or
   /// sending is `stopped_at_limit`, and its files not prepared count too; one
   /// already stopped, or whose preparation broke off, keeps its state. One that
@@ -183,9 +183,9 @@ class UploadRunEnds {
     String token,
     String runId,
     int refusedFiles,
-    Future<void> Function()? writeRefused,
+    Future<void> Function() writeRefused,
   ) => _binding.runFenced(token, () async {
-    if (writeRefused != null) await writeRefused();
+    await writeRefused();
     final run = await _runs.find(token, runId);
     if (run == null) return;
     final brokeOff =

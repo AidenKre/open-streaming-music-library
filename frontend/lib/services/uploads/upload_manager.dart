@@ -878,16 +878,15 @@ class UploadManager {
   /// An allocation of [runId] was refused for the storage limit: the run
   /// stops preparing and allocating, and [UploadRunEnds.stopAtLimit] writes it
   /// with the refused batch's [refusedFiles]. Batches already allocated are
-  /// still sent. [writeRefused], when given, writes the refused files in the
+  /// still sent. [writeRefused] writes the refused files in the
   /// stop's own transaction: a stop that does not commit leaves them to be sent
   /// again, so the next pass replays the refusal and stops the run.
   Future<void> _stopRunAtLimit(
     String token,
     String runId,
     int refusedFiles, {
-    Future<void> Function()? writeRefused,
+    required Future<void> Function() writeRefused,
   }) async {
-    _limitedRuns.add(runId);
     final running = _preparations[runId];
     running?.preparation.stop();
     if (running != null) {
@@ -1046,21 +1045,10 @@ class UploadManager {
   /// pass. At most one at a time.
   Timer? _askAgainTimer;
 
-  /// When (UTC ms) [_askAgainTimer] is due; kept while a waiter completed
-  /// early waits again, so the time left is not counted afresh.
-  int? _askAgainDueMs;
-
   void _armAskAgain() {
     if (_closing.isCompleted || _askAgainTimer?.isActive == true) return;
-    final now = _clock.nowUtcMs();
-    final due = _askAgainDueMs;
-    final dueMs = due != null && due > now
-        ? due
-        : now + knownFilesRetryDelay.inMilliseconds;
-    _askAgainDueMs = dueMs;
-    _askAgainTimer = _timer(Duration(milliseconds: dueMs - now), () {
+    _askAgainTimer = _timer(knownFilesRetryDelay, () {
       _askAgainTimer = null;
-      _askAgainDueMs = null;
       if (_askAgainWaiter != null) _runner.request('askAgain');
     });
   }
@@ -1068,7 +1056,6 @@ class UploadManager {
   void _cancelAskAgain() {
     _askAgainTimer?.cancel();
     _askAgainTimer = null;
-    _askAgainDueMs = null;
   }
 
   /// The transferring items with the bytes sent as each was first reported.
@@ -1627,8 +1614,6 @@ class UploadManager {
       if (token == null) return const PassDone();
       final waiter = _askAgainWaiter;
       _askAgainWaiter = null;
-      final due = _askAgainDueMs;
-      if (due == null || _clock.nowUtcMs() >= due) _cancelAskAgain();
       waiter?.complete();
       _instanceChanged = false;
       // Only the batches the pass can act on are read: those of a file the
@@ -1639,56 +1624,30 @@ class UploadManager {
       final cancelling = await _intents.forBindingInStates(token, const {
         UploadItemState.cancelling,
       });
-      // A run waiting for its folder sends nothing until the pick, so its
-      // unsent items do not hold back the uploads that can be sent.
       var unsent = await _intents.countInStates(
         token,
         UploadStateGroup.awaitingBytes.states,
-        excludeRunsInState: UploadRunState.needsFolder,
       );
-      final room = unsentWindow - unsent;
       final waiting = await _intents.oldestWaiting(
         token,
-        limit: room,
-        excludeRunsInState: UploadRunState.needsFolder,
+        limit: unsentWindow - unsent,
       );
-      // A batch is allocated whole: the batches of the cancelled files, and
-      // those of the waiting files when the read stopped at the window (it
-      // may have cut one), are read whole.
-      final rows = {for (final i in waiting) i.itemUuid: i};
-      for (final i in await _intents.forBatches(
+      // A batch is allocated whole, so each is read whole after the two reads
+      // above: a file cancelled between them is still in its batch.
+      final ordered = await _intents.forBatches(
         token,
         {
           for (final i in cancelling) i.batchUuid,
-          if (waiting.length >= room)
-            for (final i in waiting) i.batchUuid,
+          for (final i in waiting) i.batchUuid,
         },
         const {UploadItemState.allocating, UploadItemState.cancelling},
-      )) {
-        rows[i.itemUuid] = i;
-      }
-      // Oldest first, as the list shows them.
-      final ordered = rows.values.toList()
-        ..sort(
-          (a, b) => a.createdAtMs != b.createdAtMs
-              ? a.createdAtMs.compareTo(b.createdAtMs)
-              : a.batchUuid != b.batchUuid
-              ? a.batchUuid.compareTo(b.batchUuid)
-              : a.selectionIndex != b.selectionIndex
-              ? a.selectionIndex.compareTo(b.selectionIndex)
-              : a.itemUuid.compareTo(b.itemUuid),
-        );
+      );
       final batches = <String, List<UploadIntentRecord>>{};
       for (final intent in ordered) {
         (batches[intent.batchUuid] ??= []).add(intent);
       }
       // A run waiting for its folder allocates nothing until the pick.
-      final waitingForFolder = batches.isEmpty
-          ? const <String>{}
-          : {
-              for (final r in await _runs.forBinding(token))
-                if (r.state == UploadRunState.needsFolder) r.runId,
-            };
+      final waitingForFolder = await _runs.waitingForFolder(token);
       var transient = false;
       var batchThrew = false;
       for (final MapEntry(key: batchUuid, value: items) in batches.entries) {
@@ -1698,7 +1657,7 @@ class UploadManager {
         // count them against the storage limit.
         if (_allocating(items).isEmpty &&
             _cancelling(items).isNotEmpty &&
-            !items.every((i) => i.expectedSha256 == null) &&
+            items.any((i) => i.bytesOnThisDevice) &&
             await _neverSent(batchUuid)) {
           await _binding.runFenced(token, () async {
             await _endCancelled(token, items);
@@ -2420,7 +2379,7 @@ class UploadManager {
   Future<bool> _stopsRun(String batchUuid, String code, int files) async =>
       code == storageLimitExceededCode &&
       files > 0 &&
-      !await _uploadAnyway.made(batchUuid);
+      !await _uploadAnyway.importsDuplicates(batchUuid);
 
   /// Whether the batch's allocation is still to be sent: an item is
   /// `allocating`, or one was cancelled after the batch may have been sent
@@ -2432,7 +2391,7 @@ class UploadManager {
     }
     if (_cancelling(items).isEmpty) return false;
     // Adopted work (no row was picked on this device) is never allocated here.
-    if (items.every((i) => i.expectedSha256 == null)) return false;
+    if (!items.any((i) => i.bytesOnThisDevice)) return false;
     final state = (await _submissions.find(items.first.batchUuid))?.state;
     return state == SubmissionState.sent || state == SubmissionState.ambiguous;
   }
@@ -2535,7 +2494,7 @@ class UploadManager {
     final request = allocationRequestOf(
       run,
       items,
-      importDuplicates: await _uploadAnyway.made(batchUuid),
+      importDuplicates: await _uploadAnyway.importsDuplicates(batchUuid),
     );
     // Covers a kill between the intent insert and the prepare.
     await freezeAllocation(_submissions, token, request);

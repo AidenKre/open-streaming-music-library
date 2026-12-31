@@ -64,7 +64,7 @@ void main() {
 
   test("the oldest-waiting read of the allocation pass, with its runs "
       'subquery, needs no sort either and returns the oldest rows of no '
-      'excluded run', () async {
+      'run waiting for its folder', () async {
     await seedUploadRun(
       db,
       runId: 'run-folder',
@@ -90,11 +90,7 @@ void main() {
     ], state: .allocating);
 
     recorder.reset();
-    final rows = await store.oldestWaiting(
-      token,
-      limit: 2,
-      excludeRunsInState: UploadRunState.needsFolder,
-    );
+    final rows = await store.oldestWaiting(token, limit: 2);
     final reads = [
       for (final s in recorder.statements)
         if (s.sql.contains('upload_intents')) s,

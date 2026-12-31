@@ -152,8 +152,16 @@ class UploadRunStore {
 
   /// The ids of this binding's runs that wait for their folder: they send
   /// nothing until the person picks it.
-  Future<Set<String>> waitingForFolder(String bindingToken) =>
-      throw UnimplementedError();
+  Future<Set<String>> waitingForFolder(String bindingToken) async => {
+    for (final r
+        in await (_db.select(_db.uploadRuns)..where(
+              (t) =>
+                  t.localBindingId.equals(bindingToken) &
+                  t.state.equals(UploadRunState.needsFolder),
+            ))
+            .get())
+      r.runId,
+  };
 
   /// Every run of this binding, oldest first, live: one typed read of
   /// `upload_runs` per change, emitted only when a stored row differs from

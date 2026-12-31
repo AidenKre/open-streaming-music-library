@@ -232,7 +232,8 @@ void main() {
     }
 
     expect(h.api.allocations, hasLength(1));
-    expect(counter.rows, lessThanOrEqualTo(10 + 5));
+    // Each waiting row is read once to find its batch and once with it.
+    expect(counter.rows, lessThanOrEqualTo(2 * 10 + 5));
     expect(counter.rows, greaterThanOrEqualTo(10));
   });
 

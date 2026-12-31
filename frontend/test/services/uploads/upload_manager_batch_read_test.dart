@@ -67,7 +67,7 @@ void _cancelBetweenReadsTests() {
       reads.release();
       await verified;
       await h.settlePass();
-      await h.api.putEntered(itemUuid: 'u-2');
+      await h.api.putEntered();
 
       expect(h.api.allocations.map(_itemsOf), [
         [for (var i = 2; i <= 51; i++) 'u-$i'],

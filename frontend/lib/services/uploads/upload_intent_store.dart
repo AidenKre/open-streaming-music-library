@@ -515,8 +515,8 @@ class UploadIntentStore {
   /// The oldest [limit] rows of this binding still waiting for their
   /// allocation (`allocating`), in the display order: a pass reads as many
   /// as the window of unsent files has room for, never every waiting file.
-  /// With [excludeRunsInState], the rows of a run in that state are passed
-  /// over (a run waiting for its folder never holds the others back). One
+  /// The rows of a run waiting for its folder are passed over: it never holds
+  /// the others back. One
   /// statement through `idx_upload_intents_state`, which holds the rows in
   /// the display order (state, then `created_at`, `batch_uuid`,
   /// `selection_index`, `item_uuid`), so SQLite stops after [limit] rows and
@@ -524,16 +524,13 @@ class UploadIntentStore {
   Future<List<UploadIntentRecord>> oldestWaiting(
     String bindingToken, {
     required int limit,
-    String? excludeRunsInState,
   }) async {
     if (limit <= 0) return const [];
     final query = _query(bindingToken)
       ..where(
-        (t) => _notInRunsInState(
-          bindingToken,
-          t.lastState.equals(UploadItemState.allocating.wireName),
-          excludeRunsInState,
-        ),
+        (t) =>
+            t.lastState.equals(UploadItemState.allocating.wireName) &
+            _notWaitingForFolder(bindingToken),
       )
       ..limit(limit);
     return query.map(UploadIntentRecord._fromRow).get();
@@ -610,45 +607,35 @@ class UploadIntentStore {
             .map(UploadIntentRecord._fromRow)
             .get();
 
-  /// How many rows of this binding are in one of [states]: one aggregate
-  /// through `idx_upload_intents_state`, no row is read. With
-  /// [excludeRunsInState], the rows of a run in that state are not counted.
+  /// How many rows of this binding are in one of [states], those of a run
+  /// waiting for its folder left out: one aggregate through
+  /// `idx_upload_intents_state`, no row is read.
   Future<int> countInStates(
     String bindingToken,
-    Set<UploadItemState> states, {
-    String? excludeRunsInState,
-  }) async {
+    Set<UploadItemState> states,
+  ) async {
     final count = _db.uploadIntents.itemUuid.count();
     final query = _db.selectOnly(_db.uploadIntents)
       ..addColumns([count])
       ..where(
-        _notInRunsInState(
-          bindingToken,
-          _db.uploadIntents.localBindingId.equals(bindingToken) &
-              _db.uploadIntents.lastState.isIn(states.wireNames),
-          excludeRunsInState,
-        ),
+        _db.uploadIntents.localBindingId.equals(bindingToken) &
+            _db.uploadIntents.lastState.isIn(states.wireNames) &
+            _notWaitingForFolder(bindingToken),
       );
     return (await query.map((r) => r.read(count)).getSingle()) ?? 0;
   }
 
-  /// [where], narrowed to the rows of no run in [runState] (rows of no run
-  /// stay); [where] as it is when [runState] is null.
-  Expression<bool> _notInRunsInState(
-    String bindingToken,
-    Expression<bool> where,
-    String? runState,
-  ) {
-    if (runState == null) return where;
-    final excluded = _db.selectOnly(_db.uploadRuns)
+  /// Holds for the rows of no run that waits for its folder, those of no run
+  /// among them.
+  Expression<bool> _notWaitingForFolder(String bindingToken) {
+    final waiting = _db.selectOnly(_db.uploadRuns)
       ..addColumns([_db.uploadRuns.runId])
       ..where(
         _db.uploadRuns.localBindingId.equals(bindingToken) &
-            _db.uploadRuns.state.equals(runState),
+            _db.uploadRuns.state.equals(UploadRunState.needsFolder),
       );
-    return where &
-        (_db.uploadIntents.runId.isNull() |
-            _db.uploadIntents.runId.isNotInQuery(excluded));
+    return _db.uploadIntents.runId.isNull() |
+        _db.uploadIntents.runId.isNotInQuery(waiting);
   }
 
   /// The newest row of this binding picked from [sourcePath], or null: one
@@ -694,12 +681,6 @@ class UploadIntentStore {
     required String sha256,
     required int length,
   }) async {
-    final waitingForFolder = _db.selectOnly(_db.uploadRuns)
-      ..addColumns([_db.uploadRuns.runId])
-      ..where(
-        _db.uploadRuns.localBindingId.equals(bindingToken) &
-            _db.uploadRuns.state.equals(UploadRunState.needsFolder),
-      );
     final query = _db.select(_db.uploadIntents)
       ..where(
         (t) =>
@@ -707,7 +688,7 @@ class UploadIntentStore {
             t.expectedSha256.equals(sha256) &
             t.expectedLength.equals(length) &
             t.lastState.isIn(UploadStateGroup.needsBytesHere.states.wireNames) &
-            (t.runId.isNull() | t.runId.isNotInQuery(waitingForFolder)),
+            _notWaitingForFolder(bindingToken),
       )
       ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
       ..limit(1);
