@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/auth/auth.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/models/app/server_answer.dart';
-import 'package:frontend/services/clock.dart';
+import 'package:frontend/models/server_blocked_reason.dart';
 
 import '../../../helpers/page_smoke.dart';
 import 'auth_stage.dart';
@@ -17,11 +17,7 @@ void main() {
       states: _states,
       statusOf: null,
       moreWidths: const [320, 600, 834, 1000],
-      overridesFor: (state) => [
-        authStateProvider.overrideWith(() => HeldAuthViewModel(state)),
-        authRainProvider.overrideWithValue(false),
-        zoneOffsetProvider.overrideWithValue((_) => Duration.zero),
-      ],
+      overridesFor: heldAuth,
     ),
   );
 }
@@ -57,5 +53,20 @@ final _states = <String, AuthState>{
     serverUrl: _server,
     isCreatingAccount: true,
     server: ServerAnswered(Duration.zero, signupEnabled: false),
+  ),
+  'sign-in unreadable': const AuthCredentialsUnreadable(),
+  'launch failed': const AuthLaunchFailed(),
+  'older data': const AuthDatabaseOlder(),
+  'newer data': const AuthDatabaseNewer(),
+  'resetting': const AuthResetting(),
+  'signing out': const AuthSigningOut(),
+  'reset incomplete': const AuthResetIncomplete(
+    title: 'Reset incomplete',
+    message: _long,
+  ),
+  'live': const AuthLive(),
+  'blocked, signed out': const AuthBlocked(ServerBlockedReason.signedOut),
+  'blocked, different server': const AuthBlocked(
+    ServerBlockedReason.differentServer,
   ),
 };

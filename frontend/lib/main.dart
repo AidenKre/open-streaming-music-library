@@ -11,7 +11,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
-import 'package:frontend/api/no_redirect_client.dart';
 import 'package:frontend/api/scope_token_route.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app_name.dart';
@@ -167,7 +166,7 @@ class FrontendApp extends StatefulWidget {
 
 class _FrontendAppState extends State<FrontendApp> {
   // One transport for the app's lifetime, shared by every scope's clients.
-  final http.Client _httpClient = NoRedirectClient(http.Client());
+  final http.Client _httpClient = newTransport();
   int _providerGeneration = 0;
   String? _sessionUrl;
   Credentials? _credentials;

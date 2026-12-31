@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/scenarios/all_scenarios.dart';
 import 'package:frontend/scenarios/log_lines.dart';
+import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/text_field.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -12,6 +13,7 @@ void main() {
 
   _connectTests();
   _signInTests();
+  _stateTests();
 }
 
 /// The texts on the screen that have what [pattern] says, and the errors of the
@@ -31,6 +33,10 @@ Future<List<String>> _shots(
     if (!line.startsWith('SCENARIO_SHOT ')) return;
     shots.add(
       [
+        ...tester
+            .widgetList<Display>(find.byType(Display))
+            .map((title) => title.text)
+            .where(RegExp(pattern).hasMatch),
         ...tester
             .widgetList<Text>(find.byType(Text))
             .map((text) => text.data ?? '')
@@ -96,5 +102,27 @@ void _signInTests() {
             'Ask the person who runs it.',
       ],
     );
+  });
+}
+
+void _stateTests() {
+  testWidgets('the scripted runs of the states around sign-in lead from each '
+      'to where its button leads', (tester) async {
+    const pattern =
+        '^(Sign-in not read|Signed out|Different server|Sign in'
+        r'|Reset for this server.|Reset incomplete)$';
+    Future<List<String>> run(String name) async {
+      final shots = await _shots(tester, name, pattern: pattern);
+      await tester.pumpWidget(const SizedBox());
+      return shots;
+    }
+
+    expect(await run('auth_unreadable'), ['Sign-in not read', 'Sign in']);
+    expect(await run('auth_signed_out'), ['Signed out', 'Sign in']);
+    expect(await run('auth_other_server'), [
+      'Different server',
+      'Different server; Reset for this server?',
+      'Reset incomplete',
+    ]);
   });
 }

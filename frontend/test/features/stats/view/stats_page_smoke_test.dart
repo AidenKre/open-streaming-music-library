@@ -53,7 +53,7 @@ final _states = {
       threeDays,
       totals: const [
         StatsTotal('Listening time', '99 d 23 h'),
-        StatsTotal('Qualified plays', '1,204,310'),
+        StatsTotal('Plays', '1,204,310'),
         StatsTotal('Unique tracks', '104,310'),
         StatsTotal('Active hours', '24'),
       ],

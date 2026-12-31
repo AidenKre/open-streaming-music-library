@@ -20,6 +20,7 @@ class ChartRows extends StatelessWidget {
   static const _nameWidth = 48.0;
   static const _numberWidth = 54.0;
   static const _rowHeight = 30.0;
+  static const _below = 6.0;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -37,7 +38,12 @@ class ChartRows extends StatelessWidget {
           if (bar.isListed) (seed: index + 3, bar: bar),
       ];
       return Padding(
-        padding: EdgeInsets.fromLTRB(inset, context.osml.space(.sm), inset, 0),
+        padding: EdgeInsets.fromLTRB(
+          inset,
+          context.osml.space(.sm),
+          inset,
+          _below,
+        ),
         child: Column(
           crossAxisAlignment: .stretch,
           children: [

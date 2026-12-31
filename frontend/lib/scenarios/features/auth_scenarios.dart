@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/auth/auth.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/scenarios/fakes/auth_fakes.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/services/session_service.dart';
@@ -14,12 +17,20 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// - `auth_sign_in`: a refused password, and the page for a new account.
 /// - `auth_create_account`: two passwords that differ.
 /// - `auth_closed`: a server that accepts no new accounts.
+/// - `auth_unreadable`: a stored sign-in that cannot be read, and signing in
+///   again.
+/// - `auth_signed_out`: an open app that the server signed out, and Sign in.
+/// - `auth_other_server`: an open app in front of another server, its reset,
+///   and that reset only partly done.
 List<Scenario> authScenarios() => const [
   Scenario(name: 'auth_connect', open: _connect),
   Scenario(name: 'auth_answered', open: _answered),
   Scenario(name: 'auth_sign_in', open: _signIn),
   Scenario(name: 'auth_create_account', open: _createAccount),
   Scenario(name: 'auth_closed', open: _closed),
+  Scenario(name: 'auth_unreadable', open: _unreadable),
+  Scenario(name: 'auth_signed_out', open: _signedOutWhileOpen),
+  Scenario(name: 'auth_other_server', open: _otherServer),
 ];
 
 /// The pages over [session], and the steps that [stepsOf] makes with what the
@@ -137,6 +148,65 @@ ScenarioScreen _closed() => _screen(
       'No new accounts',
       action: 'press Create account',
       press: (commands) async => commands.pressCreateAccount(),
+    ),
+  ],
+);
+
+ScenarioScreen _unreadable() => _screen(
+  ScenarioSessionService(
+    start: const SessionStart(
+      SessionStartKind.credentialsUnavailable,
+      serverUrl: scenarioServer,
+    ),
+  ),
+  (pages) => [
+    const ScenarioStep(label: 'Not read', action: 'open'),
+    pages.step(
+      'Sign in',
+      action: 'press Sign in again',
+      press: (commands) => commands.logInAgain(),
+    ),
+  ],
+);
+
+const _online = SessionStart(
+  SessionStartKind.online,
+  serverUrl: scenarioServer,
+);
+
+ScenarioScreen _signedOutWhileOpen() => _screen(
+  ScenarioSessionService(start: _online, blocked: .signedOut),
+  (pages) => [
+    const ScenarioStep(label: 'Signed out', action: 'open'),
+    pages.step(
+      'Sign in',
+      action: 'press Sign in',
+      press: (commands) => commands.logOutKeepingUnsent(),
+    ),
+  ],
+);
+
+ScenarioScreen _otherServer() => _screen(
+  ScenarioSessionService(
+    start: _online,
+    blocked: .differentServer,
+    isResetPartial: true,
+  ),
+  (pages) => [
+    const ScenarioStep(label: 'Different server', action: 'open'),
+    pages.step(
+      'Question',
+      action: 'press Reset and reconnect',
+      // The command ends only when its question is answered.
+      press: (commands) async => unawaited(commands.reset()),
+    ),
+    ScenarioStep(
+      label: 'Reset incomplete',
+      action: 'confirm',
+      run: () async {
+        final question = pages.ref.read(activePromptProvider)!;
+        pages.ref.read(promptCommandsProvider).confirm(question);
+      },
     ),
   ],
 );

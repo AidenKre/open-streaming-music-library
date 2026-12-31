@@ -51,7 +51,8 @@ class ChartColumns extends StatelessWidget {
       final base = measures.abovePlot + _headroom * scale + measures.plotHeight;
       final step = _nameStepAt(context, slot);
       return SizedBox(
-        height: base + _aboveNames + _nameHeight * scale,
+        height:
+            base + _aboveNames + _nameHeight * scale + measures.belowColumns,
         child: Stack(
           clipBehavior: .none,
           children: [
