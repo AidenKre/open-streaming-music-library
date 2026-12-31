@@ -73,7 +73,6 @@ void main() {
     late AppDatabase db;
     late ProviderContainer c;
     late String token;
-
     setUp(() async {
       db = testDatabase();
       token = await seedTestBinding(db, reconciled: true);

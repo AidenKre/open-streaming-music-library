@@ -909,8 +909,7 @@ class UploadsOverview {
       offersReselect: offersReselect,
       offersReviewTags: offersReviewTags,
       offersChildren: offersChildren,
-      // Cancel is written here first and the server told when it is back,
-      // so it works while nothing can be sent.
+      // Cancel is written here and told to the server later.
       canCancel: offersCancel,
       canReselect: offersReselect && online,
       canReviewTags: offersReviewTags && online,

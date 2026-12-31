@@ -508,7 +508,6 @@ UploadRow fakeUploadRow(
   canOpenChildren: children && enabled,
   offersRetry: retry,
   canRetry: retry && enabled,
-  offersDismiss: false,
 );
 
 UploadsOverview fakeUploadsOverview(

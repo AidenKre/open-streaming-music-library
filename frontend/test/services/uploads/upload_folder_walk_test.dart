@@ -381,7 +381,6 @@ void main() {
         audioExtensions: null,
         lister: (dir) => Stream.fromIterable([good, bad]),
       ).walk(root);
-
       expect(names(result), ['a.mp3']);
       expect(result.bytesFound, 1);
       expect(result.unreadableAudioFiles, 1);

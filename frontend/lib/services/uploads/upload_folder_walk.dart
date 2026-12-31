@@ -110,6 +110,19 @@ class FolderWalkResult {
 
   final List<File> audioFiles;
 
+  /// Each kept audio file's size and modification time by path; a file
+  /// absent from it is opened when it is prepared.
+  final Map<String, WalkedFileStat> audioFileStats;
+  final int bytesFound;
+  final int otherFiles;
+  final int unreadableFolders;
+
+  /// The audio files that could not be read or opened.
+  final List<String> unreadablePaths;
+  int get unreadableAudioFiles => unreadablePaths.length;
+  final int linksSkipped;
+  final int archivesSkipped;
+
   /// The files of an upload that is continued with this walk: those that
   /// cannot be read are of it and are left out.
   int get filesOfUpload => audioFiles.length + unreadablePaths.length;
@@ -125,19 +138,6 @@ class FolderWalkResult {
     linksSkipped: linksSkipped,
     archivesSkipped: archivesSkipped,
   );
-
-  /// Each kept audio file's size and modification time by path; a file
-  /// absent from it is opened when it is prepared.
-  final Map<String, WalkedFileStat> audioFileStats;
-  final int bytesFound;
-  final int otherFiles;
-  final int unreadableFolders;
-
-  /// The audio files that could not be read or opened.
-  final List<String> unreadablePaths;
-  int get unreadableAudioFiles => unreadablePaths.length;
-  final int linksSkipped;
-  final int archivesSkipped;
 
   /// The source of each audio file, in the walk's order, and the paths of
   /// those that [open] could not open.
