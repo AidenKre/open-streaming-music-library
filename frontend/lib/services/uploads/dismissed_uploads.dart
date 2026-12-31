@@ -3,8 +3,20 @@ import 'dart:developer' as developer;
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/remembered_ids.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
+import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:riverpod/riverpod.dart';
+
+extension UploadRunDismissal on UploadRunSummary {
+  /// The upload can be dismissed as a whole: it ended with files over the
+  /// storage limit, which its entry and its notice say until then. Not while
+  /// files of it are to be reviewed, as only its entry offers all of them.
+  bool get offersDismiss => endedOverLimit && !zipMayAwaitReview;
+
+  /// [offersDismiss] by this device's rows alone, without the server's tally.
+  bool get endedOverLimit =>
+      nothingLeftToDo && !hasFilesToReview && notUploadedText(this) != null;
+}
 
 /// The ids of the upload runs the person dismissed, kept on this device.
 class DismissedUploads extends AsyncNotifier<Set<String>> {

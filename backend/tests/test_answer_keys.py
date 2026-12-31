@@ -33,7 +33,7 @@ from app.models.uploads import (
     UploadTallyOut,
     UploadUsageOut,
 )
-from app.services.storage_ledger import InsufficientStorage
+from app.services.storage_ledger import StorageLimitExceeded
 from app.services.track_edit_errors import (
     batch_revision_conflict,
     name_in_use,
@@ -151,15 +151,7 @@ def test_the_busy_answer_has_the_listed_keys() -> None:
 
 
 def test_the_storage_limit_body_has_the_keys_of_the_error_the_refusal_builds() -> None:
-    refusal = InsufficientStorage(
-        "storage_limit_exceeded",
-        "over",
-        needed=10,
-        available=0,
-        limit=100,
-        used=95,
-        sizes_unknown=0,
-    )
+    refusal = StorageLimitExceeded(needed=10, used=95, limit=100, sizes_unknown=0)
 
     assert (
         sorted(upload_storage_refused(refusal).to_http().detail)

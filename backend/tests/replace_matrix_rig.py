@@ -689,7 +689,7 @@ class _ReserveArgs(_CheckArgs, total=False):
     subject_ref: str | None
 
 
-class RecordingLedger:
+class RecordingLedger(StorageLedger):
     """The real storage ledger; a reservation taken or given back is a step."""
 
     def __init__(self, real: StorageLedger, recorder: Recorder) -> None:

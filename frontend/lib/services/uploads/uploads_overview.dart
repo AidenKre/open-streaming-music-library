@@ -361,21 +361,17 @@ class UploadRunSummary {
     filesLeft = found == null
         ? null
         : (notAdded < 0 ? 0 : notAdded) + needBytes;
+    final isBeforeSending =
+        state == UploadRunState.preparing ||
+        state == UploadRunState.needsFolder;
     cancelCount = found == null || tallyNeedBytes == null
         ? null
-        : (state == UploadRunState.preparing ||
-                      state == UploadRunState.needsFolder
-                  ? math.max(0, notAdded)
-                  : 0) +
-              tallyNeedBytes;
+        : (isBeforeSending ? math.max(0, notAdded) : 0) + tallyNeedBytes;
     final isSendingFiles = UploadRunState.sendingFiles.contains(state);
     nothingLeftToCancel =
         state == UploadRunState.done ||
         (isSendingFiles && nothingLeftToDo) ||
-        ((isSendingFiles ||
-                state == UploadRunState.preparing ||
-                state == UploadRunState.needsFolder) &&
-            cancelCount == 0);
+        ((isSendingFiles || isBeforeSending) && cancelCount == 0);
   }
 
   /// The files the line's Cancel ends: those not prepared yet (while the run
@@ -439,15 +435,6 @@ class UploadRunSummary {
       (state == UploadRunState.sending && !nothingLeftToDo) ||
       (state == UploadRunState.stoppedAtLimit && unsent > 0) ||
       state == UploadRunState.needsFolder;
-
-  /// The upload can be dismissed as a whole: it ended with files over the
-  /// storage limit, which its entry and its notice say until then. Not while
-  /// files of it are to be reviewed, as only its entry offers all of them.
-  bool get offersDismiss => endedOverLimit && !zipMayAwaitReview;
-
-  /// [offersDismiss] by this device's rows alone, without the server's tally.
-  bool get endedOverLimit =>
-      nothingLeftToDo && !hasFilesToReview && notUploadedText(this) != null;
 
   /// Its files that need their bytes from this device (the four states
   /// before the server has them).
