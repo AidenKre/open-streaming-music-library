@@ -50,41 +50,45 @@ Future<(JustAudioEngine, _HeldInsertPlugin, List<(int, int?)>)> _offline({
 }
 
 void _advanceTests() {
-  for (final duringEdit in [false, true]) {
-    test(
-      'a move onto an entry without a file '
-      '${duringEdit ? 'during an edit ' : ''}names the entry it left',
-      () async {
-        final (engine, plugin, reports) = await _offline();
-        if (duringEdit) {
-          plugin.insert = Completer<void>();
-          await engine.addEntries([playbackEntry(40)]);
-        }
+  group('a move onto an unavailable entry', () {
+    for (final duringEdit in [false, true]) {
+      test(
+        'a move onto an entry without a file '
+        '${duringEdit ? 'during an edit ' : ''}names the entry it left',
+        () async {
+          final (engine, plugin, reports) = await _offline();
+          if (duringEdit) {
+            plugin.insert = Completer<void>();
+            await engine.addEntries([playbackEntry(40)]);
+          }
 
-        plugin.moveTo(1);
-        plugin.insert?.complete();
-        await pumpEventQueue();
+          plugin.moveTo(1);
+          plugin.insert?.complete();
+          await pumpEventQueue();
 
-        expect(reports, [(30, 20)]);
-      },
-    );
-  }
+          expect(reports, [(30, 20)]);
+        },
+      );
+    }
+  });
 }
 
 void _rescueTests() {
-  test('a file that has gone is reported as its own entry, also when a seek '
-      'left it before the report', () async {
-    final (engine, plugin, reports) = await _offline(nextFile: '/b');
-    plugin.insert = Completer<void>();
-    await engine.addEntries([playbackEntry(40)]);
-    await engine.refreshLoadedSourcesForAvailabilityChanges([
-      playbackEntry(20),
-    ]);
-    await engine.seekToItem(30);
+  group('a vanished current file', () {
+    test('a file that has gone is reported as its own entry, also when a seek '
+        'left it before the report', () async {
+      final (engine, plugin, reports) = await _offline(nextFile: '/b');
+      plugin.insert = Completer<void>();
+      await engine.addEntries([playbackEntry(40)]);
+      await engine.refreshLoadedSourcesForAvailabilityChanges([
+        playbackEntry(20),
+      ]);
+      await engine.seekToItem(30);
 
-    plugin.insert!.complete();
-    await pumpEventQueue();
+      plugin.insert!.complete();
+      await pumpEventQueue();
 
-    expect(reports, [(20, 20)]);
+      expect(reports, [(20, 20)]);
+    });
   });
 }
