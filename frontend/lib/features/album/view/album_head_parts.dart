@@ -3,12 +3,12 @@ import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/features/album/view/album_facts.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/item_cover.dart';
+import 'package:frontend/ui/common/more_button.dart';
 import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/button_lines.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/dotted_line.dart';
-import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
@@ -125,33 +125,8 @@ class AlbumPlayRow extends StatelessWidget {
     onShuffle: commands.pressShuffle,
     further: [
       ...beforeMore,
-      (
-        width: _MoreButton.width,
-        button: _MoreButton(onTap: commands.pressMore),
-      ),
+      (width: MoreButton.width, button: MoreButton(onTap: commands.pressMore)),
     ],
-  );
-}
-
-/// '...', which opens the menu of the album.
-class _MoreButton extends StatelessWidget {
-  const _MoreButton({required this.onTap});
-
-  static const width = 50.0;
-
-  /// Is given where the button stands on the screen.
-  final ValueChanged<Rect> onTap;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: width,
-    child: Builder(
-      builder: (context) => Button.signOnly(
-        sign: .more,
-        label: 'More actions',
-        onTap: () => onTap(menuAnchorOf(context)),
-      ),
-    ),
   );
 }
 

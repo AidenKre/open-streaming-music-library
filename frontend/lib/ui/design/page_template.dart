@@ -196,6 +196,7 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
             padding: top,
             extents: _scroll!.head,
             hasOwnEnd: widget.spec.headerEnd != null,
+            slimReplacesStaying: widget.spec.firstLineStays,
             parts: _headParts(isWide: isWide),
           ),
           const PageHeadCover(),
@@ -229,24 +230,34 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
       .above: isBesideExit
           ? Stack(children: [?spec.headerEnd, linesOf(above)])
           : linesOf(above),
-      if (staying.isNotEmpty) .staying: linesOf(staying),
+      if (staying.isNotEmpty)
+        .staying: spec.firstLineStays
+            ? _whileSlimIs(false, linesOf(staying))
+            : linesOf(staying),
       .below: linesOf([...below, if (!isBesideExit) ?spec.headerEnd]),
       if (spec.slimHead case final slimHead? when !isWide)
-        .slim: ValueListenableBuilder(
-          valueListenable: _isSlim,
-          // The focus must not go to what is not shown.
-          builder: (_, isSlim, child) =>
-              ExcludeFocus(excluding: !isSlim, child: child!),
-          child: PageSlimHeadBar(
+        .slim: _whileSlimIs(
+          true,
+          PageSlimHeadBar(
             slimHead,
             exit: spec.exit,
             onExit: _exit,
+            isTitleInMiddle: spec.firstLineStays,
             refresh: spec.refreshPlace == .besideSelect ? spec.refresh : null,
             select: slimHead.select ?? spec.select,
           ),
         ),
     };
   }
+
+  /// Keeps the focus out of [part] while that is not shown: it is there only
+  /// while the slim head [isShown], or only while that is not.
+  Widget _whileSlimIs(bool isShown, Widget part) => ValueListenableBuilder(
+    valueListenable: _isSlim,
+    builder: (_, isSlim, child) =>
+        ExcludeFocus(excluding: isSlim != isShown, child: child!),
+    child: part,
+  );
 }
 
 /// Tells [sliver] by its [MediaQuery] that the page ends with [bottom] pixels

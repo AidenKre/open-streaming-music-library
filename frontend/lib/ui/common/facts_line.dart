@@ -8,8 +8,8 @@ import 'package:frontend/ui/design/typed_width.dart';
 /// A fact that does not fit is left out whole, with all after it and without a
 /// mark in its place. Only a first one that is too long by itself is cut. A
 /// screen reader hears all of them. Without facts it takes no room.
-class AlbumFactsLine extends StatelessWidget {
-  const AlbumFactsLine(this.facts, {super.key});
+class FactsLine extends StatelessWidget {
+  const FactsLine(this.facts, {super.key});
 
   final List<String> facts;
 
