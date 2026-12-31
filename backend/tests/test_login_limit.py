@@ -8,20 +8,26 @@ import hashlib
 import json
 import uuid
 from collections.abc import Callable, Iterator
+from typing import TYPE_CHECKING, cast
 
 import httpx
 import pytest
 from argon2 import PasswordHasher
+from fastapi import Request
 from fastapi.testclient import TestClient
-from starlette.types import Message
+from starlette.types import ASGIApp, Message
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.auth import accounts, login_limit, passwords
-from app.auth.login_limit import LoginLimit, TooManyAttempts, caller_address
+from app.auth.login_limit import LoginLimit, TooManyAttempts
 from app.routers import auth as auth_router
 from app.services.user_delete import DeleteRefused
 from tests.conftest import AppClient, OpenAppClient, bearer
 from tests.manual_clock import ManualClock
 from tests.sqlite_helpers import table_count
+
+if TYPE_CHECKING:
+    from uvicorn._types import ASGI3Application
 
 PASSWORD = "a long enough password"
 WRONG = "not the password"
@@ -142,50 +148,6 @@ def test_expired_callers_are_not_kept() -> None:
     assert len(limit) == 1
 
 
-# ── who the caller is ───────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("connection", ["127.0.0.1", "127.8.0.1", "::1", "::ffff:127.0.0.1"])
-def test_a_forwarded_address_is_believed_from_this_computer(connection: str) -> None:
-    assert caller_address(connection, ["203.0.113.7"]) == "203.0.113.7"
-
-
-@pytest.mark.parametrize(
-    "connection", ["192.168.1.20", "172.17.0.1", "10.0.0.1", "2001:db8::1", "testclient"]
-)
-def test_a_forwarded_address_is_ignored_from_anywhere_else(connection: str) -> None:
-    assert caller_address(connection, ["203.0.113.7"]) == connection
-
-
-@pytest.mark.parametrize(
-    "forwarded",
-    [["198.51.100.1, 203.0.113.7"], ["198.51.100.1", "203.0.113.7"]],
-)
-def test_only_the_entry_the_proxy_wrote_is_believed(forwarded: list[str]) -> None:
-    assert caller_address("127.0.0.1", forwarded) == "203.0.113.7"
-
-
-@pytest.mark.parametrize("forwarded", [[], [""], ["unknown"], ["203.0.113.7,"]])
-def test_without_a_usable_forwarded_address_the_connection_is_the_caller(
-    forwarded: list[str],
-) -> None:
-    assert caller_address("127.0.0.1", forwarded) == "127.0.0.1"
-
-
-def test_a_connection_without_an_address_ignores_the_header() -> None:
-    assert caller_address(None, ["203.0.113.7"]) == "unknown"
-
-
-def test_a_long_caller_is_cut_so_the_stored_key_stays_small() -> None:
-    limit = LoginLimit(ManualClock())
-    start = "x" * login_limit.MAX_CALLER_LENGTH
-
-    assert caller_address(start + "y" * 16_000, []) == start
-    _fill(limit, caller_address(start + "one", []))
-    with pytest.raises(TooManyAttempts):
-        _ask(limit, caller_address(start + "two", []))
-
-
 # ── the routes ──────────────────────────────────────────────────────────────
 
 
@@ -239,6 +201,12 @@ def _delete(client: TestClient, token: str, password: str = WRONG) -> httpx.Resp
 
 def _from(client: AppClient, address: str) -> TestClient:
     return TestClient(client.app, client=(address, 50000))
+
+
+def _behind_uvicorn(client: AppClient, address: str) -> TestClient:
+    """The app as uvicorn runs it, for a connection from ``address``."""
+    app = ProxyHeadersMiddleware(cast("ASGI3Application", client.app))
+    return TestClient(cast("ASGIApp", app), client=(address, 50000))
 
 
 def _exhaust(client: TestClient, username: str = "Sam") -> None:
@@ -338,7 +306,8 @@ def test_unknown_usernames_count_like_known_ones(client: AppClient) -> None:
 def test_a_forwarded_address_separates_callers_only_behind_a_local_proxy(
     client: AppClient,
 ) -> None:
-    proxy, direct = _from(client, "127.0.0.1"), _from(client, "192.168.1.20")
+    proxy = _behind_uvicorn(client, "127.0.0.1")
+    direct = _behind_uvicorn(client, "192.168.1.20")
     for _ in range(login_limit.MAX_ATTEMPTS):
         _login(proxy, **{"X-Forwarded-For": "203.0.113.7"})
         _login(direct, **{"X-Forwarded-For": "203.0.113.8"})
@@ -346,6 +315,38 @@ def test_a_forwarded_address_separates_callers_only_behind_a_local_proxy(
     _assert_refused(_login(proxy, PASSWORD, **{"X-Forwarded-For": "203.0.113.7"}))
     assert _login(proxy, PASSWORD, **{"X-Forwarded-For": "203.0.113.9"}).status_code == 200
     _assert_refused(_login(direct, PASSWORD, **{"X-Forwarded-For": "203.0.113.9"}))
+
+
+@pytest.mark.parametrize(
+    ("connection", "forwarded", "caller"),
+    [
+        ("127.0.0.1", ["203.0.113.7"], "203.0.113.7"),
+        ("127.0.0.1", ["198.51.100.1, 203.0.113.7"], "203.0.113.7"),
+        ("127.0.0.1", ["198.51.100.1", "203.0.113.7"], "203.0.113.7"),
+        ("192.168.1.20", ["203.0.113.7"], "192.168.1.20"),
+        ("127.0.0.1", [], "127.0.0.1"),
+        ("127.0.0.1", ["x" * 16_000], "x" * login_limit.MAX_CALLER_LENGTH),
+    ],
+)
+def test_the_caller_is_the_address_uvicorn_settled_on(
+    client: AppClient, connection: str, forwarded: list[str], caller: str
+) -> None:
+    headers = [("X-Forwarded-For", value) for value in forwarded]
+
+    _behind_uvicorn(client, connection).post(
+        "/auth/login", json={"username": "Sam", "password": WRONG}, headers=headers
+    )
+
+    assert list(client.app.state.login_limit._callers) == [caller]
+
+
+def test_a_connection_without_an_address_is_counted_as_unknown(client: AppClient) -> None:
+    request = Request({"type": "http", "app": client.app, "client": None, "headers": []})
+
+    with login_limit.limited(request, counts=_always):
+        pass
+
+    assert list(client.app.state.login_limit._callers) == ["unknown"]
 
 
 def test_a_busy_answer_is_not_an_attempt(
@@ -446,9 +447,9 @@ def test_a_caller_over_the_limit_on_delete_account_takes_no_hashing_slot(
     taken: list[bool] = []
     real = passwords._slots.acquire
 
-    def acquire(blocking: bool = True) -> bool:
+    def acquire(blocking: bool = True, timeout: float | None = None) -> bool:
         taken.append(True)
-        return real(blocking=blocking)
+        return real(blocking, timeout)
 
     monkeypatch.setattr(passwords._slots, "acquire", acquire)
 

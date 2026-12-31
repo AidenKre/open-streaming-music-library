@@ -130,14 +130,14 @@ def test_guards_pass_for_an_ordinary_user(bare_user: BareUser) -> None:
     (settings.user_import_dir / "Sam").mkdir(parents=True)
     (settings.music_library_dir / ".import-unpack" / f"u{bare_user.sam}").mkdir(parents=True)
 
-    check_delete_guards(_bare_sam(bare_user), bare_user.paths)
+    check_delete_guards(bare_user.db, _bare_sam(bare_user), bare_user.paths)
 
 
 def test_guards_pass_when_the_user_has_no_folders_yet(bare_user: BareUser) -> None:
     assert not (bare_user.settings.music_library_dir / "Sam").exists()
     assert not (bare_user.settings.user_import_dir / "Sam").exists()
 
-    check_delete_guards(_bare_sam(bare_user), bare_user.paths)
+    check_delete_guards(bare_user.db, _bare_sam(bare_user), bare_user.paths)
 
 
 @pytest.mark.parametrize("folder", ["", ".", "..", "a/b", "..\\x", ".staging", "/tmp"])
@@ -147,7 +147,15 @@ def test_guards_refuse_a_folder_that_is_not_one_plain_component(
     sql(bare_user.db, "UPDATE users SET library_folder = ? WHERE id = ?", (folder, bare_user.sam))
 
     with pytest.raises(DeleteRefused):
-        check_delete_guards(_bare_sam(bare_user), bare_user.paths)
+        check_delete_guards(bare_user.db, _bare_sam(bare_user), bare_user.paths)
+
+
+def test_guards_refuse_a_folder_that_holds_another_users(bare_user: BareUser) -> None:
+    alex = add_user(bare_user.db, "alex")
+    sql(bare_user.db, "UPDATE users SET library_folder = 'Sam/inside' WHERE id = ?", (alex,))
+
+    with pytest.raises(DeleteRefused, match="refusing to delete it"):
+        check_delete_guards(bare_user.db, _bare_sam(bare_user), bare_user.paths)
 
 
 def _replace_with_symlink(path: Path, target: Path) -> None:
@@ -170,7 +178,7 @@ def test_guards_refuse_a_symlinked_user_root(
     before = dump(user_delete_world.db)
 
     with pytest.raises(DeleteRefused):
-        check_delete_guards(_sam(user_delete_world), paths)
+        check_delete_guards(user_delete_world.db, _sam(user_delete_world), paths)
     with pytest.raises(DeleteRefused):
         run_user_delete(user_delete_world.db, user_delete_world.sam, paths)
 

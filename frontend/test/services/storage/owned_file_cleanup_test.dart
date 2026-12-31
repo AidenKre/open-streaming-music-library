@@ -96,7 +96,7 @@ void main() {
     test('records the path, root, identity, binding and time', () async {
       final f = download('u1.m4a');
       final stat = f.statSync();
-      final ids = await enqueue([f.path]);
+      final ids = await enqueue(['u1.m4a']);
       expect(ids, hasLength(1));
       expect(await _rows(db), [
         {
@@ -222,9 +222,9 @@ void main() {
         );
       });
 
-      test('a relative path', () async {
-        final f = download('u1.m4a');
-        await expectRetiredAndKept(f, p.join('tracks', 'u1.m4a'));
+      test('a relative path out of the folder', () async {
+        final f = File(p.join(docs.path, 'escape.m4a'))..writeAsBytesSync([1]);
+        await expectRetiredAndKept(f, p.join('..', 'escape.m4a'));
       });
 
       test('a file reached through a symlinked directory', () async {
@@ -287,7 +287,7 @@ void main() {
             'INSERT INTO tracks '
             '(uuid_id, $column, created_at, last_updated, revision) '
             "VALUES ('u1', ?, 1, 1, 1)",
-            [f.path],
+            ['u1.m4a'],
           );
           expect(await clean(ids), {ids.single: OwnedCleanupOutcome.retired});
           expect(f.existsSync(), isTrue);
@@ -378,7 +378,7 @@ void main() {
   test('an attempt that cannot even resolve the root keeps the row and '
       'does not throw', () async {
     final f = download('u1.m4a');
-    final ids = await enqueue([f.path]);
+    final ids = await enqueue(['u1.m4a']);
     final broken = OwnedFileCleanup(
       db: db,
       documentsDirectory: () async => throw const FileSystemException('no'),
