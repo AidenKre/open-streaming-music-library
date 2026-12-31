@@ -177,23 +177,21 @@ class FakePlaybackEngine implements PlaybackEngine {
   ) async {
     final byItemId = {for (final entry in updatedEntries) entry.itemId: entry};
     final nextEntries = <QueuePlaybackEntry>[];
-    int? rescueItemId;
-    int? rescuePlayPosition;
+    QueuePlaybackEntry? rescued;
     for (final oldEntry in _loadedEntries) {
       final newEntry = byItemId[oldEntry.itemId] ?? oldEntry;
       nextEntries.add(newEntry);
       final oldHadFile = sourceAvailability(oldEntry);
       final newHasFile = sourceAvailability(newEntry);
+      final isCurrent = newEntry.itemId == _committedCurrentItemId;
       if (oldHadFile == newHasFile &&
           oldEntry.filePath == newEntry.filePath &&
-          (newEntry.itemId == _committedCurrentItemId ||
-              !streamsOldFileOf(newEntry))) {
+          (isCurrent || !streamsOldFileOf(newEntry))) {
         continue;
       }
-      // Like the engine: the playing stream is left alone when a file comes.
-      if (newHasFile && _streamsCurrent(oldEntry)) {
+      if (isCurrent && newHasFile && _streams(newEntry.itemId)) {
         _appliedKinds[newEntry.itemId] = PlaybackSourceKind.remote;
-        continue;
+        continue; // a playing stream is left alone
       }
       _build([newEntry]);
       refreshedSources.add(
@@ -204,30 +202,21 @@ class FakePlaybackEngine implements PlaybackEngine {
           entry: newEntry,
         ),
       );
-      if (newEntry.itemId == _committedCurrentItemId &&
-          oldHadFile &&
-          !newHasFile &&
-          offlineForRefresh) {
-        rescueItemId = newEntry.itemId;
-        rescuePlayPosition = newEntry.playPosition;
+      if (isCurrent && oldHadFile && !newHasFile && offlineForRefresh) {
+        rescued = newEntry;
       }
     }
     _loadedEntries = nextEntries;
-    if (rescueItemId != null && rescuePlayPosition != null) {
-      rescuedItemIds.add(rescueItemId);
+    if (rescued != null) {
+      rescuedItemIds.add(rescued.itemId);
       _unavailableAdvanceController.add(
         UnavailableAdvance(
-          itemId: rescueItemId,
-          playPosition: rescuePlayPosition,
+          itemId: rescued.itemId,
+          playPosition: rescued.playPosition,
         ),
       );
     }
   }
-
-  bool _streamsCurrent(QueuePlaybackEntry loaded) =>
-      loaded.itemId == _committedCurrentItemId &&
-      (!sourceAvailability(loaded) ||
-          _appliedKinds[loaded.itemId] == PlaybackSourceKind.remote);
 
   @override
   Future<void> replaceFutureEntries({
@@ -508,10 +497,13 @@ class FakePlaybackEngine implements PlaybackEngine {
   @override
   bool streamsOldFileOf(QueuePlaybackEntry stored) {
     final built = builtVersions[stored.itemId];
-    return sourceKindOf(stored.itemId) == PlaybackSourceKind.remote &&
+    return _streams(stored.itemId) &&
         built != null &&
         built < (stored.fileVersion ?? 0);
   }
+
+  bool _streams(int itemId) =>
+      sourceKindOf(itemId) == PlaybackSourceKind.remote;
 
   /// Kinds a seed applied over the recorded download (by item).
   final Map<int, PlaybackSourceKind> _appliedKinds = {};
