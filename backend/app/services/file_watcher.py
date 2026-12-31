@@ -137,8 +137,8 @@ class FileWatcher(FileSystemEventHandler):
         self._submit_lock = threading.Lock()
         # path -> identity of a file an attempt left in the folder unchanged
         self._left_behind: dict[Path, FileIdentity] = {}
-        # path -> signature of the waiting version whose lines on their own logger were written
-        self._logged_version: dict[Path, FileSignature] = {}
+        # path -> the waiting version, and its lines already written on their own logger
+        self._logged: dict[Path, tuple[FileSignature, frozenset[str]]] = {}
         # A queued file, and a file that is tried again after its last attempt (it keeps its
         # first start however often it is fed again; another file at the path starts anew).
         self._waiting: dict[Path, _Wait] = {}
@@ -656,11 +656,14 @@ class FileWatcher(FileSystemEventHandler):
                 room=room,
                 own=tuple(note.promises) or None,
             )
-            # The lines on their own logger: once per version while it waits, not at each try.
-            if note.logged_lines and self._logged_version.get(path) != left:
-                self._logged_version[path] = left
-                for own_logger, line in note.logged_lines:
+            # The lines on their own logger: each once per version while it waits.
+            version, told = self._logged.get(path, (left, frozenset()))
+            if version != left:
+                told = frozenset()
+            for own_logger, line in note.logged_lines:
+                if line not in told:
                     own_logger.warning("%s", line)
+            self._logged[path] = (left, told.union(line for _, line in note.logged_lines))
             return
         self._forget_wait(path)
         for own_logger, line in note.logged_lines:
@@ -685,7 +688,7 @@ class FileWatcher(FileSystemEventHandler):
                 self._waiting_work.forget(path, version)
             if now is None and _is_gone(path):  # no longer left behind, nor waiting
                 self._left_behind.pop(path, None)
-                self._logged_version.pop(path, None)
+                self._logged.pop(path, None)
                 with self._submit_lock:
                     if path not in self.processed:
                         self._end_wait(path)
@@ -693,7 +696,7 @@ class FileWatcher(FileSystemEventHandler):
         self._submit_new(path)
 
     def _forget_wait(self, path: Path) -> None:
-        self._logged_version.pop(path, None)
+        self._logged.pop(path, None)
         if self._waiting_work is not None:
             self._waiting_work.forget(path)
 

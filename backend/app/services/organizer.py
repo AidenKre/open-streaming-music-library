@@ -75,7 +75,7 @@ from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, needs_wide_decode
 
 logger = logging.getLogger(__name__)
 # For why an import ends: a file that is tried again repeats no line written with it.
-_warn_once = functools.partial(tell_operator, own_logger=logger)
+_tell_reason = functools.partial(tell_operator, own_logger=logger)
 
 type _Exact = ExactAudioHash | ExactUnavailable | None
 type _Source = OpenedSource | None
@@ -268,7 +268,7 @@ class Organizer:
                 )
             else:
                 places = "the import folder and the music library"
-            _warn_once("could not move a file: %s are on different filesystems", places)
+            _tell_reason("could not move a file: %s are on different filesystems", places)
             return ImportOutcome.MOVE_FAILED
         try:
             with (
@@ -408,7 +408,7 @@ class Organizer:
 
     @staticmethod
     def _tracks_not_read(e: DatabaseError) -> ImportOutcome:
-        _warn_once("import failed: the library's tracks could not be read: %s", type(e).__name__)
+        _tell_reason("import failed: the library's tracks could not be read: %s", type(e).__name__)
         return ImportOutcome.DATABASE_ERROR
 
     def _move_and_add(
@@ -442,7 +442,7 @@ class Organizer:
             try:
                 forget = self.ctx.note_move(track)
             except DatabaseError as e:
-                _warn_once("import failed: the move was not noted: %s", type(e).__name__)
+                _tell_reason("import failed: the move was not noted: %s", type(e).__name__)
                 return ImportOutcome.DATABASE_ERROR
         moved = (
             move_file(file_path=file_path, destination_path=destination_path)
@@ -491,7 +491,7 @@ class Organizer:
         except OSError as e:
             if left_its_path(file_path, source):
                 return ImportOutcome.CHANGED
-            _warn_once("could not write a file through to the disk: %s", type(e).__name__)
+            _tell_reason("could not write a file through to the disk: %s", type(e).__name__)
             return ImportOutcome.MOVE_FAILED
         return None
 
@@ -552,6 +552,7 @@ class Organizer:
                         "is too large"
                         if isinstance(e, CoverArtTooManyPixels)
                         else "is not an image this server can read",
+                        own_logger=operator_logger,
                     )
                 except DatabaseError as e:
                     tell_operator(
@@ -560,6 +561,7 @@ class Organizer:
                         escape_unprintable(file_path.name),
                         self.ctx.owner_id,
                         type(e).__name__,
+                        own_logger=operator_logger,
                     )
         return metadata, art
 

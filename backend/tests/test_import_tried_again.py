@@ -231,6 +231,14 @@ def test_a_song_put_back_into_the_folder_is_no_new_file_but_another_at_its_name_
     folder.dispatch(FileCreatedEvent(str(song)))
     assert len(folder.attempts) == 3
 
+    # A delete event while the file cannot be looked at proves nothing: it is still the same one.
+    with monkeypatch.context() as unreachable:
+        for look in ("stat", "lstat"):
+            unreachable.setattr(os, look, _raise(OSError(errno.EIO, "I/O error")))
+        folder.watcher.dispatch(FileDeletedEvent(str(song)))
+    folder.dispatch(FileModifiedEvent(str(song)))
+    assert len(folder.attempts) == 3
+
 
 # What the log says -----------------------------------------------------------
 
@@ -240,6 +248,10 @@ def _raise(error: Exception) -> Callable[..., NoReturn]:
         raise error
 
     return fail
+
+
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return sorted(r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
 
 
 def _other_filesystem(rig: ImportRig, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -352,16 +364,56 @@ def test_the_lines_of_a_waiting_song_are_written_once_and_again_when_it_changes(
     song.write_bytes(b"one|1")
     fault(rig, monkeypatch)
 
-    def warnings() -> list[str]:
-        return sorted(r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
-
     folder.dispatch(FileCreatedEvent(str(song)))
     folder.pass_time(LOOK_INTERVAL_S)
     folder.pass_time(LOOK_INTERVAL_S)
     assert folder.attempts == [("song.flac", ImportOutcome(outcome))] * 3
-    assert warnings() == sorted(lines)
+    assert _warnings(caplog) == sorted(lines)
 
     song.write_bytes(b"one|1, tagged")
     folder.dispatch(FileModifiedEvent(str(song)))
     assert len(folder.attempts) == 4
-    assert warnings() == sorted(lines * 2)
+    assert _warnings(caplog) == sorted(lines * 2)
+
+
+@pytest.mark.parametrize("held_back", [0, 1], ids=["at the first try", "at a later try"])
+def test_a_waiting_archive_writes_each_line_once_when_one_of_its_songs_went_in(
+    watch: Watch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    held_back: int,
+) -> None:
+    """``a.mp3`` goes in without its unreadable art, at once or one try late; ``b.mp3``
+    fails at every try."""
+    rig = ImportRig(tmp_path, monkeypatch)
+    rig.organizer.ctx = replace(rig.organizer.ctx, add_cover_art=_raise(ValueError("no image")))
+    organize = rig.ingestor.organize_function
+    refusals_of_a = [True] * held_back
+
+    def organize_all_but_b(path: Path) -> ImportOutcome | bool:
+        if path.name == "b.mp3" or (refusals_of_a and refusals_of_a.pop()):
+            raise OSError(errno.EIO, "I/O error")
+        return organize(path)
+
+    rig.ingestor.organize_function = organize_all_but_b
+    meta = META.model_copy(update={"has_album_art": True})
+    folder = watch(rig.import_folder, functools.partial(rig.look_at, meta=meta, art=b"image"))
+    archive = write_tar(rig.import_folder / "album.tar", [("a.mp3", b"a"), ("b.mp3", b"b")])
+    owner = rig.db.owner_id
+
+    folder.dispatch(FileCreatedEvent(str(archive)))
+    folder.pass_time(LOOK_INTERVAL_S)
+    folder.pass_time(LOOK_INTERVAL_S)
+
+    assert folder.attempts == [("album.tar", ImportOutcome.MOVE_FAILED)] * 3
+    assert _warnings(caplog) == sorted(
+        [
+            f'Art of "a.mp3" of user {owner} is not an image this server can read; the track is '
+            "imported without it and its art is read again at the next start",
+            f"archive kept: album.tar of user {owner} (move_failed)",
+            "Archive kept: 1 of 2 files could not be imported.",
+            *["Archive kept: 2 of 2 files could not be imported."] * held_back,
+            *["import of a file raised OSError"] * (1 + held_back),
+        ]
+    )
