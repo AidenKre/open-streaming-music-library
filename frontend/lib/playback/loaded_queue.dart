@@ -203,15 +203,20 @@ class LoadedQueue {
     final loaded = _engine.loadedItemIds;
     final behind = loaded.sublist(loaded.indexOf(playing.itemId) + 1);
     final kept = _mostInSameOrder(behind, [for (final e in future) e.itemId]);
-    // Last first: the engine then never prepares an entry about to go.
-    for (final itemId in behind.reversed) {
-      if (!kept.contains(itemId)) await _engine.removeItem(itemId);
-    }
+    await _takeOut(behind.where((itemId) => !kept.contains(itemId)));
     await _engine.addEntries(future);
     _window.replaceWindow(
       start: _window.windowStartPlayPosition ?? playing.playPosition,
       end: (future.lastOrNull ?? playing).playPosition + 1,
     );
+  }
+
+  /// Takes [itemIds], which are in play order, out of the engine.
+  Future<void> _takeOut(Iterable<int> itemIds) async {
+    // Last first: the engine then never prepares an entry about to go.
+    for (final itemId in itemIds.toList().reversed) {
+      await _engine.removeItem(itemId);
+    }
   }
 
   /// The most entries of [held] that [wanted] has in the same order.
@@ -258,10 +263,7 @@ class LoadedQueue {
   /// Takes [removed] out, which are in play order and gone from the store.
   Future<void> remove(int sessionId, List<QueuePlaybackEntry> removed) async {
     if (stopped != null) return;
-    // Last first: the engine then never prepares an entry about to go.
-    for (final entry in removed.reversed) {
-      await _engine.removeItem(entry.itemId);
-    }
+    await _takeOut([for (final entry in removed) entry.itemId]);
     // At once: a read that fails must not leave the window too long.
     _window.followRemoval([for (final entry in removed) entry.playPosition]);
     await refreshMetadata(sessionId);
@@ -273,9 +275,9 @@ class LoadedQueue {
     if (stopped != null) return;
     final stored = await _stored(sessionId);
     final places = {for (final e in stored) e.itemId: e.playPosition};
-    for (final itemId in _engine.loadedItemIds.reversed) {
-      if (!places.containsKey(itemId)) await _engine.removeItem(itemId);
-    }
+    await _takeOut(
+      _engine.loadedItemIds.where((itemId) => !places.containsKey(itemId)),
+    );
     _engine.replaceLoadedEntriesMetadata(stored);
     final start = places.values.reduce(min);
     final end = places.values.reduce(max) + 1;

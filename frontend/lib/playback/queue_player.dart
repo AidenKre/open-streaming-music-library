@@ -1578,8 +1578,8 @@ class QueuePlayer extends Notifier<AudioState>
     if (_reportsIgnored) return;
     final sessionId = state.queue.sessionId;
     if (sessionId == null) return;
-    // The engine reports the item it moved onto without committing it, and
-    // the one it came from. A move elsewhere since then makes that stale.
+    // The report names the item that cannot play and the one the engine
+    // stood on. A move elsewhere since then makes it stale.
     if (event.fromItemId != state.queue.currentItemId) return;
     // A rescue of the current item (its download went away) while paused
     // lands paused, like [_skipFailedItem]. Read

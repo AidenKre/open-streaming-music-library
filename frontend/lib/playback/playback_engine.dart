@@ -26,13 +26,13 @@ class EngineTransportState extends ValueEqual {
   String toString() => 'EngineTransportState($playing, $processingState)';
 }
 
-/// The engine advanced onto an entry that cannot play offline; the core
-/// decides where playback goes instead.
+/// The engine moved onto an entry that cannot play offline, or the current
+/// one lost its file; the core decides where playback goes instead.
 class UnavailableAdvance {
   /// The entry that cannot play.
   final int itemId;
 
-  /// The entry the engine came from, [itemId] itself when its own source has
+  /// The entry the engine stood on, [itemId] itself when its own file has
   /// gone.
   final int? fromItemId;
 
