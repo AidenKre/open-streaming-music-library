@@ -13,9 +13,9 @@ or changed test does not pass on the new code. --page is appended to, in Markdow
 Each suite runs up to three times: the edited and deleted test files as they were on the
 old code, to know which tests are new, changed or moved; all changed test files on the
 old code, with the pull request's test folders laid over it; and the same files on the
-new code. A test counts as changed when its own code differs, not when only a helper or,
-in Python, a decorator does. Test and file names are the pull request's own text: they
-never pass through a shell.
+new code. A test counts as changed when its own code differs, or when it passed in the
+first run and fails in the second, as one can whose helper or table of cases changed.
+Test and file names are the pull request's own text: they never pass through a shell.
 """
 
 from __future__ import annotations
@@ -26,8 +26,7 @@ import json
 import shlex
 import subprocess
 import sys
-from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
@@ -339,30 +338,36 @@ def own_code(
 
 def moved_tests(
     before: Mapping[Test, str], now: Mapping[Test, str], old: Report, new: Report
-) -> set[Test]:
+) -> dict[Test, Test]:
     """The tests that were not at their place before and are like one that is gone
-    from its own: the same name and the same own code."""
-    gone = Counter((test.name, code) for test, code in before.items() if test not in new.tests)
-    found = set()
+    from its own, each with that one: the same name and the same own code."""
+    gone: dict[tuple[str, str], list[Test]] = {}
+    for test, code in before.items():
+        if test not in new.tests:
+            gone.setdefault((test.name, code), []).append(test)
+    found = {}
     for test in sorted(new.tests):
         like = (test.name, now.get(test, ""))  # no test's own code is empty
-        if test not in old.tests and gone[like]:
-            gone[like] -= 1
-            found.add(test)
+        if test not in old.tests and gone.get(like):
+            found[test] = gone[like].pop()
     return found
 
 
 class Edited(NamedTuple):
     """The test files that were there before: their run on the untouched old code, the
-    source of their tests on both sides, and the tests that moved."""
+    source of their tests on both sides, and the tests that moved, each with the one
+    it was."""
 
     files: Sequence[str]
     run: Report
     before: Mapping[Test, str]
     now: Mapping[Test, str]
-    moved: Set[Test]
+    moved: Mapping[Test, Test]
 
-    def change(self, test: Test) -> str:
+    def change(self, test: Test, on_old: str) -> str:
+        """on_old is the test's result on the old code with the new test files."""
+        if on_old == FAILED and self.run.tests.get(self.moved.get(test, test)) == PASSED:
+            return CHANGED
         if test in self.moved:
             return MOVED
         if test.file not in self.files:
@@ -381,15 +386,10 @@ def compare(edited: Edited, old: Report, new: Report) -> list[Row]:
     """A row for each test on the new code, but the unchanged ones."""
     # a file that was skipped as a whole has one result, without a test's name
     whole = {test.file: kind for test, kind in old.tests.items() if not test.name}
-    rows = [
-        Row(
-            test,
-            edited.change(test),
-            old.tests.get(test, whole.get(test.file, COULD_NOT_RUN)),
-            kind,
-        )
-        for test, kind in sorted(new.tests.items())
-    ]
+    rows = []
+    for test, kind in sorted(new.tests.items()):
+        on_old = old.tests.get(test, whole.get(test.file, COULD_NOT_RUN))
+        rows.append(Row(test, edited.change(test, on_old), on_old, kind))
     return [row for row in rows if row.change != UNCHANGED]
 
 
