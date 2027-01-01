@@ -9,12 +9,10 @@ from pathlib import Path
 
 from watchdog.events import FileSystemEvent
 
-from app.services import file_watcher
-from app.services.file_watcher import FileWatcher
 from app.services.import_outcome import ImportOutcome
 from app.services.waiting_work import WaitingWork
+from tests.file_watcher_rig import build_watcher, settle
 from tests.manual_clock import ManualClock
-from tests.test_file_watcher_events import _settle
 
 
 class WatchedFolder:
@@ -30,24 +28,16 @@ class WatchedFolder:
 
         self.clock = clock
         self.waiting = WaitingWork(clock=clock)
-        self.watcher = FileWatcher(
-            import_dir,
-            on_file,
-            pool=None,
-            threads=1,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-            waiting_work=self.waiting,
-        )
+        self.watcher = build_watcher(import_dir, on_file, threads=1, waiting_work=self.waiting)
 
     def dispatch(self, event: FileSystemEvent) -> None:
         self.watcher.dispatch(event)
-        _settle(self.watcher)
+        settle(self.watcher)
 
     def pass_time(self, seconds: float) -> None:
         self.clock.advance(seconds)
         self.waiting.pass_due(self.clock.now)
-        _settle(self.watcher)
+        settle(self.watcher)
 
     def files(self) -> list[str]:
         root = self.watcher.import_dir

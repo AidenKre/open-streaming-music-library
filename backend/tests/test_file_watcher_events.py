@@ -41,9 +41,17 @@ from app.services.import_outcome import (
 )
 from app.services.waiting_work import LOOK_INTERVAL_S, RoomNeeded, WaitingWork
 from tests.conftest import VirtualWait
+from tests.file_watcher_rig import (
+    LATE_LOOK_CLOCK,
+    UNREADABLE_LINE,
+    ClockedStop,
+    FakeClock,
+    build_watcher,
+    drive,
+    settle,
+)
 from tests.manual_clock import ManualClock
 from tests.rows import must
-from tests.test_file_watcher import _FakeClock  # moves only when the code under test waits
 
 pytestmark = pytest.mark.usefixtures("virtual_stability")
 
@@ -74,61 +82,6 @@ class _Recorder:
         return self.results.pop(0) if self.results else ImportOutcome.IMPORTED
 
 
-class _DrivenExecutor:
-    """An executor that runs a submitted import only when the test says so, on
-    the test's own thread: nothing waits on a real future or on real time. An
-    import that feeds another (a hand-back) is run in the same drain."""
-
-    def __init__(self) -> None:
-        self.pending: list[
-            tuple[Future, Callable[..., object], tuple[object, ...], dict[str, object]]
-        ] = []
-        self.closed = False
-
-    def submit(self, fn: Callable[..., object], *args: object, **kwargs: object) -> Future:
-        if self.closed:
-            raise RuntimeError("cannot schedule new futures after shutdown")
-        future: Future = Future()
-        self.pending.append((future, fn, args, kwargs))
-        return future
-
-    def run_pending(self) -> list[Future]:
-        ran: list[Future] = []
-        while self.pending:
-            future, fn, args, kwargs = self.pending.pop(0)
-            if not future.set_running_or_notify_cancel():
-                continue
-            ran.append(future)
-            try:
-                future.set_result(fn(*args, **kwargs))
-            # Reason: the real executor keeps it on the future
-            except BaseException as error:  # noqa: BLE001
-                future.set_exception(error)
-        return ran
-
-    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
-        self.closed = True
-        if cancel_futures:
-            for future, *_ in self.pending:
-                future.cancel()
-            self.pending.clear()
-
-
-def _settle(watcher: FileWatcher) -> None:
-    """Wait for every submitted import to finish, and for every import one of them
-    queued in turn (it is recorded before the one that queued it ends); an import
-    that raised fails the test here. A driven executor runs them here instead."""
-    if isinstance(watcher.executor, _DrivenExecutor):
-        for future in watcher.executor.run_pending():
-            future.result()
-        return
-    drained: set = set()
-    while pending := watcher._futures.copy() - drained:
-        for future in pending:
-            future.result(timeout=10)
-            drained.add(future)
-
-
 def _file(path: Path, data: bytes = b"audio") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
@@ -147,15 +100,7 @@ def make_watcher(tmp_path: Path) -> Iterator[Callable[..., FileWatcher]]:
     def make(
         on_file: Callable[[Path], ImportOutcome | None], **kwargs: Unpack[_WatcherOptions]
     ) -> FileWatcher:
-        watcher = FileWatcher(
-            tmp_path / "import",
-            on_file,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-            **kwargs,
-        )
+        watcher = build_watcher(tmp_path / "import", on_file, **kwargs)
         watcher.import_dir.mkdir(exist_ok=True)
         watchers.append(watcher)
         return watcher
@@ -176,7 +121,7 @@ def test_a_rename_inside_the_folder_is_imported_like_a_create(
     final = _file(watcher.import_dir / "Album" / "a4.flac")
 
     watcher.dispatch(FileMovedEvent(str(watcher.import_dir / "Album" / ".a4.tmp"), str(final)))
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == [final]
     assert final not in watcher.processed
@@ -190,7 +135,7 @@ def test_a_file_moved_in_from_outside_is_imported(
     final = _file(watcher.import_dir / "b.flac")
 
     watcher.dispatch(FileMovedEvent(str(tmp_path / "elsewhere" / "b.flac"), str(final)))
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == [final]
 
@@ -201,7 +146,7 @@ def test_a_rename_into_a_dot_folder_is_ignored(make_watcher: Callable[..., FileW
     hidden = _file(watcher.import_dir / ".imported" / "c.zip")
 
     watcher.dispatch(FileMovedEvent(str(watcher.import_dir / "c.zip"), str(hidden)))
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == []
 
@@ -214,7 +159,7 @@ def test_a_move_out_of_the_folder_is_ignored(
     outside = _file(tmp_path / "music" / "d.flac")
 
     watcher.dispatch(FileMovedEvent(str(watcher.import_dir / "d.flac"), str(outside)))
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == []
 
@@ -231,7 +176,7 @@ def test_a_rename_to_a_path_in_flight_is_not_submitted_twice(
     assert on_file.started.wait(5)
     watcher.dispatch(FileMovedEvent(str(watcher.import_dir / ".e.tmp"), str(final)))
     gate.set()
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == [final]
 
@@ -247,12 +192,12 @@ def test_a_modify_after_a_failed_import_retries_it(
     slow = _file(watcher.import_dir / "slow.flac", b"part")
 
     watcher.dispatch(FileCreatedEvent(str(slow)))
-    _settle(watcher)
+    settle(watcher)
     assert on_file.calls == [slow]  # the early attempt failed
 
     slow.write_bytes(b"part and the rest")
     watcher.dispatch(FileModifiedEvent(str(slow)))
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == [slow, slow]
 
@@ -269,7 +214,7 @@ def test_a_modify_while_the_file_is_in_flight_is_not_submitted_again(
     assert on_file.started.wait(5)
     watcher.dispatch(FileModifiedEvent(str(path)))
     gate.set()
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == [path]
 
@@ -280,7 +225,7 @@ def test_a_modify_under_a_dot_folder_is_ignored(make_watcher: Callable[..., File
     hidden = _file(watcher.import_dir / ".imported" / "g.zip")
 
     watcher.dispatch(FileModifiedEvent(str(hidden)))
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == []
 
@@ -306,7 +251,7 @@ def test_an_import_that_raises_is_logged_and_its_path_forgotten(
 
     with caplog.at_level(logging.WARNING, logger="app.services.file_watcher"):
         watcher.dispatch(FileCreatedEvent(str(path)))
-        _settle(watcher)
+        settle(watcher)
 
     assert path not in watcher.processed
     # Logged by its name in the watched folder and the error's kind, never by
@@ -316,16 +261,15 @@ def test_an_import_that_raises_is_logged_and_its_path_forgotten(
     assert not any(str(path) in m for m in messages)
 
     watcher.dispatch(FileCreatedEvent(str(path)))  # dropped again: handled again
-    _settle(watcher)
+    settle(watcher)
     assert calls == [path, path]
 
     # An error the watcher does not catch fails the test at the line that runs the job.
     watcher.executor.shutdown()
-    driven = _DrivenExecutor()
-    monkeypatch.setattr(watcher, "executor", driven)
+    driven = drive(watcher)
     broken_wait = MagicMock(side_effect=RuntimeError("the wait broke"))
     monkeypatch.setattr(file_watcher, "wait_until_ready", broken_wait)
-    watcher.dispatch(FileCreatedEvent(str(path)))
+    watcher.dispatch(FileCreatedEvent(str(_file(watcher.import_dir / "later.zip"))))
     with pytest.raises(RuntimeError, match="the wait broke"):
         driven.run_pending()
 
@@ -391,7 +335,7 @@ def test_two_threads_submitting_one_path_queue_it_once(
         t.join(5)
     assert queued == {"first": True, "second": False}
     in_import.set()
-    _settle(watcher)
+    settle(watcher)
 
     assert len(entered) == 2  # both submitters went through the lock
     assert on_file.calls == [path]
@@ -415,7 +359,7 @@ def test_events_for_names_that_are_neither_audio_nor_archives_are_ignored(
     }[event_type]()
 
     watcher.dispatch(event)
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == []
 
@@ -431,16 +375,16 @@ def test_a_modify_of_a_file_left_behind_unchanged_is_not_retried(
     dup = _file(watcher.import_dir / "dup.flac", b"same bytes")
 
     watcher.dispatch(FileCreatedEvent(str(dup)))
-    _settle(watcher)
+    settle(watcher)
     watcher.dispatch(FileModifiedEvent(str(dup)))
     watcher.dispatch(FileMovedEvent(str(watcher.import_dir / ".dup.tmp"), str(dup)))
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == [dup]
 
     dup.write_bytes(b"different bytes")  # a real change is retried
     watcher.dispatch(FileModifiedEvent(str(dup)))
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == [dup, dup]
 
@@ -451,24 +395,11 @@ def test_a_scan_still_retries_a_file_left_behind(make_watcher: Callable[..., Fil
     bad = _file(watcher.import_dir / "bad.flac", b"broken")
 
     watcher.dispatch(FileCreatedEvent(str(bad)))
-    _settle(watcher)
+    settle(watcher)
     watcher.scan_existing()
-    _settle(watcher)
+    settle(watcher)
 
     assert on_file.calls == [bad, bad]
-
-
-class _ClockedStop(threading.Event):
-    """The watcher's stop flag whose poll wait moves the fake clock instead of waiting."""
-
-    def __init__(self, clock: _FakeClock) -> None:
-        super().__init__()
-        self.clock = clock
-
-    def wait(self, timeout: float | None = None) -> bool:
-        if not self.is_set():
-            self.clock.sleep(must(timeout))
-        return self.is_set()
 
 
 _AttemptResult = tuple[
@@ -476,7 +407,7 @@ _AttemptResult = tuple[
     Path,
     _Recorder,
     list[tuple[Callable[..., object], tuple[object, ...]]],
-    _FakeClock,
+    FakeClock,
 ]
 
 
@@ -495,17 +426,11 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
         then: Callable[[Path, threading.Event], Callable[[], object]] | None = None,
         unreadable: bool = False,
     ) -> _AttemptResult:
-        clock = _FakeClock()
-        stop = _ClockedStop(clock)
+        clock = FakeClock()
+        stop = ClockedStop(clock)
         on_file = _Recorder()
-        watcher = FileWatcher(
-            tmp_path / "import",
-            on_file,
-            stop_event=stop,
-            pool=None,
-            threads=1,
-            quiet_window_s=2.0,
-            poll_s=0.2,
+        watcher = build_watcher(
+            tmp_path / "import", on_file, stop_event=stop, threads=1, quiet_window_s=2.0
         )
         watcher.import_dir.mkdir(exist_ok=True)
         path = _file(watcher.import_dir / f"copy{len(attempts)}.flac")
@@ -655,8 +580,7 @@ _WaitingRig = tuple[_Make, _Disk, Path]
 
 
 def _waiting_rig(
-    # Reason: puts a driven stand-in where the watcher types its own executor
-    make_watcher,  # noqa: ANN001
+    make_watcher: Callable[..., FileWatcher],
     tmp_path: Path,
     clock: ManualClock,
     disk: _Disk,
@@ -667,16 +591,13 @@ def _waiting_rig(
     def make(
         on_file: Callable[[Path], ImportOutcome | None],
     ) -> tuple[FileWatcher, Callable[[float], None]]:
-        # The look's clock fixed far above every file's mtime: every file has lain there longer
-        # than the look's minimum age.
-        watcher = make_watcher(on_file, waiting_work=waiting, rescan_clock=lambda: 4_000_000_000.0)
-        watcher.executor.shutdown(wait=False)  # no thread was ever started
-        watcher.executor = _DrivenExecutor()
+        watcher = make_watcher(on_file, waiting_work=waiting, rescan_clock=lambda: LATE_LOOK_CLOCK)
+        drive(watcher)
 
         def at(seconds: float) -> None:
             clock.now = start + seconds
             waiting.pass_due(clock.now)
-            _settle(watcher)
+            settle(watcher)
 
         return watcher, at
 
@@ -688,7 +609,7 @@ def _waiting_rig(
 def _first_attempt(watcher: FileWatcher, name: str = "album.zip") -> Path:
     path = _file(watcher.import_dir / name)
     watcher.dispatch(FileCreatedEvent(str(path)))
-    _settle(watcher)
+    settle(watcher)
     return path
 
 
@@ -900,7 +821,7 @@ def test_a_hand_back_whose_file_is_gone_before_it_opens_leaves_nothing_behind(
     assert path not in must(watcher._waiting_work)._entries
     path.write_bytes(data)  # a file at the name again: its event is attempted
     watcher.dispatch(FileModifiedEvent(str(path)))
-    _settle(watcher)
+    settle(watcher)
     assert on_file.calls == [path, path]
 
 
@@ -929,12 +850,6 @@ def test_a_hand_back_whose_look_at_the_file_fails_keeps_it_waiting(
 
     at(2 * LOOK_INTERVAL_S)  # it kept waiting: fed again once its look is due
     assert on_file.calls == [path, path]
-
-
-UNREADABLE_LINE = (
-    "A file in an import folder cannot be opened for reading by the server, so it was "
-    "not imported; it is looked at again when it changes."
-)
 
 
 def test_a_file_the_server_cannot_open_gets_one_line_however_often_it_is_handed_back(
@@ -1184,7 +1099,7 @@ def test_a_file_waiting_for_its_tool_is_logged_once_per_version(
 
         path.write_bytes(b"other audio")  # a new version of the file: its lines once more
         watcher.dispatch(FileModifiedEvent(str(path)))
-        _settle(watcher)
+        settle(watcher)
         assert calls == [path, path, path]
         assert len(import_failed()) == 2
 
@@ -1201,7 +1116,7 @@ def test_the_look_leaves_a_file_queued_or_in_flight(waiting_rig: _WaitingRig) ->
     watcher.dispatch(FileCreatedEvent(str(path)))  # queued, not run yet
 
     assert watcher.look_again() == 0
-    _settle(watcher)
+    settle(watcher)
     assert on_file.calls == [path]
 
 
@@ -1280,11 +1195,11 @@ def test_a_late_event_for_a_file_the_look_took_up(
 
     assert watcher.look_again() == 1
     watcher.dispatch(FileCreatedEvent(str(path)))  # late, the look's attempt still queued
-    _settle(watcher)
+    settle(watcher)
     assert calls == [path]  # no second attempt of the same version
 
     watcher.dispatch(FileCreatedEvent(str(path)))  # later still
-    _settle(watcher)
+    settle(watcher)
     assert calls == [path]
 
 
@@ -1310,7 +1225,7 @@ def test_the_look_leaves_a_file_whose_attempt_ended_tool_unavailable(
     path = _first_attempt(watcher, "song.flac")
 
     assert watcher.look_again() == 0
-    _settle(watcher)
+    settle(watcher)
     assert on_file.calls == [path]
     assert watcher.waiting_count()[0] == 1  # it still waits for the next start or a change
 
@@ -1325,12 +1240,12 @@ def test_the_look_leaves_a_file_refused_in_this_run_until_it_changes(
     path = _first_attempt(watcher, "song.flac")
 
     assert watcher.look_again() == 0
-    _settle(watcher)
+    settle(watcher)
     assert on_file.calls == [path]
 
     path.write_bytes(b"other audio")  # changed, and no event arrived for it
     assert watcher.look_again() == 1
-    _settle(watcher)
+    settle(watcher)
     assert on_file.calls == [path, path]
 
 
@@ -1344,21 +1259,21 @@ def test_a_file_the_look_finds_waits_the_whole_quiet_window_as_an_event_would(
     asked = []
     growing = [True]
 
-    def settle(path: Path, *args: object, **kwargs: object) -> FileSignature | None:
+    def ready_once_copied(path: Path, *args: object, **kwargs: object) -> FileSignature | None:
         asked.append(kwargs.get("wall_clock", "the age may count"))
         if growing[0]:
             return None  # still being copied
         return file_signature(path)
 
     with pytest.MonkeyPatch.context() as driven:
-        driven.setattr(file_watcher, "wait_until_stable", settle)
+        driven.setattr(file_watcher, "wait_until_stable", ready_once_copied)
         assert watcher.look_again() == 1
-        _settle(watcher)
+        settle(watcher)
         assert on_file.calls == []  # not taken before the settle step says it is complete
 
         growing[0] = False
         assert watcher.look_again() == 1
-        _settle(watcher)
+        settle(watcher)
 
     assert on_file.calls == [path]
     assert asked == [None, None]  # the event's window: the file's age never shortens it

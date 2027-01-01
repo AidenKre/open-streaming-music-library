@@ -21,6 +21,14 @@ from app.services.file_watcher import FileWatcher, LookSignature
 from app.services.import_outcome import EntryKey, FileSignature, ImportOutcome
 from app.services.work_pool import WorkPool
 from tests.conftest import ConfigureApp, VirtualWait, on_own_thread
+from tests.file_watcher_rig import (
+    LATE_LOOK_CLOCK,
+    UNREADABLE_LINE,
+    ClockedStop,
+    FakeClock,
+    build_watcher,
+    drive,
+)
 from tests.import_startup_fixtures import admin_pipeline, import_dispatcher
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
@@ -32,13 +40,6 @@ if TYPE_CHECKING:
 
 # Every pool test runs on one core and on a large server.
 POOL_SIZES = [1, 12]
-# A look's clock above the mtime of every file a test makes.
-_LATE_LOOK_CLOCK = 4_000_000_000.0
-# The operator's line for a file the server cannot open for reading.
-UNREADABLE_LINE = (
-    "A file in an import folder cannot be opened for reading by the server, so it was "
-    "not imported; it is looked at again when it changes."
-)
 
 
 class _StableOptions(TypedDict, total=False):
@@ -62,14 +63,7 @@ class _WalkOptions(TypedDict, total=False):
 
 class TestFileWatcherLifecycle:
     def test_start_file_watcher__already_running__is_idempotent(self, tmp_path: Path) -> None:
-        watcher = FileWatcher(
-            tmp_path,
-            lambda path: ImportOutcome.IMPORTED,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, lambda path: ImportOutcome.IMPORTED)
 
         observer = MagicMock()
         observer.is_alive.return_value = True
@@ -87,14 +81,7 @@ class TestFileWatcherLifecycle:
     def test_start_file_watcher__existing_observer_dead__recreates_observer(
         self, tmp_path: Path
     ) -> None:
-        watcher = FileWatcher(
-            tmp_path,
-            lambda path: ImportOutcome.IMPORTED,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, lambda path: ImportOutcome.IMPORTED)
 
         dead_observer = MagicMock()
         dead_observer.is_alive.return_value = False
@@ -112,26 +99,12 @@ class TestFileWatcherLifecycle:
         watcher.stop_file_watcher(timeout=5)  # the look it started ends too
 
     def test_stop_file_watcher__not_started__is_noop(self, tmp_path: Path) -> None:
-        watcher = FileWatcher(
-            tmp_path,
-            lambda path: ImportOutcome.IMPORTED,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, lambda path: ImportOutcome.IMPORTED)
         watcher.stop_file_watcher()
         assert watcher.observer is None
 
     def test_stop_file_watcher__started__stops_and_clears_observer(self, tmp_path: Path) -> None:
-        watcher = FileWatcher(
-            tmp_path,
-            lambda path: ImportOutcome.IMPORTED,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, lambda path: ImportOutcome.IMPORTED)
         observer = MagicMock()
         watcher.observer = observer
 
@@ -306,14 +279,7 @@ class TestProcessFileAfterStable:
         path.write_bytes(b"x")
 
         on_file = MagicMock(return_value=ImportOutcome.IMPORTED)
-        watcher = FileWatcher(
-            tmp_path,
-            on_file,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, on_file)
 
         with patch("app.services.file_watcher.wait_until_ready", return_value=True):
             assert watcher.process_file_after_stable(path) is True
@@ -327,14 +293,7 @@ class TestProcessFileAfterStable:
         path.write_bytes(b"x")
 
         on_file = MagicMock(return_value=ImportOutcome.IMPORTED)
-        watcher = FileWatcher(
-            tmp_path,
-            on_file,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, on_file)
 
         with patch("app.services.file_watcher.wait_until_ready", return_value=False):
             assert watcher.process_file_after_stable(path) is False
@@ -349,14 +308,7 @@ class TestWaitingCount:
 
     @staticmethod
     def _watcher(tmp_path: Path, answer: ImportOutcome | None) -> FileWatcher:
-        return FileWatcher(
-            tmp_path,
-            MagicMock(return_value=answer),
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        return build_watcher(tmp_path, MagicMock(return_value=answer))
 
     @staticmethod
     def _attempt(watcher: FileWatcher, path: Path) -> None:
@@ -525,13 +477,9 @@ class TestWaitingCount:
         and the record ends there."""
         path = tmp_path / "taken.flac"
         path.write_bytes(b"x")
-        watcher = FileWatcher(
+        watcher = build_watcher(
             tmp_path,
             MagicMock(return_value=ImportOutcome.TOOL_UNAVAILABLE),
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
             waiting_work=MagicMock(),
         )
         self._queue_only(watcher, path)
@@ -724,14 +672,7 @@ class TestHandleNewFileReturnsTheOutcome:
         path = tmp_path / "song.mp3"
         path.write_bytes(b"x")
         for answer in (ImportOutcome.IMPORTED, ImportOutcome.DUPLICATE, None):
-            watcher = FileWatcher(
-                tmp_path,
-                MagicMock(return_value=answer),
-                pool=None,
-                threads=8,
-                quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-                poll_s=0.2,
-            )
+            watcher = build_watcher(tmp_path, MagicMock(return_value=answer))
 
             assert watcher.handle_new_file(path) is answer
 
@@ -750,13 +691,8 @@ class TestHandleNewFileReturnsTheOutcome:
                 organize_function=lambda p: ImportOutcome.DUPLICATE,
             )
         )
-        watcher = FileWatcher(
-            root,
-            functools.partial(ingestor.ingest, imported_dir=root / ".imported"),
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
+        watcher = build_watcher(
+            root, functools.partial(ingestor.ingest, imported_dir=root / ".imported")
         )
 
         with (
@@ -781,21 +717,6 @@ class TestALooseFileTakesOneBulkSlot:
 
         return WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
 
-    def _watcher(
-        self,
-        tmp_path: Path,
-        on_file: Callable[[Path], ImportOutcome | None],
-        pool: WorkPool | None,
-    ) -> FileWatcher:
-        return FileWatcher(
-            tmp_path,
-            on_file,
-            pool=pool,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
-
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_no_slot_is_held_during_the_quiet_window(self, tmp_path: Path, hard_max: int) -> None:
         path = tmp_path / "song.mp3"
@@ -812,7 +733,7 @@ class TestALooseFileTakesOneBulkSlot:
             running_while_importing.append(pool.running)
             return ImportOutcome.IMPORTED
 
-        watcher = self._watcher(tmp_path, on_file, pool)
+        watcher = build_watcher(tmp_path, on_file, pool=pool)
         with patch("app.services.file_watcher.wait_until_ready", side_effect=wait):
             assert watcher.process_file_after_stable(path) is True
 
@@ -854,7 +775,7 @@ class TestALooseFileTakesOneBulkSlot:
             must(organizer.ctx.compute_identity)(p, "mp3")
             return ImportOutcome.IMPORTED
 
-        watcher = self._watcher(tmp_path, on_file, pool)
+        watcher = build_watcher(tmp_path, on_file, pool=pool)
         with (
             patch(
                 "app.services.file_watcher.wait_until_ready",
@@ -896,15 +817,7 @@ class TestALooseFileTakesOneBulkSlot:
         pool = MagicMock(spec=WorkPool)
         pool.acquire.side_effect = acquire
         on_file = MagicMock(return_value=ImportOutcome.IMPORTED)
-        watcher = FileWatcher(
-            tmp_path,
-            on_file,
-            stop_event=stop,
-            pool=pool,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, on_file, stop_event=stop, pool=pool)
         watcher.processed.add(path)  # as _submit_new leaves it for the worker
         with patch("app.services.file_watcher.wait_until_ready", return_value=True):
             assert watcher.process_file_after_stable(path) is False
@@ -933,9 +846,7 @@ class TestALooseFileTakesOneBulkSlot:
             imported.append(p.stat().st_size)
             return ImportOutcome.IMPORTED
 
-        watcher = FileWatcher(
-            tmp_path, on_file, pool=pool, threads=8, quiet_window_s=0, poll_s=0.001
-        )
+        watcher = build_watcher(tmp_path, on_file, pool=pool, quiet_window_s=0, poll_s=0.001)
         with patch("app.services.file_watcher.can_open_for_read", side_effect=can_open):
             assert watcher.process_file_after_stable(path) is True
 
@@ -955,7 +866,7 @@ class TestALooseFileTakesOneBulkSlot:
                 seen.append(options.held)
             return ImportOutcome.IMPORTED
 
-        watcher = self._watcher(tmp_path, on_file, None)
+        watcher = build_watcher(tmp_path, on_file)
         with patch("app.services.file_watcher.wait_until_ready", return_value=True):
             assert watcher.process_file_after_stable(path) is True
 
@@ -964,14 +875,7 @@ class TestALooseFileTakesOneBulkSlot:
 
 class TestOnCreated:
     def test_on_created__directory_event__ignored(self, tmp_path: Path) -> None:
-        watcher = FileWatcher(
-            tmp_path,
-            lambda path: ImportOutcome.IMPORTED,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, lambda path: ImportOutcome.IMPORTED)
         event = MagicMock()
         event.is_directory = True
         event.src_path = "/some/directory"
@@ -983,14 +887,7 @@ class TestOnCreated:
         assert watcher.processed == set()
 
     def test_on_created__already_processed_path__ignored(self, tmp_path: Path) -> None:
-        watcher = FileWatcher(
-            tmp_path,
-            lambda path: ImportOutcome.IMPORTED,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, lambda path: ImportOutcome.IMPORTED)
         already = Path("/some/file.txt")
         watcher.processed.add(already)
 
@@ -1005,14 +902,7 @@ class TestOnCreated:
         assert watcher.processed == {already}
 
     def test_on_created__new_file__scheduled_and_marked_processed(self, tmp_path: Path) -> None:
-        watcher = FileWatcher(
-            tmp_path,
-            lambda path: ImportOutcome.IMPORTED,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, lambda path: ImportOutcome.IMPORTED)
 
         event = MagicMock()
         event.is_directory = False
@@ -1060,14 +950,7 @@ class TestStopDrainsTheExecutor:
             drained.set()
             return real_wait(pending, timeout=timeout)
 
-        watcher = FileWatcher(
-            tmp_path,
-            on_file,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, on_file)
         path = tmp_path / "song.mp3"
         with (
             patch("app.services.file_watcher.wait_until_ready", return_value=True),
@@ -1103,14 +986,7 @@ class TestStopDrainsTheExecutor:
             handled.append(path)
             return True
 
-        watcher = FileWatcher(
-            tmp_path,
-            on_file,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, on_file)
         paths = [tmp_path / f"{i:02d}.mp3" for i in range(12)]
         with patch("app.services.file_watcher.wait_until_ready", return_value=True) as ready:
             for path in paths:
@@ -1168,14 +1044,7 @@ class TestStopDrainsTheExecutor:
             def is_alive(self) -> bool:
                 return True
 
-        watcher = FileWatcher(
-            tmp_path,
-            MagicMock(return_value=True),
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, MagicMock(return_value=True))
         watcher.observer = StuckObserver()
         started = clock.now
         with caplog.at_level(logging.WARNING):
@@ -1211,14 +1080,7 @@ class TestStopDrainsTheExecutor:
             drain_waits.append((set(pending), timeout))
             return real_wait(pending, timeout=timeout)
 
-        watcher = FileWatcher(
-            tmp_path,
-            on_file,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, on_file)
         with (
             patch("app.services.file_watcher.wait_until_ready", side_effect=slow_ready),
             patch.object(file_watcher, "wait", recording_wait),
@@ -1238,25 +1100,6 @@ class TestStopDrainsTheExecutor:
         on_file.assert_not_called()
 
 
-class _FakeClock(ManualClock):
-    """A monotonic clock that only moves when the code under test sleeps.
-    ``events`` maps a time to a callback run once the clock reaches it (a
-    writer appending, a touch)."""
-
-    def __init__(self, events: dict[float, Callable[[], object]] | None = None) -> None:
-        super().__init__(now=0.0)
-        self.events = sorted((events or {}).items())
-
-    def advance(self, seconds: float) -> None:
-        self.now = round(self.now + seconds, 6)
-
-    def sleep(self, seconds: float) -> None:
-        self.advance(seconds)
-        while self.events and self.events[0][0] <= self.now:
-            _, action = self.events.pop(0)
-            action()
-
-
 class TestQuietWindow:
     """A file counts as complete only after about 2 s with its size and
     modification time unchanged, so a copy that pauses for longer than one poll
@@ -1265,7 +1108,7 @@ class TestQuietWindow:
 
     @staticmethod
     def _wait(
-        path: Path, clock: _FakeClock, **kwargs: Unpack[_StableOptions]
+        path: Path, clock: FakeClock, **kwargs: Unpack[_StableOptions]
     ) -> FileSignature | None:
         with patch("app.services.file_watcher.time.sleep", side_effect=clock.sleep):
             return file_watcher.wait_until_stable(path, clock=clock, **kwargs)
@@ -1276,7 +1119,7 @@ class TestQuietWindow:
     def test_an_unchanged_file_is_stable_only_after_the_whole_window(self, tmp_path: Path) -> None:
         path = tmp_path / "a.flac"
         path.write_bytes(b"x" * 10)
-        clock = _FakeClock()
+        clock = FakeClock()
 
         assert self._wait(path, clock, timeout=60, interval=0.2) == file_watcher.file_signature(
             path
@@ -1292,7 +1135,7 @@ class TestQuietWindow:
         path = tmp_path / "a.flac"
         path.write_bytes(b"x" * 10)
         mtime = path.stat().st_mtime_ns / 1e9
-        clock = _FakeClock()
+        clock = FakeClock()
         looks: list[str | os.PathLike[str]] = []
         real_stat = os.stat
 
@@ -1318,7 +1161,7 @@ class TestQuietWindow:
         path = tmp_path / "a.flac"
         path.write_bytes(b"x" * 10)
         mtime = path.stat().st_mtime_ns / 1e9
-        clock = _FakeClock()
+        clock = FakeClock()
 
         assert self._wait(
             path, clock, timeout=60, interval=0.2, wall_clock=lambda: mtime
@@ -1331,7 +1174,7 @@ class TestQuietWindow:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         feed: Callable[[FileWatcher, Path], object],
-    ) -> _FakeClock:
+    ) -> FakeClock:
         """A file last changed an hour ago (by the injected wall clock) is fed to a watcher by
         ``feed``; its one queued attempt runs on the fake clock. Returns the clock."""
         from concurrent.futures import Future
@@ -1341,23 +1184,11 @@ class TestQuietWindow:
         path = root / "a.flac"
         path.write_bytes(b"x" * 10)
         mtime = path.stat().st_mtime_ns / 1e9
-        clock = _FakeClock()
-
-        class _StopOnTheFakeClock(threading.Event):
-            def wait(self, timeout: float | None = None) -> bool:
-                if not self.is_set():
-                    clock.sleep(must(timeout))
-                return self.is_set()
+        clock = FakeClock()
 
         on_file = MagicMock(return_value=ImportOutcome.IMPORTED)
-        watcher = FileWatcher(
-            root,
-            on_file,
-            stop_event=_StopOnTheFakeClock(),
-            pool=None,
-            threads=1,
-            quiet_window_s=2.0,
-            poll_s=0.2,
+        watcher = build_watcher(
+            root, on_file, stop_event=ClockedStop(clock), threads=1, quiet_window_s=2.0
         )
         queued = []
 
@@ -1419,7 +1250,7 @@ class TestQuietWindow:
                 f.write(b"y" * 10)
 
         # Chunks with 1 s pauses.
-        clock = _FakeClock({1.0: append, 2.0: append, 3.0: append})
+        clock = FakeClock({1.0: append, 2.0: append, 3.0: append})
 
         assert self._wait(path, clock, timeout=60, interval=0.2) == file_watcher.file_signature(
             path
@@ -1436,7 +1267,7 @@ class TestQuietWindow:
         def touch() -> None:
             os.utime(path, ns=(start_ns + 5_000_000, start_ns + 5_000_000))
 
-        clock = _FakeClock({1.5: touch})
+        clock = FakeClock({1.5: touch})
 
         assert self._wait(path, clock, timeout=60, interval=0.2) == file_watcher.file_signature(
             path
@@ -1453,14 +1284,14 @@ class TestQuietWindow:
             with open(path, "ab") as f:
                 f.write(b"y")
 
-        clock = _FakeClock({t / 10: append for t in range(1, 200, 5)})
+        clock = FakeClock({t / 10: append for t in range(1, 200, 5)})
 
         assert self._wait(path, clock, timeout=10, interval=0.2) is None
 
     def test_the_window_is_injectable(self, tmp_path: Path) -> None:
         path = tmp_path / "a.flac"
         path.write_bytes(b"x")
-        clock = _FakeClock()
+        clock = FakeClock()
 
         assert self._wait(
             path, clock, timeout=60, interval=0.1, quiet_window=0.5
@@ -1473,7 +1304,7 @@ class TestQuietWindow:
         path.write_bytes(b"x")
         stop = threading.Event()
         stop.set()
-        clock = _FakeClock()
+        clock = FakeClock()
 
         assert file_watcher.wait_until_stable(path, interval=0.2, stop=stop, clock=clock) is None
 
@@ -1484,7 +1315,7 @@ class TestQuietWindow:
         window: the wait does not run to the end of the window."""
         path = tmp_path / "a.flac"
         path.write_bytes(b"x")
-        clock = _FakeClock()
+        clock = FakeClock()
         waits = []
 
         class _Stop(threading.Event):
@@ -1503,14 +1334,7 @@ class TestQuietWindow:
     def test_the_watcher_passes_its_stop_flag_to_the_wait(self, tmp_path: Path) -> None:
         path = tmp_path / "a.flac"
         path.write_bytes(b"x")
-        watcher = file_watcher.FileWatcher(
-            import_dir=tmp_path,
-            on_file=MagicMock(),
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, MagicMock())
         seen = {}
 
         def ready(p: Path, *, stop: threading.Event | None = None, **kw: object) -> bool:
@@ -1527,14 +1351,7 @@ class TestQuietWindow:
     ) -> None:
         path = tmp_path / "a.flac"
         path.write_bytes(b"x")
-        watcher = file_watcher.FileWatcher(
-            import_dir=tmp_path,
-            on_file=MagicMock(),
-            pool=None,
-            threads=2,
-            quiet_window_s=0.1,
-            poll_s=0.05,
-        )
+        watcher = build_watcher(tmp_path, MagicMock(), threads=2, quiet_window_s=0.1, poll_s=0.05)
 
         try:
             with patch("app.services.file_watcher.wait_until_stable", return_value=None) as stable:
@@ -1559,14 +1376,7 @@ class TestAFileThatChangedDuringItsAttemptIsTriedAgain:
     ) -> tuple[Path, FileWatcher, MagicMock]:
         path = tmp_path / "a.flac"
         path.write_bytes(b"x")
-        watcher = FileWatcher(
-            import_dir=tmp_path,
-            on_file=on_file,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, on_file)
         watcher.processed.add(path)
         with (
             patch("app.services.file_watcher.wait_until_ready", return_value=True),
@@ -1605,14 +1415,7 @@ class TestAFileThatChangedDuringItsAttemptIsTriedAgain:
         flight and is dropped. The watcher looks once more after releasing it."""
         path = tmp_path / "a.flac"
         path.write_bytes(b"x")
-        watcher = FileWatcher(
-            import_dir=tmp_path,
-            on_file=MagicMock(return_value=ImportOutcome.FAILS_CHECK),
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(tmp_path, MagicMock(return_value=ImportOutcome.FAILS_CHECK))
         watcher.processed.add(path)
         real_signature = file_watcher.file_signature
         looks = []
@@ -1672,14 +1475,7 @@ class TestTheStartupScanUsesTheNameRuleOfNewFiles:
         )
         skipped = self._tree(root, "._01.flac", ".imported/old.zip", ".hidden/03.flac")
         seen: list[Path] = []
-        watcher = FileWatcher(
-            import_dir=root,
-            on_file=seen.append,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(root, seen.append)
 
         with caplog.at_level(logging.DEBUG):
             watcher.scan_existing()
@@ -1704,14 +1500,7 @@ class TestTheStartupScanUsesTheNameRuleOfNewFiles:
         sams = self._tree(root, "sam/a.flac", "sam/x/b.zip")
         self._tree(root, "sam/cover.jpg", "sam/x/album.cue", "alex/c.flac")
         seen: list[Path] = []
-        watcher = FileWatcher(
-            import_dir=root,
-            on_file=lambda p: seen.append(p) or True,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(root, lambda p: seen.append(p) or True)
 
         watcher.scan_existing(root / "sam")
         watcher.executor.shutdown(wait=True)
@@ -1744,14 +1533,7 @@ class TestTheStartupScanUsesTheNameRuleOfNewFiles:
         cover, cue, _flac = self._tree(root, "cover.jpg", "album.cue", "01.flac")
         with zipfile.ZipFile(root / "box.zip", "w") as z:
             z.writestr("Box/a.flac", b"audio-a")
-        watcher = FileWatcher(
-            import_dir=root,
-            on_file=lambda p: ingestor.ingest(p, imported_dir=root / ".imported"),
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
+        watcher = build_watcher(root, lambda p: ingestor.ingest(p, imported_dir=root / ".imported"))
 
         with caplog.at_level(logging.DEBUG):
             watcher.scan_existing()
@@ -1919,7 +1701,7 @@ class TestAnArchiveFromAPooledWatcherTakesNoWatcherSlot:
                 before_ingest()
             return ingestor.ingest(path, imported_dir=folder / ".imported")
 
-        watcher = FileWatcher(
+        watcher = build_watcher(
             folder,
             on_file,
             stop_event=stop,
@@ -2051,7 +1833,7 @@ class TestAnArchiveFromAPooledWatcherTakesNoWatcherSlot:
         pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
         path = tmp_path / "song.mp3"
         path.write_bytes(b"x")
-        watcher = FileWatcher(
+        watcher = build_watcher(
             tmp_path, lambda p: outcome, pool=pool, threads=1, quiet_window_s=0.0, poll_s=0.0
         )
         try:
@@ -2077,25 +1859,11 @@ class TestTheRegularLook:
         name: str = "import",
         **kwargs: Unpack[_WatcherOptions],
     ) -> FileWatcher:
-        # The events tests' driven executor (imported here: that module imports this one).
-        from tests.test_file_watcher_events import _DrivenExecutor
-
         root = tmp_path / name
         root.mkdir()
-        # The look's clock fixed far above every file's mtime: every file has lain there longer
-        # than the look's minimum age.
-        kwargs.setdefault("rescan_clock", lambda: _LATE_LOOK_CLOCK)
-        watcher = FileWatcher(
-            root,
-            on_file,
-            pool=None,
-            threads=1,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-            **kwargs,
-        )
-        watcher.executor.shutdown(wait=False)
-        watcher.executor = _DrivenExecutor()
+        kwargs.setdefault("rescan_clock", lambda: LATE_LOOK_CLOCK)
+        watcher = build_watcher(root, on_file, threads=1, **kwargs)
+        drive(watcher)
         return watcher
 
     @staticmethod
@@ -2894,14 +2662,7 @@ def test_a_watcher_is_built_and_stopped_while_the_modules_time_is_replaced(
     monkeypatch.setattr(
         file_watcher, "time", SimpleNamespace(monotonic=time.monotonic, sleep=time.sleep)
     )
-    watcher = FileWatcher(
-        tmp_path,
-        lambda path: ImportOutcome.IMPORTED,
-        pool=None,
-        threads=1,
-        quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-        poll_s=0.2,
-    )
+    watcher = build_watcher(tmp_path, lambda path: ImportOutcome.IMPORTED, threads=1)
     try:
         assert watcher._rescan_clock() > 0
     finally:
