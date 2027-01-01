@@ -214,11 +214,11 @@ class _CaptionWords extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final position = formatTrackTime(ref.watch(playerPositionProvider));
+    final position = ref.watch(playerPositionProvider);
     final length = this.length;
-    final end = length == null || !isSeekableLength(length)
-        ? ''
-        : ' of ${formatTrackTime(length)}';
-    return SpacedCapitals('Now playing · $position$end', ink: .secondInk);
+    final place = length == null || !isSeekableLength(length)
+        ? formatTrackTime(position)
+        : formatPlaceInTrack(position, length);
+    return SpacedCapitals('Now playing · $place', ink: .secondInk);
   }
 }

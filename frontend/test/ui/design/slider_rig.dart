@@ -9,8 +9,10 @@ import 'package:frontend/ui/design/tokens.dart';
 import '../../helpers/pressables.dart';
 
 /// How the position in a track of 4:12 is spoken: '1:48 of 4:12'.
-String positionInWords(double value) =>
-    '${formatTrackDuration((value * 252).roundToDouble())} of 4:12';
+String positionInWords(double value) => formatPlaceInTrack(
+  Duration(seconds: (value * 252).round()),
+  const Duration(minutes: 4, seconds: 12),
+);
 
 /// A place on the line of a [SliderRig], to a pixel and a half of its 200.
 Matcher aroundPart(double part) => closeTo(part, 0.0075);

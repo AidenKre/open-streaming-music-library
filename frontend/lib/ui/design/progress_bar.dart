@@ -35,10 +35,11 @@ class ProgressBar extends StatelessWidget {
   final String label;
 
   /// The part that is done, from 0 to 1; null while it is unknown. What lies
-  /// outside is shown and spoken as the nearer end.
+  /// outside is shown as the nearer end, which its percent names too.
   final double? value;
 
-  /// Spoken for a known [value] in place of the percent: '1:48 of 4:12'.
+  /// Spoken as it is for a known [value], in place of the percent:
+  /// '1:48 of 4:12'.
   final String? spokenValue;
 
   final LineLook look;

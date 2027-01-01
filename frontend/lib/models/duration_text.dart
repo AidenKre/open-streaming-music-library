@@ -26,7 +26,7 @@ String formatTrackDuration(double seconds) {
 String formatTrackTime(Duration time) =>
     formatTrackDuration(time.inSeconds.toDouble());
 
-/// The [position] in a track of [length] as it is spoken: '1:48 of 4:12'.
+/// The [position] in a track of [length], in words: '1:48 of 4:12'.
 String formatPlaceInTrack(Duration position, Duration length) =>
     '${formatTrackTime(position)} of ${formatTrackTime(length)}';
 
