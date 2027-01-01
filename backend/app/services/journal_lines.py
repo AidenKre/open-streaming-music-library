@@ -1,5 +1,6 @@
-"""How both journal recoveries name a file in an operator line (as it lies inside
-the music folder), and their lines about a left, removed or kept file."""
+"""How journal recovery names a file in an operator line (as it lies inside the
+music folder) and a kept row, with start-up recovery's warnings about a file left,
+an unreadable file removed and a row kept."""
 
 import os
 from pathlib import Path
