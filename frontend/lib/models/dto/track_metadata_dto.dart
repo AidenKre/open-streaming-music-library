@@ -59,8 +59,10 @@ class TrackMetadataDto {
       codec: jsonStringOrNull(json, 'codec'),
       duration: _positiveOrUnknown(json['duration'])?.toDouble(),
       bitrateKbps: jsonDoubleOrNull(json, 'bitrate_kbps'),
-      sampleRateHz: _positiveOrUnknown(json['sample_rate_hz'])?.toInt(),
-      channels: _positiveOrUnknown(json['channels'])?.toInt(),
+      sampleRateHz: _positiveOrUnknown(
+        jsonIntOrNull(json, 'sample_rate_hz'),
+      )?.toInt(),
+      channels: _positiveOrUnknown(jsonIntOrNull(json, 'channels'))?.toInt(),
       hasAlbumArt: jsonBoolOrNull(json, 'has_album_art') ?? false,
       coverArtId: jsonIntOrNull(json, 'cover_art_id'),
       artistId: jsonIntOrNull(json, 'artist_id'),

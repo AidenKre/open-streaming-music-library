@@ -93,6 +93,8 @@ void main() {
       'year',
       'track_number',
       'disc_number',
+      'sample_rate_hz',
+      'channels',
       'cover_art_id',
       'artist_id',
       'album_id',
@@ -105,6 +107,8 @@ void main() {
           'year' => m.year,
           'track_number' => m.trackNumber,
           'disc_number' => m.discNumber,
+          'sample_rate_hz' => m.sampleRateHz,
+          'channels' => m.channels,
           'cover_art_id' => m.coverArtId,
           'artist_id' => m.artistId,
           _ => m.albumId,
@@ -155,8 +159,12 @@ void main() {
       );
     });
 
-    test('duration, sample_rate_hz, channels: anything but a positive number '
-        'stays unknown (null), as before', () {
+    test('a duration, sample rate or channel count of 0 or less is unknown '
+        '(null); a fractional channel count is malformed', () {
+      expect(
+        () => TrackMetadataDto.fromJson(_meta({'channels': 2.5})),
+        _malformed,
+      );
       final m = TrackMetadataDto.fromJson(
         _meta({'duration': '180', 'sample_rate_hz': 0, 'channels': -1}),
       );

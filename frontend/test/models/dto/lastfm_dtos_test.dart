@@ -268,12 +268,14 @@ void main() {
       final s = LastfmStatus.fromJson(
         _status(
           needsReconnect: 'false',
+          accountName: 42,
           connectionId: 7,
           approvalExpiresAt: '1800000600000',
           lastSuccessAt: 1.0,
         ),
       );
       expect(s.needsReconnect, isNull);
+      expect(s.accountName, isNull);
       expect(s.connectionId, isNull);
       expect(s.approvalExpiresAt, isNull);
       expect(s.lastSuccessAt, isNull);
