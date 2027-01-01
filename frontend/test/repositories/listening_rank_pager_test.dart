@@ -53,6 +53,12 @@ class _Recorder extends QueryInterceptor {
   }
 }
 
+ListeningStatsRepository _utcRepo(AppDatabase db) => ListeningStatsRepository(
+  db,
+  BrowseRepository(db),
+  offsetAt: fixedZone(Duration.zero),
+);
+
 void main() {
   late AppDatabase db;
   late _Recorder recorder;
@@ -69,11 +75,7 @@ void main() {
     binding = await seedTestBinding(db);
     history = HistoryRepository(db);
     snapshots = HistorySnapshotService(db, clock: FakeClock(startUtcMs: _now));
-    stats = ListeningStatsRepository(
-      db,
-      BrowseRepository(db),
-      offsetAt: fixedZone(Duration.zero),
-    );
+    stats = _utcRepo(db);
     tracks = TopTracksPager(snapshots, stats);
     seed = CatalogSeed(db);
   });
@@ -445,7 +447,7 @@ void main() {
     });
 
     test(
-      'page one starts with exactly load\'s top 10 artists and albums',
+      'page one starts with exactly load\'s top three artists and albums',
       () async {
         final token = await capture(_thisWeek);
         final loaded = await stats.load(
@@ -463,11 +465,11 @@ void main() {
         final ar = pageOf(await artists.page(token, null, rankingPageSize));
         final al = pageOf(await albums.page(token, null, rankingPageSize));
         expect(
-          rows(ar.items.take(10).map((e) => e.entry), (ArtistUI a) => a.id),
+          rows(ar.items.take(3).map((e) => e.entry), (ArtistUI a) => a.id),
           rows(loaded.topArtists, (ArtistUI a) => a.id),
         );
         expect(
-          rows(al.items.take(10).map((e) => e.entry), (AlbumUI a) => a.id),
+          rows(al.items.take(3).map((e) => e.entry), (AlbumUI a) => a.id),
           rows(loaded.topAlbums, (AlbumUI a) => a.id),
         );
         expect(

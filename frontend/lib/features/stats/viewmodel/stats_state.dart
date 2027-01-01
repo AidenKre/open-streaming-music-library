@@ -202,9 +202,6 @@ final class StatsTopList extends ValueEqual {
     required List<StatsRow> rows,
   }) : rows = List.unmodifiable(rows);
 
-  /// At most this many rows; See all has the others.
-  static const length = 3;
-
   final ItemKind kind;
 
   /// 'Top artists'.

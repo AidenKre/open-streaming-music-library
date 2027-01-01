@@ -104,7 +104,7 @@ class ScenarioStats {
     final now = _now.millisecondsSinceEpoch;
     final window = range.resolve(now, offsetAt: (_) => Duration.zero);
     final buckets = [
-      for (final span in window.bucketPlan(earliestListenUtcMs: _first).spans)
+      for (final span in window.bucketSpans(earliestListenUtcMs: _first))
         ListeningBucket(
           startUtcMs: span.startUtcMs,
           endUtcMs: span.endUtcMs,
@@ -132,13 +132,8 @@ class ScenarioStats {
         },
         firstListenUtcMs: _first,
       ),
-      unavailable: const ListeningSubtotal(
-        listeningSeconds: 0,
-        qualifiedPlays: 0,
-      ),
       futureTimestampCount: 0,
       buckets: buckets,
-      chartCapped: false,
       topTracks: _ranked([
         for (final title in const ['Salt Line', 'Night Drive', 'Velvet Notes'])
           sampleLibrary.tracks.firstWhere((track) => track.title == title),
@@ -152,7 +147,7 @@ class ScenarioStats {
 
   List<RankedEntry<T>> _ranked<T>(List<T> items) => [
     if (hasListens)
-      for (final (index, item) in items.take(3).indexed)
+      for (final (index, item) in items.take(topListLength).indexed)
         RankedEntry(
           entity: item,
           listeningSeconds: 3600.0 - 600 * index,
@@ -247,11 +242,10 @@ class _Repository implements ListeningStatsRepository {
     for (final span
         in range
             .resolve(capturedNowUtcMs, offsetAt: (_) => Duration.zero)
-            .bucketPlan(
+            .bucketSpans(
               earliestListenUtcMs:
                   ScenarioStats._firstListen.millisecondsSinceEpoch,
-            )
-            .spans)
+            ))
       if (span.startUtcMs < capturedNowUtcMs) _dateOf(span.startUtcMs),
   };
 

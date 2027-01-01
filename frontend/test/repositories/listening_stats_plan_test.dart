@@ -31,6 +31,12 @@ class _Recorder extends QueryInterceptor {
 
 final _december = LocalMonthRange(2025, 12);
 
+ListeningStatsRepository _utcRepo(AppDatabase db) => ListeningStatsRepository(
+  db,
+  BrowseRepository(db),
+  offsetAt: fixedZone(Duration.zero),
+);
+
 void main() {
   final workbook = Workbook.load();
   late AppDatabase db;
@@ -42,11 +48,7 @@ void main() {
     recorder = _Recorder();
     db = AppDatabase(memoryExecutor().interceptWith(recorder));
     await workbook.seed(db);
-    repo = ListeningStatsRepository(
-      db,
-      BrowseRepository(db),
-      offsetAt: fixedZone(Duration.zero),
-    );
+    repo = _utcRepo(db);
   });
 
   tearDown(() => db.close());

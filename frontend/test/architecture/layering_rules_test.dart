@@ -456,21 +456,21 @@ void _stateTypesTests() {
   });
 
   test('a plain model in a state holds no type of the model either', () {
-    const recap = 'models/annual_recap.dart';
+    const summary = 'models/yearly_summary.dart';
 
     expect(
       _offences({
         _viewModel:
-            "import 'package:frontend/$recap';"
-            "${_viewModelOf('Album', state: 'AnnualRecap')}",
-        recap:
+            "import 'package:frontend/$summary';"
+            "${_viewModelOf('Album', state: 'YearlySummary')}",
+        summary:
             "import '../repositories/history_snapshot.dart';"
-            'class AnnualRecap { final HistorySnapshotToken token; }',
+            'class YearlySummary { final HistorySnapshotToken token; }',
         'repositories/history_snapshot.dart': 'class HistorySnapshotToken {}',
       }),
       [
-        '$recap keeps HistorySnapshotToken of '
-            'repositories/history_snapshot.dart in AnnualRecap',
+        '$summary keeps HistorySnapshotToken of '
+            'repositories/history_snapshot.dart in YearlySummary',
       ],
     );
   });

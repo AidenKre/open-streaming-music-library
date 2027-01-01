@@ -10,7 +10,7 @@
 // transactions it would run between them.
 //
 // Real in-memory SQLite; expected values from the independent workbook
-// (stats) or from a load taken before the write (recap, Home).
+// (stats) or from a load taken before the write (Home).
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;

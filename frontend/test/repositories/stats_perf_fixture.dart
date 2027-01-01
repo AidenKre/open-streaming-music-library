@@ -2,21 +2,6 @@
 // independent oracle. The generator and the oracle share nothing with the
 // code under test: their own PRNG, their own reading of the statistic rules
 // in plain Dart, no production SQL fragment.
-//
-// Evidence recorded 2026-11-12 (macOS, debug-mode `flutter test`, in-memory
-// Drift, machine shared with other runs: load average 6.5–7.3 on 12 cores;
-// medians of 3; timings vary up to tenfold under load, so no test asserts
-// them):
-//   load 30 days 74 ms, this UTC year 243 ms, all time 807 ms;
-//   ranking page 1 (all time): tracks 134 ms, artists 182 ms, albums 231 ms.
-//   All time per statement: totals ~170 ms (walks every play row: it also
-//   counts future rows), each of the three rankings 170–230 ms (correlated
-//   catalog lookups per row), buckets ~45 ms, hydration 0 ms.
-//   Plans: every history_events read is SEARCH … idx_history_events_kind_
-//   occurred (kind=? AND occurred_at>? AND occurred_at<?), totals (kind=?);
-//   no SCAN. The candidate index (kind, entity_type, occurred_at,
-//   entity_ref), created in the test DB only: SQLite uses it, no measurable
-//   gain (all time 724 vs 807 ms, within noise), so it is not added.
 import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 

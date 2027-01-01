@@ -100,6 +100,38 @@ Future<SharedPreferences> _freshPreferences() async {
   return SharedPreferences.getInstance();
 }
 
+/// What a reset wipes, step by step; those of one step run in no set order.
+const _wipeOrder = [
+  {'offline mode'},
+  {'downloads'},
+  {'covers', 'session log'},
+  {'cover cache'},
+  {'database'},
+  {'preferences', 'credentials'},
+];
+
+/// The names of [steps], those of one priority together, highest first. The
+/// two adapters are private, so their priority names them.
+List<Set<String>> _wipeBands(
+  List<LocalResettable> steps,
+  Map<LocalResettable, String> names,
+) {
+  final bands = <int, Set<String>>{};
+  for (final step in steps) {
+    final name =
+        names[step] ??
+        switch (step.resetPriority) {
+          _ when step is CoverArtCacheManager => 'cover cache',
+          ResetPriority.stopBackgroundWork => 'offline mode',
+          ResetPriority.clearPreferences => 'preferences',
+          _ => '${step.runtimeType}',
+        };
+    (bands[step.resetPriority] ??= {}).add(name);
+  }
+  final ordered = bands.keys.toList()..sort((a, b) => b.compareTo(a));
+  return [for (final priority in ordered) bands[priority]!];
+}
+
 void main() {
   group('LocalResetService end-to-end', () {
     late AppDatabase db;
@@ -331,36 +363,14 @@ void main() {
 
     test('a reset wipes through these subsystems and no other, in this '
         'order', () {
-      String nameOf(LocalResettable step) {
-        if (identical(step, downloadManager)) return 'downloads';
-        if (identical(step, coverStore)) return 'covers';
-        if (identical(step, sessionLog)) return 'session log';
-        if (identical(step, db)) return 'database';
-        if (identical(step, credentials)) return 'credentials';
-        if (step is CoverArtCacheManager) return 'cover cache';
-        return switch (step.resetPriority) {
-          ResetPriority.stopBackgroundWork => 'offline mode',
-          ResetPriority.clearPreferences => 'preferences',
-          _ => '${step.runtimeType}',
-        };
-      }
-
-      final bands = <int, Set<String>>{};
-      for (final step in container.read(localResettablesProvider)) {
-        (bands[step.resetPriority] ??= {}).add(nameOf(step));
-      }
-      final ordered = bands.keys.toList()..sort((a, b) => b.compareTo(a));
-      expect(
-        [for (final band in ordered) bands[band]],
-        [
-          {'offline mode'},
-          {'downloads'},
-          {'covers', 'session log'},
-          {'cover cache'},
-          {'database'},
-          {'preferences', 'credentials'},
-        ],
-      );
+      final bands = _wipeBands(container.read(localResettablesProvider), {
+        downloadManager: 'downloads',
+        coverStore: 'covers',
+        sessionLog: 'session log',
+        db: 'database',
+        credentials: 'credentials',
+      });
+      expect(bands, _wipeOrder);
     });
 
     // The credential store is a wipe participant: a reset deletes the stored
