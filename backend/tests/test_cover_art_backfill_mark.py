@@ -33,9 +33,9 @@ from app.services.ffmpeg_runner import (
 from app.services.work_pool import Slot, WorkLevel
 from tests.conftest import ConfigureApp
 from tests.cover_art_manager_fixtures import files_under, stored_paths
-from tests.owned_database import OwnedTestDatabase
+from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must, stored_tracks
-from tests.sqlite_helpers import sql_rows, sqlite_error
+from tests.sqlite_helpers import sql_exec, sql_rows, sqlite_error
 
 EXTRACT = "app.services.cover_art_manager.extract_cover_art_bytes"
 
@@ -303,8 +303,6 @@ def test_a_usable_picture_is_assigned_and_not_marked(
 
 def test_the_mark_changes_only_the_owners_track(tmp_path: Path) -> None:
     db, _manager, track = _setup(tmp_path)
-    from tests.owned_database import add_test_user
-
     other = add_test_user(db, "other")
 
     assert db.mark_cover_art_unusable(track.uuid_id, owner_id=other) is False
@@ -1567,8 +1565,6 @@ def _journal_naming(
 def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, journaled: bool
 ) -> None:
-    from tests.owned_database import add_test_user
-
     db, manager, _track = _setup(tmp_path)
     image = _png()
     _counting(monkeypatch, image)
@@ -1592,11 +1588,91 @@ def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(
         assert files_under(tmp_path / "cover_art") == []
 
 
+_ASSIGNMENT_FAILS = (
+    "CREATE TRIGGER assignment_fails BEFORE UPDATE OF revision ON tracks"
+    " BEGIN SELECT RAISE(ABORT, 'forced failure'); END"
+)
+
+
+def test_a_failed_assignment_raises_and_only_a_track_with_art_is_answered_false(
+    tmp_path: Path,
+) -> None:
+    db, manager, track = _setup(tmp_path)
+    first = manager.add_album_art(_png(), owner_id=db.owner_id)
+    other = manager.add_album_art(
+        TestAFailedWriteForLackOfRoom._image("other"), owner_id=db.owner_id
+    )
+    sql_exec(db, _ASSIGNMENT_FAILS)
+
+    with pytest.raises(sqlite3.IntegrityError, match="forced failure"):
+        db.update_track_cover_art_id(track.uuid_id, first, owner_id=db.owner_id)
+    assert TestTheMarkIsClearedWithTheArt._cover_art_id(db, track.uuid_id) is None
+
+    sql_exec(db, "DROP TRIGGER assignment_fails")
+    assert db.update_track_cover_art_id(track.uuid_id, first, owner_id=db.owner_id) is True
+    assert db.update_track_cover_art_id(track.uuid_id, other, owner_id=db.owner_id) is False
+    assert TestTheMarkIsClearedWithTheArt._cover_art_id(db, track.uuid_id) == first
+
+
+@pytest.mark.parametrize("in_use", ["by nobody", "stored before", "by an import"])
+def test_a_failed_assignment_releases_only_a_new_unused_image_and_the_next_pass_assigns_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, in_use: str
+) -> None:
+    db, manager, track = _setup(tmp_path)
+    _counting(monkeypatch, _png())
+    alex = add_test_user(db, "alex")
+    if in_use == "stored before":
+        manager.add_album_art(_png(), owner_id=alex)
+    sql_exec(db, _ASSIGNMENT_FAILS)
+    real_update = db.update_track_cover_art_id
+
+    def fails(uuid_id: str, cover_art_id: int, *, owner_id: int) -> bool:
+        if in_use == "by an import":
+            _journal_naming(db, tmp_path, alex, cover_art_id)
+        return real_update(uuid_id, cover_art_id, owner_id=owner_id)
+
+    with monkeypatch.context() as failing, caplog.at_level("WARNING", logger="uvicorn.error"):
+        failing.setattr(db, "update_track_cover_art_id", fails)
+        manager.backfill_cover_art()
+
+    assert [r.getMessage() for r in caplog.records] == [
+        f'  [1/1] Cover art of "a.mp3" of user {db.owner_id} was not stored (IntegrityError); '
+        "it is tried again at the next start"
+    ]
+    left = [] if in_use == "by nobody" else [_png()]
+    assert len(stored_paths(db)) == len(left)
+    assert [p.read_bytes() for p in files_under(tmp_path / "cover_art")] == left
+
+    sql_exec(db, "DROP TRIGGER assignment_fails")
+    manager.backfill_cover_art()
+
+    art_id = must(TestTheMarkIsClearedWithTheArt._cover_art_id(db, track.uuid_id))
+    assert must(manager.get_album_art(art_id)).read_bytes() == _png()
+
+
+def test_a_release_that_fails_after_a_failed_assignment_hides_neither_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    db, manager, _track = _setup(tmp_path)
+    _counting(monkeypatch, _png())
+    sql_exec(db, _ASSIGNMENT_FAILS)
+
+    def broken(*args: object, **kwargs: object) -> NoReturn:
+        raise sqlite3.DatabaseError("database disk image is malformed")
+
+    monkeypatch.setattr(db, "delete_cover_art", broken)
+    with caplog.at_level("WARNING", logger="uvicorn.error"):
+        manager.backfill_cover_art()
+
+    assert [r.getMessage().split("(")[-1].split(")")[0] for r in caplog.records] == [
+        "DatabaseError",
+        "IntegrityError",
+    ]
+
+
 def test_a_release_outside_the_backfill_still_removes_an_image_a_journal_names(
     tmp_path: Path,
 ) -> None:
-    from tests.owned_database import add_test_user
-
     db, manager, _track = _setup(tmp_path)
     image = _png()
     cover_art_id = manager.add_album_art(image, owner_id=db.owner_id)

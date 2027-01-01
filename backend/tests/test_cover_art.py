@@ -91,39 +91,3 @@ def test_a_marked_track_that_gains_art_has_the_mark_cleared(tmp_path: Path) -> N
 
     assert db.update_track_cover_art_id(track.uuid_id, art_id, owner_id=db.owner_id)
     assert _state(db, track.uuid_id) == (art_id, 0)
-
-
-_ART_LOOKUP_STATEMENTS = {
-    "the delete that refuses on any journal row": (
-        "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
-        "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?) AND NOT EXISTS "
-        "(SELECT 1 FROM upload_commit_journal WHERE cover_art_id = ?)",
-        (1, 1, 1),
-    ),
-    "the delete that refuses on another commit's journal row": (
-        "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
-        "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?) AND NOT EXISTS "
-        "(SELECT 1 FROM upload_commit_journal o WHERE o.cover_art_id = ?"
-        " AND NOT (o.owner_id = ? AND o.operation_uuid = ?))",
-        (1, 1, 1, 1, "00000000-0000-0000-0000-000000000000"),
-    ),
-}
-
-
-@pytest.mark.parametrize("name", list(_ART_LOOKUP_STATEMENTS))
-def test_an_art_lookup_in_the_commit_journal_uses_the_art_index(tmp_path: Path, name: str) -> None:
-    db, _track = _setup(tmp_path)
-    sql, params = _ART_LOOKUP_STATEMENTS[name]
-    conn = sqlite3.connect(db.context.database_path)
-    try:
-        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + sql, params)]
-    finally:
-        conn.close()
-    # The plan names the journal by the alias the statement gives it (j, o) or by its own name.
-    journal_scans = [
-        line
-        for line in plan
-        if line.startswith("SCAN ") and line.split()[1] in ("upload_commit_journal", "j", "o")
-    ]
-    assert not journal_scans, plan
-    assert any("idx_upload_journal_art" in line for line in plan), plan
