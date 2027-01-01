@@ -76,7 +76,7 @@ void _rankingTests() {
     final stats = await ListeningStatsRepository(
       _db,
       BrowseRepository(_db),
-    ).load(StatsRange.allTime, 1 << 40, 100000);
+    ).load(const LocalAllTimeRange(), 1 << 40, 100000);
 
     expect(
       [
