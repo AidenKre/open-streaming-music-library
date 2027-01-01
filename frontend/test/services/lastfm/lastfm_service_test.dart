@@ -425,7 +425,7 @@ void main() {
     });
 
     test(
-      'a mismatch carries both account names; implausible ones are dropped',
+      'a mismatch carries both account names as sent; no text is unknown',
       () {
         final x = LastfmException.from(
           lastfmApiError(
@@ -448,7 +448,7 @@ void main() {
           ),
         );
         expect(odd.problem, LastfmProblem.accountMismatch);
-        expect(odd.storedAccount, isNull);
+        expect(odd.storedAccount, 'a\u202Eb');
         expect(odd.approvedAccount, isNull);
       },
     );

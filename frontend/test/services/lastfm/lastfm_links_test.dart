@@ -19,7 +19,29 @@ import 'package:url_launcher/url_launcher.dart' show LaunchMode;
 import '../../helpers/fake_external_browser.dart';
 import '../../helpers/fake_lastfm_api.dart' show fakeLastfmUrl;
 
+void _anyName() {
+  test('opens its page, whatever its length and signs', () async {
+    final browser = FakeExternalBrowser();
+    final container = ProviderContainer.test(
+      overrides: [externalBrowserProvider.overrideWithValue(browser)],
+    );
+    final links = container.read(lastfmLinksProvider);
+
+    for (final name in ['x' * 65, 'a\u202Eb', 'a\nb']) {
+      expect(await links.openProfile(name), isTrue);
+    }
+
+    expect(browser.opened.map((u) => u.toString()), [
+      'https://www.last.fm/user/${'x' * 65}',
+      'https://www.last.fm/user/a%E2%80%AEb',
+      'https://www.last.fm/user/a%0Ab',
+    ]);
+  });
+}
+
 void main() {
+  group('a name of any length and sign', _anyName);
+
   group('fixed links', () {
     test('the credit links to the Last.fm home page', () {
       expect(lastfmCreditUri.toString(), 'https://www.last.fm/');
@@ -63,23 +85,6 @@ void main() {
         expect(uri.pathSegments, ['user', name]);
       });
     }
-
-    for (final name in ['', '.', '..', 'a\u202Eb', 'a\nb', 'x' * 65]) {
-      test(
-        'no link for ${name.length > 8 ? '${name.length} chars' : '"$name"'}',
-        () {
-          expect(lastfmProfileUri(name), isNull);
-        },
-      );
-    }
-
-    test('64 characters still get a link', () {
-      final name = 'x' * 64;
-      expect(
-        lastfmProfileUri(name).toString(),
-        'https://www.last.fm/user/$name',
-      );
-    });
   });
 
   group('LastfmLinks opens through the adapter only', () {
@@ -111,12 +116,6 @@ void main() {
         browser.opened.single.toString(),
         'https://www.last.fm/user/DJ%20Example%2F%E6%9D%B1',
       );
-    });
-
-    test('an implausible name opens nothing', () async {
-      expect(await links.openProfile('..'), isFalse);
-      expect(await links.openProfile('a\u202Eb'), isFalse);
-      expect(browser.opened, isEmpty);
     });
 
     test('the authorization URL opens as validated, unchanged', () async {

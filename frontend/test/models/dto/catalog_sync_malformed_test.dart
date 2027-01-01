@@ -1,12 +1,16 @@
 // The catalog-sync message types read their fields with typed readers. A
-// malformed answer is a FormatException; unknown stays null, never 0; a
-// whole float is still accepted where an integer is read.
+// malformed answer is a FormatException; unknown stays null, never 0; an
+// integer is read only from an int.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/change_entry_dto.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/dto/get_changes_response_dto.dart';
-import 'package:frontend/models/dto/json_fields.dart';
 import 'package:frontend/models/dto/track_metadata_dto.dart';
+
+import '../../helpers/server_binding.dart';
+import '../../helpers/stamped_server.dart';
+import '../../helpers/test_database.dart';
+import '../../helpers/test_sync_service.dart';
 
 Map<String, dynamic> _meta([Map<String, dynamic> extra = const {}]) => {
   'duration': 180.0,
@@ -31,36 +35,33 @@ Map<String, dynamic> _without(Map<String, dynamic> m, String key) =>
 
 final _malformed = throwsA(isA<FormatException>());
 
-void main() {
-  group('jsonWholeInt / jsonWholeIntOrNull (the lenient integer reader)', () {
-    test('an int and a whole float are read as the integer', () {
-      expect(jsonWholeInt({'n': 7}, 'n'), 7);
-      expect(jsonWholeInt({'n': 7.0}, 'n'), 7);
-      expect(jsonWholeIntOrNull({'n': -2.0}, 'n'), -2);
-      expect(jsonWholeIntOrNull({'n': 0}, 'n'), 0);
-    });
+void _refusedSyncs() {
+  test('a sync refuses a song whose revision is a text, a fraction or a '
+      'float, and saves nothing of it', () async {
+    final db = testDatabase();
+    final token = await seedTestBinding(db);
+    Map<String, Object?> entry({Object number = 5, Object revision = 2}) => {
+      'type': 'upsert',
+      'revision': number,
+      'uuid_id': 'a',
+      'track': {...trackJson('a'), 'revision': revision},
+    };
 
-    test('missing or null: required is malformed, optional is unknown (null), '
-        'never 0', () {
-      expect(() => jsonWholeInt({}, 'n'), _malformed);
-      expect(() => jsonWholeInt({'n': null}, 'n'), _malformed);
-      expect(jsonWholeIntOrNull({}, 'n'), isNull);
-      expect(jsonWholeIntOrNull({'n': null}, 'n'), isNull);
-    });
-
-    for (final bad in <Object>[
-      7.5,
-      '7',
-      true,
-      <int>[7],
-      <String, int>{},
-    ]) {
-      test('$bad (${bad.runtimeType}) is malformed', () {
-        expect(() => jsonWholeInt({'n': bad}, 'n'), _malformed);
-        expect(() => jsonWholeIntOrNull({'n': bad}, 'n'), _malformed);
-      });
+    for (final bad in <Object>['3', 3.5, 3.0]) {
+      for (final answer in [entry(number: bad), entry(revision: bad)]) {
+        await expectLater(
+          syncEntries(db, token, [answer]),
+          _malformed,
+          reason: '$answer',
+        );
+      }
     }
+    expect(await db.select(db.tracks).get(), isEmpty);
   });
+}
+
+void main() {
+  group('a catalog sync', _refusedSyncs);
 
   group('TrackMetadataDto.fromJson', () {
     for (final key in [
@@ -96,7 +97,7 @@ void main() {
       'artist_id',
       'album_id',
     ]) {
-      test('$key: a whole float is read; a fraction or a string is '
+      test('$key: only an int is read; a float, a fraction or a string is '
           'malformed; null is unknown', () {
         TrackMetadataDto read(Object? v) =>
             TrackMetadataDto.fromJson(_meta({key: v}));
@@ -109,7 +110,7 @@ void main() {
           _ => m.albumId,
         };
         expect(field(read(4)), 4);
-        expect(field(read(4.0)), 4);
+        expect(() => read(4.0), _malformed);
         expect(field(read(null)), isNull);
         expect(() => read(4.5), _malformed);
         expect(() => read('4'), _malformed);
@@ -166,13 +167,21 @@ void main() {
   });
 
   group('ClientTrackDto.fromJson', () {
-    test('a whole float is read where an integer is', () {
-      final dto = ClientTrackDto.fromJson(
-        _track({'created_at': 1000.0, 'last_updated': 2000.0, 'revision': 3.0}),
-      );
-      expect(dto.createdAt, 1000);
-      expect(dto.lastUpdated, 2000);
-      expect(dto.revision, 3);
+    test('a float is refused where an integer is read', () {
+      for (final key in [
+        'created_at',
+        'last_updated',
+        'revision',
+        'master_size',
+        'bits_per_sample',
+        'file_version',
+      ]) {
+        expect(
+          () => ClientTrackDto.fromJson(_track({key: 3.0})),
+          _malformed,
+          reason: key,
+        );
+      }
     });
 
     for (final (label, json) in <(String, Map<String, dynamic>)>[
@@ -207,8 +216,11 @@ void main() {
       ...extra,
     };
 
-    test('a whole float revision is read', () {
-      expect(ChangeEntryDto.fromJson(upsert({'revision': 7.0})).revision, 7);
+    test('a float revision is refused', () {
+      expect(
+        () => ChangeEntryDto.fromJson(upsert({'revision': 7.0})),
+        _malformed,
+      );
     });
 
     for (final (label, json) in <(String, Map<String, dynamic>)>[
@@ -240,12 +252,15 @@ void main() {
       ...extra,
     };
 
-    test('whole floats are read; a null nextCursor is the last page', () {
-      final dto = GetChangesResponseDto.fromJson(
-        page({'latestRevision': 9.0, 'nextCursor': 4.0}),
-      );
-      expect(dto.latestRevision, 9);
-      expect(dto.nextCursor, 4);
+    test('a float cursor or latest revision is refused; a null nextCursor is '
+        'the last page', () {
+      for (final key in ['latestRevision', 'nextCursor']) {
+        expect(
+          () => GetChangesResponseDto.fromJson(page({key: 9.0})),
+          _malformed,
+          reason: key,
+        );
+      }
       expect(GetChangesResponseDto.fromJson(page()).nextCursor, isNull);
       expect(
         GetChangesResponseDto.fromJson(

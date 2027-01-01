@@ -4,13 +4,12 @@
 //    last_success_at}`: nulls stay null; a count that is missing or not a
 //    non-negative int is unknown (null), never 0 (unknown is not zero);
 //    an unrecognized `service`/`state` is `unknown`, never a guess;
-//  * a hostile or broken answer never throws out of parsing and is never
-//    shown as given: implausible account names (empty, over 64 characters,
-//    control/format/separator characters) are dropped, malformed problem
-//    rows are skipped, at most 20 rows are kept;
+//  * a broken answer never throws out of parsing: a name that is no text is
+//    unknown, any other name is kept as sent, malformed problem rows are
+//    skipped, at most 20 rows are kept;
 //  * `connect`'s `{authorization_url, expires_at}` is usable only when the
 //    URL passes the URL validator; `complete`'s `{connection_id,
-//    account_name, state}` only when complete and plausible.
+//    account_name, state}` only when complete.
 //
 // Every value below is made up.
 import 'package:flutter_test/flutter_test.dart';
@@ -62,11 +61,48 @@ Map<String, dynamic> _problem({
   'code': code,
 };
 
+void _namesAsSent() {
+  final names = [
+    'x' * 101,
+    '.',
+    '..',
+    '  spaced  ',
+    'evil\u202Eeman',
+    'zero\u200Bwidth',
+    'line\u2028sep',
+    'para\u2029sep',
+    'new\nline',
+    'nul\u0000',
+    'lone\uD800',
+  ];
+
+  test('the status keeps the account and application names as sent', () {
+    for (final name in names) {
+      final status = LastfmStatus.fromJson({
+        ..._status(accountName: name),
+        'app_name': name,
+      });
+      expect((status.accountName, status.appName), (name, name));
+    }
+  });
+
+  test('a finished connection keeps the account name as sent', () {
+    for (final name in names) {
+      final completed = LastfmCompleted.fromJson({
+        'connection_id': 'x',
+        'account_name': name,
+        'state': 'enabled',
+      });
+      expect(completed?.accountName, name);
+    }
+  });
+}
+
 void main() {
+  group('names the server accepted', _namesAsSent);
+
   // `app_name`, the name the operator registered on last.fm. Missing (an
-  // older server), null, not a string, blank, over 100 characters or with a
-  // control, format, surrogate or separator character: not provided (null).
-  // Otherwise kept, trimmed.
+  // older server), null or not a string: not provided (null).
   group('status app_name', () {
     test('missing (an older server) is not provided, and nothing throws', () {
       final s = LastfmStatus.fromJson(_status());
@@ -82,49 +118,6 @@ void main() {
         true,
         ['OSML'],
         {'a': 1},
-      ]) {
-        expect(
-          LastfmStatus.fromJson({..._status(), 'app_name': odd}).appName,
-          isNull,
-          reason: '$odd',
-        );
-      }
-    });
-
-    test('a plausible name is kept, trimmed', () {
-      for (final (raw, kept) in [
-        ('OSML at Home', 'OSML at Home'),
-        ('  OSML at Home  ', 'OSML at Home'),
-        ('Musik für alle – 音楽', 'Musik für alle – 音楽'),
-        ('a' * 100, 'a' * 100),
-        ('é' * 100, 'é' * 100),
-        ('🎵' * 100, '🎵' * 100), // 100 runes, 200 UTF-16 units
-        (
-          '<b>bold</b> [link](https://e.example)',
-          '<b>bold</b> [link](https://e.example)',
-        ),
-      ]) {
-        expect(
-          LastfmStatus.fromJson({..._status(), 'app_name': raw}).appName,
-          kept,
-        );
-      }
-    });
-
-    test('a blank or implausible name is not provided', () {
-      for (final odd in <Object?>[
-        '',
-        '   ',
-        'a' * 101,
-        'é' * 101,
-        '🎵' * 101,
-        'lone\uD800', // Cs
-        'evil\u202Eeman', // Cf
-        'zero\u200Bwidth', // Cf
-        'line\u2028sep', // Zl
-        'para\u2029sep', // Zp
-        'new\nline', // Cc
-        'nul\u0000', // Cc
       ]) {
         expect(
           LastfmStatus.fromJson({..._status(), 'app_name': odd}).appName,
@@ -286,55 +279,6 @@ void main() {
       expect(s.lastSuccessAt, isNull);
     });
 
-    test('an implausible account name is dropped, a plausible one kept', () {
-      for (final odd in <Object?>[
-        '',
-        'a' * 65,
-        'evil\u202Eeman', // right-to-left override (Cf)
-        'zero\u200Bwidth', // zero-width space (Cf)
-        'line\u2028sep', // Zl
-        'para\u2029sep', // Zp
-        'tab\there', // Cc
-        'nul\u0000', // Cc
-        42,
-      ]) {
-        expect(
-          LastfmStatus.fromJson(_status(accountName: odd)).accountName,
-          isNull,
-          reason: '$odd',
-        );
-      }
-      for (final ok in ['a' * 64, 'RJ', 'Ünïcødé-名前', 'with space']) {
-        expect(LastfmStatus.fromJson(_status(accountName: ok)).accountName, ok);
-      }
-    });
-
-    // `.` and `..` are not account names (a profile link would leave the
-    // user path).
-    test('"." and ".." are refused as account names; other dotted names '
-        'are kept', () {
-      for (final odd in ['.', '..']) {
-        expect(plausibleLastfmAccountName(odd), isNull, reason: odd);
-        expect(
-          LastfmStatus.fromJson(_status(accountName: odd)).accountName,
-          isNull,
-          reason: odd,
-        );
-        expect(
-          LastfmCompleted.fromJson({
-            'connection_id': 'x',
-            'account_name': odd,
-            'state': 'enabled',
-          }),
-          isNull,
-          reason: odd,
-        );
-      }
-      for (final ok in ['...', '.a', 'a.', 'a.b']) {
-        expect(plausibleLastfmAccountName(ok), ok);
-      }
-    });
-
     // The server lists a damaged listen with artist and
     // track null. Unknown is not "none": the row is kept, its names unknown.
     test(
@@ -478,7 +422,6 @@ void main() {
         {'account_name': 'a', 'state': 'enabled'},
         {'connection_id': '', 'account_name': 'a', 'state': 'enabled'},
         {'connection_id': 'x', 'state': 'enabled'},
-        {'connection_id': 'x', 'account_name': 'a\u202Eb', 'state': 'enabled'},
         {'connection_id': 'x', 'account_name': 'a', 'state': 'not_connected'},
         {'connection_id': 'x', 'account_name': 'a', 'state': 'mystery'},
         {'connection_id': 1, 'account_name': 'a', 'state': 'enabled'},

@@ -7,8 +7,8 @@
 //    the name the operator registered there. The server sends the
 //    operator's LASTFM_APP_NAME as the status `app_name`: when it is
 //    provided, points 1, 6 and 7 name the application (plain text, quoted);
-//    when it is not (unset, implausible, or an older server that sends no
-//    field), the wording stays "the application you approved on last.fm".
+//    when it is not (unset, or an older server that sends no field), the
+//    wording stays "the application you approved on last.fm".
 //  * Enable is sent only on the explicit tap (`enable` through the
 //    controller).
 import 'package:flutter/material.dart';
