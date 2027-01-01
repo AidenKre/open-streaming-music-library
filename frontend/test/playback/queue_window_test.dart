@@ -112,6 +112,12 @@ void _coverageTests() {
       expect(window.nextForwardHydrationPlayPosition, 89);
       expect(window.windowRevision, greaterThan(before));
       expect(window.coversQueue(120), isFalse);
+      window.replaceWindow(start: 28, end: 120);
+      expect(
+        window.coversQueue(120),
+        isFalse,
+        reason: 'the songs before it are not loaded',
+      );
       window.replaceWindow(start: 0, end: 120);
       expect(window.coversQueue(120), isTrue);
     });
