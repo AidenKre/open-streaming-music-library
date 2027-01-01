@@ -54,14 +54,7 @@ class ScrobbleOutbox:
         sendable = lastfm_track_fields(fields)
         if sendable is None:
             return
-        payload = {
-            "artist": sendable["artist"],
-            "track": sendable["track"],
-            "timestamp": event["occurred_at"] // 1000,
-        }
-        for key in ("album", "albumArtist"):
-            if key in sendable:
-                payload[key] = sendable[key]
+        payload = {**sendable, "timestamp": event["occurred_at"] // 1000}
         if event["track_length"] is not None:
             payload["duration"] = math.ceil(event["track_length"])
         Database._queue_scrobble_in(

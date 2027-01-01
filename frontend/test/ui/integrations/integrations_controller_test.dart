@@ -251,34 +251,6 @@ void main() {
       );
     });
 
-    // A damaged listen (artist and track null) is a row
-    // with the app's words for unknown names, never "none".
-    test('a damaged problem row is shown with unknown names', () async {
-      final rig = _rig();
-      rig.api.onStatus = () async => lastfmStatus(
-        counts: {
-          'pending': 0,
-          'sent': 0,
-          'ignored': 0,
-          'failed': 1,
-          'dropped': 0,
-        },
-        recentProblems: [
-          {
-            'artist': null,
-            'track': null,
-            'listened_at': 3000,
-            'status': 'failed',
-            'code': null,
-          },
-        ],
-      );
-      final c = await rig.start();
-      expect(c.view.problems.map((p) => (p.artist, p.track, p.listenedAt)), [
-        ('Unknown artist', 'Unknown track', 3000),
-      ]);
-    });
-
     test('going offline and back updates the offer and notifies', () async {
       final rig = _rig(state: 'not_connected');
       final c = await rig.start();

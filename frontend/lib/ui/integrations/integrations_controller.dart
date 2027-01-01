@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/models/dto/lastfm_dtos.dart';
-import 'package:frontend/models/track_names.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/lastfm/lastfm_errors.dart';
@@ -201,8 +200,8 @@ class IntegrationsController extends ChangeNotifier
         problems: [
           for (final row in status.recentProblems)
             IntegrationsProblemView(
-              artist: row.artist ?? unknownArtistName,
-              track: trackTitleOrUnknown(row.track),
+              artist: row.artist,
+              track: row.track,
               listenedAt: row.listenedAt,
               reason: lastfmProblemReason(row),
             ),
