@@ -63,6 +63,10 @@ void main() {
 void _labelTests() {
   test('a button refuses an empty label', () {
     expect(() => Button(label: '', onTap: () {}), throwsAssertionError);
+    expect(
+      () => Button(label: 'Play', spokenLabel: '', onTap: () {}),
+      throwsAssertionError,
+    );
   });
 }
 

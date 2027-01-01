@@ -257,6 +257,7 @@ void _blurTests() {
     await stage.changeTo(_red);
     expect(stage.drawn.$1, drawn + 1);
     expect(images.made, 2 * pictureAndBlurred);
+    expect(images.live, hasLength(pictureAndBlurred));
   });
 
   testWidgets('after a resize the blurred picture is that of the page as it '
