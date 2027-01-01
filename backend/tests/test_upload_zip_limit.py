@@ -4,7 +4,6 @@ own source, plus the declared bytes of its audio entries. A ZIP that does not
 fit fails before its manifest is written, not retryable, with its fixed
 sentence and its source given back."""
 
-import errno
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,7 +24,6 @@ from app.services.upload_zip import ArchiveLimits
 from app.services.uploads import cancel
 from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
-from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.upload_validation_fixtures import BOOT, item_row, source_rows
 from tests.upload_zip_fixtures import (
@@ -39,6 +37,7 @@ from tests.upload_zip_fixtures import (
     make_ledger,
     stage_zip,
     tiny_limits,
+    unpack_rows,
     zip_worker,
 )
 
@@ -76,10 +75,6 @@ def run(
     return spy
 
 
-def no_expand_rows(db: OwnedTestDatabase) -> bool:
-    return sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
-
-
 def test_a_zip_that_does_not_fit_fails_before_its_manifest(
     db: OwnedTestDatabase, root: Path, tmp_path: Path
 ) -> None:
@@ -111,7 +106,7 @@ def test_a_zip_that_does_not_fit_fails_before_its_manifest(
         " Nothing was unpacked. Delete tracks or ask the server's admin to raise the limit."
     )
     assert row["skipped_members"] is None and children_of(db, staged) == []
-    assert no_expand_rows(db)
+    assert unpack_rows(db) == []
     assert files_under(root) == set() and not staged["source"].exists()
     assert row["source_path"] is None and source_rows(db, staged) == []
 
@@ -145,7 +140,7 @@ def test_a_zip_refused_for_free_disk_space_keeps_todays_answer(
         1,
     )
     assert row["error_message"] == "The server cannot store this upload right now. Try again later."
-    assert children_of(db, staged) == [] and no_expand_rows(db)
+    assert children_of(db, staged) == [] and unpack_rows(db) == []
     assert files_under(root) == {staged["source"]}
     assert [r["purpose"] for r in source_rows(db, staged)] == ["upload_source"]
 
@@ -210,14 +205,6 @@ def ledger_on(
         boot_id=boot_id,
         default_limit_bytes=None,
         disk_usage=disk.usage,
-    )
-
-
-def unpack_rows(db: OwnedTestDatabase) -> list[dict]:
-    return sql(
-        db,
-        "SELECT purpose, bytes, lease_boot_id FROM storage_reservations"
-        " WHERE purpose IN ('upload_expand', 'import_unpack') ORDER BY purpose",
     )
 
 
@@ -304,72 +291,6 @@ def test_an_unpacking_zip_counts_its_declared_bytes_and_reserves_its_disk_cost(
     )
     assert row["error_message"] == "The server cannot store this upload right now. Try again later."
     assert item_row(db, staged)["state"] == "expanded"
-    assert unpack_rows(db) == []
-
-
-@pytest.mark.parametrize("why", ["limit", "disk"])
-def test_a_refused_unpack_leaves_no_reservation_of_either_kind(
-    db: OwnedTestDatabase, root: Path, tmp_path: Path, why: str
-) -> None:
-    entries = small_entries()
-    staged = stage_zip(db, root, tmp_path, entries)
-    if why == "limit":
-        db.set_storage_limit(StorageLimitKind.BYTES, ENTRIES * SMALL - 1, owner_id=db.owner_id)
-    # The declared bytes fit on the disk, the overhead does not.
-    disk = Disk(ENTRIES * SMALL if why == "disk" else 10**12)
-
-    assert held_run(db, root, tmp_path, None, ledger=ledger_on(db, tmp_path, disk)) == "failed"
-
-    expected = "storage_limit_exceeded" if why == "limit" else "insufficient_storage"
-    assert item_row(db, staged)["error_code"] == expected
-    assert unpack_rows(db) == []
-
-
-def test_a_failed_unpack_leaves_no_reservation_of_either_kind(
-    db: OwnedTestDatabase, root: Path, tmp_path: Path
-) -> None:
-    stage_zip(db, root, tmp_path, small_entries())
-    broken = FailingFiles("write_block", OSError(errno.EIO, "I/O error"), nth=1)
-
-    assert (
-        held_run(db, root, tmp_path, None, ledger=ledger_on(db, tmp_path, Disk()), files=broken)
-        == "failed"
-    )
-
-    assert unpack_rows(db) == []
-
-
-def test_a_cancelled_unpack_leaves_no_reservation_of_either_kind(
-    db: OwnedTestDatabase, root: Path, tmp_path: Path
-) -> None:
-    staged = stage_zip(db, root, tmp_path, small_entries())
-    tokens = CancelTokens()
-
-    held = []
-
-    def at_first_member(worker: object) -> None:
-        held.extend(r["purpose"] for r in unpack_rows(db))
-        cancel(
-            Library(db, staged["owner_id"]),
-            staged["item_uuid"],
-            now=NOW,
-            tokens=tokens,
-            uploads_root=root,
-        )
-
-    assert (
-        held_run(
-            db,
-            root,
-            tmp_path,
-            at_first_member,
-            ledger=ledger_on(db, tmp_path, Disk()),
-            tokens=tokens,
-        )
-        == "cancelled"
-    )
-
-    assert held == ["import_unpack", "upload_expand"]
     assert unpack_rows(db) == []
 
 

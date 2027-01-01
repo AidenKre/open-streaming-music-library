@@ -15,9 +15,7 @@ from typing import IO, Unpack
 import pytest
 
 from app.services.storage_ledger import StorageLedger
-from app.services.upload_zip import ArchiveLimits
 from tests.database_fixtures import OwnedTestDatabase
-from tests.identity_worker_fixtures import sql
 from tests.sqlite_helpers import sqlite_error
 from tests.upload_validation_fixtures import item_row, source_rows
 from tests.upload_zip_fixtures import (
@@ -32,6 +30,7 @@ from tests.upload_zip_fixtures import (
     make_ledger,
     stage_zip,
     tiny_limits,
+    unpack_rows,
     zip_worker,
 )
 
@@ -59,7 +58,7 @@ def expect_failed(
     )
     assert row["skipped_members"] is None and row["lease_boot_id"] is None
     assert children_of(db, staged) == []
-    assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
+    assert unpack_rows(db) == []
     msg = row["error_message"] or ""
     assert "/" not in msg and str(tmp_path) not in msg and "secret" not in msg
     sources = source_rows(db, staged)
@@ -78,13 +77,12 @@ def run(
     tmp_path: Path,
     staged_entries: list[Entry] | None = None,
     *,
-    limits: ArchiveLimits | None = None,
     ledger: StorageLedger | None = None,
     files: FailingFiles | None = None,
     staged: dict | None = None,
 ) -> dict:
     staged = staged or stage_zip(db, root, tmp_path, staged_entries)
-    expander = make_expander(db, root, tmp_path, archive_limits=limits, ledger=ledger, files=files)
+    expander = make_expander(db, root, tmp_path, ledger=ledger, files=files)
     zip_worker(db, root, tmp_path, expander=expander).process_one()
     return staged
 
@@ -205,7 +203,7 @@ def test_second_archive_fails_first_untouched(
     assert item_row(db, first)["state"] == "expanded"
     assert files_under(root) == files_before - {second_item["source"]}
     assert "/" not in row["error_message"] and "secret" not in row["error_message"]
-    assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
+    assert unpack_rows(db) == []
 
 
 @pytest.mark.parametrize("outcome", ["stale", "raises"])
@@ -225,7 +223,7 @@ def test_a_flip_that_does_not_land_leaves_no_staged_child_file(
     monkeypatch.setattr(db, "finish_upload_expansion", flip)
     run(db, root, tmp_path, staged=staged)
     assert files_under(root) == {staged["source"]}
-    assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
+    assert unpack_rows(db) == []
 
 
 def test_a_passing_read_error_while_inspecting_keeps_the_upload_for_a_retry(
@@ -298,4 +296,4 @@ def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(
     assert ledger.released == ledger.made
     row = item_row(db, staged)
     assert (row["state"], row["error_code"]) == ("failed", "upload_archive_corrupt")
-    assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'import_unpack'") == []
+    assert [r["purpose"] for r in unpack_rows(db)] == ["upload_expand"]

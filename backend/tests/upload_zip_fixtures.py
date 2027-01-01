@@ -268,6 +268,15 @@ def children_of(db: Database, staged: dict) -> list[dict]:
     )
 
 
+def unpack_rows(db: Database) -> list[dict]:
+    """Both reservations an unpacking ZIP holds: its declared bytes and its blocks beyond them."""
+    return sql(
+        db,
+        "SELECT purpose, bytes, lease_boot_id FROM storage_reservations"
+        " WHERE purpose IN ('upload_expand', 'import_unpack') ORDER BY purpose",
+    )
+
+
 class FailingFiles(ReceiptFiles):
     """ReceiptFiles that raises ``exc`` from ``op`` ("write_block" or "rename") when it reaches the
     ``nth`` member (1-based, counted by open_part)."""

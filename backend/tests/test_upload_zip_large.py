@@ -326,10 +326,6 @@ def test_the_manifest_and_the_publication_of_five_chunks_are_written_one_chunk_p
 # manifest written again from the start, delete in chunks of the same size too.
 
 
-def limits(count: int) -> ArchiveLimits:
-    return ArchiveLimits(max_archive_entries=count, max_compression_ratio=100)
-
-
 def broken_files() -> FailingFiles:
     return FailingFiles("write_block", OSError(errno.EIO, "I/O error"), nth=1)
 

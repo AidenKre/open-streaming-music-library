@@ -34,6 +34,7 @@ from tests.upload_zip_fixtures import (
     files_under,
     make_expander,
     stage_zip,
+    unpack_rows,
     zip_worker,
 )
 
@@ -94,7 +95,7 @@ def test_cancel_during_expansion(plain: tuple[OwnedTestDatabase, Path], tmp_path
     assert files_under(root) == set()
     ids = [staged["item_uuid"]] + [k["item_uuid"] for k in kids]
     assert rows_of(db, ids) == []
-    assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
+    assert unpack_rows(db) == []
 
 
 def test_cancel_after_a_stop_before_any_restart(
@@ -116,16 +117,26 @@ def test_cancel_after_a_stop_before_any_restart(
     assert files_under(root) == set()
 
 
-def test_a_cancel_cut_short_between_chunks_is_finished_by_the_next_janitor_pass(
-    plain: tuple[OwnedTestDatabase, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "state,parent_after",
+    [("validating", ("cancelled", 1)), ("expanded", ("expanded", 1))],
+    ids=["validating", "expanded"],
+)
+def test_the_janitor_finishes_a_cancel_cut_short_between_two_chunks(
+    plain: tuple[OwnedTestDatabase, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    parent_after: tuple[str, int],
 ) -> None:
     db, root = plain
     staged = stage_zip(db, root, tmp_path, entries(2))
     zip_worker(db, root, tmp_path).process_one()
+    assert item_row(db, staged)["state"] == "expanded"
     sql(
         db,
-        "UPDATE upload_items SET state = 'validating' WHERE item_uuid = ?",
-        (staged["item_uuid"],),
+        "UPDATE upload_items SET state = ? WHERE item_uuid = ?",
+        (state, staged["item_uuid"]),
     )
     kids = sorted(children_of(db, staged), key=lambda k: k["item_uuid"])
     assert [k["state"] for k in kids] == ["validating", "validating"]
@@ -150,61 +161,17 @@ def test_a_cancel_cut_short_between_chunks_is_finished_by_the_next_janitor_pass(
                 from_states=sorted(CANCELLABLE),
                 now=NOW,
             )
-    assert item_row(db, staged)["state"] == "cancelled"
+    parent = item_row(db, staged)
+    assert (parent["state"], parent["cancel_requested"]) == parent_after
     assert item_row(db, last)["state"] == "validating"
+    assert db.claim_upload_validation(boot_id="other", level=None) is None
 
-    UploadJanitor(
-        db, uploads_root=root, music_library_dir=root.parent, cover_art=None, clock=lambda: NOW + 60
-    ).run_once()
+    janitor(db, root).run_once()
 
     row = item_row(db, last)
     assert (row["state"], row["source_path"]) == ("cancelled", None)
     assert not Path(last["source_path"]).exists()
     assert rows_of(db, [last["item_uuid"]]) == []
-
-
-def test_a_cancel_of_an_expanded_archive_cut_short_between_chunks_is_finished_by_the_janitor(
-    plain: tuple[OwnedTestDatabase, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    db, root = plain
-    staged = stage_zip(db, root, tmp_path, entries(2))
-    zip_worker(db, root, tmp_path).process_one()
-    assert item_row(db, staged)["state"] == "expanded"
-    kids = sorted(children_of(db, staged), key=lambda k: k["item_uuid"])
-    assert [k["state"] for k in kids] == ["validating", "validating"]
-    assert all(k["source_path"] for k in kids)
-    last = kids[1]
-    monkeypatch.setattr(database_core, "ROWS_PER_TRANSACTION", 1)
-    real, writes = db._connection, []
-
-    def connection(**kw: Unpack[_ConnectionOptions]) -> AbstractContextManager[sqlite3.Connection]:
-        if kw.get("immediate"):
-            writes.append(kw)
-            if len(writes) == 2:
-                raise sqlite_error("database is locked")
-        return real(**kw)
-
-    with monkeypatch.context() as m:
-        m.setattr(db, "_connection", connection)
-        with pytest.raises(sqlite3.OperationalError):
-            db.cancel_upload_item(
-                staged["item_uuid"],
-                owner_id=staged["owner_id"],
-                from_states=sorted(CANCELLABLE),
-                now=NOW,
-            )
-    parent = item_row(db, staged)
-    assert (parent["state"], parent["cancel_requested"]) == ("expanded", 1)
-    assert item_row(db, last)["state"] == "validating"
-    assert db.claim_upload_validation(boot_id="other", level=None) is None
-
-    UploadJanitor(
-        db, uploads_root=root, music_library_dir=root.parent, cover_art=None, clock=lambda: NOW + 60
-    ).run_once()
-
-    row = item_row(db, last)
-    assert (row["state"], row["source_path"]) == ("cancelled", None)
-    assert not Path(last["source_path"]).exists()
 
 
 def janitor(db: OwnedTestDatabase, root: Path, now: int = NOW + 60) -> UploadJanitor:
@@ -303,7 +270,6 @@ def test_a_left_over_child_is_cancelled_before_the_expiry_would_end_it(
 class Env(UploadApi):
     def __init__(self, client: ApiClient, tmp_path: Path) -> None:
         super().__init__(client)
-        self.tmp = tmp_path
         self.owner = self.admin
         self.staged = stage_zip(self.db, self.root, tmp_path, entries(4), owner_id=self.owner)
         zip_worker(self.db, self.root, tmp_path).process_one()

@@ -4,7 +4,6 @@ valid/invalid children report exact counts; a ZIP with more than 100 children
 lists them in complete deterministic item-keyset order, none duplicated or
 skipped."""
 
-from collections.abc import Callable
 from pathlib import Path
 from typing import Unpack
 
@@ -35,8 +34,6 @@ from tests.upload_zip_fixtures import (
     zip_worker,
 )
 
-NOW = 1_700_000_000
-
 
 class ContentProbe(FakeProbe):
     """Per-file probe stand-in: content starting with b"BAD" is invalid audio."""
@@ -59,13 +56,11 @@ class Env(UploadApi):
     def stage_zip(self, entries: list[Entry], **kw: Unpack[StageFields]) -> dict:
         return stage_zip(self.db, self.root, self.tmp, entries, owner_id=self.owner, **kw)
 
-    def run(self, probe: Callable[..., dict] | None = None, limit: int = 50) -> None:
+    def run(self, limit: int = 50) -> None:
         expander = make_expander(
             self.db, self.root, self.tmp, archive_limits=tiny_limits(max_archive_entries=20)
         )
-        worker = zip_worker(
-            self.db, self.root, self.tmp, expander=expander, probe=probe or ContentProbe()
-        )
+        worker = zip_worker(self.db, self.root, self.tmp, expander=expander, probe=ContentProbe())
         for _ in range(limit):
             if worker.process_one() == "idle":
                 return

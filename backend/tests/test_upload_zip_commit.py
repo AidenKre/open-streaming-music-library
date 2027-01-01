@@ -17,7 +17,6 @@ from tests.upload_commit_fixtures import make_commit_worker
 from tests.upload_validation_fixtures import FakeProbe, item_row
 from tests.upload_zip_fixtures import Entry, children_of, make_expander, stage_zip, zip_worker
 
-NOW = 1_700_000_000
 A, B = bytes(range(40)), bytes(range(100, 130))
 
 
