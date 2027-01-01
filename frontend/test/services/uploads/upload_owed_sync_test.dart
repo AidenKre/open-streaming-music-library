@@ -253,9 +253,7 @@ void main() {
     await h.manager.quiesce();
     h.manager = h.build();
     await h.verify();
-    final gate = FixedGate(
-      const BindingVerified(token: 'bind', instanceId: testInstanceId),
-    );
+    final gate = FixedGate(verifiedBinding);
     final container = ProviderContainer(
       overrides: [
         serverBindingGateProvider.overrideWithValue(gate),

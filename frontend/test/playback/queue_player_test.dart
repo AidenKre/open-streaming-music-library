@@ -10208,11 +10208,11 @@ void main() {
       );
       c.read(queuePlayerProvider);
 
-      gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+      gate.publish(verifiedBinding);
       await pumpEventQueue();
       expect(engine.tokenCalls, ['refresh']);
 
-      gate.publish(BindingUnverified(StateError('x')));
+      gate.publish(const BindingUnverified());
       await pumpEventQueue();
       expect(engine.tokenCalls, ['refresh', 'release ahead']);
 
@@ -10296,7 +10296,7 @@ void main() {
         }
 
         Future<void> boundServerIsBack() async {
-          gate.publish(const BindingVerified(token: 't', instanceId: 'a'));
+          gate.publish(verifiedBinding);
           await pumpEventQueue();
         }
 

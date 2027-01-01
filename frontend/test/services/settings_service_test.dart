@@ -26,7 +26,6 @@ ApiClient api = testApiClient(
 
 /// The connection of a session scope, verified for good (the backend
 /// reconcile is a gated network runner).
-const _verified = BindingVerified(token: 'bind', instanceId: 'inst-1');
 
 /// A session scope over [prefs] and the current [api], with a verified
 /// connection and no database.
@@ -37,7 +36,7 @@ ProviderContainer _containerWith(
   bool disposeAtEnd = true,
 }) => testContainer(
   api: api,
-  gate: gate ?? FixedGate(_verified),
+  gate: gate ?? FixedGate(verifiedBinding),
   disposeAtEnd: disposeAtEnd,
   overrides: [
     sharedPreferencesProvider.overrideWith((_) async => prefs),

@@ -15,6 +15,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
+import '../helpers/server_binding.dart';
 import '../helpers/test_offline.dart';
 
 /// A gate whose states the test publishes.
@@ -61,8 +62,8 @@ const _notDownloaded = TrackUI(
 final _allStates = <BindingGateState>[
   const BindingIdle(),
   const BindingVerifying(),
-  const BindingVerified(token: 't', instanceId: 'i'),
-  BindingUnverified(StateError('x')),
+  verifiedBinding,
+  const BindingUnverified(),
   const BindingDifferentServer(boundInstanceId: 'a', serverInstanceId: 'b'),
   const BindingNoSession(),
   const BindingSignedOut(),
@@ -133,15 +134,15 @@ void main() {
     );
     gate.publish(const BindingVerifying()); // launch check running
     await pumpEventQueue();
-    gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+    gate.publish(verifiedBinding);
     await pumpEventQueue();
     gate.publish(const BindingVerifying()); // resume / refocus re-probe
     await pumpEventQueue();
-    gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+    gate.publish(verifiedBinding);
     await pumpEventQueue();
     expect(seen, [false], reason: 'available all along');
 
-    gate.publish(BindingUnverified(StateError('x')));
+    gate.publish(const BindingUnverified());
     await pumpEventQueue();
     expect(seen, [false, true]);
   });
@@ -155,15 +156,15 @@ void main() {
       (_, next) => seen.add(next),
       fireImmediately: true,
     );
-    gate.publish(BindingUnverified(StateError('x')));
+    gate.publish(const BindingUnverified());
     await pumpEventQueue();
     gate.publish(const BindingVerifying()); // the retry
     await pumpEventQueue();
-    gate.publish(BindingUnverified(StateError('x')));
+    gate.publish(const BindingUnverified());
     await pumpEventQueue();
     gate.publish(const BindingVerifying()); // the next retry
     await pumpEventQueue();
-    gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+    gate.publish(verifiedBinding);
     await pumpEventQueue();
     expect(seen, [false, true, false]);
   });
@@ -200,7 +201,7 @@ void main() {
       );
       addTearDown(c2.dispose);
       c2.listen(streamsUnavailableNowProvider, (_, _) {});
-      unreadable.publish(BindingUnverified(StateError('x')));
+      unreadable.publish(const BindingUnverified());
       unreadable.publish(const BindingVerifying()); // a retry
       await pumpEventQueue();
       expect(c2.read(streamsUnavailableProvider)(), isFalse);
@@ -222,7 +223,7 @@ void main() {
         return value;
       }
 
-      gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+      gate.publish(verifiedBinding);
       await pumpEventQueue();
       final online = read();
       setOffline(true);
@@ -231,13 +232,13 @@ void main() {
       expect(offline, isNot(online), reason: 'precondition');
 
       setOffline(false);
-      gate.publish(BindingUnverified(StateError('x')));
+      gate.publish(const BindingUnverified());
       await pumpEventQueue();
       expect(read(), offline);
 
       // A pending verdict after a success (launch, resume, refocus); a retry
       // after the failed check stays unavailable (tested above).
-      gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+      gate.publish(verifiedBinding);
       gate.publish(const BindingVerifying());
       await pumpEventQueue();
       expect(read(), online);

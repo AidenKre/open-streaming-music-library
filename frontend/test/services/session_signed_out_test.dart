@@ -292,7 +292,6 @@ void main() {
       await pumpEventQueue();
     }
 
-    const verified = BindingVerified(token: 't', instanceId: 'inst-1');
     const different = BindingDifferentServer(
       boundInstanceId: 'inst-1',
       serverInstanceId: 'inst-2',
@@ -313,14 +312,16 @@ void main() {
     });
 
     test('a disposed scope no longer watches the gate', () async {
-      await publish(verified); // the launch's own wait for a verdict ends
+      await publish(
+        verifiedBinding,
+      ); // the launch's own wait for a verdict ends
       c.dispose();
       expect(gate.script.hasListener, isFalse);
     });
 
     test('BindingVerified does not clear signedOut', () async {
       await publish(signedOut);
-      await publish(verified);
+      await publish(verifiedBinding);
       expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
       expect(
         c.read(offlineModeProvider),
@@ -335,7 +336,7 @@ void main() {
         service().serverBlocked.value,
         ServerBlockedReason.differentServer,
       );
-      await publish(verified);
+      await publish(verifiedBinding);
       expect(service().serverBlocked.value, ServerBlockedReason.none);
       expect(c.read(offlineModeProvider), isFalse);
       expect(recoveries, [
@@ -352,7 +353,7 @@ void main() {
           service().serverBlocked.value,
           ServerBlockedReason.differentServer,
         );
-        await publish(verified);
+        await publish(verifiedBinding);
         expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
         expect(c.read(offlineModeProvider), isTrue);
         expect(recoveries, isEmpty, reason: 'signed out: nothing resumes');

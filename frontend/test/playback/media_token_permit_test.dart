@@ -24,6 +24,7 @@ import 'package:just_audio/just_audio.dart' as ja;
 import 'package:mocktail/mocktail.dart';
 
 import '../helpers/resting_audio_plugin.dart';
+import '../helpers/server_binding.dart';
 
 class MockAudioPlayer extends Mock implements ja.AudioPlayer {}
 
@@ -737,10 +738,7 @@ void _gateStateTests() {
     test('Verified refreshes, a different server releases everything, a '
         'failed check / signed out / no session release what is ahead; a '
         'pending verdict does nothing', () {
-      expect(
-        mediaTokenActionFor(const BindingVerified(token: 't', instanceId: 'i')),
-        MediaTokenAction.refresh,
-      );
+      expect(mediaTokenActionFor(verifiedBinding), MediaTokenAction.refresh);
       expect(
         mediaTokenActionFor(
           const BindingDifferentServer(
@@ -751,7 +749,7 @@ void _gateStateTests() {
         MediaTokenAction.releaseAll,
       );
       for (final s in <BindingGateState>[
-        BindingUnverified(StateError('x')),
+        const BindingUnverified(),
         const BindingSignedOut(),
         const BindingNoSession(),
       ]) {
@@ -778,14 +776,14 @@ void _gateStateTests() {
       expect(
         remoteStreamsUnavailable(
           offline: false,
-          gate: BindingUnverified(StateError('x')),
+          gate: const BindingUnverified(),
         ),
         isTrue,
       );
       for (final gate in <BindingGateState>[
         const BindingIdle(),
         const BindingVerifying(),
-        const BindingVerified(token: 't', instanceId: 'i'),
+        verifiedBinding,
       ]) {
         expect(
           remoteStreamsUnavailable(offline: false, gate: gate),
@@ -798,16 +796,14 @@ void _gateStateTests() {
     // The one predicate the engine, the queue player and the playback requests
     // read.
     test('streamsUnavailableProvider reads the offline flag and the gate', () {
-      final gate = _StateGate(
-        const BindingVerified(token: 't', instanceId: 'i'),
-      );
+      final gate = _StateGate(verifiedBinding);
       final c = ProviderContainer(
         overrides: [serverBindingGateProvider.overrideWithValue(gate)],
       );
       addTearDown(c.dispose);
       final unavailable = c.read(streamsUnavailableProvider);
       expect(unavailable(), isFalse);
-      gate.current = BindingUnverified(StateError('x'));
+      gate.current = const BindingUnverified();
       expect(unavailable(), isTrue);
       gate.current = const BindingVerifying();
       expect(unavailable(), isFalse);

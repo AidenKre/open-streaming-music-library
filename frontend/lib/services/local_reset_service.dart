@@ -136,7 +136,7 @@ class LocalResetService {
       !_ref.read(offlineModeProvider) &&
       _ref
           .read(serverBindingGateProvider)
-          .maySendTokenTo(_ref.read(apiClientProvider).baseUrl);
+          .maySendSignOutTo(_ref.read(apiClientProvider).baseUrl);
 
   /// The one-shot revoke client, taken at the same
   /// entry point as [_gateVerified] while the lenient revoke rule holds; null

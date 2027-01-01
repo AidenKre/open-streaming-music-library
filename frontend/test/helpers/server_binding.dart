@@ -32,6 +32,13 @@ http.Response trackNotFound({int status = 404}) => http.Response(
   },
 );
 
+/// A verified connection to the bound server of test sessions.
+const verifiedBinding = BindingVerified(
+  bindingToken: 'binding-token',
+  instanceId: testInstanceId,
+  baseUrl: 'http://test',
+);
+
 extension TestBinding on ServerBindingRepository {
   /// The binding of [testUserId] to the server [testInstanceId].
   Future<ServerBindingRecord> bind(String baseUrl) =>
@@ -288,7 +295,7 @@ class FixedGate extends Fake implements ServerBindingGate {
 
   @override
   Future<String> awaitVerified() => switch (state) {
-    BindingVerified(:final token) => Future.value(token),
+    BindingVerified(:final bindingToken) => Future.value(bindingToken),
     _ => throw UnimplementedError('awaitVerified of an unverified FixedGate'),
   };
 
@@ -299,7 +306,7 @@ class FixedGate extends Fake implements ServerBindingGate {
   }
 
   @override
-  bool maySendTokenTo(String baseUrl) {
+  bool maySendSignOutTo(String baseUrl) {
     asked.add(baseUrl);
     return allowsToken;
   }

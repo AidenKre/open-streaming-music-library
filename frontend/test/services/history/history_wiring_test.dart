@@ -152,10 +152,7 @@ void main() {
       final runner = _RecordingRunner();
       final c = scope(
         runner: runner,
-        gate: FixedGate(
-          const BindingVerified(token: 'token', instanceId: testInstanceId),
-          allowsToken: true,
-        ),
+        gate: FixedGate(verifiedBinding, allowsToken: true),
       );
       final member = c
           .read(recoverablesProvider)

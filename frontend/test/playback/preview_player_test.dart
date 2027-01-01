@@ -22,19 +22,13 @@ import '../helpers/fake_audio_focus.dart'
 import '../helpers/fake_preview_engine.dart';
 import '../helpers/library_fixture.dart';
 import '../helpers/preview_harness.dart' show PreviewHarness, previewOverrides;
-import '../helpers/server_binding.dart' show FixedGate;
+import '../helpers/server_binding.dart' show FixedGate, verifiedBinding;
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
 
 FixedGate _gate({required bool allowed}) => allowed
-    ? FixedGate(
-        const BindingVerified(
-          token: 'preview-bind',
-          instanceId: 'preview-instance',
-        ),
-        allowsToken: true,
-      )
+    ? FixedGate(verifiedBinding, allowsToken: true)
     : FixedGate(const BindingIdle());
 
 void main() {

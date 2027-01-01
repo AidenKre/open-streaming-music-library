@@ -197,7 +197,7 @@ void main() {
       reason: 'the gate tried to verify',
     );
     expect(
-      c.read(serverBindingGateProvider).maySendTokenTo('http://s'),
+      c.read(serverBindingGateProvider).maySendSignOutTo('http://s'),
       isFalse,
     );
     expect(withToken(), isEmpty);

@@ -187,9 +187,7 @@ Future<void> start({
     clock: FakeClock(),
     // A binding gate whose server check failed (playback then treats
     // streams like offline).
-    gate: failedServerCheck
-        ? FixedGate(BindingUnverified(StateError('unreachable')))
-        : null,
+    gate: failedServerCheck ? FixedGate(const BindingUnverified()) : null,
     overrides: [
       queuePlayerProvider.overrideWith(() => player),
       codecSupportProvider.overrideWithValue(codecs),

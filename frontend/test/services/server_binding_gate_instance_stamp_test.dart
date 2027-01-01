@@ -67,7 +67,7 @@ void main() {
           .having((s) => s.serverInstanceId, 'server', _other),
     );
     expect(states.last, isA<BindingDifferentServer>());
-    expect(gate.maySendTokenTo(_url), isFalse);
+    expect(gate.maySendSignOutTo(_url), isFalse);
     var released = false;
     unawaited(
       gate
@@ -85,7 +85,7 @@ void main() {
     await pumpEventQueue();
 
     await verify();
-    expect(gate.maySendTokenTo(_url), isTrue);
+    expect(gate.maySendSignOutTo(_url), isTrue);
   });
 
   test('a report from an earlier connection is dropped once a newer one '
@@ -99,7 +99,7 @@ void main() {
     await pumpEventQueue();
 
     expect(gate.state, isA<BindingVerified>());
-    expect(gate.maySendTokenTo(_url), isTrue);
+    expect(gate.maySendSignOutTo(_url), isTrue);
   });
 
   test('there is no verified connection to capture unless verified', () async {

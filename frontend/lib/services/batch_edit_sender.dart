@@ -168,7 +168,7 @@ class BatchEditSender {
   bool mayAsk(String token) {
     if (!ref.mounted || ref.read(offlineModeProvider)) return false;
     final gate = ref.read(serverBindingGateProvider).state;
-    return gate is BindingVerified && gate.token == token;
+    return gate is BindingVerified && gate.bindingToken == token;
   }
 
   /// Null when the batch is saved.

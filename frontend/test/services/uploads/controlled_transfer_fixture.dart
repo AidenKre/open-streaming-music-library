@@ -90,7 +90,11 @@ class ControlledTransfer {
     });
     final binding = ServerBindingRepository(db);
     final gate = FixedGate(
-      BindingVerified(token: token, instanceId: testInstanceId),
+      BindingVerified(
+        bindingToken: token,
+        instanceId: testInstanceId,
+        baseUrl: 'http://test',
+      ),
       allowsToken: true,
     );
     final store = UploadIntentStore(db: db, binding: binding, clock: t.clock);

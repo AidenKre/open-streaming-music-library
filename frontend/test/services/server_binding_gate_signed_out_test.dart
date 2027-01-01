@@ -175,7 +175,7 @@ void main() {
           ),
         );
         expect(gate().allowsTokenTo(Uri.parse('http://s/tracks')), isFalse);
-        expect(gate().maySendTokenTo('http://s'), isFalse);
+        expect(gate().maySendSignOutTo('http://s'), isFalse);
         await pumpEventQueue();
         expect(controlled.pendingProbes, 0);
 
@@ -208,20 +208,15 @@ void main() {
       () async {
         await verify();
         gate().checkAfterUnauthorized('http://s');
+        expect(gate().state, isA<BindingVerifying>());
         expect(
-          gate().state,
-          isA<BindingUnverified>().having(
-            (s) => s.error,
-            'error',
-            isA<TokenRefusedByServer>(),
-          ),
-          reason:
-              'a failed check at once: playback releases the sources '
-              'ahead, streams count as unavailable',
+          gate().lastVerdictFailed,
+          isTrue,
+          reason: 'a failed check at once: streams count as unavailable',
         );
         expect(gate().isVerifiedNow, isFalse);
         expect(gate().allowsTokenTo(Uri.parse('http://s/tracks')), isFalse);
-        expect(gate().maySendTokenTo('http://s'), isFalse);
+        expect(gate().maySendSignOutTo('http://s'), isFalse);
         await pumpEventQueue();
         expect(controlled.pendingProbes, 1);
         expect(controlled.probedUrls.last, 'http://s');

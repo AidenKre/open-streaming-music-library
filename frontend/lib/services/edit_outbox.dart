@@ -471,7 +471,8 @@ class EditOutbox implements LossReporter {
     // since the token was captured must stop the flush at the first response
     // from another server instance.
     final gateState = ref.read(serverBindingGateProvider).state;
-    if (gateState is! BindingVerified || gateState.token != bindingToken) {
+    if (gateState is! BindingVerified ||
+        gateState.bindingToken != bindingToken) {
       await _putBack(row, bindingToken);
       return _FlushStep.stopped;
     }

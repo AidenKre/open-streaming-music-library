@@ -32,19 +32,27 @@ class BindingVerifying extends BindingGateState {
 }
 
 /// The current connection talks to the bound server; network participants
-/// may proceed with [token].
+/// may proceed with [bindingToken].
 class BindingVerified extends BindingGateState {
-  const BindingVerified({required this.token, required this.instanceId});
-  final String token;
+  const BindingVerified({
+    required this.bindingToken,
+    required this.instanceId,
+    required this.baseUrl,
+  });
+
+  /// The id of the local binding row.
+  final String bindingToken;
 
   /// The bound instance.
   final String instanceId;
+
+  /// Where the bound instance answered.
+  final String baseUrl;
 }
 
 /// The probe failed; a retry is scheduled with backoff.
 class BindingUnverified extends BindingGateState {
-  const BindingUnverified(this.error);
-  final Object error;
+  const BindingUnverified();
 }
 
 /// The server reports a different instance than the bound one: every runner
@@ -63,16 +71,6 @@ class BindingDifferentServer extends BindingGateState {
 /// rebuilt.
 class BindingSignedOut extends BindingGateState {
   const BindingSignedOut();
-}
-
-/// Why the check failed when a request with the token got a 401: the
-/// server at the address refused the token; who that server is, is read
-/// next ([ServerBindingGate.checkAfterUnauthorized]).
-class TokenRefusedByServer implements Exception {
-  const TokenRefusedByServer();
-
-  @override
-  String toString() => 'TokenRefusedByServer';
 }
 
 /// [ServerBindingGate.awaitVerified] was pending when the gate was disposed.
@@ -242,7 +240,7 @@ class ServerBindingGate implements TokenPermit {
   /// during a re-probe of the verified server, while ordinary requests wait
   /// for a fresh verdict. The offline check is the caller's
   /// (`LocalResetService`).
-  bool maySendTokenTo(String baseUrl) =>
+  bool maySendSignOutTo(String baseUrl) =>
       _verifiedBaseUrl == baseUrl &&
       (_state is BindingVerified || _state is BindingVerifying);
 
@@ -364,7 +362,7 @@ class ServerBindingGate implements TokenPermit {
     if (_unauthorizedPending) return;
     _unauthorizedPending = true;
     _invalidate();
-    _publish(const BindingUnverified(TokenRefusedByServer()));
+    _publish(const BindingUnverified());
     _verdictPending = true;
     _backoff.reset();
     unawaited(_verify(_generation, baseUrl, true));
@@ -498,7 +496,13 @@ class ServerBindingGate implements TokenPermit {
       _verifiedToken = token;
       _verifiedBaseUrl = baseUrl;
       _verifiedInstanceId = bound;
-      _publish(BindingVerified(token: token, instanceId: bound));
+      _publish(
+        BindingVerified(
+          bindingToken: token,
+          instanceId: bound,
+          baseUrl: baseUrl,
+        ),
+      );
       _waiter?.complete(token);
       _waiter = null;
     } on BindingFencedException {
@@ -507,12 +511,12 @@ class ServerBindingGate implements TokenPermit {
         _verifiedBaseUrl = null;
         _publish(const BindingNoSession());
       }
-    } catch (e) {
+    } catch (_) {
       if (_isStale(generation)) return;
       _verifiedBaseUrl = null;
       // An identity read that cannot settle a 401's sender drops the 401.
       _unauthorizedPending = false;
-      _publish(BindingUnverified(e));
+      _publish(const BindingUnverified());
       _retryTimer = _timer(_backoff.nextDelay(), () {
         _retryTimer = null;
         if (!_isStale(generation)) {

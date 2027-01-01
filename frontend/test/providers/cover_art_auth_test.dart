@@ -100,9 +100,6 @@ class _SpyDiskCache extends Fake implements CoverDiskCache {
   }) async => null;
 }
 
-/// A verified connection to the session's server.
-const _verified = BindingVerified(token: 'bind-1', instanceId: 'inst-1');
-
 ApiClient _client() => testApiClient(
   'http://srv:1',
   MockClient((_) async => http.Response('', 500)),
@@ -195,7 +192,7 @@ void main() {
       final container = testContainer(
         api: _client(),
         credentials: _alice,
-        gate: FixedGate(_verified, allowsToken: true),
+        gate: FixedGate(verifiedBinding, allowsToken: true),
         overrides: [
           coverArtDiskCacheProvider.overrideWithValue(spy),
           coverArtDirectoryProvider.overrideWithValue(dir),

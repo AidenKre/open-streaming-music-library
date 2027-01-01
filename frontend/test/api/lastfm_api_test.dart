@@ -490,16 +490,15 @@ void main() {
       },
     );
 
-    // Right after startConnection the state still reads verified
-    // while isVerifiedNow is false; a notice then must be dropped, never
-    // held and sent once the connection verifies again.
+    // A notice sent while the server is being checked again must be dropped,
+    // never held and sent once the connection verifies again.
     test(
       'nowPlaying while a new connection starts is dropped, never late',
       () async {
         await verify();
         server.answer = (_, _) => _answerFor('nowPlaying');
         unawaited(controlled.gate.startConnection('http://s'));
-        expect(controlled.gate.state, isA<BindingVerified>());
+        expect(controlled.gate.state, isA<BindingVerifying>());
         expect(controlled.gate.isVerifiedNow, isFalse);
         await api.nowPlaying(_track);
         await pumpEventQueue();

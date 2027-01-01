@@ -288,7 +288,7 @@ void main() {
       reason: 'streams count as unavailable while the identity is read',
     );
     expect(
-      gate().maySendTokenTo('http://s'),
+      gate().maySendSignOutTo('http://s'),
       isFalse,
       reason: 'not even a log-out revoke goes to an unknown server',
     );

@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -141,9 +140,7 @@ ProviderContainer _scope(SharedPreferences prefs, {String? serverQuality}) =>
               : http.Response('{"quality":"$serverQuality"}', 200),
         ),
       ),
-      gate: FixedGate(
-        const BindingVerified(token: 'bind', instanceId: 'inst-1'),
-      ),
+      gate: FixedGate(verifiedBinding),
       overrides: [
         sharedPreferencesProvider.overrideWith((_) async => prefs),
         if (serverQuality != null) ...signedInOverrides,
