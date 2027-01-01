@@ -133,17 +133,41 @@ def test_a_kept_row_names_the_tracks_file_and_its_person(
     ) in _operator_lines(caplog)
 
 
+@pytest.mark.parametrize(
+    ("kwargs", "name"),
+    [
+        ({"o": 1, "contents": {"O": b"T|slow"}}, "owner/Old/song.m4a"),
+        ({"o": 0, "n": 1, "contents": {"N": b"T|slow"}}, "owner/New/song.m4a"),
+    ],
+    ids=["at-the-old-path", "at-the-new-path"],
+)
 def test_a_kept_row_of_a_gone_track_names_the_file_of_the_row(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, kwargs: WorldArgs, name: str
 ) -> None:
-    w = world(tmp_path, intent="relocate", db_at="gone", o=1, contents={"O": b"T|slow"})
+    w = world(tmp_path, **{"intent": "relocate", "db_at": "gone", **kwargs})
 
     run(w, caplog)
 
     assert (
         f"journal entry {w.entry_id} for track {w.uuid} kept: a file could not be examined; "
-        'no track has the file "owner/Old/song.m4a" of user "owner" now'
+        f'no track has the file "{name}" of user "owner" now'
     ) in _operator_lines(caplog)
+
+
+def test_a_kept_row_of_a_cut_off_import_names_its_file(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    w = world(tmp_path, intent="relocate", db_at="gone")
+    cut_off = w.root / "cut.m4a"
+    cut_off.write_bytes(b"T|slow")
+    w.db.insert_journal_entry("relocate", "gone-uuid", None, str(cut_off), None)
+
+    run(w, caplog)
+
+    assert any(
+        line.endswith('no track has the file "owner/cut.m4a" of user "owner" now')
+        for line in _operator_lines(caplog)
+    )
 
 
 def test_a_file_that_cannot_be_named_never_stops_the_other_rows(

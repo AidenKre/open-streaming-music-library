@@ -776,8 +776,8 @@ def test_the_idle_finisher_leaves_converted_columns_it_cannot_prove_to_the_next_
 
 
 _KEPT_LINE = (
-    "a conversion's unfinished record is kept, and a later start settles it when it can read "
-    'the file: "owner/song.m4a" of user "owner" cannot be edited, converted or deleted until '
+    "a conversion's unfinished record is kept until a start can read the file: "
+    '"owner/song.m4a" of user "owner" cannot be edited, converted or deleted until '
     "a later start settles it"
 )
 

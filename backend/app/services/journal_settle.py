@@ -30,13 +30,12 @@ from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER
 from app.database.core import TrackPathTaken
 from app.database.database import Database
-from app.services import recovery_audio
+from app.services import journal_lines, recovery_audio
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion_texts import TRACK_CHANGED_ERROR
 from app.services.cover_art_manager import CoverArtManager
 from app.services.file_ops import flush_move, move_back, move_file, prune_empty_dirs
 from app.services.identity_wakeup import Notifier
-from app.services.journal_lines import journal_file_name, tell_kept, tell_left, tell_unreadable
 from app.services.journal_recovery import (
     JournalOwnershipUnproven,
     is_current_master,
@@ -126,7 +125,7 @@ def reconcile_journal(
                 if isinstance(e, (JournalOwnershipUnproven, JournalRowKept, LossUnknown))
                 else type(e).__name__
             )
-            tell_kept(database, entry, music_library_dir, reason)
+            journal_lines.tell_kept(database, entry, music_library_dir, reason)
 
 
 def settle_journal_row(
@@ -213,11 +212,11 @@ class _Row:
         except OSError as e:
             raise JournalRowKept("the track's file cannot be examined") from e
 
-    def _name(self, path: Path) -> str:
-        return journal_file_name(path, self.root.parent)
-
     def _named(self, phrase: str, path: Path) -> str:
-        return f'{phrase} ("{self._name(path)}")'
+        return f'{phrase} ("{journal_lines.journal_file_name(path, self.root.parent)}")'
+
+    def _old_file_removed(self, path: Path) -> str:
+        return self._named("the old file was removed", path)
 
     # --- predicates ------------------------------------------------------------------------------
 
@@ -457,7 +456,7 @@ class _Row:
 
     def _old_by_proof(self, path: Path) -> None:
         self.deletes.append((path, "a"))
-        self.phrases.append(self._named("the old file was removed", path))
+        self.phrases.append(self._old_file_removed(path))
 
     def _new_by_proof(self, path: Path) -> None:
         self.deletes.append((path, "a"))
@@ -559,7 +558,7 @@ class _Row:
             raise
         for path in self._left:
             kept_at = not_none(self.R, "the recovered name") if path == self.T else path
-            tell_left(self.entry, self._name(kept_at))
+            journal_lines.tell_left_in_place(self.entry, kept_at, self.root.parent)
         operator_logger.info(
             "journal entry %s for track %s settled: %s",
             self.entry["id"],
@@ -599,7 +598,7 @@ class _Row:
         O = self.old_by_adoption
         if O is not None:
             self.deletes.remove((O, "a"))
-            self.phrases.remove(self._named("the old file was removed", O))
+            self.phrases.remove(self._old_file_removed(O))
             self.old_by_adoption = None
             # A P-old by adoption had the track's file read as the reference.
             self._apply_verdict(O, not_none(reference, "the reference reading"))
@@ -699,7 +698,7 @@ class _Row:
 
     def _unreadable_removed(self, path: Path) -> None:
         self.phrases.append(self._named("an unreadable leftover file was removed", path))
-        tell_unreadable(self.entry, self._name(path))
+        journal_lines.tell_unreadable_removed(self.entry, path, self.root.parent)
 
     def _delete(self, path: Path, rule: str) -> None:
         if path == self.T:

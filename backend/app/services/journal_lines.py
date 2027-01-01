@@ -1,5 +1,5 @@
-"""The operator's lines of both journal recoveries. A file is named as it lies
-inside the music folder."""
+"""How both journal recoveries name a file in an operator line (as it lies inside
+the music folder), and their lines about a left, removed or kept file."""
 
 import os
 from pathlib import Path
@@ -23,7 +23,8 @@ def kept_row_subject(
     try:
         owner = entry["owner_id"]
         current = track_file or database.get_track_file_path(entry["uuid_id"], owner_id=owner)
-        path = current or entry["old_path"] or entry["new_path"]
+        of_row = [p for p in (entry["old_path"], entry["new_path"]) if p]
+        path = current or next((p for p in of_row if os.path.lexists(p)), of_row[0])
         name = journal_file_name(path, music_library_dir)
         person = escape_unprintable(not_none(database.get_user(owner), "the user")["username"])
     # Reason: A line that cannot name its file must still be written.
@@ -35,17 +36,21 @@ def kept_row_subject(
     return f"{subject} cannot be edited, converted or deleted until a later start settles it"
 
 
-def tell_left(entry: dict, name: str) -> None:
-    _tell_file(entry, "a file nothing could read was left in place", name)
+def tell_left_in_place(entry: dict, path: Path, music_library_dir: Path) -> None:
+    _tell_file(entry, "a file nothing could read was left in place", path, music_library_dir)
 
 
-def tell_unreadable(entry: dict, name: str) -> None:
-    _tell_file(entry, "an unreadable leftover file was removed", name)
+def tell_unreadable_removed(entry: dict, path: Path, music_library_dir: Path) -> None:
+    _tell_file(entry, "an unreadable leftover file was removed", path, music_library_dir)
 
 
-def _tell_file(entry: dict, what: str, name: str) -> None:
+def _tell_file(entry: dict, what: str, path: Path, music_library_dir: Path) -> None:
     operator_logger.warning(
-        'journal entry %s for track %s: %s: "%s"', entry["id"], entry["uuid_id"], what, name
+        'journal entry %s for track %s: %s: "%s"',
+        entry["id"],
+        entry["uuid_id"],
+        what,
+        journal_file_name(path, music_library_dir),
     )
 
 

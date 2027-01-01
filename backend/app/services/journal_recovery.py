@@ -522,8 +522,7 @@ def finish_kept_journal_rows(
             # Kept for the next start, which reads the file; nothing changed here.
             if reported is None or _row_key(entry) not in reported:
                 operator_logger.warning(
-                    "a conversion's unfinished record is kept, and a later start settles it "
-                    "when it can read the file: %s",
+                    "a conversion's unfinished record is kept until a start can read the file: %s",
                     # A same-file conversion: the row's path is the track's file.
                     kept_row_subject(
                         database, entry, music_library_dir, track_file=entry["old_path"]
