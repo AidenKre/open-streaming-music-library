@@ -10,9 +10,10 @@ import pytest
 from app.models import Track, TrackMetaData
 from app.services import track_source
 from app.services.encoder_coordinator import EncoderCoordinator
+from app.services.ffmpeg_runner import ToolOptions
 from app.services.work_pool import Slot, WorkLevel
 from tests.conftest import AppClient
-from tests.encoder_fixtures import build_encoder
+from tests.encoder_fixtures import build_encoder, writing_transcode
 from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
 from tests.track_removal import delete_track
@@ -43,11 +44,9 @@ def _recording_coordinator(client: AppClient, calls: list[Path]) -> EncoderCoord
     transcode that records every source it encodes."""
     old: EncoderCoordinator = client.app.state.encoder_coordinator
 
-    def transcode(src: Path, dst: Path, bitrate: int, options: object | None = None) -> bool:
+    def transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions | None = None) -> bool:
         calls.append(Path(src))
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(b"aac")
-        return True
+        return writing_transcode(payload=b"aac")(src, dst, bitrate, options)
 
     coordinator = build_encoder(
         Path(client.app.state.encoded_cache.ctx.cache_dir),

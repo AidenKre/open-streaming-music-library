@@ -18,8 +18,9 @@ from app.database.database import Database
 from app.models import Track, TrackMetaData
 from app.services import track_source
 from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
+from app.services.ffmpeg_runner import ToolOptions
 from tests.conftest import AppClient
-from tests.encoder_fixtures import build_encoder
+from tests.encoder_fixtures import build_encoder, writing_transcode
 from tests.pending_deletion import mark_pending_deletion
 from tests.sqlite_helpers import sql_rows, sqlite_error
 from tests.track_removal import delete_track
@@ -110,13 +111,12 @@ def _install_coordinator(client: AppClient, transcode_fn: TranscodeFn) -> Encode
 
 
 def _fake_transcode(calls: list[Path]) -> TranscodeFn:
-    def transcode(src: Path, dst: Path, bitrate: int, options: object | None = None) -> bool:
+    def transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions | None = None) -> bool:
         calls.append(Path(src))
         if not Path(src).exists():
             return False
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(b"aac:" + Path(src).read_bytes()[:32])
-        return True
+        write = writing_transcode(payload=b"aac:" + Path(src).read_bytes()[:32])
+        return write(src, dst, bitrate, options)
 
     return transcode
 

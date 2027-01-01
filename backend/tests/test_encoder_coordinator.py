@@ -359,9 +359,7 @@ class TestKeyLockDedup:
             attempts["n"] += 1
             if attempts["n"] == 1:
                 raise RuntimeError("ffmpeg blew up")
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"ok" * 10)
-            return True
+            return writing_transcode()(src, dst, bitrate, options)
 
         c = build_encoder(tmp_path, default_quality="192", transcode_fn=maybe_raise)
         with pytest.raises(RuntimeError):
@@ -524,8 +522,8 @@ class TestEvictionDuringEncode:
         holder = {}
 
         def transcode_fn(src: Path, dst: Path, bitrate: int, options: Opts = None) -> bool:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded-from-" + src.read_bytes()[:5])
+            write = writing_transcode(payload=b"encoded-from-" + src.read_bytes()[:5])
+            write(src, dst, bitrate, options)
             if not holder.get("evicted"):
                 holder["evicted"] = True
                 holder["c"].cache.remove_all_for_uuid("u1")
@@ -631,8 +629,7 @@ class TestSourceChangedDuringEncode:
         source = tmp_path / "source.mp3"
 
         def transcode_fn(src: Path, dst: Path, bitrate: int, options: Opts = None) -> bool:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded-from-partial")
+            writing_transcode(payload=b"encoded-from-partial")(src, dst, bitrate, options)
             if not holder.get("changed"):
                 holder["changed"] = True
                 if change == "grows":
@@ -680,8 +677,7 @@ class TestSourceChangedDuringEncode:
         self, tmp_path: Path
     ) -> None:
         def transcode_fn(src: Path, dst: Path, bitrate: int, options: Opts = None) -> bool:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded-from-partial")
+            writing_transcode(payload=b"encoded-from-partial")(src, dst, bitrate, options)
             with open(src, "ab") as f:
                 f.write(b"more")
             return True

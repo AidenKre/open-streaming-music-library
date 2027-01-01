@@ -11,7 +11,7 @@ from app.models import Track, TrackMetaData
 from app.services.encoder_coordinator import EncoderCoordinator, SourceAudio
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from tests.conftest import AppClient, OpenAppClient
-from tests.encoder_fixtures import build_encoder
+from tests.encoder_fixtures import build_encoder, writing_transcode
 
 # Reason: The import alone applies this autouse fixture to the module.
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
@@ -36,8 +36,7 @@ class HeldEncodes:
         else:
             self.names.append(source.stem)
             self.on_start(source.stem)
-        dest.write_bytes(b"encoded")
-        return True
+        return writing_transcode(payload=b"encoded")(source, dest, _bitrate, options)
 
 
 @pytest.fixture

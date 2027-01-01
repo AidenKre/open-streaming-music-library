@@ -29,7 +29,7 @@ from app.services.encoder_coordinator import EncoderCoordinator, EncodeResult
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.track_locks import TrackLocks
 from tests.chmod_denial import without_access
-from tests.encoder_fixtures import build_encoder
+from tests.encoder_fixtures import build_encoder, writing_transcode
 from tests.rows import must
 
 DENIED = PermissionError(errno.EACCES, "Permission denied")
@@ -345,9 +345,7 @@ def _recording_coordinator(
 
     def transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions) -> bool:
         started.append(("transcode", src))
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(b"encoded" * 10)
-        return True
+        return writing_transcode()(src, dst, bitrate, options)
 
     monkeypatch.setattr(encoder_module, "get_audio_bitrate_kbps", probe)
     coordinator = build_encoder(
