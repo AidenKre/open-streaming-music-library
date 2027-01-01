@@ -354,16 +354,12 @@ void _oneReadingTests() => group('one reading for the row and the details', () {
       'details, and Try again reads it for both', () async {
     final h = await _oneReceipt();
     final give = h.api.onGetJob;
-    final asked = Completer<void>();
-    h.api.onGetJob = (_) async {
-      asked.complete();
-      throw apiError(500, 'server_error', retryable: false);
-    };
+    h.api.onGetJob = (_) async =>
+        throw apiError(500, 'server_error', retryable: false);
     final row = h.container.listen(receiptNamesProvider('old'), (_, _) {});
-    await asked.future;
-    await h.container.pump();
 
     h.commands.openReceipt('old');
+    await h.shows((state) => state.row('old').details?.status is ErrorStatus);
 
     expect(
       h.state.row('old').details!.status,

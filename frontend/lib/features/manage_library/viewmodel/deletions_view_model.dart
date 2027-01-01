@@ -14,7 +14,6 @@ import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
-import 'package:frontend/services/server_binding_gate.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The deletions of the signed-in user: those under way and the receipts.
@@ -23,10 +22,13 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
   late DeletionsReading _reading;
   late ReceiptPages _pages;
   late DeletedTracks _tracks;
-  late Map<String, FollowFailure> _failures;
+  late Map<String, AsyncValue<DeleteJob>> _readings;
   bool _isStarted = false;
 
   final _opened = <String>{};
+
+  /// The open rows that were opened as receipts.
+  final _openedReceipts = <String>{};
 
   /// The deletions that are receipts, also those below the pages loaded.
   final _receiptIds = <String>{};
@@ -43,7 +45,7 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
     _reading = ref.watch(deletionsReadingProvider);
     _pages = ref.watch(receiptPagesProvider);
     _tracks = ref.watch(deletedTracksProvider);
-    _failures = ref.watch(receiptFailuresProvider);
+    _readings = _watchReadings();
     if (!_isStarted) {
       _isStarted = true;
       _awaited.addAll([
@@ -54,7 +56,31 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
       _receiptIds.addAll(_awaited.where(_reading.acknowledged.contains));
       _pages.readFirst();
     }
+    _acknowledgeRead();
     return _currentState();
+  }
+
+  /// The readings of the opened receipts, the same as for the names in their
+  /// rows. Offline, none is started.
+  Map<String, AsyncValue<DeleteJob>> _watchReadings() => {
+    for (final id in _openedReceipts)
+      if (!_reading.isOffline || ref.exists(receiptJobProvider(id)))
+        id: ref.watch(receiptJobProvider(id)),
+  };
+
+  /// Opening a deletion that this device does not hold counts as having seen
+  /// how it ended, once it was read.
+  void _acknowledgeRead() {
+    final manager = _manager;
+    for (final MapEntry(key: id, value: asked) in _readings.entries) {
+      if (!asked.hasValue ||
+          _reading.jobs.containsKey(id) ||
+          _reading.acknowledged.contains(id)) {
+        continue;
+      }
+      // No other provider may change while this one builds.
+      scheduleMicrotask(() => manager.acknowledge(id));
+    }
   }
 
   void _onArrival() {
@@ -72,11 +98,12 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
       for (final job in _reading.jobs.values)
         if (!_receiptIds.contains(job.operationUuid)) job,
     ];
-    final read = _readReceipts();
     _awaitReceiptsOf(notInReceipts);
     _lookUpTracksOf([
       ...notInReceipts,
-      ..._opened.map((id) => _reading.jobs[id] ?? read[id]).nonNulls,
+      ..._opened
+          .map((id) => _readings[id]?.value ?? _reading.jobs[id])
+          .nonNulls,
     ]);
     return DeletionsParts(
       reading: _reading,
@@ -84,17 +111,9 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
       pages: _pages,
       tracks: _tracks,
       opened: _opened,
-      read: read,
-      failures: _failures,
+      readings: _readings,
     ).build();
   }
-
-  /// The open receipts that were read for the names in their rows.
-  Map<String, DeleteJob> _readReceipts() => {
-    for (final id in _opened)
-      if (ref.exists(receiptJobProvider(id)))
-        id: ?ref.read(receiptJobProvider(id)).value,
-  };
 
   void _awaitReceiptsOf(List<DeleteJob> jobs) {
     final ended = [
@@ -132,31 +151,24 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
   @override
   void openReceipt(String id) {
     _opened.add(id);
-    _readTracks(id);
+    _openedReceipts.add(id);
+    ref.invalidateSelf();
   }
 
   @override
   void pressDetailsTryAgain(String id) {
     if (_rowOf(id)?.details?.status case ErrorStatus(canRetry: true)) {
-      _readTracks(id);
+      ref
+        ..invalidate(receiptJobProvider(id))
+        ..invalidateSelf();
     }
-  }
-
-  void _readTracks(String id) {
-    _failures.remove(id);
-    _manager.follow(id);
-    // The job manager may be waiting for the server already, and then says
-    // nothing of a further receipt.
-    if (!ref.read(serverBindingGateProvider).isVerifiedNow) {
-      _failures[id] = FollowFailure.needsConnection;
-    }
-    _show();
   }
 
   @override
   void closeDetails(String id) {
     _opened.remove(id);
-    _show();
+    _openedReceipts.remove(id);
+    ref.invalidateSelf();
   }
 
   @override

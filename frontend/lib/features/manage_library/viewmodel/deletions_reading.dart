@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 
 import 'package:frontend/api/api_exception.dart';
 import 'package:frontend/api/authenticated_client.dart';
+import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
@@ -13,9 +14,10 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
-import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
+import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/services/live_value.dart';
+import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -38,21 +40,6 @@ final deletionsReadingProvider = Provider.autoDispose<DeletionsReading>((ref) {
     times: DeviceTimeFormatter(offsetAt: ref.watch(zoneOffsetProvider)),
   );
 });
-
-/// Why the tracks of a receipt could not be read when it was last opened, by
-/// its id. A change of the map reaches the listeners.
-final receiptFailuresProvider =
-    Provider.autoDispose<Map<String, FollowFailure>>((ref) {
-      final failures = <String, FollowFailure>{};
-      final heard = ref.watch(deleteJobsManagerProvider).followFailed.listen((
-        failed,
-      ) {
-        failures[failed.operationUuid] = failed.reason;
-        ref.notifyListeners();
-      });
-      ref.onDispose(heard.cancel);
-      return failures;
-    });
 
 /// The tracks of deletions as the library on this device had them when they
 /// were first asked for: a deletion takes them out of it.
@@ -97,28 +84,41 @@ final deletedTracksProvider = Provider.autoDispose<DeletedTracks>(
 
 /// Whether [error] says that the server was not reached.
 bool isForWantOfConnection(Object error) =>
+    error is BindingNotVerified ||
     error is NetworkException ||
     error is TokenWithheldException ||
     error is TimeoutException;
 
 /// The receipt [id] with its tracks, asked of the server once while the page is
 /// open, also when that failed. One that failed for want of a connection is
-/// asked for again once the app is online again.
+/// asked for again once the app is online again or the server is verified.
 final receiptJobProvider = FutureProvider.autoDispose.family<DeleteJob, String>(
   (ref, id) async {
     keepWhileOpen(ref, const OpenDeletionJobs());
     final closed = Completer<void>();
     ref.onDispose(closed.complete);
+    final api = ref.watch(libraryToolsApiProvider);
     try {
-      final job = await ref
-          .watch(libraryToolsApiProvider)
-          .getJob(id, abortTrigger: closed.future);
+      final job = await api.getJob(
+        id,
+        abortTrigger: closed.future,
+        waitForBinding: false,
+      );
       return DeleteJob.fromDto(job, const []);
     } on Object catch (error) {
       if (ref.mounted && isForWantOfConnection(error)) {
         ref.listen(offlineModeProvider, (_, isOffline) {
           if (!isOffline) ref.invalidateSelf();
         });
+        // While it is verified, that wait would end at once.
+        if (!ref.read(serverBindingGateProvider).isVerifiedNow) {
+          ReloadWhenVerified(
+            whenVerified: api.whenVerified,
+            onVerified: () {
+              if (ref.mounted) ref.invalidateSelf();
+            },
+          ).arm();
+        }
       }
       rethrow;
     }

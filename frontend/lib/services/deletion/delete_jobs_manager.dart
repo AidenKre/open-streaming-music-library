@@ -266,11 +266,12 @@ class DeleteJobsManager {
     final phase = _jobs.value[operationUuid]?.phase;
     if (phase == null) return;
     if (phase.isTerminal || phase == DeleteJobPhase.unknown) {
-      _acknowledge(operationUuid);
+      acknowledge(operationUuid);
     }
   }
 
-  void _acknowledge(String operationUuid) {
+  /// Records that the person has seen how [operationUuid] ended.
+  void acknowledge(String operationUuid) {
     _acknowledged.value = Set.unmodifiable({
       ..._acknowledged.value,
       operationUuid,
@@ -666,7 +667,7 @@ class DeleteJobsManager {
         _syncNeeded = true;
       }
       final opened = held == null && _followed.contains(job.operationUuid);
-      if (opened && job.phase.isTerminal) _acknowledge(job.operationUuid);
+      if (opened && job.phase.isTerminal) acknowledge(job.operationUuid);
       _putJob(job);
     });
   }

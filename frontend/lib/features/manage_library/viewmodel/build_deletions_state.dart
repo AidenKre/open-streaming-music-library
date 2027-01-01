@@ -1,4 +1,5 @@
 import 'package:collection/collection.dart';
+import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/features/manage_library/viewmodel/deletions_reading.dart';
 import 'package:frontend/features/manage_library/viewmodel/deletions_state.dart';
 import 'package:frontend/features/manage_library/viewmodel/receipt_pages.dart';
@@ -8,9 +9,9 @@ import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
-import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/deletion_text.dart';
 import 'package:frontend/services/library_tools_pages.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// A track of a deletion with its names, null where not known, and with what
 /// the server says of it, null until it has answered.
@@ -22,8 +23,8 @@ typedef _NamedTrack = ({
 });
 
 /// All that the state of the Deletions page is made of. [opened] are the ids of
-/// the open rows, [read] has the receipts among them that were read for their
-/// names, and [failures] says why the tracks of a receipt could not be read.
+/// the open rows, and [readings] has what the server answered, or not, for the
+/// opened receipts among them.
 final class DeletionsParts {
   const DeletionsParts({
     required this.reading,
@@ -31,8 +32,7 @@ final class DeletionsParts {
     required this.pages,
     required this.tracks,
     required this.opened,
-    required this.read,
-    required this.failures,
+    required this.readings,
   });
 
   final DeletionsReading reading;
@@ -42,8 +42,7 @@ final class DeletionsParts {
   final ReceiptPages pages;
   final DeletedTracks tracks;
   final Set<String> opened;
-  final Map<String, DeleteJob> read;
-  final Map<String, FollowFailure> failures;
+  final Map<String, AsyncValue<DeleteJob>> readings;
 
   bool get _retryHelps => libraryToolsRetryHelps(reading.blocked);
 
@@ -166,7 +165,7 @@ final class DeletionsParts {
       offersDismiss: job != null && _offersDismiss(job),
       details: !opened.contains(id)
           ? null
-          : switch (job ?? read[id]) {
+          : switch (readings[id]?.value ?? job) {
               final job? => _detailsOf(_namedTracksOf(job)),
               null => DeletionDetails(status: _unreadStatusOf(id)),
             },
@@ -186,22 +185,22 @@ final class DeletionsParts {
   /// What stands in place of the tracks of the open receipt [id], which are not
   /// there.
   LoadStatus _unreadStatusOf(String id) {
-    // The job manager asks nothing meanwhile and may not say so.
+    // Nothing is asked of the server meanwhile.
     final cannotAsk = reading.isOffline || !_retryHelps;
-    final failure = cannotAsk ? FollowFailure.needsConnection : failures[id];
-    return switch (failure) {
-      null => const LoadingStatus(),
-      FollowFailure.needsConnection => ErrorStatus(
-        message: deletionHistoryUnreachableText(
-          libraryToolsUnreachable(blocked: reading.blocked),
-        ),
-        canRetry: _retryHelps,
-      ),
-      FollowFailure.unreadable => ErrorStatus(
-        message: deletionTracksFailedText,
-        canRetry: _retryHelps,
-      ),
-    };
+    final asked = readings[id];
+    final error = asked == null || asked.isLoading ? null : asked.error;
+    if (!cannotAsk && error == null) return const LoadingStatus();
+    return ErrorStatus(
+      message: cannotAsk || isForWantOfConnection(error!)
+          ? deletionHistoryUnreachableText(
+              libraryToolsUnreachable(
+                blocked: reading.blocked,
+                refusal: error is BindingNotVerified ? error.reason : null,
+              ),
+            )
+          : deletionTracksFailedText,
+      canRetry: _retryHelps,
+    );
   }
 
   /// The tracks of [job]; until the server has answered, those that were sent.
