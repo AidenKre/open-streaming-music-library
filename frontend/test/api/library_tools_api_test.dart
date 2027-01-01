@@ -1,11 +1,10 @@
 // LibraryToolsApi, the client of /tracks/deletions and /tracks/duplicates.
-//  * Every request waits for the binding gate's
-//    verification; while the gate is unverified nothing is built or sent.
+//  * How each call waits for the binding gate, and that its abort trigger
+//    ends the wait, is in gated_send_wait_bound_test.dart.
 //  * Every request goes through the bound client; an answer
 //    stamped by another instance is never returned (not even an error
 //    body), the gate's different-server flow runs for the connection the
 //    request used, and nothing further is sent.
-//  * An abort trigger ends a wait at the gate and sends nothing.
 //  * No call retries a mutation on its own.
 import 'dart:async';
 import 'dart:convert';
@@ -197,124 +196,25 @@ void main() {
   (int, Object?) answerFor(String name) => switch (name) {
     'preview' => (200, _previewJson()),
     'createJob' => (202, _jobJson()),
-    'listJobs' => (200, {'jobs': <dynamic>[], 'next_after': null}),
-    'listDuplicates' => (200, {'pairs': <dynamic>[], 'next_after': null}),
-    'duplicateSummary' => (200, _summaryJson()),
-    'dismissPair' ||
-    'restorePair' => (200, {'uuid_a': _a, 'uuid_b': _b, 'status': 'dismissed'}),
+    'dismissPair' => (200, {'uuid_a': _a, 'uuid_b': _b, 'status': 'dismissed'}),
     _ => (200, _jobJson()),
   };
 
   Map<String, Future<Object?> Function({Future<void>? abort})> calls([
     LibraryToolsApi? on,
   ]) {
-    // Read at the call: the names are listed before setUp builds [api].
-    LibraryToolsApi target() => on ?? api;
+    final target = on ?? api;
     return {
-      'preview': ({abort}) => target().preview(const [
+      'preview': ({abort}) => target.preview(const [
         DeletionTargetDto(uuidId: _a, baseRevision: 4),
       ], abortTrigger: abort),
       'createJob': ({abort}) =>
-          target().createJob(_frozen(), abortTrigger: abort),
-      'getJob': ({abort}) => target().getJob(_op, abortTrigger: abort),
-      'listJobs': ({abort}) => target().listJobs(abortTrigger: abort),
-      'listDuplicates': ({abort}) =>
-          target().listDuplicates(abortTrigger: abort),
-      'duplicateSummary': ({abort}) =>
-          target().duplicateSummary(abortTrigger: abort),
+          target.createJob(_frozen(), abortTrigger: abort),
+      'getJob': ({abort}) => target.getJob(_op, abortTrigger: abort),
       'dismissPair': ({abort}) =>
-          target().dismissPair(_a, _b, abortTrigger: abort),
-      'restorePair': ({abort}) =>
-          target().restorePair(_a, _b, abortTrigger: abort),
+          target.dismissPair(_a, _b, abortTrigger: abort),
     };
   }
-
-  group('the gate', () {
-    for (final name in calls().keys) {
-      test(
-        '$name sends nothing while the gate is unverified, then goes once',
-        () async {
-          server.answer = (_, _) => answerFor(name);
-          final gate = _EntrySignalGate(controlled.gate);
-          var done = false;
-          final call = calls(
-            through(gate),
-          )[name]!().whenComplete(() => done = true);
-          await Future.any([gate.entered, server.recordedMoreThan(0)]);
-
-          expect(server.requests, isEmpty);
-          expect(done, isFalse);
-
-          await verify();
-          await call;
-          expect(server.requests, hasLength(1));
-        },
-      );
-
-      test('$name: an abort while waiting at the gate sends nothing', () async {
-        final abort = Completer<void>();
-        final gate = _EntrySignalGate(controlled.gate);
-        var done = false;
-        final result = expectLater(
-          calls(through(gate))[name]!(
-            abort: abort.future,
-          ).whenComplete(() => done = true),
-          throwsA(isA<LibraryToolsRequestAborted>()),
-        );
-        await Future.any([gate.entered, server.recordedMoreThan(0)]);
-        expect(server.requests, isEmpty);
-        expect(done, isFalse);
-        abort.complete();
-
-        await result;
-        await verify();
-        expect(server.requests, isEmpty);
-      });
-    }
-
-    // A page's reads fail fast while the binding is unverified
-    // (as the preview does) instead of waiting at the gate with a spinner.
-    final pageReads = <String, Future<Object?> Function()>{
-      'listJobs': () => api.listJobs(waitForBinding: false),
-      'listDuplicates': () => api.listDuplicates(waitForBinding: false),
-      'duplicateSummary': () => api.duplicateSummary(waitForBinding: false),
-    };
-    for (final MapEntry(key: name, value: call) in pageReads.entries) {
-      test('$name without waiting for the binding: unverified fails at once '
-          'with not-connected and sends nothing', () async {
-        server.answer = (_, _) => answerFor(name);
-        await expectLater(call(), throwsA(isA<LibraryToolsNotConnected>()));
-        await verify();
-        await pumpEventQueue();
-        expect(server.requests, isEmpty);
-      });
-
-      // A connection edge clears the verification at once,
-      // before the gate publishes a new state.
-      test('$name without waiting for the binding: right after a new '
-          'connection starts, not connected, nothing sent', () async {
-        server.answer = (_, _) => answerFor(name);
-        await verify();
-        final after = controlled.probeSequence;
-        final attempt = controlled.gate.startConnection('http://s');
-        await expectLater(call(), throwsA(isA<LibraryToolsNotConnected>()));
-        final probe = await controlled.nextProbe(after: after, url: 'http://s');
-        probe.respond(boundInstance);
-        await attempt;
-        expect(server.requests, isEmpty);
-      });
-
-      test(
-        '$name without waiting for the binding: verified sends once',
-        () async {
-          server.answer = (_, _) => answerFor(name);
-          await verify();
-          await call();
-          expect(server.requests, hasLength(1));
-        },
-      );
-    }
-  });
 
   group('routes (server as built)', () {
     setUp(verify);

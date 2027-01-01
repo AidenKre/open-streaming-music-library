@@ -1,7 +1,6 @@
 // UploadsApi, the client of /tracks/uploads.
-//  * Every request waits for the binding gate's
-//    verification; while the gate is unverified no upload request is built
-//    or sent.
+//  * How each call waits for the binding gate, and that its abort trigger
+//    ends the wait, is in gated_send_wait_bound_test.dart.
 //  * Every request goes through the bound client;
 //    an answer stamped by another instance is never returned, the gate's
 //    different-server flow runs for the connection the request used, and
@@ -13,7 +12,6 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
@@ -35,9 +33,6 @@ const _abcdefSha256 =
     'bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721';
 const _item = '11111111-1111-4111-8111-111111111111';
 const _batch = '22222222-2222-4222-8222-222222222222';
-const _frozenForAbort =
-    '{"batch_uuid":"$_batch","items":[{"item_uuid":"$_item","filename":"a",'
-    '"byte_length":6,"sha256":"$_abcdefSha256"}]}';
 
 Map<String, dynamic> _itemJson({String state = 'allocated'}) => {
   ...itemJson(
@@ -142,15 +137,11 @@ void main() {
     ],
   ).toFrozenJson();
 
-  /// Every call of the API, by name.
+  /// The calls that another server answers below, by name.
   Map<String, Future<Object?> Function()> calls() => {
     'allocate': () => api.allocate(frozen()),
     'getItem': () => api.getItem(_item),
-    'getBatch': () => api.getBatch(_batch),
-    'listBatches': () => api.listBatches(),
-    'listItems': () => api.listItems(_batch),
     'cancelItem': () => api.cancelItem(_item),
-    'usage': () => api.usage(),
     'putContent': () => api.putContent(
       _item,
       MemoryUploadSource(['abcdef'.codeUnits]),
@@ -158,80 +149,6 @@ void main() {
       expectedSha256: _abcdefSha256,
     ),
   };
-
-  group('the gate', () {
-    for (final name in [
-      'allocate',
-      'getItem',
-      'getBatch',
-      'listBatches',
-      'listItems',
-      'cancelItem',
-      'usage',
-      'putContent',
-    ]) {
-      test(
-        '$name sends nothing while the gate is unverified, then goes',
-        () async {
-          server.answer = (method, url) => switch (name) {
-            'allocate' => (
-              201,
-              {
-                'batch': _batchJson(),
-                'items': [_itemJson()],
-                'limits': <String, Object?>{},
-              },
-            ),
-            'getBatch' => (200, _batchJson()),
-            'listBatches' => (
-              200,
-              {'batches': <dynamic>[], 'next_after': null},
-            ),
-            'listItems' => (200, {'items': <dynamic>[], 'next_after': null}),
-            'usage' => (200, _usageJson()),
-            _ => (200, _itemJson()),
-          };
-          var done = false;
-          final call = calls()[name]!().whenComplete(() => done = true);
-          await pumpEventQueue();
-
-          expect(server.requests, isEmpty);
-          expect(done, isFalse);
-
-          await verify();
-          await call;
-          expect(server.requests, hasLength(1));
-        },
-      );
-    }
-
-    test('knownFiles never waits at the gate: it throws and sends nothing '
-        'until the server is verified', () async {
-      server.answer = (_, _) => (200, {'known': <Object?>[]});
-
-      await expectLater(
-        api.knownFiles([KnownFileQuery('a' * 64, 3)]),
-        throwsA(isA<BindingNotVerified>()),
-      );
-      expect(server.requests, isEmpty);
-
-      await verify();
-      expect(await api.knownFiles([KnownFileQuery('a' * 64, 3)]), isEmpty);
-      expect(server.requests, hasLength(1));
-    });
-
-    test('a probe that fails keeps every request unsent', () async {
-      final pending = calls()['getItem']!();
-      unawaited(controlled.gate.startConnection('http://s'));
-      await pumpEventQueue();
-      controlled.fail(Exception('unreachable'));
-      await pumpEventQueue();
-
-      expect(controlled.gate.state, isNot(isA<BindingVerified>()));
-      expect(server.requests, isEmpty);
-      unawaited(pending.then<Object?>((_) => null, onError: (_) => null));
-    });
-  });
 
   group('routes (server as built)', () {
     setUp(verify);
@@ -580,53 +497,6 @@ void main() {
       await pumpEventQueue();
       expect(source.openStreams, 0);
     });
-  });
-
-  group('an abort reaches a call waiting at the gate', () {
-    final cases = <String, Future<Object?> Function(UploadsApi, Future<void>)>{
-      'allocate': (a, abort) =>
-          a.allocate(_frozenForAbort, abortTrigger: abort),
-      'getItem': (a, abort) => a.getItem(_item, abortTrigger: abort),
-      'getBatch': (a, abort) => a.getBatch(_batch, abortTrigger: abort),
-      'listBatches': (a, abort) => a.listBatches(abortTrigger: abort),
-      'listItems': (a, abort) => a.listItems(_batch, abortTrigger: abort),
-      'cancelItem': (a, abort) => a.cancelItem(_item, abortTrigger: abort),
-      'usage': (a, abort) => a.usage(abortTrigger: abort),
-      'putContent': (a, abort) => a.putContent(
-        _item,
-        MemoryUploadSource(['abcdef'.codeUnits]),
-        expectedLength: 6,
-        expectedSha256: _abcdefSha256,
-        abortTrigger: abort,
-      ),
-    };
-    for (final MapEntry(key: name, value: call) in cases.entries) {
-      test('$name ends as aborted and sends nothing', () async {
-        final abort = Completer<void>();
-        final result = call(api, abort.future);
-        await pumpEventQueue();
-        abort.complete();
-
-        await expectLater(result, throwsA(isA<UploadTransferAborted>()));
-        await verify();
-        await pumpEventQueue();
-        expect(server.requests, isEmpty);
-      });
-    }
-
-    test(
-      'an abort that already fired sends nothing even once verified',
-      () async {
-        await verify();
-        final abort = Completer<void>()..complete();
-
-        await expectLater(
-          api.getItem(_item, abortTrigger: abort.future),
-          throwsA(isA<UploadTransferAborted>()),
-        );
-        expect(server.requests, isEmpty);
-      },
-    );
   });
 
   group('another server answers', () {

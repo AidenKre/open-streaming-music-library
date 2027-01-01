@@ -121,6 +121,8 @@ class _ProbeWaiter {
 /// A binding gate whose probe the test controls; [respond] completes the
 /// oldest pending probe, [nextProbe] hands out one probe to answer.
 ///
+/// [isOffline] is the app's offline mode as the gate reads it.
+///
 /// The gate's own timers (a failed check's retry, the wait bound) never fire
 /// by default. [timer] replaces that: [boundOnlyGateTimer] lets the wait
 /// bound run on the test's (fake) time.
@@ -129,6 +131,7 @@ class ControlledGate {
     AppDatabase db, {
     int? signedInUserId = testUserId,
     Timer Function(Duration, void Function())? timer,
+    bool Function()? isOffline,
   }) {
     gate = ServerBindingGate(
       repository: ServerBindingRepository(db),
@@ -136,6 +139,7 @@ class ControlledGate {
       probe: _probe,
       backoff: BackoffSchedule(jitter: 0),
       timer: timer ?? (d, f) => Timer(const Duration(days: 1), f),
+      isOffline: isOffline,
     );
   }
 

@@ -1,7 +1,8 @@
 // LastfmApi, the client of /settings/integrations/lastfm.
-//  * Every call waits for the binding gate and goes through the
-//    bound client; an answer stamped by another instance is never returned,
-//    the gate's different-server flow runs, and nothing further is sent.
+//  * Every call goes through the bound client; an answer stamped by another
+//    instance is never returned, the gate's different-server flow runs, and
+//    nothing further is sent. How each call waits for the binding gate is in
+//    gated_send_wait_bound_test.dart.
 //  * Routes, methods and bodies exactly as the server built them.
 //  * `connect` and `complete` get one attempt with a 45-second timeout, and a
 //    timeout is not the device being offline: a failed connect or complete
@@ -15,9 +16,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/lastfm_api.dart';
-import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -100,26 +99,6 @@ class _Server extends http.BaseClient {
   _ => (202, null), // nowPlaying
 };
 
-/// The user's own actions.
-const mutations = ['connect', 'complete', 'enable', 'disconnect'];
-
-/// Records how a call ended, without awaiting it.
-class _Outcome {
-  _Outcome(Future<Object?> call) {
-    unawaited(
-      call.then<void>(
-        (_) => done = true,
-        onError: (Object e) {
-          error = e;
-          done = true;
-        },
-      ),
-    );
-  }
-  bool done = false;
-  Object? error;
-}
-
 Map<String, dynamic> _error(String code, {bool retryable = false}) => {
   'detail': {'error': code, 'message': 'x', 'retryable': retryable},
 };
@@ -137,13 +116,10 @@ void main() {
     expect(controlled.gate.state, isA<BindingVerified>());
   }
 
-  Future<void> openRig({bool fakeTimeBound = false}) async {
+  Future<void> openRig() async {
     db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
-    controlled = ControlledGate(
-      db,
-      timer: fakeTimeBound ? boundOnlyGateTimer : null,
-    );
+    controlled = ControlledGate(db);
     server = _Server();
     offline = 0;
     plain = testApiClient('http://s', server)
@@ -171,348 +147,6 @@ void main() {
   group('with a database', () {
     setUp(openRig);
     tearDown(closeRig);
-
-    // A read never waits at the gate. While the current connection
-    // is not verified it fails fast with the shared BindingNotVerified (the
-    // type LibraryToolsApi throws too) and sends nothing; a new call after
-    // verification sends once.
-    test(
-      'status fails fast while the gate is unverified, sends nothing',
-      () async {
-        await expectLater(api.status(), throwsA(isA<BindingNotVerified>()));
-        expect(server.requests, isEmpty);
-
-        await verify();
-        await api.status();
-        expect(server.requests, hasLength(1));
-      },
-    );
-
-    test(
-      'status fails fast while a new connection starts (a resume)',
-      () async {
-        await verify();
-        unawaited(controlled.gate.startConnection('http://s'));
-        await expectLater(api.status(), throwsA(isA<BindingNotVerified>()));
-        expect(server.requests, isEmpty);
-      },
-    );
-
-    // A user's own action (connect, finish, opt in, disconnect)
-    // waits a bounded time for a verdict that is pending: returning from the
-    // browser is an app resume, which re-probes the binding. It proceeds once
-    // verified; it is refused at once when the verdict is already a
-    // different server, no session or signed out, and the moment a negative
-    // verdict lands while it waits.
-    group('a user action waits for a pending verdict', () {
-      for (final name in mutations) {
-        test(
-          '$name right after a resume is sent once the probe verifies',
-          () async {
-            await verify();
-            server.answer = (_, _) => _answerFor(name);
-            unawaited(controlled.gate.startConnection('http://s'));
-            expect(controlled.gate.isVerifiedNow, isFalse);
-            final out = _Outcome(calls()[name]!());
-            await pumpEventQueue();
-            expect(out.done, isFalse, reason: 'a verdict is pending: it waits');
-            expect(server.requests, isEmpty);
-
-            controlled.respond(boundInstance);
-            await pumpEventQueue();
-            expect(out.done, isTrue);
-            expect(out.error, isNull);
-            expect(server.requests, hasLength(1));
-          },
-        );
-
-        test('$name before the first verdict waits, then is sent', () async {
-          server.answer = (_, _) => _answerFor(name);
-          final out = _Outcome(calls()[name]!());
-          await pumpEventQueue();
-          expect(out.done, isFalse);
-          await verify();
-          await pumpEventQueue();
-          expect(out.error, isNull);
-          expect(server.requests, hasLength(1));
-        });
-
-        test('$name: the probe answering another server refuses it, '
-            'nothing sent', () async {
-          await verify();
-          server.answer = (_, _) => _answerFor(name);
-          unawaited(controlled.gate.startConnection('http://s'));
-          final out = _Outcome(calls()[name]!());
-          await pumpEventQueue();
-          controlled.respond(otherInstance);
-          await pumpEventQueue();
-          expect(controlled.gate.state, isA<BindingDifferentServer>());
-          expect(out.error, isA<BindingNotVerified>());
-          expect(server.requests, isEmpty);
-        });
-
-        // A failed probe schedules a retry, which
-        // may still verify inside the bound; the action keeps waiting.
-        test('$name: a failed probe while it waits keeps it waiting; the '
-            'retry verifies and it is sent', () async {
-          await verify();
-          server.answer = (_, _) => _answerFor(name);
-          unawaited(controlled.gate.startConnection('http://s'));
-          final out = _Outcome(calls()[name]!());
-          await pumpEventQueue();
-          controlled.fail(StateError('probe failed'));
-          await pumpEventQueue();
-          expect(controlled.gate.state, isA<BindingUnverified>());
-          expect(
-            out.done,
-            isFalse,
-            reason: 'a retry is pending: still waiting',
-          );
-          expect(server.requests, isEmpty);
-
-          unawaited(controlled.gate.startConnection('http://s')); // the retry
-          await pumpEventQueue();
-          controlled.respond(boundInstance);
-          await pumpEventQueue();
-          expect(out.error, isNull);
-          expect(server.requests, hasLength(1));
-        });
-
-        test(
-          '$name: signed out while it waits refuses it, nothing sent',
-          () async {
-            await verify();
-            server.answer = (_, _) => _answerFor(name);
-            unawaited(controlled.gate.startConnection('http://s'));
-            final out = _Outcome(calls()[name]!());
-            await pumpEventQueue();
-            controlled.gate.closeSignedOut();
-            await pumpEventQueue();
-            expect(out.error, isA<BindingNotVerified>());
-            controlled.respond(boundInstance);
-            await pumpEventQueue();
-            expect(server.requests, isEmpty);
-          },
-        );
-
-        test('$name: the gate disposed while it waits refuses it', () async {
-          await verify();
-          server.answer = (_, _) => _answerFor(name);
-          unawaited(controlled.gate.startConnection('http://s'));
-          final out = _Outcome(calls()[name]!());
-          await pumpEventQueue();
-          controlled.gate.dispose();
-          await pumpEventQueue();
-          expect(out.error, isA<BindingNotVerified>());
-          expect(server.requests, isEmpty);
-        });
-
-        test('$name is refused at once when signed out', () async {
-          await verify();
-          controlled.gate.closeSignedOut();
-          final out = _Outcome(calls()[name]!());
-          await pumpEventQueue();
-          expect(out.error, isA<BindingNotVerified>());
-          expect(server.requests, isEmpty);
-        });
-      }
-
-      test(
-        'no session: every action is refused at once, nothing sent',
-        () async {
-          final other = ControlledGate(db, signedInUserId: null);
-          addTearDown(other.dispose);
-          final noSession = LastfmApi(
-            api: plain.withInstanceCheck(
-              ServerBindingRepository(db).checkServedBy,
-            ),
-            gate: other.gate,
-          );
-          await other.gate.startConnection('http://s');
-          expect(other.gate.state, isA<BindingNoSession>());
-          final outs = [
-            _Outcome(noSession.connect()),
-            _Outcome(noSession.complete()),
-            _Outcome(noSession.enable(_conn)),
-            _Outcome(noSession.disconnect()),
-          ];
-          await pumpEventQueue();
-          for (final o in outs) {
-            expect(o.error, isA<BindingNotVerified>());
-          }
-          expect(server.requests, isEmpty);
-        },
-      );
-
-      test('nowPlaying never waits: dropped during the re-probe', () async {
-        await verify();
-        server.answer = (_, _) => _answerFor('nowPlaying');
-        unawaited(controlled.gate.startConnection('http://s'));
-        final out = _Outcome(api.nowPlaying(_track));
-        await pumpEventQueue();
-        expect(out.done, isTrue, reason: 'Now Playing does not wait');
-        controlled.respond(boundInstance);
-        await pumpEventQueue();
-        expect(server.requests, isEmpty);
-      });
-    });
-
-    // A refusal says why, from the gate's state, so the page can
-    // say what is true: a pending verdict may still verify; a different
-    // server or no session never does by itself.
-    group('why a call was refused', () {
-      Matcher refused(BindingRefusal why) =>
-          isA<BindingNotVerified>().having((e) => e.reason, 'reason', why);
-
-      test('during a re-probe and after a failed probe: not yet', () async {
-        await verify();
-        unawaited(controlled.gate.startConnection('http://s'));
-        await expectLater(
-          api.status(),
-          throwsA(refused(BindingRefusal.notYet)),
-        );
-        await pumpEventQueue();
-        controlled.fail(StateError('probe failed'));
-        await pumpEventQueue();
-        await expectLater(
-          api.status(),
-          throwsA(refused(BindingRefusal.notYet)),
-        );
-      });
-
-      test(
-        'a different server: differentServer, for reads and actions',
-        () async {
-          await verify();
-          server.stamp = otherInstance;
-          await expectLater(
-            api.status(),
-            throwsA(isA<ServerInstanceChangedException>()),
-          );
-          await expectLater(
-            api.status(),
-            throwsA(refused(BindingRefusal.differentServer)),
-          );
-          await expectLater(
-            api.complete(),
-            throwsA(refused(BindingRefusal.differentServer)),
-          );
-        },
-      );
-
-      test('the probe answering another server while an action waits: '
-          'differentServer', () async {
-        await verify();
-        unawaited(controlled.gate.startConnection('http://s'));
-        final out = _Outcome(api.disconnect());
-        await pumpEventQueue();
-        controlled.respond(otherInstance);
-        await pumpEventQueue();
-        expect(out.error, refused(BindingRefusal.differentServer));
-      });
-
-      test('signed out: noSession', () async {
-        await verify();
-        controlled.gate.closeSignedOut();
-        await expectLater(
-          api.status(),
-          throwsA(refused(BindingRefusal.noSession)),
-        );
-        await expectLater(
-          api.enable(_conn),
-          throwsA(refused(BindingRefusal.noSession)),
-        );
-      });
-
-      test('no session for this binding: noSession', () async {
-        final other = ControlledGate(db, signedInUserId: null);
-        addTearDown(other.dispose);
-        final noSession = LastfmApi(
-          api: plain.withInstanceCheck(
-            ServerBindingRepository(db).checkServedBy,
-          ),
-          gate: other.gate,
-        );
-        await other.gate.startConnection('http://s');
-        await expectLater(
-          noSession.status(),
-          throwsA(refused(BindingRefusal.noSession)),
-        );
-        await expectLater(
-          noSession.connect(),
-          throwsA(refused(BindingRefusal.noSession)),
-        );
-        expect(server.requests, isEmpty);
-      });
-    });
-
-    group('the gate (fast fail)', () {
-      for (final name in mutations) {
-        test(
-          '$name fails at once on a different server, sends nothing',
-          () async {
-            await verify();
-            server.stamp = otherInstance;
-            await expectLater(
-              api.status(),
-              throwsA(isA<ServerInstanceChangedException>()),
-            );
-            expect(controlled.gate.state, isA<BindingDifferentServer>());
-            final sent = server.requests.length;
-            server.answer = (_, _) => _answerFor(name);
-            final out = _Outcome(calls()[name]!());
-            await pumpEventQueue();
-            expect(out.done, isTrue, reason: 'a known verdict: no wait');
-            expect(
-              out.error,
-              isA<LibraryToolsNotConnected>(),
-              reason: 'one shared fast-fail type for Last.fm and library tools',
-            );
-            expect(server.requests.length, sent);
-          },
-        );
-      }
-    });
-
-    // A notice queues nothing for later: it never waits
-    // at the gate; while it is unverified the notice is dropped.
-    test(
-      'nowPlaying while the gate is unverified sends nothing, ever',
-      () async {
-        server.answer = (_, _) => _answerFor('nowPlaying');
-        await api.nowPlaying(_track);
-        await verify();
-        await pumpEventQueue();
-        expect(server.requests, isEmpty);
-
-        await api.nowPlaying(_track);
-        expect(server.requests, hasLength(1), reason: 'verified: sent');
-      },
-    );
-
-    // Right after startConnection the state still reads verified
-    // while isVerifiedNow is false; a notice then must be dropped, never
-    // held and sent once the connection verifies again.
-    test(
-      'nowPlaying while a new connection starts is dropped, never late',
-      () async {
-        await verify();
-        server.answer = (_, _) => _answerFor('nowPlaying');
-        unawaited(controlled.gate.startConnection('http://s'));
-        expect(controlled.gate.state, isA<BindingVerified>());
-        expect(controlled.gate.isVerifiedNow, isFalse);
-        await api.nowPlaying(_track);
-        await pumpEventQueue();
-        controlled.fail(StateError('probe failed'));
-        await pumpEventQueue();
-        unawaited(controlled.gate.startConnection('http://s'));
-        await pumpEventQueue();
-        controlled.respond(boundInstance);
-        await pumpEventQueue();
-        expect(controlled.gate.state, isA<BindingVerified>());
-        expect(server.requests, isEmpty);
-      },
-    );
 
     group('routes and bodies', () {
       setUp(verify);
@@ -690,51 +324,6 @@ void main() {
       },
     );
   });
-
-  // The wait for a pending verdict is bounded (about 10 s, fake
-  // time). When it expires the action is refused with BindingNotVerified
-  // and nothing is sent, not even once the probe verifies later.
-  for (final name in mutations) {
-    testWidgets('$name: the wait for a verdict ends after about 10 s, '
-        'nothing sent', (tester) async {
-      await tester.runAsync(() async {
-        // The gate's wait bound runs on this test's fake time.
-        await openRig(fakeTimeBound: true);
-        await verify();
-        unawaited(controlled.gate.startConnection('http://s'));
-        await pumpEventQueue();
-      });
-      server.answer = (_, _) => _answerFor(name);
-      final out = _Outcome(calls()[name]!());
-      await tester.pump(const Duration(seconds: 9));
-      expect(out.done, isFalse, reason: 'still waiting after 9 s');
-
-      await tester.pump(const Duration(seconds: 2));
-      expect(out.done, isTrue);
-      expect(
-        out.error,
-        isA<BindingNotVerified>().having(
-          (e) => e.reason,
-          'reason',
-          BindingRefusal.notYet,
-        ),
-      );
-      expect(server.requests, isEmpty);
-
-      await tester.runAsync(() async {
-        controlled.respond(boundInstance);
-        await pumpEventQueue();
-      });
-      await tester.pump();
-      expect(
-        server.requests,
-        isEmpty,
-        reason: 'a refused action stays refused',
-      );
-
-      await tester.runAsync(closeRig);
-    });
-  }
 
   // One attempt with a 45-second timeout (not the client's 10 s
   // default), and a timeout is not "offline". Fake time.

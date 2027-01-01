@@ -1,9 +1,10 @@
 // The review requests of /tracks/uploads: commit, resolve-duplicate and retry,
 // and the HTTP review transport the upload manager sends commit and
 // resolve-duplicate through.
-//  * Every request waits for the binding gate and goes through the bound
-//    client: an answer stamped by another instance is never returned, the
-//    gate's different-server flow runs, nothing further is sent.
+//  * Every request goes through the bound client: an answer stamped by
+//    another instance is never returned, the gate's different-server flow
+//    runs, nothing further is sent. How each call waits for the gate is in
+//    gated_send_wait_bound_test.dart.
 //  * One attempt each: a mutation is never resent by the transport.
 import 'dart:async';
 import 'dart:convert';
@@ -112,25 +113,6 @@ void main() {
     'resolveDuplicate': () => api.resolveDuplicate(_item, _resolveBody),
     'retry': () => api.retry(_item, expectedReviewVersion: 3),
   };
-
-  group('the gate', () {
-    for (final name in ['commit', 'resolveDuplicate', 'retry']) {
-      test(
-        '$name sends nothing while the gate is unverified, then goes',
-        () async {
-          var done = false;
-          final call = calls()[name]!().whenComplete(() => done = true);
-          await pumpEventQueue();
-          expect(server.requests, isEmpty);
-          expect(done, isFalse);
-
-          await verify();
-          await call;
-          expect(server.requests, hasLength(1));
-        },
-      );
-    }
-  });
 
   group('routes (server as built)', () {
     setUp(verify);
