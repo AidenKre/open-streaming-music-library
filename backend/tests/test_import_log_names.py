@@ -137,6 +137,26 @@ class TestEachArchiveLineNamesItsArchive:
             "files) and deleted.",
         ]
 
+    def test_an_archive_that_cannot_be_moved_aside_is_named_with_its_folder(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        folder = tmp_path / "import"
+        archive = _zip(folder / "Albums" / "album.zip", Entry("there.mp3", b"x"))
+        (folder / ".imported").write_bytes(b"a file at the folder's name")
+
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", _passes_check),
+            caplog.at_level(logging.INFO),
+        ):
+            _ingestor(tmp_path, _by_name).ingest(archive, imported_dir=folder / ".imported")
+
+        assert archive.exists()
+        assert (
+            f"The archive Albums/album.zip of user {OWNER} could not be set aside in .imported "
+            "(EEXIST); it stays in the folder and is tried again when it changes or when the "
+            "server restarts."
+        ) in _warnings(caplog, tmp_path)
+
 
 class TestARefusedSongThatCannotBeMovedAside:
     def test_one_line_says_why_and_that_the_file_stays(
@@ -149,6 +169,13 @@ class TestARefusedSongThatCannotBeMovedAside:
         folder.mkdir()
         song = folder / "a.mp3"
         song.write_bytes(b"x")
+        changing = folder / "b.mp3"
+        changing.write_bytes(b"x")
+
+        def change_then_refuse(path: Path) -> ImportOutcome:
+            if path.name == "b.mp3":
+                path.write_bytes(b"more bytes")
+            return ImportOutcome.DUPLICATE
 
         def refused(*_args: object, **_kwargs: object) -> None:
             raise PermissionError(errno.EACCES, "read-only folder")
@@ -159,14 +186,15 @@ class TestARefusedSongThatCannotBeMovedAside:
             patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
             caplog.at_level(logging.INFO),
         ):
-            _ingestor(tmp_path, MagicMock(return_value=ImportOutcome.DUPLICATE)).ingest(
-                song, imported_dir=folder / ".imported"
-            )
+            svc = _ingestor(tmp_path, change_then_refuse)
+            for path in (song, changing):
+                svc.ingest(path, imported_dir=folder / ".imported")
 
-        assert song.exists()
+        assert song.exists() and changing.exists()
         assert _warnings(caplog, tmp_path) == [
             f"a.mp3 of user {OWNER} was not imported (duplicate) and could not be moved to "
-            ".imported/ (EACCES); it stays in the folder."
+            ".imported/ (EACCES); it stays in the folder.",
+            f"import failed: b.mp3 of user {OWNER} (duplicate)",
         ]
 
 

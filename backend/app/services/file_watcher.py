@@ -154,7 +154,8 @@ class FileWatcher(FileSystemEventHandler):
         self._taken_up: dict[Path, LookSignature] = {}
         # The look's clock (wall seconds, compared with a file's mtime; tests inject it).
         self._rescan_clock = rescan_clock or _wall_clock
-        self._look_failures: set[str] = set()  # the failed looks and folders already warned about
+        self._look_failures: set[str] = set()  # the kinds of failed look already warned about
+        self._unreadable_folders: set[str] = set()  # each already warned about
         # path -> look_signature of the version the operator was told cannot be opened
         self._told_unreadable: dict[Path, LookSignature | None] = {}
 
@@ -359,9 +360,8 @@ class FileWatcher(FileSystemEventHandler):
                 name_unfollowed_link(path, self.import_dir)
 
     def _folder_unreadable(self, exc: OSError) -> None:
-        """One warning per folder the walk cannot list (it goes on with the others)."""
-        if exc.filename not in self._look_failures:
-            self._look_failures.add(exc.filename)
+        if exc.filename not in self._unreadable_folders:
+            self._unreadable_folders.add(exc.filename)
             logger.warning(
                 "a folder could not be read: %s (%s); its files are not imported",
                 _in_folder(Path(exc.filename), self.import_dir.parent),

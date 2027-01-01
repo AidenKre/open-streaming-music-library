@@ -253,7 +253,7 @@ Drop audio (`.mp3`, `.wav`, `.flac`, `.m4a`) or archives (`.zip`, `.rar`, `.tar`
 - Files that are neither supported audio nor an archive (`cover.jpg`, `.cue`, `.txt`): left in place, not logged.
 - Files inside an archive that are not audio.
 
-**What happens to each file.** `<file>` is its path inside the import folder, `<id>` the user's id.
+**What happens to each file.** `<file>` is its path inside the import folder, `<song>` the name of a file inside an archive, `<id>` the user's id.
 
 | Outcome | Where the file goes | Log line |
 | --- | --- | --- |
@@ -270,7 +270,7 @@ Drop audio (`.mp3`, `.wav`, `.flac`, `.m4a`) or archives (`.zip`, `.rar`, `.tar`
 | An archive with no room to unpack, or that could not be written out | Stays; tried again later | `The archive <file> of user <id> was not unpacked now (<reason>); it is tried again later.` |
 | An archive with a song that has to wait | Stays; tried again | `The archive <file> of user <id> was kept: <n> of <m> files could not be imported.` |
 | A folder the server may not read | Stays | `a folder could not be read: <folder> (<error>); its files are not imported`; `<folder>` starts with the import folder's own name |
-| A file the server may not open | Stays; looked at again when it changes | `The file <file> in an import folder cannot be opened for reading by the server, ...` |
+| A file the server may not open | Stays; looked at again when it changes | `The file <file> in an import folder cannot be opened for reading by the server, ...`; for a user's file, `<file>` starts with the folder's name in `import-users/` |
 | A problem outside the file (`ffprobe` missing or too slow, a busy database, a failed move, or, for a track whose file is lost, a missing library folder or an unfinished edit) | Stays; tried again every 10 minutes while unchanged, at the next start, or when it changes | `import failed: <file> of user <id> (tool_unavailable)`, or `archive kept: <file> of user <id> (<reason>)` for an archive |
 
 - Moving a file back out of `.imported/` imports it again.

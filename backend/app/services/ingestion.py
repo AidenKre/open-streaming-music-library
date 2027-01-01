@@ -542,7 +542,7 @@ class Ingestor:
                 " %s in a format the server cannot import.",
                 owner,
                 _in_folder(target, folder),
-                _in_folder(file_path, folder),
+                name,
                 _songs(in_library),
                 _songs(other_audio),
             )
@@ -552,7 +552,7 @@ class Ingestor:
                 " .imported as %s (it was %s).",
                 owner,
                 _in_folder(target, folder),
-                _in_folder(file_path, folder),
+                name,
             )
         else:
             operator_logger.info(
@@ -560,7 +560,7 @@ class Ingestor:
                 " (it was %s): %d imported, %d refused for their own content.",
                 owner,
                 _in_folder(target, folder),
-                _in_folder(file_path, folder),
+                name,
                 in_library,
                 planned - in_library,
             )

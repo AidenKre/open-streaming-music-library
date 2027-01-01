@@ -34,7 +34,10 @@ if TYPE_CHECKING:
 
 OPERATOR = "uvicorn.error"
 OWNER = 7
-DELETED = f"The archive album.zip of user {OWNER} was imported in full (2 audio files) and deleted."
+
+
+def _deleted_line(name: str = "album.zip") -> str:
+    return f"The archive {name} of user {OWNER} was imported in full (2 audio files) and deleted."
 
 
 def _ingestor(
@@ -118,7 +121,7 @@ def test_an_archive_whose_every_audio_file_was_imported_is_deleted(
     assert not archive.exists()
     assert not (folder / ".imported").exists()
     assert list(folder.iterdir()) == []
-    assert _lines(caplog) == [DELETED.replace("album.zip", archive.name)]
+    assert _lines(caplog) == [_deleted_line(archive.name)]
     assert list((tmp_path / "workspace" / f"u{OWNER}").iterdir()) == []
 
 
@@ -140,7 +143,7 @@ def test_g1_a_track_refused_for_its_own_content_sends_the_archive_to_imported(
 
     assert not archive.exists()
     assert (folder / ".imported" / "album.zip").read_bytes() == before
-    assert DELETED not in _lines(caplog)
+    assert _deleted_line() not in _lines(caplog)
 
 
 def test_g2_an_archive_without_audio_is_set_aside_not_deleted(
@@ -193,7 +196,7 @@ def test_g3_an_archive_replaced_during_the_import_is_not_deleted(
     assert outcome is ImportOutcome.CHANGED
     assert archive.read_bytes() == replacement
     assert not (folder / ".imported").exists()
-    assert DELETED not in _lines(caplog)
+    assert _deleted_line() not in _lines(caplog)
 
 
 def test_g3_the_identity_is_checked_again_right_before_the_unlink(
@@ -265,7 +268,7 @@ def test_a_symlinked_archive_is_never_deleted(
     organize.assert_not_called()
     assert target.read_bytes() == before
     assert link.is_symlink() and not (folder / ".imported").exists()
-    assert DELETED not in _lines(caplog)
+    assert _deleted_line() not in _lines(caplog)
 
 
 def test_exactly_the_archive_is_removed(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -390,7 +393,7 @@ def test_a_folder_swapped_between_the_check_and_the_removal_never_costs_another_
     assert theirs.read_bytes() == theirs_bytes
     assert not (folder / "albums-moved-away" / archive.name).exists()
     assert outcome is ImportOutcome.IMPORTED
-    assert _lines(caplog) == [DELETED.replace("album.zip", "albums/album.zip")]
+    assert _lines(caplog) == [_deleted_line("albums/album.zip")]
 
 
 def _alices_archive(tmp_path: Path) -> tuple[Path, Path]:
@@ -731,7 +734,7 @@ def test_r1_2_an_archive_with_audio_the_server_cannot_import_is_set_aside_not_de
 
     assert not archive.exists()
     assert [p.name for p in (folder / ".imported").iterdir()] == ["album.zip"]
-    assert DELETED not in _lines(caplog)
+    assert _deleted_line() not in _lines(caplog)
 
 
 def test_r1_2_a_macos_helper_named_like_audio_does_not_count(
@@ -751,7 +754,7 @@ def test_r1_2_a_macos_helper_named_like_audio_does_not_count(
     assert _ingest(tmp_path, archive, caplog) is ImportOutcome.IMPORTED
 
     assert not archive.exists() and not (folder / ".imported").exists()
-    assert _lines(caplog) == [DELETED]
+    assert _lines(caplog) == [_deleted_line()]
 
 
 def test_an_archive_whose_member_clashes_with_a_different_track_is_deleted_after_a_full_import(
