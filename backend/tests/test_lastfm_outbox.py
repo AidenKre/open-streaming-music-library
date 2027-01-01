@@ -24,9 +24,10 @@ from typing import Any, NoReturn, TypedDict, Unpack
 
 import pytest
 
-from app.services import history_hooks, lastfm_client
+from app.services import history_hooks
 from tests.conftest import ConfigureApp, OpenAppClient
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
+from tests.lastfm_fake import ok_scrobbles, scrobble_result
 from tests.lastfm_outbox_helpers import (
     add_catalog_track,
     direct_outbox_rig,
@@ -47,7 +48,7 @@ from tests.lastfm_routes import (
     seed_connection,
     seed_token,
 )
-from tests.lastfm_sender_rig import SenderRig, execute
+from tests.lastfm_sender_rig import SenderRig, execute, sent
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
@@ -111,26 +112,36 @@ def test_a_qualifying_listen_is_queued_with_its_row_and_frozen_payload(
 def test_every_field_the_hook_writes_is_a_field_the_sender_sends(
     rig: SenderRig, tmp_path: Path
 ) -> None:
-    """The payload names the history hook writes (here with every optional one
-    present) are fields the sender's row check accepts, so a renamed or added key
-    cannot leave every queued row refused as invalid_row."""
+    """One play with every optional field and one with none reach Last.fm as stored."""
     owner = rig.db.owner_id
     _opted_in(rig, owner)
-    track = add_catalog_track(rig, tmp_path / "m", owner, album_artist="Thom Yorke")
+    full = add_catalog_track(rig, tmp_path / "m", owner, album_artist="Thom Yorke")
+    bare = add_catalog_track(rig, tmp_path / "n", owner, album=None)
+    plays = [
+        listen(full, 1_799_999_000_000),
+        listen(bare, 1_799_999_500_000, seconds_played=240.0, track_length=None),
+    ]
+    insert_listens(rig, plays, owner=owner)
+    rig.wall.advance_s(61)
+    rig.fake.queue(
+        ok_scrobbles(2, 0, [scrobble_result(1_799_999_000), scrobble_result(1_799_999_500)])
+    )
 
-    insert_listens(rig, [listen(track, rig.wall.ms - 300_000)], owner=owner)
+    rig.sender.run_pass()
 
-    [row] = outbox(rig)
-    assert set(row["payload"]) == {
-        "artist",
-        "track",
-        "timestamp",
-        "album",
-        "albumArtist",
-        "duration",
-    }
-    assert set(row["payload"]) <= lastfm_client._ROW_FIELDS
-    lastfm_client.check_scrobble_row(row["payload"])  # raises RowRefused on any refused field
+    assert [request.fields for request in sent(rig)] == [
+        [
+            {
+                "artist": "Radiohead",
+                "track": "Airbag",
+                "timestamp": "1799999000",
+                "album": "OK Computer",
+                "albumArtist": "Thom Yorke",
+                "duration": "284",
+            },
+            {"artist": "Radiohead", "track": "Airbag", "timestamp": "1799999500"},
+        ]
+    ]
 
 
 def test_listened_at_is_the_listen_start_in_whole_unix_seconds(

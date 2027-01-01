@@ -191,3 +191,21 @@ def test_r1s_an_implausible_ignored_code_is_stored_as_unknown(
     rig.sender.run_pass()
 
     assert _outcomes(rig, [only]) == [("ignored", "unknown")]
+
+
+def test_a_stored_play_is_sent_with_every_field_it_holds(rig: SenderRig, ana: int) -> None:
+    queue_row(rig, ana, listened_at_s=NOW_S - 300, extra={"album": "Album", "trackNumber": 3})
+    rig.fake.queue(ok_scrobbles(1, 0, [scrobble_result(NOW_S - 300)]))
+
+    rig.sender.run_pass()
+
+    [request] = sent(rig)
+    assert request.fields == [
+        {
+            "artist": "Artist",
+            "track": f"Track {NOW_S - 300}",
+            "timestamp": str(NOW_S - 300),
+            "album": "Album",
+            "trackNumber": "3",
+        }
+    ]
