@@ -198,49 +198,22 @@ class _PageFrame extends InheritedModel<_Part> {
 /// Where the frame shows the bottom slot of a page. The frame keeps one, gives
 /// it to its [PageFrameScope] and shows it with a [BottomSlotView].
 ///
-/// It holds one widget at a time: that of the page in view. Where several are,
-/// it is that of the last one that gave one and, when that page takes it back
-/// or goes, that of the one before.
+/// It holds the widget of the page in view, or none.
 class BottomSlotPlace {
-  /// What the pages gave, in the order of their turns.
-  final _slots = <_PageBottomSlotState, Widget>{};
-
-  /// The pages that are out of the tree. One that only moves is back in the
-  /// same frame, and then has the turn it had.
-  final _away = <_PageBottomSlotState>{};
-
   final _shown = ValueNotifier<_ShownSlot?>(null);
 
   void _give(_PageBottomSlotState page, Widget? slot) {
     if (slot == null) {
-      _slots.remove(page);
+      _takeBack(page);
     } else {
-      _slots[page] = slot;
+      _shown.value = (page: page, slot: slot);
     }
-    _updateShown();
   }
 
-  void _leave(_PageBottomSlotState page) {
-    _away.add(page);
-    _updateShown();
-  }
-
-  void _comeBack(_PageBottomSlotState page) {
-    _away.remove(page);
-    _updateShown();
-  }
-
-  void _forget(_PageBottomSlotState page) {
-    _slots.remove(page);
-    _away.remove(page);
-    _updateShown();
-  }
-
-  void _updateShown() {
-    _shown.value = [
-      for (final MapEntry(key: page, value: slot) in _slots.entries)
-        if (!_away.contains(page)) (page: page, slot: slot),
-    ].lastOrNull;
+  /// The one that came into view may have given its widget already, which
+  /// stays.
+  void _takeBack(_PageBottomSlotState page) {
+    if (_shown.value?.page == page) _shown.value = null;
   }
 }
 
@@ -306,8 +279,7 @@ class _BottomSlotViewState extends State<BottomSlotView> {
 /// [slot] is not shown.
 ///
 /// [slot] is built below the [BottomSlotView]: it finds the inherited widgets
-/// of the frame, not those of the page. A new [slot] takes the turn of the one
-/// before; one given after null comes last.
+/// of the frame, not those of the page.
 ///
 /// A [LayoutBuilder] around this must be around the [BottomSlotView] too.
 /// Otherwise the page is built when that view may already be laid out, and the
@@ -324,17 +296,19 @@ class PageBottomSlot extends StatefulWidget {
 
 class _PageBottomSlotState extends State<PageBottomSlot> {
   BottomSlotPlace? _place;
-  bool _isInView = true;
 
-  void _give() => _place?._give(this, _isInView ? widget.slot : null);
+  /// Reads the scope anew: [didUpdateWidget] comes before
+  /// [didChangeDependencies] of the same frame.
+  void _give() {
+    final place = PageFrameScope.placeOf(context);
+    if (place != _place) _place?._takeBack(this);
+    _place = place;
+    place?._give(this, PageFrameScope.isInViewOf(context) ? widget.slot : null);
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _isInView = PageFrameScope.isInViewOf(context);
-    final place = PageFrameScope.placeOf(context);
-    if (place != _place) _place?._forget(this);
-    _place = place;
     _give();
   }
 
@@ -344,23 +318,12 @@ class _PageBottomSlotState extends State<PageBottomSlot> {
     _give();
   }
 
-  // [dispose] comes after the frame is drawn, this before.
+  // [dispose] comes after the frame is drawn, this before. A page that only
+  // moves gives again in [didChangeDependencies].
   @override
   void deactivate() {
-    _place?._leave(this);
+    _place?._takeBack(this);
     super.deactivate();
-  }
-
-  @override
-  void activate() {
-    super.activate();
-    _place?._comeBack(this);
-  }
-
-  @override
-  void dispose() {
-    _place?._forget(this);
-    super.dispose();
   }
 
   @override
