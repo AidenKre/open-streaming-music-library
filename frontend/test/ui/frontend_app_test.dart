@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/auth/auth.dart';
+import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/providers/providers.dart';
@@ -22,8 +24,6 @@ import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/startup_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/devices.dart';
@@ -32,7 +32,6 @@ import '../helpers/no_recovery.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart' show teardownTree;
-import 'fake_session_controls.dart';
 
 const alice = Credentials(
   token: 'api-token-A',
@@ -93,9 +92,7 @@ void main() {
           return store.read();
         },
     testOverrides: [
-      sessionControlsProvider.overrideWith(
-        (ref) => FakeSessionControls(phase: SessionPhase.starting),
-      ),
+      authStateProvider.overrideWithBuild((_, _) => const AuthStarting()),
       recoveryServiceProvider.overrideWith(NoRecovery.new),
       ...extraOverrides,
     ],
@@ -103,13 +100,13 @@ void main() {
   );
 
   ProviderContainer scopeOf(WidgetTester tester) =>
-      ProviderScope.containerOf(tester.element(find.byType(StartupGate)));
+      ProviderScope.containerOf(tester.element(find.byType(AuthGate)));
 
   testWidgets('no scope is built until the saved URL has loaded; the scope '
       'gets that URL', (tester) async {
     await tester.pumpWidget(app());
     await tester.pump();
-    expect(find.byType(StartupGate), findsNothing);
+    expect(find.byType(AuthGate), findsNothing);
     expect(loads, hasLength(1));
 
     loads.single.complete('http://saved:1');
@@ -216,7 +213,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(
-      find.byType(StartupGate),
+      find.byType(AuthGate),
       findsNothing,
       reason: 'the URL alone is not enough',
     );
@@ -225,7 +222,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
     await tester.pump();
-    expect(find.byType(StartupGate), findsOneWidget);
+    expect(find.byType(AuthGate), findsOneWidget);
     await teardownTree(tester);
   });
 
@@ -304,7 +301,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump();
-    expect(find.byType(StartupGate), findsOneWidget);
+    expect(find.byType(AuthGate), findsOneWidget);
     expect(scopeOf(tester).read(credentialsProvider), isNull);
     await teardownTree(tester);
   });
@@ -335,7 +332,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump();
-    expect(find.byType(StartupGate), findsOneWidget);
+    expect(find.byType(AuthGate), findsOneWidget);
     expect(scopeOf(tester).read(sessionUrlProvider), isNull);
     await teardownTree(tester);
   });

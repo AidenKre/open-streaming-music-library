@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:frontend/database/database.dart' show databaseVersionRefusalIn;
 import 'package:frontend/features/auth/viewmodel/auth_commands.dart';
 import 'package:frontend/features/auth/viewmodel/auth_questions.dart';
 import 'package:frontend/features/auth/viewmodel/auth_state.dart';
@@ -15,6 +14,7 @@ import 'package:frontend/services/session/known_servers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:riverpod/riverpod.dart';
 
+export 'package:frontend/features/auth/viewmodel/auth_settings_rows.dart';
 export 'package:frontend/features/auth/viewmodel/auth_surroundings.dart';
 
 /// The session before the app is open, and what ends or blocks it. The rules
@@ -32,11 +32,18 @@ class AuthViewModel extends ViewModel<AuthState>
   @override
   AuthState build() {
     ref.listen(serverBlockedProvider, (_, _) {
-      if (_isOpen) state = _openState();
+      if (state.isAppOpen) state = _openState();
     });
+    listenSelf(_syncOnOpening);
     startServerFacts();
     unawaited(_launch());
     return const AuthStarting();
+  }
+
+  /// The first library sync of a session runs as the app opens.
+  void _syncOnOpening(AuthState? previous, AuthState next) {
+    final wasOpen = previous?.isAppOpen ?? false;
+    if (!wasOpen && next.isAppOpen) unawaited(_service.onSessionActivated());
   }
 
   /// Every await comes before the first write of [state], which [build] has
@@ -48,7 +55,7 @@ class AuthViewModel extends ViewModel<AuthState>
       start = await _service.resumeSavedSession();
     } catch (e) {
       _logFault('Resuming the saved session failed', e);
-      if (ref.mounted) state = _databaseStateOf(e) ?? const AuthLaunchFailed();
+      if (ref.mounted) state = databaseStateOf(e) ?? const AuthLaunchFailed();
       return;
     }
     if (!ref.mounted) return;
@@ -90,18 +97,8 @@ class AuthViewModel extends ViewModel<AuthState>
         : AuthBlocked(reason);
   }
 
-  bool get _isOpen => state is AuthLive || state is AuthBlocked;
-
   bool get _couldNotReadSession =>
       state is AuthCredentialsUnreadable || state is AuthLaunchFailed;
-
-  AuthState? _databaseStateOf(Object error) {
-    final refusal = databaseVersionRefusalIn(error);
-    if (refusal == null) return null;
-    return refusal.found > refusal.expected
-        ? const AuthDatabaseNewer()
-        : const AuthDatabaseOlder();
-  }
 
   void _logFault(String what, Object error) =>
       developer.log('$what: ${error.runtimeType}', name: 'AuthViewModel');
@@ -128,7 +125,7 @@ class AuthViewModel extends ViewModel<AuthState>
       _logFault('Connecting failed', e);
       if (!ref.mounted) return;
       state =
-          _databaseStateOf(e) ??
+          databaseStateOf(e) ??
           _connectState(address: address, error: connectNotSavedMessage);
       return;
     }
@@ -202,7 +199,7 @@ class AuthViewModel extends ViewModel<AuthState>
     } catch (e) {
       _logFault('Signing in failed', e);
       if (!ref.mounted) return;
-      state = _databaseStateOf(e) ?? answered(signInNotFinishedMessage);
+      state = databaseStateOf(e) ?? answered(signInNotFinishedMessage);
       return;
     }
     if (!ref.mounted) return;
@@ -252,7 +249,7 @@ class AuthViewModel extends ViewModel<AuthState>
 
   @override
   Future<void> logOut() => _oneAtATime(() async {
-    if (!_isOpen) return;
+    if (!state.isAppOpen) return;
     final losses = await _service.pendingLogoutLosses();
     if (!ref.mounted) return;
     if (!losses.isEmpty &&
@@ -264,7 +261,7 @@ class AuthViewModel extends ViewModel<AuthState>
 
   @override
   Future<void> logOutKeepingUnsent() => _oneAtATime(() async {
-    if (!_isOpen) return;
+    if (!state.isAppOpen) return;
     await _signOut(keepUnsent: true);
   });
 
@@ -281,7 +278,7 @@ class AuthViewModel extends ViewModel<AuthState>
 
   @override
   Future<void> disconnect() => _oneAtATime(() async {
-    if (!_isOpen) return;
+    if (!state.isAppOpen) return;
     await _askDisconnect();
   });
 
@@ -300,8 +297,10 @@ class AuthViewModel extends ViewModel<AuthState>
     }
   });
 
-  Future<void> _askDisconnect() =>
-      _askBeforeReset(disconnectQuestion, _service.resetLocalData);
+  Future<void> _askDisconnect() => _askBeforeReset(
+    disconnectQuestionFrom(ref, _serverUrl, isAppOpen: state.isAppOpen),
+    _service.resetLocalData,
+  );
 
   Future<void> _askServerSwitch(String url) => _askBeforeReset(
     (losses, answer) => serverSwitchQuestion(url, losses, answer),

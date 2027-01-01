@@ -3,12 +3,17 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod/riverpod.dart';
 
+/// What a confirm deletes, for a question that lists it: [lead] above the
+/// [rows], and below them the [note] of what stays.
+typedef Deletions = ({String lead, List<String> rows, String note});
+
 /// A yes-or-no question, as view model state.
 @immutable
 final class ConfirmPrompt {
   const ConfirmPrompt({
     required this.title,
     required this.body,
+    this.deletes,
     this.warning,
     required this.confirmLabel,
     this.destructive = false,
@@ -18,6 +23,11 @@ final class ConfirmPrompt {
 
   final String title;
   final String body;
+
+  /// The list of what the confirm deletes. [body] then stands between its rows
+  /// and its note, and is empty where there is nothing more to say; null for
+  /// none.
+  final Deletions? deletes;
 
   /// The sentence that must not be missed, such as that the answer cannot be
   /// undone. It stands out below [body] and stays in sight while a long [body]

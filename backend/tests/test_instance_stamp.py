@@ -38,7 +38,7 @@ def _assert_stamped(response: httpx.Response, instance_id: str) -> None:
 
 def _add_track(client: AppClient) -> str:
     library = client.app.state.admin_library
-    source = library.root / "Radiohead" / "Lucky.flac"
+    source = client.app.state.settings.music_library_dir / "admin" / "Radiohead" / "Lucky.flac"
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(b"not really flac")
     track = Track(

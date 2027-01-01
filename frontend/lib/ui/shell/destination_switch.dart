@@ -33,6 +33,7 @@ import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/app_root.dart';
+import 'package:frontend/ui/shell/blocked_server_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
@@ -67,7 +68,8 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenQueue() => const ShowsTabRoot(ShellTab.queue),
   OpenPlayer() => const OpensPage(PlayerPage()),
   OpenEditConflict() => _above((above, _) => showEditIssues(above)),
-  OpenSettings() || OpenChangeServer() => const OpensAboveFrame(SettingsPage()),
+  OpenSettings() => const OpensAboveFrame(SettingsPage()),
+  OpenChangeServer() => const OpensAboveFrame(BlockedServerPage()),
   OpenSyncDiagnostics() => const OpensPage(SyncStoragePage()),
   OpenLicences() => const OpensAboveFrame(LicensePage()),
   OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),

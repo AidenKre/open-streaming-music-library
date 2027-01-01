@@ -284,15 +284,12 @@ class _NoServerBanner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final session = ref.watch(sessionControlsProvider);
     final isOffline = ref.watch(offlineModeProvider);
-    return ListenableBuilder(
-      listenable: session,
-      builder: (_, _) => switch (session.serverBlocked) {
-        ServerBlockedReason.none =>
-          isOffline ? const OfflineBanner() : const SizedBox.shrink(),
-        _ => const ServerBlockedBanner(),
-      },
-    );
+    return switch (ref.watch(sessionControlsProvider).serverBlocked) {
+      ServerBlockedReason.none =>
+        isOffline ? const OfflineBanner() : const SizedBox.shrink(),
+      ServerBlockedReason.signedOut ||
+      ServerBlockedReason.differentServer => const ServerBlockedBanner(),
+    };
   }
 }

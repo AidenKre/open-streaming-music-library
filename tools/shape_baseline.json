@@ -1010,11 +1010,6 @@
    "maximum-nesting-level": 6
   }
  },
- "frontend/test/ui/session_controller_auth_test.dart": {
-  "signInGroup": {
-   "source-lines-of-code": 210
-  }
- },
  "frontend/test/ui/uploads/upload_review_controller_test.dart": {
   "<file>": {
    "file-lines": 2740
