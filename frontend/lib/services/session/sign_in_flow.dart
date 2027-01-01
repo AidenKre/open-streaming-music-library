@@ -1,5 +1,11 @@
 part of '../session_service.dart';
 
+/// What a refused sign-in or registration says.
+String _refusalSentence(ApiException refusal) =>
+    newAccountRefusalCodes.contains(refusal.errorCode)
+    ? newAccountsClosedMessage
+    : refusal.detailMessage ?? 'Could not sign in.';
+
 /// Signing in, and the one sign-in that may be held in memory while the user
 /// decides about a reset. This class is the only owner of the held sign-in:
 /// the resets take it through [takeHeld], and nothing else reads or clears
@@ -94,7 +100,7 @@ class _SignInFlow {
     try {
       session = await authenticate(authApi);
     } on ApiException catch (e) {
-      return SignInFailed(e.detailMessage ?? 'Could not sign in.');
+      return SignInFailed(_refusalSentence(e));
     } on FormatException {
       return const SignInFailed('The server sent an unexpected answer.');
     } catch (_) {
@@ -170,7 +176,9 @@ class _SignInFlow {
   /// it) and the binding row with both IDs.
   /// Credentials go first; if a later step fails they are deleted (best
   /// effort) so a half-persisted sign-in never stays, and the error rethrows.
+  /// A stored sign-in puts its server on top of [KnownServers].
   Future<void> persistSignIn(_HeldSignIn h) async {
+    final knownServers = _ref.read(knownServersProvider);
     final store = _ref.read(credentialStoreProvider);
     await store.save(h.session.credentials);
     try {
@@ -190,6 +198,7 @@ class _SignInFlow {
       } catch (_) {}
       rethrow;
     }
+    await knownServers.record(h.url);
   }
 
   /// The one revoke path, also used at dispose (so it never reads `_ref`):

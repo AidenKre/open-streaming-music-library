@@ -31,6 +31,9 @@ abstract final class PageMargins {
   /// Of a line on compact that begins with the button that leaves the page.
   static const compactAtExit = EdgeInsets.only(left: 10, right: _compactSide);
 
+  /// Of such a line that ends with a button that is no nearer to the edge.
+  static const compactBetweenButtons = EdgeInsets.symmetric(horizontal: 10);
+
   static const wide = EdgeInsets.symmetric(horizontal: 40);
 
   static const _compactSide = 16.0;

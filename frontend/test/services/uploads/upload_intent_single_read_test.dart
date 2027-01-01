@@ -544,7 +544,7 @@ void main() {
       ..rows = 0
       ..counting = true;
     try {
-      await h.store.adoptListedChildren(h.token, children);
+      await h.store.adoptListedItems(h.token, children);
       await h.store.adoptListedItems(h.token, others);
     } finally {
       counter.counting = false;

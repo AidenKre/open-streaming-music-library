@@ -129,7 +129,7 @@ List<SyncPartState> troubledParts({Set<SyncPart> open = const {}}) => [
             'unavailable (error -34018).',
       ],
     ),
-    (.uploads, ['2 uploads need your attention']),
+    (.uploads, ['2 files need your attention']),
     (.cleanup, ['Storage cleanup pending (3)']),
   ])
     SyncPartState(

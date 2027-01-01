@@ -13,16 +13,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:frontend/ui/session_controller.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/auth/auth_harness.dart' show launched;
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -190,11 +191,7 @@ void main() {
 
     test('at launch: the launch-fault screen, not a failed reset', () async {
       final c = await scope(markerUnreadable: true, signedIn: true);
-      final controls = c.read(sessionControlsProvider);
-      await controls.start();
-      expect(controls.phase, SessionPhase.credentialsUnavailable);
-      expect(controls.launchFailed, isTrue);
-      expect(controls.connectError, isNull);
+      expect(await launched(c), const AuthLaunchFailed());
       expect(requests, isEmpty, reason: 'nothing is sent');
       expect(
         await ServerBindingRepository(db).current(),

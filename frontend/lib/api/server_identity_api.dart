@@ -11,11 +11,15 @@ class ServerIdentity {
     this.instanceId, {
     this.authVersion,
     this.breakingChangeCount,
+    this.signupEnabled,
   });
 
   /// `auth.version`; null when the server has no `auth` block (unknown,
   /// never 0).
   final int? authVersion;
+
+  /// `auth.signup_enabled`; null when the server does not say.
+  final bool? signupEnabled;
 
   /// Null: a legacy server without the `server` block.
   final String? instanceId;
@@ -41,15 +45,19 @@ class ServerIdentityApi {
       policy: RetryPolicy.noRetry,
       triggerOfflineHook: reportOffline,
     );
+    final auth = data['auth'];
+    final signup = auth is Map ? auth['signup_enabled'] : null;
+    final signupEnabled = signup is bool ? signup : null;
     final server = data['server'];
-    if (server == null) return const ServerIdentity(null);
+    if (server == null) {
+      return ServerIdentity(null, signupEnabled: signupEnabled);
+    }
     final instanceId = server is Map ? server['instance_id'] : null;
     if (instanceId is! String) {
       throw FormatException(
         '/app/info server.instance_id is not a string: $server',
       );
     }
-    final auth = data['auth'];
     int? authVersion;
     if (auth != null) {
       final version = auth is Map ? auth['version'] : null;
@@ -62,6 +70,7 @@ class ServerIdentityApi {
     return ServerIdentity(
       instanceId,
       authVersion: authVersion,
+      signupEnabled: signupEnabled,
       breakingChangeCount: count is int && count >= 0 ? count : null,
     );
   }

@@ -68,6 +68,9 @@ Future<void> revokeBestEffort(ApiClient api) async {
   } catch (_) {}
 }
 
+/// The error codes with which a server refuses every new account.
+const newAccountRefusalCodes = {'signup_disabled', 'user_limit_reached'};
+
 /// Register, login, logout and me.
 ///
 /// Callers choose the [ApiClient]: register/login and the cancel-time revoke

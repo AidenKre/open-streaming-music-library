@@ -57,6 +57,8 @@ void main() {
   _longTests();
   _spokenTests();
   _pressTests();
+  _shortValueTests();
+  _menuTests();
 }
 
 void _roomTests() {
@@ -226,4 +228,61 @@ void _pressTests() {
     expect(pressed.colorAt(below), pressed.colorAt(above));
     await press.up();
   });
+}
+
+void _shortValueTests() {
+  testWidgets(
+    'a line too short for the label and the value has the short value, '
+    'and a screen reader still hears the value',
+    (tester) async {
+      const line = ValueLine(
+        number: 1,
+        label: 'Mira Velde',
+        value: '3 h 2 min · 3 plays',
+        shortValue: '3 h 2 min',
+      );
+
+      await _show(tester, line);
+      expect(
+        [for (final part in linesOf(tester, _shown)) part.text],
+        ['1  Mira Velde', '3 h 2 min · 3 plays'],
+      );
+
+      await _show(tester, line, width: 260);
+      final [label, value] = linesOf(tester, _shown);
+      expect((label.text, value.text), ('1  Mira Velde', '3 h 2 min'));
+      expect(value.rect.center.dy, closeTo(label.rect.center.dy, 0.1));
+      expect(spokenLabels(tester), ['1, Mira Velde, 3 h 2 min · 3 plays']);
+    },
+  );
+}
+
+void _menuTests() {
+  testWidgets(
+    'a long press and a right-click on a value line say where the menu '
+    'belongs',
+    (tester) async {
+      final places = <(String, Rect)>[];
+      await _show(
+        tester,
+        ValueLine(
+          label: 'Mira Velde',
+          value: '3 plays',
+          onLongPress: (place) => places.add(('long', place)),
+          onRightClick: (place) => places.add(('right', place)),
+        ),
+      );
+      final at = tester.getCenter(_shown);
+
+      await tester.longPressAt(at);
+      await tester.tapAt(at, buttons: kSecondaryButton);
+      await tester.pump();
+
+      expect(places, [('long', at & Size.zero), ('right', at & Size.zero)]);
+      expect(
+        spokenNode('Mira Velde, 3 plays'),
+        isSemantics(isButton: false, hasLongPressAction: true),
+      );
+    },
+  );
 }

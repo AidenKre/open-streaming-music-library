@@ -29,29 +29,26 @@ void _skippedMidnightTests() {
         'keeps its last hour', () {
       final day = LocalDayRange(
         DateTime.utc(2026, 3, 8),
-      ).resolve(_now, offsetAt: cubaZone).bucketPlan();
-      expect(day.spans.length, 23);
-      expect(day.spans.first.startUtcMs, utcMs(2026, 3, 8, 5));
+      ).resolve(_now, offsetAt: cubaZone).bucketSpans();
+      expect(day.length, 23);
+      expect(day.first.startUtcMs, utcMs(2026, 3, 8, 5));
 
       final before = LocalDayRange(
         DateTime.utc(2026, 3, 7),
-      ).resolve(_now, offsetAt: cubaZone).bucketPlan();
-      expect(before.spans.length, 24);
-      expect(before.spans.last.startUtcMs, utcMs(2026, 3, 8, 4));
-      expect(before.spans.last.endUtcMs, utcMs(2026, 3, 8, 5));
+      ).resolve(_now, offsetAt: cubaZone).bucketSpans();
+      expect(before.length, 24);
+      expect(before.last.startUtcMs, utcMs(2026, 3, 8, 4));
+      expect(before.last.endUtcMs, utcMs(2026, 3, 8, 5));
     });
 
     test('a week starting on the skipped-midnight date has 7 day buckets', () {
-      final plan = LocalWeekRange(
+      final spans = LocalWeekRange(
         DateTime.utc(2026, 3, 8),
         firstWeekday: DateTime.sunday,
-      ).resolve(_now, offsetAt: cubaZone).bucketPlan();
-      expect(plan.spans.length, 7);
-      expect(plan.spans.first.startUtcMs, utcMs(2026, 3, 8, 5));
-      expect(
-        plan.spans.first.endUtcMs - plan.spans.first.startUtcMs,
-        23 * 3600000,
-      );
+      ).resolve(_now, offsetAt: cubaZone).bucketSpans();
+      expect(spans.length, 7);
+      expect(spans.first.startUtcMs, utcMs(2026, 3, 8, 5));
+      expect(spans.first.endUtcMs - spans.first.startUtcMs, 23 * 3600000);
     });
   });
 }

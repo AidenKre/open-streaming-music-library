@@ -515,13 +515,9 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 self._journal_level(claimed), self._clock() + BUSY_RETRY_S
             )
             return
-        if state.reservation_id is not None:
-            try:
-                self._ledger.release(state.reservation_id)
-                state.reservation_id = None
-            # Reason: A reservation not released is logged; the lease is still given back.
-            except Exception as e:  # noqa: BLE001
-                log.warning("commit work reservation not released: %s", type(e).__name__)
+        reserved = state.reservation_id
+        if reserved is not None and self._ledger.release_or_leave(reserved):
+            state.reservation_id = None
         self._database.release_upload_commit_lease(
             owner_id=claimed["owner_id"],
             operation_uuid=claimed["operation_uuid"],
@@ -887,11 +883,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         full database refused waits on the list (no line of its own) until it
         lands."""
         if state.reservation_id is not None:
-            try:
-                self._ledger.release(state.reservation_id)
-            # Reason: A reservation not released is logged; the leases are still given back.
-            except Exception as e:  # noqa: BLE001
-                log.warning("commit work reservation not released: %s", type(e).__name__)
+            self._ledger.release_or_leave(state.reservation_id)
         key = ("upload commit lease", claimed["owner_id"], claimed["operation_uuid"])
         try:
             self._database.release_upload_commit_lease(

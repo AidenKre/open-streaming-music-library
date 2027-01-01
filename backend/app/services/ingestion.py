@@ -83,12 +83,6 @@ _SET_ASIDE_NEEDS_THE_OPERATOR = frozenset({"EXDEV", "ELOOP", "EEXIST", "ENOTDIR"
 # What a file name may hold on the systems the server runs on, in UTF-8 bytes.
 _NAME_MAX_BYTES = 255
 
-# A loose file left behind by these: under the watcher (its list tries it again by
-# itself) one line says so; the attempt's other callers write none.
-_LOOSE_TRIED_AGAIN = frozenset(
-    {ImportOutcome.DATABASE_ERROR, ImportOutcome.MOVE_FAILED, ImportOutcome.STILL_ARRIVING}
-)
-
 # A loose file refused for these reasons of its own is set aside in .imported, as a
 # refused archive is: the folder then holds only what is still pending.
 _LOOSE_SET_ASIDE = frozenset(
@@ -113,13 +107,8 @@ LINK_NOT_FOLLOWED_LINE = (
 
 
 def _tell_not_imported(fmt: str, name: str, owner: int | None, outcome: ImportOutcome) -> None:
-    """The not-imported line, on this module's logger. A file waiting for a tool
-    keeps it in the watcher's note, which writes it once per version of the file
-    while it waits; every other outcome writes it now."""
-    if outcome is ImportOutcome.TOOL_UNAVAILABLE:
-        tell_operator(fmt, name, owner, outcome.value, own_logger=logger)
-    else:
-        logger.warning(fmt, name, owner, outcome.value)
+    """The not-imported line, on this module's logger."""
+    tell_operator(fmt, name, owner, outcome.value, own_logger=logger)
 
 
 def _never_stop() -> bool:
@@ -184,11 +173,8 @@ class Ingestor:
         self._answered: dict[_Identity, dict[Path, ImportOutcome]] = {}
 
     def ingest(self, file_path: Path, *, imported_dir: Path) -> ImportOutcome:
-        """Why a path was or was not imported. Every attempt that is not
-        imported is logged once, here (an entry that is no regular file only
-        by its own skip line, once). An archive leaves its folder only when
-        every audio file was imported (deleted) or refused for a reason of its
-        own (set aside); otherwise it stays for the next scan."""
+        """The outcome of one attempt to import ``file_path``; the watcher
+        decides whether the file is tried again."""
         # Read before the attempt: only the very file that was refused is set aside.
         identity = None if is_archive(file_path) else file_identity(file_path)
         try:
@@ -199,6 +185,8 @@ class Ingestor:
             return ImportOutcome.NOT_AUDIO
         except ProbeUnavailable:
             outcome = ImportOutcome.TOOL_UNAVAILABLE
+        except DatabaseError:
+            outcome = ImportOutcome.DATABASE_ERROR
         if outcome is not ImportOutcome.IMPORTED:
             name = _in_folder(file_path, imported_dir.parent)  # never a full path
             owner = self._archives.owner_id
@@ -218,13 +206,13 @@ class Ingestor:
             else:
                 _tell_not_imported("import failed: %s of user %s (%s)", name, owner, outcome)
                 note = attempt_note.get()
-                if note is not None and outcome in _LOOSE_TRIED_AGAIN:
+                if note is not None and outcome.is_tried_again:
                     note.promise(
-                        f"A file in an import folder of user {owner} was not imported now "
+                        TOOL_UNAVAILABLE_LINE
+                        if outcome is ImportOutcome.TOOL_UNAVAILABLE
+                        else f"A file in an import folder of user {owner} was not imported now "
                         f"({outcome.value}); it is tried again later."
                     )
-                if note is not None and outcome is ImportOutcome.TOOL_UNAVAILABLE:
-                    note.promise(TOOL_UNAVAILABLE_LINE)
         return outcome
 
     @staticmethod
@@ -309,6 +297,8 @@ class Ingestor:
             )  # None for a symlink: never deleted
         except OSError as e:
             return _outcome_for_unopenable_folder(e)
+        if not os.access(file_path.parent, os.W_OK):  # it could not leave the folder afterwards
+            return ImportOutcome.MOVE_FAILED
         tally = ArchiveTally()
         try:
             early = self._copy_and_import(file_path, before, identity, tally)
@@ -636,7 +626,7 @@ class Ingestor:
             # are still tried. The traceback, whose text may hold full paths,
             # only at DEBUG. The type is at WARNING for a loose file as well as
             # an archive member; a loose file's attempt also gets its line from ``ingest``.
-            logger.warning("import of a file raised %s", type(exc).__name__)
+            tell_operator("import of a file raised %s", type(exc).__name__, own_logger=logger)
             logger.debug("import of a file raised %s", type(exc).__name__, exc_info=True)
             if isinstance(exc, DatabaseError):
                 return ImportOutcome.DATABASE_ERROR

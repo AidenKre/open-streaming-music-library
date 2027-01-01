@@ -150,10 +150,10 @@ void main() {
     test('every raw client in lib is wrapped', () {
       final code = libSources().values.map(sourceWithoutLineComments).join();
       final raw = RegExp(
-        r'\b(http\.Client|IOClient)\(',
+        r'\bhttp\.Client\(\)|\bIOClient\(',
       ).allMatches(code).length;
       final wrapped = RegExp(
-        r'NoRedirectClient\(\s*IOClient\(',
+        r'NoRedirectClient\(\s*(http\.Client\(\)|IOClient\()',
       ).allMatches(code).length;
       expect(raw, 1);
       expect(wrapped, raw);
