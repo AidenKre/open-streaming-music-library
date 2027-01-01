@@ -6,10 +6,8 @@ path. A commit is not necessarily flushed to disk (``synchronous=NORMAL`` in WAL
 mode), so a power cut could keep the move and lose the row and the later commit:
 the track keeps its old file and a second copy sits at the new path with no row
 and no track. Both writers take a durable point between the row insert and the
-move. Every commit is now flushed when it returns, so the point is a second line
-of defence. Best effort: when it answers False or raises, the operation goes
-ahead and one path-free operator line (entry id and track uuid) says so; it
-never fails the edit or the job.
+move. Every commit is flushed when it returns, so the point is a second line
+of defence.
 
 Startup recovery moves staged copies too. It takes one durable point before the
 first row is settled, only when rows exist; a failure does not keep any row by
@@ -17,7 +15,6 @@ itself (the per-row point still guards every deletion).
 """
 
 import logging
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -32,6 +29,7 @@ from tests.durable_point_stand_in import (
     FAILURE_IDS,
     FAILURES,
     OPERATOR,
+    Failure,
     entry_ids,
     operator_lines,
     stand_in_durable_point,
@@ -90,7 +88,7 @@ def test_a_moving_edit_flushes_its_journal_row_before_the_move(
 
     assert point.seen == [
         (1, str(audio), True, False),  # the row is in, nothing has moved, nothing committed
-        (1, str(dest), True, True),  # after the commit, before the old file goes (Part 1)
+        (1, str(dest), True, True),  # after the commit, before the old file goes
     ]
     assert not audio.exists() and dest.exists() and db.list_journal_entries() == []
 
@@ -132,7 +130,7 @@ def test_a_path_changing_conversion_flushes_its_journal_row_before_the_move(
     assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert point.seen == [
         (1, str(source), True, False),  # the row is in, nothing has moved, nothing committed
-        (1, str(dest), True, True),  # after the commit, before the original goes (Part 1)
+        (1, str(dest), True, True),  # after the commit, before the original goes
     ]
     assert not source.exists() and dest.exists() and db.list_journal_entries() == []
 
@@ -187,7 +185,7 @@ def test_a_failed_startup_flush_lets_recovery_go_ahead_with_one_line(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    failure: bool | sqlite3.OperationalError,
+    failure: Failure,
 ) -> None:
     w = _two_rows_that_need_no_point_of_their_own(tmp_path)
     point = stand_in_durable_point(monkeypatch, w.db, [failure])

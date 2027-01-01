@@ -13,25 +13,26 @@ from tests.sqlite_helpers import sqlite_error
 
 OPERATOR = "uvicorn.error"
 ORDINARY_WAIT = 1  # seconds; the contract: "up to one second"
-FAILURES: list[bool | sqlite3.OperationalError] = [False, sqlite_error("database is locked")]
+type Failure = bool | sqlite3.OperationalError
+FAILURES: list[Failure] = [False, sqlite_error("database is locked")]
 FAILURE_IDS = ["answers-false", "raises"]
 
 
-class DurablePoint:
+class DurablePointStandIn:
     """Answers each call from ``answers`` (a bool is returned, an exception
     raised), the last one repeating. ``waits`` holds the ``timeout`` of each call
     and ``seen`` what ``look`` found at that moment."""
 
     def __init__(self, answers: Sequence[bool | BaseException], look: Callable[[], Any]) -> None:
-        self.answers = list(answers)
-        self.look = look
+        self._answers = list(answers)
+        self._look = look
         self.waits: list[float] = []
         self.seen: list[Any] = []
 
     def __call__(self, *, timeout: float = ORDINARY_WAIT) -> bool:
         self.waits.append(timeout)
-        self.seen.append(self.look())
-        answer = self.answers[min(len(self.waits), len(self.answers)) - 1]
+        self.seen.append(self._look())
+        answer = self._answers[min(len(self.waits), len(self._answers)) - 1]
         if isinstance(answer, BaseException):
             raise answer
         return answer
@@ -42,8 +43,8 @@ def stand_in_durable_point(
     db: Database,
     answers: Sequence[bool | BaseException],
     look: Callable[[], Any] = lambda: None,
-) -> DurablePoint:
-    point = DurablePoint(answers, look)
+) -> DurablePointStandIn:
+    point = DurablePointStandIn(answers, look)
     monkeypatch.setattr(db, "make_durable", point)
     return point
 

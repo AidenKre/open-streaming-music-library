@@ -9,13 +9,13 @@ stays at about one second. If the database became free in between, the second
 point works anyway and the old file goes as usual; if it is still busy, the
 old file and the row are kept exactly as when any second point fails. When
 the first point succeeded, the second waits as usual. Each failed point writes
-one operator line with the entry's id and the track's uuid, and no path.
+one operator line with the entry's id and the track's uuid, and no path. A
+failed first point never fails the edit or the job: the file still moves.
 
 Timing-free: a stand-in records the ``timeout`` each call asks for; nothing sleeps.
 """
 
 import logging
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -30,6 +30,7 @@ from tests.durable_point_stand_in import (
     FAILURES,
     OPERATOR,
     ORDINARY_WAIT,
+    Failure,
     entry_ids,
     operator_lines,
     stand_in_durable_point,
@@ -125,7 +126,7 @@ def test_a_failed_first_point_is_named_once_and_the_second_does_not_wait(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     writer: type[_Edit | _Conversion],
-    failure: bool | sqlite3.OperationalError,
+    failure: Failure,
 ) -> None:
     """The database became free in between: the second point, without waiting,
     answers True, and the old file and the row go as usual."""
@@ -151,8 +152,8 @@ def test_two_failed_points_keep_the_old_file_and_name_the_entry_in_both_lines(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     writer: type[_Edit | _Conversion],
-    first: bool | sqlite3.OperationalError,
-    second: bool | sqlite3.OperationalError,
+    first: Failure,
+    second: Failure,
 ) -> None:
     """Still busy: the old file, the row and the registry entry are kept."""
     w = writer(tmp_path, monkeypatch)

@@ -23,7 +23,6 @@ replace.
 import errno
 import logging
 import os
-import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,6 +47,7 @@ from tests.durable_point_stand_in import (
     FAILURE_IDS,
     FAILURES,
     OPERATOR,
+    Failure,
     operator_lines,
     stand_in_durable_point,
 )
@@ -60,7 +60,7 @@ from tests.track_editor_fixtures import _add_track, _db, _lib
 
 def _world(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str = "song.m4a"
-) -> tuple[Path, Path, OwnedTestDatabase, Track, dict | None]:
+) -> tuple[Path, Path, OwnedTestDatabase, Track]:
     """The edit world of the tag-editor tests on a marker master: the same path,
     catalog values and settled identity, with the tag writer stood in (the
     marker writer the conversion tests use, bound to the real signature)."""
@@ -72,8 +72,8 @@ def _world(
     write_master(audio, "aac_edit_source", title="Old", artist="Art")
     db = _db(tmp_path)
     track = _add_track(db, audio, "Old", "Art")
-    before = _settle(db, track.uuid_id)
-    return library, audio, db, track, before
+    _settle(db, track.uuid_id)
+    return library, audio, db, track
 
 
 def _editor(library: Path, pending: PendingOldMasters) -> TrackEditor:
@@ -107,7 +107,7 @@ class _KeptEdit:
 
 
 def _flush_failed_edit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _KeptEdit:
-    library, audio, db, track, _ = _world(tmp_path, monkeypatch)
+    library, audio, db, track = _world(tmp_path, monkeypatch)
     original = audio.read_bytes()
     pending = PendingOldMasters()
     editor = _editor(library, pending)
@@ -125,14 +125,13 @@ def test_a_failed_flush_keeps_the_old_master_and_the_row_and_the_edit_succeeds(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    failure: bool | sqlite3.OperationalError,
+    failure: Failure,
 ) -> None:
-    library, audio, db, track, _ = _world(tmp_path, monkeypatch)
+    library, audio, db, track = _world(tmp_path, monkeypatch)
     original = audio.read_bytes()
     dest = library / "owner" / "New" / audio.name
-    stand_in_durable_point(
-        monkeypatch, db, [True, failure]
-    )  # the row's point before the move first
+    # The first answer is for the point between the journal row and the move.
+    stand_in_durable_point(monkeypatch, db, [True, failure])
 
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         revision, written = _move_edit(_editor(library, PendingOldMasters()), db, track)
@@ -400,7 +399,7 @@ def test_a_symlinked_old_master_is_remembered_and_its_link_removed_after_a_flush
 ) -> None:
     """A track whose master is a symbolic link (an imported link) is
     settled at runtime too: the link name goes, the file it pointed to stays."""
-    library, audio, db, track, _ = _world(tmp_path, monkeypatch)
+    library, audio, db, track = _world(tmp_path, monkeypatch)
     real_file = library / "owner" / "real.m4a"
     audio.rename(real_file)
     audio.symlink_to(real_file)
