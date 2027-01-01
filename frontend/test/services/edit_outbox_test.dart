@@ -1167,7 +1167,7 @@ void main() {
       expect(row.status, 'rejected');
       expect(
         row.rejectionReason,
-        'Another track in your library already has this file name.',
+        contains('turn off "Update master file on server".'),
       );
     },
   );
