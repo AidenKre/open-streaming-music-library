@@ -207,7 +207,7 @@ class _SceneFrame extends ConsumerWidget {
         queueCount: scene.isPlaying ? 7 : 0,
         markLettering: 'aiden music',
         markLabel: 'Aiden Music',
-        bell: const SizedBox(width: 84, child: SampleBell(count: 3)),
+        bell: const SampleBell(count: 3),
         shuffleButton: const ShuffleLibraryButton(),
         connection: const ConnectionText(),
         banners: sampleBanners(scene.bannerCount),

@@ -92,7 +92,7 @@ Widget _bar(String name, OsmlTokens tokens) => ProviderScope(
         markLettering: 'aiden music',
         markLabel: 'Aiden Music',
         actions: const [],
-        bell: const SizedBox(width: 84, child: SampleBell(count: 3)),
+        bell: const SampleBell(count: 3),
         shuffleButton: const ShuffleLibraryButton(),
         connection: const ConnectionText(),
       ),

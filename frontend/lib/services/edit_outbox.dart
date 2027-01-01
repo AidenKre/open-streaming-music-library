@@ -756,7 +756,8 @@ final pendingEditCountsProvider =
     });
 
 /// The server's sentences for the pending edits that wait on its admin (each
-/// once), shown under the pending-edits banner's count.
+/// once), shown in the sheet of edit issues and as the detail of the
+/// notification about the waiting edits.
 final waitingEditSentencesProvider = StreamProvider<List<String>>((ref) {
   return ref
       .watch(databaseProvider)

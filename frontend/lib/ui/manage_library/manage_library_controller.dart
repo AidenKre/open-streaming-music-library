@@ -138,7 +138,7 @@ abstract interface class ManageLibraryControls implements Listenable {
   String get receiptsUnreachableText;
 
   /// A Retry beside [receiptsUnreachableText] can help (false while the
-  /// session's server is blocked: only the banner's actions can clear that).
+  /// session's server is blocked: only the answers to that can clear it).
   bool get receiptsRetryHelps;
 
   /// Receipts loaded so far, in the server's keyset order.

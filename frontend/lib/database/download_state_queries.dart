@@ -32,9 +32,6 @@ mixin _DownloadStateQueries on _$AppDatabase {
     );
   }
 
-  Future<void> dismissStaleDownload(String uuidId) =>
-      dismissStaleDownloads([uuidId]);
-
   /// Live list of downloaded tracks that are stale ([staleDownloadPredicate])
   /// -- filtered in SQL so the always-on banner watch doesn't map every
   /// downloaded track on each emission.

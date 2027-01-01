@@ -84,6 +84,7 @@ void _openItemTests() {
       ..openItem('offline')
       ..openItem('deletion:gone');
     expect(h.effects, isEmpty);
+    expect(h.state.isPopupOpen, isTrue);
 
     h.commands.openItem('download:failed');
     expect(h.effects, const [DestinationEffect(OpenDownloads())]);

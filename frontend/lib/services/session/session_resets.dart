@@ -148,8 +148,9 @@ class _SessionResets {
     return failure;
   }
 
-  /// The user chose Reset on the blocked banner: reset local data and keep
-  /// the saved URL so the rebuilt session binds to the server there.
+  /// The user chose to reset and reconnect to a blocked server: reset
+  /// local data and keep the saved URL so the rebuilt session binds to the
+  /// server there.
   Future<LocalResetException?> resetForBlockedServer() async {
     final prefs = await _ref.read(sharedPreferencesProvider.future);
     final url = prefs.getString(SessionService.serverUrlKey);

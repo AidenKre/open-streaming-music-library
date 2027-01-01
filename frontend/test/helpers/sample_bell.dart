@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:frontend/ui/design/button.dart';
-import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/features/notifications/notifications.dart';
 
 void _ignore() {}
 
@@ -11,37 +10,5 @@ class SampleBell extends StatelessWidget {
   final int? count;
 
   @override
-  Widget build(BuildContext context) => switch (count) {
-    final count? => _AtMost(
-      64,
-      child: Button(
-        label: '$count',
-        kind: .primary,
-        sign: .notifications,
-        onTap: _ignore,
-      ),
-    ),
-    null => const SizedBox(
-      width: 44,
-      height: 44,
-      child: Center(child: Sign(.notifications, label: 'Notifications')),
-    ),
-  };
-}
-
-/// A button that is narrower than it would be by itself: [width] pixels, and
-/// more where the text is large.
-class _AtMost extends StatelessWidget {
-  const _AtMost(this.width, {required this.child});
-
-  final double width;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(
-      maxWidth: MediaQuery.textScalerOf(context).scale(width),
-    ),
-    child: child,
-  );
+  Widget build(BuildContext context) => Bell(count: count, onTap: _ignore);
 }

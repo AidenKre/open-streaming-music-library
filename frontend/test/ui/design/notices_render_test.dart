@@ -6,6 +6,7 @@ import 'package:frontend/ui/design/dismiss_button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/more_notices_row.dart';
 import 'package:frontend/ui/design/notice_banner.dart';
+import 'package:frontend/ui/design/notice_sign.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/toast.dart';

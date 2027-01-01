@@ -1783,7 +1783,7 @@ void main() {
     });
   });
 
-  group('dismissStaleDownload', () {
+  group('dismissStaleDownloads', () {
     test(
       'stamps staleDismissedAtRevision from the track\'s current revision',
       () async {
@@ -1793,7 +1793,7 @@ void main() {
           "VALUES ('u1', 0, 0, 9, '/x.flac', 5)",
         );
 
-        await db.dismissStaleDownload('u1');
+        await db.dismissStaleDownloads(['u1']);
 
         final row = await (db.select(
           db.tracks,
@@ -1809,7 +1809,7 @@ void main() {
         "VALUES ('u1', 0, 0, 9, '/x.flac', 5)",
       );
 
-      await db.dismissStaleDownload('does-not-exist'); // must not throw
+      await db.dismissStaleDownloads(['does-not-exist']); // must not throw
 
       final rows = await db.select(db.tracks).get();
       expect(
@@ -1819,7 +1819,7 @@ void main() {
       );
     });
 
-    test('dismissStaleDownloads stamps each listed track only', () async {
+    test('stamps each listed track only', () async {
       await db.customStatement(
         "INSERT INTO tracks (uuid_id, created_at, last_updated, revision, "
         "file_path, downloaded_at_revision) VALUES "
@@ -1904,7 +1904,7 @@ void main() {
           "VALUES ('u1', 0, 0, 5, '/x', 4)",
         );
         expect(await isStale(), isTrue);
-        await db.dismissStaleDownload('u1');
+        await db.dismissStaleDownloads(['u1']);
         expect(await isStale(), isFalse);
 
         await db.recordOwnEditRevision('u1', 6, currentAsOf: 5);

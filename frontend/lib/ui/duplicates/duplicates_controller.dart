@@ -121,7 +121,7 @@ abstract interface class DuplicatesControls implements Listenable {
   String get unreachableText;
 
   /// A Retry beside [unreachableText] can help (false while the session's
-  /// server is blocked: only the banner's actions can clear that).
+  /// server is blocked: only the answers to a blocked server can clear that).
   bool get connectionRetryHelps;
 
   /// Plain words for the last failed action; null when there is none.

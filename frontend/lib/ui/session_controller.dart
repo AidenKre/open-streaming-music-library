@@ -27,14 +27,8 @@ enum SessionPhase {
 abstract interface class SessionControls {
   SessionPhase get phase;
 
-  /// Why the open session's network work waits.
-  ServerBlockedReason get serverBlocked;
-
   /// Wipes everything on this device and returns to connecting.
   Future<void> disconnect();
-
-  /// Wipes everything but the saved address and binds to the server there.
-  Future<void> resetBlockedServer();
 
   /// Retries a failed library sync.
   Future<void> retryLibrarySync();
@@ -42,9 +36,6 @@ abstract interface class SessionControls {
   /// Signs out, keeping every local store. Unsent work of this sign-in is
   /// dropped, after a confirmation.
   Future<void> logout();
-
-  /// Signs out as [logout] does, keeping the unsent work for the next sign-in.
-  Future<void> logOutKeepingUnsent();
 }
 
 final sessionControlsProvider = Provider<SessionControls>(
@@ -79,33 +70,11 @@ class _OverAuth implements SessionControls {
   };
 
   @override
-  ServerBlockedReason get serverBlocked => switch (_state) {
-    AuthBlocked(:final reason) => reason,
-    AuthStarting() ||
-    AuthConnect() ||
-    AuthSignIn() ||
-    AuthCredentialsUnreadable() ||
-    AuthLaunchFailed() ||
-    AuthDatabaseOlder() ||
-    AuthDatabaseNewer() ||
-    AuthSigningOut() ||
-    AuthResetting() ||
-    AuthResetIncomplete() ||
-    AuthLive() => .none,
-  };
-
-  @override
   Future<void> disconnect() => _auth.disconnect();
-
-  @override
-  Future<void> resetBlockedServer() => _auth.reset();
 
   @override
   Future<void> retryLibrarySync() => _service.syncLibrary();
 
   @override
   Future<void> logout() => _auth.logOut();
-
-  @override
-  Future<void> logOutKeepingUnsent() => _auth.logOutKeepingUnsent();
 }

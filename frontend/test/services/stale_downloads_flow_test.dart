@@ -205,7 +205,7 @@ void main() {
       await sync.syncChanges();
       expect(await stale(), ['u1']);
 
-      await db.dismissStaleDownload('u1');
+      await db.dismissStaleDownloads(['u1']);
       expect(await stale(), isEmpty);
 
       // A sync that re-delivers nothing new keeps it dismissed...

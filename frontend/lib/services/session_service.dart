@@ -239,8 +239,9 @@ class SessionService {
   ValueListenable<ServerBlockedReason> get serverBlocked =>
       _block.serverBlocked;
 
-  /// The user chose Reset on the blocked banner: reset local data and keep
-  /// the saved URL so the rebuilt session binds to the server there.
+  /// The user chose to reset and reconnect to a blocked server: reset
+  /// local data and keep the saved URL so the rebuilt session binds to the
+  /// server there.
   Future<LocalResetException?> resetForBlockedServer() =>
       _resets.resetForBlockedServer();
 

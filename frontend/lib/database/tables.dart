@@ -301,9 +301,8 @@ class PendingEdits extends Table {
   /// shows, all that it moved (`merged`).
   TextColumn get originalValuesJson => text().nullable()();
 
-  /// The sentence shown with the edit in the pending-edits banner: why it was
-  /// rejected, until dismissed, what a pending one waits for, or what one in
-  /// conflict asks.
+  /// The sentence shown with the edit: why it was rejected, until dismissed,
+  /// what a pending one waits for, or what one in conflict asks.
   TextColumn get rejectionReason => text().nullable()();
 
   /// True from the moment an edit is sent until an answer shows whether it was

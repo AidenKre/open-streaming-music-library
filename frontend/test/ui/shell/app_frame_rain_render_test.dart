@@ -161,7 +161,7 @@ class _HomeFrame extends StatelessWidget {
       queueCount: 7,
       markLettering: 'aiden music',
       markLabel: 'Aiden Music',
-      bell: const SizedBox(width: 84, child: SampleBell(count: 3)),
+      bell: const SampleBell(count: 3),
       shuffleButton: const ShuffleLibraryButton(),
       connection: const ConnectionText(),
       miniPlayer: (_, _) => SampleMiniPlayer(cover: cover),

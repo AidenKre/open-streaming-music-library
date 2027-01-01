@@ -5,7 +5,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
 
-/// The conflict/rejection actions of the pending-edits banner
+/// The conflict/rejection actions of the pending-edits sheet
 /// (`EditController`). The rules live in the model [EditOutbox].
 abstract interface class EditControls {
   Future<void> resolveKeepMine(int entryId);
@@ -59,7 +59,7 @@ final conflictedEditIssuesProvider = FutureProvider<List<EditIssue>>(
       _issuesFor(ref, await ref.watch(conflictedEditsProvider.future)),
 );
 
-/// Rejected edits for the banner sheet, each named for a person.
+/// Rejected edits for the sheet, each named for a person.
 final rejectedEditIssuesProvider = FutureProvider<List<EditIssue>>(
   (ref) async => _issuesFor(ref, await ref.watch(rejectedEditsProvider.future)),
 );

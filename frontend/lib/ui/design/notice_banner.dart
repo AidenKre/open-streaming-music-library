@@ -12,8 +12,6 @@ import 'progress_bar.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
-export 'notice_sign.dart' show NoticeSeverity;
-
 // The measures here are from the approved drawing: see tokens.dart.
 
 /// A notice that stays above the player until it is over or dismissed: a band
@@ -30,7 +28,8 @@ export 'notice_sign.dart' show NoticeSeverity;
 /// A screen reader hears the severity, the title and the detail as one item and
 /// the x as another, 'Dismiss Offline'. A [progress] is an item of its own
 /// between them, with the title and the percentage, or the title alone while
-/// the part that is done is unknown. With [onTap], all but the x is one button.
+/// the part that is done is unknown. With [onTap], all but the x is one button,
+/// the [progress] with it.
 class NoticeBanner extends StatelessWidget {
   const NoticeBanner({
     super.key,

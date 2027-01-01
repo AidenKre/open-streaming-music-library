@@ -158,7 +158,9 @@ void _compactHeadTests() {
       expect(typed, hasLength(words), reason: '$window, bell: $hasBell');
       final settings = tester.getRect(spokenPart('Settings'));
       if (hasBell) {
-        final bell = tester.getRect(find.bySemanticsLabel('3').first);
+        final bell = tester.getRect(
+          find.bySemanticsLabel('3 notifications').first,
+        );
         expect(bell.left, greaterThanOrEqualTo(settings.right));
       }
       expect(tester.takeException(), isNull);

@@ -195,7 +195,6 @@ void _blockedTests() {
     ) async {
       // The page of the answers rains until motion is reduced.
       reduceMotion(tester);
-      _stage.session.serverBlocked = reason;
       await _stage.show(tester, hasActivities: true);
       _stage.service.blocked.value = reason;
       _stage.harness.offline.set(true);

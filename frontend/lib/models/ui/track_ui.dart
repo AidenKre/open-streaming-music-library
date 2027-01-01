@@ -72,8 +72,9 @@ class TrackUI {
   /// hasn't dismissed this particular change.
   ///
   /// Dart mirror of `staleDownloadPredicate` (database.dart), which is the
-  /// rule the banner's SQL query filters on; `track_ui_test.dart` asserts the
-  /// two agree over every null/ordering combination.
+  /// rule the SQL query of the changed downloads filters on;
+  /// `track_ui_test.dart` asserts the two agree over every
+  /// null/ordering combination.
   bool get isStaleDownload {
     if (!isDownloaded || downloadedAtRevision == null) return false;
     if (revision <= downloadedAtRevision!) return false;
