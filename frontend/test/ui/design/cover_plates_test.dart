@@ -13,7 +13,7 @@ const _coverColor = Color(0xFF00C000);
 /// A plain cover at [cover], on its plates.
 Widget _plates(
   Rect cover, {
-  double? reach,
+  double reach = 1,
   double? phase,
   VoidCallback? onTap,
 }) => Positioned(
@@ -63,23 +63,26 @@ void _expectNoBareStrip(
 }
 
 void _placeTests() {
-  // How far a plate may reach past a cover: about an eleventh of its width,
-  // and a few pixels for the register and half a character.
-  const reaches = [
-    (side: 132.0, least: 10.0, most: 24.0),
-    (side: 385.0, least: 30.0, most: 48.0),
+  // Between the least and the most that a plate may reach past the cover: its
+  // reach, and a few pixels for the register and half a character.
+  const covers = [
+    (side: 132.0, reach: 0.4, least: 10.0, most: 24.0),
+    (side: 385.0, reach: 1.1, least: 30.0, most: 48.0),
   ];
   for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
     testWidgets('the mauve plate shows to the lower left of the cover and the '
-        'blue one to the lower right, wider the larger it is, $theme', (
+        'blue one to the lower right, and neither above nor on it, $theme', (
       tester,
     ) async {
       useScreen(tester, size: const Size(600, 600));
 
-      for (final (:side, :least, :most) in reaches) {
+      for (final (:side, :reach, :least, :most) in covers) {
         final cover = Rect.fromLTWH(90, 80, side, side);
         await tester.pumpWidget(
-          PrintStage(tokens: tokens, children: [_plates(cover)]),
+          PrintStage(
+            tokens: tokens,
+            children: [_plates(cover, reach: reach)],
+          ),
         );
         final pixels = await stagePixels(tester);
         final room = cover.inflate(80);

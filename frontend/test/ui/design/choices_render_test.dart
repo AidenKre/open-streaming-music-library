@@ -187,8 +187,7 @@ Future<void> _focusSecondTab(WidgetTester tester, TabStripLook look) async {
   expect(tester.getRect(chosen).right, lessThanOrEqualTo(260));
 }
 
-/// A choice that is chosen, one with a mark, one that has the focus and two
-/// that are disabled.
+/// A choice that is chosen, others with a mark and one that has the focus.
 Widget _choiceSheet() => Align(
   alignment: Alignment.topCenter,
   child: Padding(
@@ -197,12 +196,6 @@ Widget _choiceSheet() => Align(
       width: 290,
       child: ChoiceList<int>(
         choices: const [
-          Choice(
-            0,
-            title: 'Original',
-            detail: 'As is · 430 MB an hour',
-            disabledBecause: 'Unavailable while offline.',
-          ),
           Choice(320, title: '320 kbps', detail: 'AAC · 144 MB an hour'),
           Choice(
             256,
@@ -216,13 +209,6 @@ Widget _choiceSheet() => Align(
             detail: 'AAC · 86 MB an hour',
             mark: 'Default',
           ),
-          Choice(
-            128,
-            title: '128 kbps',
-            detail: 'AAC · 58 MB an hour',
-            mark: 'Lowest',
-            disabledBecause: 'The server does not offer it.',
-          ),
         ],
         chosen: 256,
         onChosen: (_) {},
@@ -233,8 +219,9 @@ Widget _choiceSheet() => Align(
 
 void _listSheetTests() {
   for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
-    testWidgets('a list with a chosen, a marked, a focused and two disabled '
-        'choices, $theme', (tester) async {
+    testWidgets('a list with a chosen, a marked and a focused choice, $theme', (
+      tester,
+    ) async {
       await captureRenders(
         tester,
         page: 'choice_list',

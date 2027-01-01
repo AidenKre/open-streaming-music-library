@@ -21,9 +21,7 @@ class Choice<T extends Object> {
     required this.title,
     required this.detail,
     this.mark,
-    this.disabledBecause,
-  }) : assert(title != '', 'A choice needs a title.'),
-       assert(disabledBecause != '', 'A disabled choice says why.');
+  }) : assert(title != '', 'A choice needs a title.');
 
   /// What [ChoiceList.onChosen] reports for it. No two choices of a list have
   /// the same.
@@ -38,11 +36,6 @@ class Choice<T extends Object> {
   /// A word at the right end of the title's line, drawn in capitals: 'In use'.
   /// Any choice can have it, chosen or not.
   final String? mark;
-
-  /// Why it cannot be chosen, a sentence below [detail]; null while it can.
-  final String? disabledBecause;
-
-  bool get _isEnabled => disabledBecause == null;
 }
 
 /// Framed rows below each other, of which one can be chosen: it is a printed
@@ -55,15 +48,11 @@ class Choice<T extends Object> {
 /// reach the mark or the edge. The words begin 54 pixels from the left in every
 /// row, ticked or not.
 ///
-/// A disabled choice has a frame in [OsmlColor.border] and its words in
-/// [OsmlColor.textMuted], with the reason in [OsmlColor.warning]. It takes no
-/// press and no focus. If it is the chosen one, it has the tick but no slab.
-///
 /// With the focus on a choice, the up and down arrow keys move it to the next
-/// one that is not disabled and choose nothing; at both ends it stays.
+/// one and choose nothing; at both ends it stays.
 ///
 /// A screen reader finds a group of radio buttons, each named by its title,
-/// detail, mark and reason, a line for each, and with its place as the value:
+/// detail and mark, a line for each, and with its place as the value:
 /// '2 of 5'.
 class ChoiceList<T extends Object> extends StatelessWidget {
   const ChoiceList({
@@ -103,10 +92,8 @@ class ChoiceList<T extends Object> extends StatelessWidget {
   );
 
   Widget _buildRow(int index, Choice<T> choice, {required bool isChosen}) {
-    final Choice(:title, :detail, :mark, :disabledBecause) = choice;
-    final isOnSlab = isChosen && choice._isEnabled;
+    final Choice(:title, :detail, :mark) = choice;
     return Pressable(
-      enabled: choice._isEnabled,
       onTap: () {
         if (!isChosen) onChosen(choice.value);
       },
@@ -115,13 +102,13 @@ class ChoiceList<T extends Object> extends StatelessWidget {
         checked: isChosen,
         // VoiceOver says nothing of a checked part in a group.
         selected: isChosen,
-        label: [title, detail, ?mark, ?disabledBecause].join('\n'),
+        label: [title, detail, ?mark].join('\n'),
         value: '${index + 1} of ${choices.length}',
         excludeSemantics: true,
         child: _onGround(
-          _ChoiceFace(choice, isChosen: isChosen, isOnSlab: isOnSlab),
+          _ChoiceFace(choice, isChosen: isChosen),
           index: index,
-          isOnSlab: isOnSlab,
+          isChosen: isChosen,
           states: states,
         ),
       ),
@@ -131,16 +118,16 @@ class ChoiceList<T extends Object> extends StatelessWidget {
   Widget _onGround(
     Widget face, {
     required int index,
-    required bool isOnSlab,
+    required bool isChosen,
     required Set<WidgetState> states,
   }) {
     final isPressed = states.contains(WidgetState.pressed);
-    if (isOnSlab) {
+    if (isChosen) {
       return PressedSlab(isPressed: isPressed, seed: 22, child: face);
     }
     return Box(
       marks: .twice,
-      color: states.contains(WidgetState.disabled) ? .border : .borderStrong,
+      color: .borderStrong,
       // Each frame picks its marks with eight seeds.
       seed: 8 * index,
       child: PressedGround(isPressed: isPressed, child: face),
@@ -150,28 +137,18 @@ class ChoiceList<T extends Object> extends StatelessWidget {
 
 /// The words of a choice, with the tick of the chosen one.
 class _ChoiceFace extends StatelessWidget {
-  const _ChoiceFace(
-    this.choice, {
-    required this.isChosen,
-    required this.isOnSlab,
-  });
+  const _ChoiceFace(this.choice, {required this.isChosen});
 
   final Choice<Object> choice;
   final bool isChosen;
-  final bool isOnSlab;
 
   /// What the title and the tick, the detail and the mark are in.
-  ({OsmlColor strong, OsmlColor weak, OsmlColor mark}) get _inks {
-    if (!choice._isEnabled) {
-      return (strong: .textMuted, weak: .textMuted, mark: .textMuted);
-    }
-    return isOnSlab
-        ? (strong: .textInverse, weak: .textInverse, mark: .textInverse)
-        : (strong: .text, weak: .textMuted, mark: .firstInk);
-  }
+  ({OsmlColor strong, OsmlColor weak, OsmlColor mark}) get _inks => isChosen
+      ? (strong: .textInverse, weak: .textInverse, mark: .textInverse)
+      : (strong: .text, weak: .textMuted, mark: .firstInk);
 
   /// How thick the title and the mark are.
-  FontWeight get _heavy => isOnSlab ? OsmlWeight.onSlab : FontWeight.w600;
+  FontWeight get _heavy => isChosen ? OsmlWeight.onSlab : FontWeight.w600;
 
   @override
   Widget build(BuildContext context) {
@@ -193,12 +170,10 @@ class _ChoiceFace extends StatelessWidget {
                   osml,
                   choice.detail,
                   body.copyWith(
-                    fontWeight: isOnSlab ? OsmlWeight.medium : OsmlWeight.quiet,
+                    fontWeight: isChosen ? OsmlWeight.medium : OsmlWeight.quiet,
                   ),
                   _inks.weak,
                 ),
-                if (choice.disabledBecause case final reason?)
-                  _type(osml, reason, body, .warning),
               ],
             ),
           ),
@@ -250,6 +225,6 @@ class _ChoiceFace extends StatelessWidget {
 
   Widget _type(OsmlTokens osml, String text, TextStyle style, OsmlColor ink) {
     final inked = style.copyWith(color: osml.color(ink));
-    return isOnSlab ? SlabLabel(text, style: inked) : Text(text, style: inked);
+    return isChosen ? SlabLabel(text, style: inked) : Text(text, style: inked);
   }
 }

@@ -45,7 +45,6 @@ class Display extends StatelessWidget {
     required this.step,
     this.textAlign = TextAlign.start,
     this.maxLines,
-    this.error = false,
     this.slip = TitleSlip.none,
   });
 
@@ -59,10 +58,6 @@ class Display extends StatelessWidget {
   /// lines; null for no limit.
   final int? maxLines;
 
-  /// Whether the title says that something failed: its letters are in the
-  /// error colour.
-  final bool error;
-
   final TitleSlip slip;
 
   @override
@@ -75,7 +70,7 @@ class Display extends StatelessWidget {
       child: Lettering(
         text.toUpperCase(),
         step: step,
-        ink: context.osml.color(error ? .error : .text),
+        ink: context.osml.color(.text),
         print: _print,
         slip: slip._offset,
         textAlign: textAlign,
@@ -100,6 +95,6 @@ class Display extends StatelessWidget {
     .displayConnect ||
     .displaySignInCard ||
     .displayEmpty => .twiceWide,
-    .displayLarge || .displayPlayer => error ? .twiceWide : .twiceSlipped,
+    .displayLarge || .displayPlayer => .twiceSlipped,
   };
 }

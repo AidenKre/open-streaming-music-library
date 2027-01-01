@@ -24,7 +24,7 @@ class CoverPlates extends StatelessWidget {
   const CoverPlates({
     super.key,
     this.seed = 0,
-    this.reach,
+    required this.reach,
     this.phase,
     required this.child,
   });
@@ -34,9 +34,8 @@ class CoverPlates extends StatelessWidget {
 
   /// How far the plates stand out from the cover. At 1 it is 26 pixels to the
   /// left and 30 down for the second plate ink, and 30 to the right and 22 down
-  /// for the first, and a few pixels more at any reach. Null for a reach that
-  /// grows with the cover and is 1 at a width of about 340.
-  final double? reach;
+  /// for the first, and a few pixels more at any reach.
+  final double reach;
 
   /// The place in the loop, from 0 to 1, where 1 looks as 0 does: bands of
   /// heavier type run outward from the cover, and the plates slide a few pixels
@@ -108,9 +107,6 @@ class CoverPlates extends StatelessWidget {
   /// The width below which a cover gets the smaller characters.
   static const _smallCover = 200.0;
 
-  /// How much the reach grows with each pixel of the width of the cover.
-  static const _reachPerPixel = 0.00292;
-
   /// A plate of the size of the cover, moved [outward] as far as the reach says
   /// and by the register of its [ink]. The angle and the bands of a plate that
   /// moves are ahead of the phase.
@@ -132,25 +128,26 @@ class CoverPlates extends StatelessWidget {
       seed: ink.seed,
     );
     final cover = Offset.zero & size;
-    final reach = this.reach ?? size.width * _reachPerPixel;
     final fromCover = outward * reach + ink.register;
     // Clear of the sides, as a cover may lie a little crooked.
     final hidden = cover.deflate(10 + 0.03 * size.width).shift(-fromCover);
     final phase = this.phase;
     final frame = frameAt(phase, turns: _bands);
+    final beat = 4 * frame % 1 == 0 ? 0.1 : 0.1 * exp(-0.25 / 0.13);
 
     // A wave outward from the middle of the cover swings the tone between 0.34
-    // and 1.14 of itself. Four beats on each band add a tenth and fade away
-    // before the next one.
+    // and 1.14 of itself. Four beats on each band add a tenth, and about a
+    // seventh of that is left half way to the next one.
     double banded(double u, double v) {
       final fromMiddle =
           fromCover + Offset((u - 0.5) * size.width, (v - 0.5) * size.height);
       final distance =
           max(fromMiddle.dx.abs(), fromMiddle.dy.abs()) / (size.width / 2);
       final turns = 3.2 * distance - frame - bandsAhead;
-      final beat = exp(-(4 * frame % 1) * 0.5 / 0.13);
-      return (tone(u, v) * (0.74 + 0.4 * sin(2 * pi * turns)) + 0.1 * beat)
-          .clamp(0, 1);
+      return (tone(u, v) * (0.74 + 0.4 * sin(2 * pi * turns)) + beat).clamp(
+        0,
+        1,
+      );
     }
 
     return Plate(

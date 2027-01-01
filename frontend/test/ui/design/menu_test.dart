@@ -338,8 +338,9 @@ void _leavingPageTests() {
 }
 
 void _changeTests() {
-  testWidgets('an open menu follows its items, also when the one with the '
-      'focus goes or is turned off', (tester) async {
+  testWidgets('an open menu follows its items, keeps the focus on its row '
+      'when one comes above it, and loses it when that goes or is turned '
+      'off', (tester) async {
     final stage = MenuStage(tester);
     await stage.show();
     final items = ValueNotifier<List<MenuItem>>([
@@ -367,6 +368,13 @@ void _changeTests() {
     await pressKey(tester, LogicalKeyboardKey.arrowDown);
     await pressKey(tester, LogicalKeyboardKey.arrowDown);
     expect(stage.focusedOf(['Play', 'Download', 'Convert']), 'Download');
+
+    items.value = [stage.action('Shuffle'), ...items.value];
+    await tester.pumpAndSettle();
+    expect(
+      stage.focusedOf(['Shuffle', 'Play', 'Download', 'Convert']),
+      'Download',
+    );
 
     items.value = [stage.action('Play'), stage.action('Convert')];
     await tester.pumpAndSettle();

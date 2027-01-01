@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/choice_list.dart';
 import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -13,9 +14,6 @@ import 'print_piece.dart';
 
 final _list = find.byType(ChoiceList<String>);
 
-const _reason = 'Unavailable while offline.';
-
-/// The second of the three cannot be chosen.
 Widget _choices(String? chosen, [ValueChanged<String>? onChosen]) => SizedBox(
   width: 290,
   child: ChoiceList<String>(
@@ -25,7 +23,6 @@ Widget _choices(String? chosen, [ValueChanged<String>? onChosen]) => SizedBox(
         'default',
         title: 'Set as default',
         detail: 'Kept after restarts.',
-        disabledBecause: _reason,
       ),
       Choice('ask', title: 'Ask', detail: 'Each time.', mark: 'In use'),
     ],
@@ -37,42 +34,35 @@ Widget _choices(String? chosen, [ValueChanged<String>? onChosen]) => SizedBox(
 void main() {
   setUpAll(loadAppFonts);
 
-  _disabledTests();
+  _arrowTests();
   _inkTests();
   _sizeTests();
 }
 
-void _disabledTests() {
-  testWidgets('a disabled choice says why, reports no press, is passed over by '
-      'the arrow keys and still counts as one of the list', (tester) async {
+void _arrowTests() {
+  testWidgets('the arrow keys move the focus from choice to choice, stop at '
+      'both ends and choose nothing', (tester) async {
     const first = 'This session only\nUntil a restart.';
-    const disabled = 'Set as default\nKept after restarts.\n$_reason';
+    const middle = 'Set as default\nKept after restarts.';
     const last = 'Ask\nEach time.\nIn use';
     final reports = await showChooser(tester, chosen: 'ask', make: _choices);
 
-    expect(spokenLabels(tester), [first, disabled, last]);
-    expect(
-      spokenNode(disabled),
-      isSemantics(
-        value: '2 of 3',
-        hasEnabledState: true,
-        isEnabled: false,
-        isChecked: false,
-        hasTapAction: false,
-      ),
-    );
-    expect(spokenNode(last), isSemantics(value: '3 of 3', isEnabled: true));
-
-    await tester.tap(targetNamed(disabled));
-    await tester.pump();
-    expect(reports, isEmpty);
+    expect(spokenLabels(tester), [first, middle, last]);
+    expect(spokenNode(middle), isSemantics(value: '2 of 3'));
 
     await pressKey(tester, LogicalKeyboardKey.tab);
     expect(focusedLabel(tester), first);
-    await pressKey(tester, LogicalKeyboardKey.arrowDown);
-    expect(focusedLabel(tester), last);
-    await pressKey(tester, LogicalKeyboardKey.arrowUp);
-    expect(focusedLabel(tester), first);
+    for (final (key, focused) in const [
+      (LogicalKeyboardKey.arrowUp, first),
+      (LogicalKeyboardKey.arrowDown, middle),
+      (LogicalKeyboardKey.arrowDown, last),
+      (LogicalKeyboardKey.arrowDown, last),
+      (LogicalKeyboardKey.arrowUp, middle),
+    ]) {
+      await pressKey(tester, key);
+      expect(focusedLabel(tester), focused, reason: key.keyLabel);
+    }
+    expect(reports, isEmpty);
   });
 }
 
@@ -86,33 +76,32 @@ Map<String, Color?> _inksIn(WidgetTester tester) => {
 };
 
 void _inkTests() {
-  testWidgets(
-    'the chosen one is ticked on a slab, a disabled one is muted with '
-    'its reason in the warning ink, also when it is the chosen one',
-    (tester) async {
-      Color ink(OsmlColor token) => OsmlTokens.dark.color(token);
-      for (final (chosen, slabs, ticks, lastInk, markInk) in const [
-        (null, 0, 0, OsmlColor.text, OsmlColor.firstInk),
-        ('ask', 1, 1, OsmlColor.textInverse, OsmlColor.textInverse),
-        ('default', 0, 1, OsmlColor.text, OsmlColor.firstInk),
-      ]) {
-        await pumpPiece(tester, _choices(chosen), width: 390);
+  testWidgets('the chosen one is ticked on a slab, in the inks of a slab', (
+    tester,
+  ) async {
+    Color ink(OsmlColor token) => OsmlTokens.dark.color(token);
+    for (final (chosen, count, lastInk, markInk) in const [
+      (null, 0, OsmlColor.text, OsmlColor.firstInk),
+      ('ask', 1, OsmlColor.textInverse, OsmlColor.textInverse),
+    ]) {
+      await pumpPiece(tester, _choices(chosen), width: 390);
 
-        final reason = 'chosen: $chosen';
-        expect(find.byType(Slab), findsNWidgets(slabs), reason: reason);
-        final typed = typedIn(tester, _list);
-        expect('√'.allMatches(typed).length, ticks, reason: reason);
-        final inks = _inksIn(tester);
-        expect(inks['This session only'], ink(.text), reason: reason);
-        expect(inks['Until a restart.'], ink(.textMuted), reason: reason);
-        expect(inks['Set as default'], ink(.textMuted), reason: reason);
-        expect(inks['Kept after restarts.'], ink(.textMuted), reason: reason);
-        expect(inks[_reason], ink(.warning), reason: reason);
-        expect(inks['Ask'], ink(lastInk), reason: reason);
-        expect(inks['IN USE'], ink(markInk), reason: reason);
-      }
-    },
-  );
+      final reason = 'chosen: $chosen';
+      expect(find.byType(Slab), findsNWidgets(count), reason: reason);
+      expect(
+        tester.widgetList<Box>(find.byType(Box)).map((box) => box.color),
+        List.filled(3 - count, OsmlColor.borderStrong),
+        reason: 'the frames, $reason',
+      );
+      final typed = typedIn(tester, _list);
+      expect('√'.allMatches(typed).length, count, reason: reason);
+      final inks = _inksIn(tester);
+      expect(inks['This session only'], ink(.text), reason: reason);
+      expect(inks['Until a restart.'], ink(.textMuted), reason: reason);
+      expect(inks['Ask'], ink(lastInk), reason: reason);
+      expect(inks['IN USE'], ink(markInk), reason: reason);
+    }
+  });
 }
 
 void _sizeTests() {

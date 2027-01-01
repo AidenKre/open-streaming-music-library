@@ -143,13 +143,6 @@ const _titles = <_Title>[
       ),
     ],
   ),
-  (
-    state: 'error',
-    screen: _phone,
-    title: Display('!', step: .displayPlayer, error: true),
-    place: Rect.fromLTWH(40, 154.9, 60, 90),
-    lines: [('!', 27.5)],
-  ),
 ];
 
 void main() {
@@ -302,7 +295,7 @@ void _tapeTests(String theme, OsmlTokens tokens) {
 }
 
 void _sheetTests(String theme, OsmlTokens tokens) {
-  testWidgets('every step, a cut title, an error and the mark fit a phone with '
+  testWidgets('every step, a cut title and the mark fit a phone with '
       'larger text, in the $theme theme', (tester) async {
     // As wide as a phone but higher: no page has all the steps.
     final sheet = Size(_phone.width, 1300);
@@ -326,7 +319,6 @@ void _sheetTests(String theme, OsmlTokens tokens) {
                 if (step.typeface == .headline)
                   Display('Night Drive', step: step),
               const Display(_longTitle, step: .displaySmall, maxLines: 2),
-              const Display('Not synced yet', step: .display, error: true),
             ],
           ),
         ),

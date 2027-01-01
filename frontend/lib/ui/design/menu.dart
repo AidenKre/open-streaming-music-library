@@ -124,6 +124,8 @@ final class MenuChoice extends MenuItem {
 /// paper of its own. A row is 44 pixels high, and higher where its words need
 /// more lines.
 ///
+/// No two items of a list have the same words.
+///
 /// A press on an item closes the route it is in and then calls the item, once,
 /// however often it is pressed. One on an item that is off does nothing.
 ///
@@ -300,19 +302,7 @@ class _RowsState extends State<_Rows> {
   final _rows = <Object, FocusNode>{};
 
   /// An item that is in the next list too keeps its key, and with it the focus.
-  List<(Object key, MenuItem item)> _keyed() {
-    final seen = <Object, int>{};
-    return [
-      for (final item in widget.items)
-        if (_nameOf(item) case final name)
-          (
-            (name, seen.update(name, (count) => count + 1, ifAbsent: () => 0)),
-            item,
-          ),
-    ];
-  }
-
-  Object _nameOf(MenuItem item) => switch (item) {
+  Object _keyOf(MenuItem item) => switch (item) {
     MenuHeader() => MenuHeader,
     MenuCaption(:final words) => (MenuCaption, words),
     MenuAction(:final label) => (MenuAction, label),
@@ -336,8 +326,8 @@ class _RowsState extends State<_Rows> {
 
   /// What can be pressed in each row that has something, from left to right.
   List<List<FocusNode>> get _stops => [
-    for (final (key, _) in _keyed())
-      if (_rowOf(key).traversalDescendants.toList() case final stops
+    for (final item in widget.items)
+      if (_rowOf(_keyOf(item)).traversalDescendants.toList() case final stops
           when stops.isNotEmpty)
         stops,
   ];
@@ -400,10 +390,10 @@ class _RowsState extends State<_Rows> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final (key, item) in _keyed())
+              for (final item in widget.items)
                 Focus.withExternalFocusNode(
-                  key: ValueKey(key),
-                  focusNode: _rowOf(key),
+                  key: ValueKey(_keyOf(item)),
+                  focusNode: _rowOf(_keyOf(item)),
                   includeSemantics: false,
                   child: _drawingOf(item),
                 ),

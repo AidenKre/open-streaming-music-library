@@ -13,12 +13,14 @@ import '../../helpers/image_ledger.dart';
 import 'print_stage.dart';
 
 /// Every part that is printed into images, with how many it takes standing
-/// still, and `others`: the same part with one thing about it changed.
+/// still, whether its seed can be chosen, and `others`: the same part with one
+/// thing about it changed.
 final _prints =
     <
       ({
         String what,
         int images,
+        bool isSeeded,
         Widget Function(int seed) build,
         List<Widget> others,
       })
@@ -26,6 +28,7 @@ final _prints =
       (
         what: 'slab',
         images: 1,
+        isSeeded: true,
         build: (seed) => Slab(seed: seed, child: _bare),
         others: const [
           Slab(ink: .second, child: _bare),
@@ -41,6 +44,7 @@ final _prints =
       (
         what: 'toner patch',
         images: 2,
+        isSeeded: true,
         build: (seed) => TonerPatch(seed: seed),
         others: const [
           TonerPatch.corner(.topLeft),
@@ -51,7 +55,8 @@ final _prints =
       (
         what: 'corner patch',
         images: 2,
-        build: (seed) => TonerPatch.corner(.topRight, seed: seed),
+        isSeeded: false,
+        build: (_) => const TonerPatch.corner(.topRight),
         others: const [
           TonerPatch.corner(.bottomRight),
           TonerPatch.corner(.topRight, slide: Size(4, 2)),
@@ -60,15 +65,17 @@ final _prints =
       (
         what: 'pair of cover plates',
         images: 2,
-        build: (seed) => CoverPlates(seed: seed, child: _bare),
+        isSeeded: true,
+        build: (seed) => CoverPlates(seed: seed, reach: 0.3, child: _bare),
         others: const [
-          CoverPlates(phase: 0.3, child: _bare),
+          CoverPlates(reach: 0.3, phase: 0.3, child: _bare),
           CoverPlates(reach: 0.9, child: _bare),
         ],
       ),
       (
         what: 'smudge',
         images: 1,
+        isSeeded: true,
         build: (seed) => Smudge(shape: SmudgeShape.values[seed]),
         others: const [
           Smudge(shape: .emptyPage, phase: 0.3),
@@ -106,7 +113,7 @@ final _moving =
         what: 'pair of cover plates',
         most: 16,
         stillAsAtZero: false,
-        build: (phase) => CoverPlates(phase: phase, child: _bare),
+        build: (phase) => CoverPlates(reach: 0.3, phase: phase, child: _bare),
       ),
       (
         what: 'smudge',
@@ -173,7 +180,7 @@ void main() {
 }
 
 void _seedTests() {
-  for (final print in _prints) {
+  for (final print in _prints.where((print) => print.isSeeded)) {
     testWidgets('one seed prints a ${print.what} alike each time, another '
         'seed does not', (tester) async {
       useScreen(tester);
@@ -218,12 +225,15 @@ void _differenceTests() {
     testWidgets('a ${print.what} beside others that differ in one thing keeps '
         'its own print', (tester) async {
       useScreen(tester);
+      final variants = [
+        (print.build(0), _size),
+        if (print.isSeeded) (print.build(1), _size),
+        (print.build(0), const Size(100, 70)),
+        for (final other in print.others) (other, _size),
+      ];
       final prints = [
-        _at(0, print.build(0)),
-        _at(1, print.build(1)),
-        _at(2, print.build(0), size: const Size(100, 70)),
-        for (final (index, other) in print.others.indexed)
-          _at(index + 3, other),
+        for (final (index, (variant, size)) in variants.indexed)
+          _at(index, variant, size: size),
       ];
 
       await _show(tester, prints);

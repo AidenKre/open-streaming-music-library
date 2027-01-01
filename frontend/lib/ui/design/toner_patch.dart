@@ -30,10 +30,10 @@ class TonerPatch extends StatelessWidget {
   /// A round patch that a page shows over its top and not beside a title.
   const TonerPatch.overTop({
     super.key,
-    this.seed = 0,
     this.slide = const Size(10, 7),
     this.phase,
-  }) : corner = null,
+  }) : seed = 0,
+       corner = null,
        hangsOverTop = true;
 
   /// The quarter of a patch, fullest in [corner] of the box. In a box narrower
@@ -41,10 +41,10 @@ class TonerPatch extends StatelessWidget {
   const TonerPatch.corner(
     Alignment this.corner, {
     super.key,
-    this.seed = 0,
     this.slide = const Size(10, 7),
     this.phase,
-  }) : hangsOverTop = false;
+  }) : seed = 0,
+       hangsOverTop = false;
 
   /// Whether a page places it over its top.
   final bool hangsOverTop;

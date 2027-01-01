@@ -43,8 +43,10 @@ bool _letters(int red, int green, int blue) => green > 200 && blue < 60;
 bool _secondPrint(int red, int green, int blue) => red > 120 && green < 100;
 bool _anyRed(int red, int green, int blue) => red > 60;
 bool _anyGreen(int red, int green, int blue) => green > 60;
-bool _errorLetters(int red, int green, int blue) => blue > 200 && green < 60;
-bool _tonerMissing(int red, int green, int blue) => blue < 200;
+
+/// The letters at their full ink, without what is dragged off their end.
+bool _solidLetters(int red, int green, int blue) => green > 240 && blue < 60;
+bool _tonerMissing(int red, int green, int blue) => green < 200;
 bool _anyInk(int red, int green, int blue) => red > 150 || green > 150;
 
 void main() {
@@ -316,22 +318,15 @@ void _semanticsTests() {
   testWidgets('a screen reader reads a title once, whole and as it is written, '
       'as a heading', (tester) async {
     final handle = tester.ensureSemantics();
-    for (final error in [false, true]) {
-      await pumpPiece(
-        tester,
-        Display(
-          'Salt and Signal',
-          step: .displaySmall,
-          maxLines: 1,
-          error: error,
-        ),
-        width: 100,
-      );
+    await pumpPiece(
+      tester,
+      const Display('Salt and Signal', step: .displaySmall, maxLines: 1),
+      width: 100,
+    );
 
-      expect(tester.semantics.simulatedAccessibilityTraversal(), [
-        isSemantics(label: 'Salt and Signal', isHeader: true),
-      ]);
-    }
+    expect(tester.semantics.simulatedAccessibilityTraversal(), [
+      isSemantics(label: 'Salt and Signal', isHeader: true),
+    ]);
     handle.dispose();
   });
 }
@@ -341,13 +336,12 @@ void _inkTests() {
     tester,
   ) async {
     for (final step in _titleSteps) {
-      // The end of an error is not dragged off.
       await pumpPiece(
         tester,
-        Display('Library', step: step, error: true),
+        Display('Library', step: step),
         tokens: plainInks,
       );
-      final letters = (await paintingOf(tester)).boundsOf(_errorLetters)!;
+      final letters = (await paintingOf(tester)).boundsOf(_solidLetters)!;
 
       expect(letters.left, closeTo(0, 5), reason: step.name);
       expect(
@@ -378,20 +372,6 @@ void _inkTests() {
     }
   });
 
-  testWidgets('the letters of an error are in the error colour', (
-    tester,
-  ) async {
-    await pumpPiece(
-      tester,
-      const Display('Library', step: .display, error: true),
-      tokens: plainInks,
-    );
-    final painting = await paintingOf(tester);
-
-    expect(painting.boundsOf(_errorLetters), isNotNull);
-    expect(painting.boundsOf(_anyGreen), isNull);
-  });
-
   testWidgets('toner is missing in the letters of a title', (tester) async {
     // So many that some speck hits a stem in full, however a system draws text.
     const letterCount = 40;
@@ -399,11 +379,11 @@ void _inkTests() {
       if (step == .headingCompact) continue;
       await pumpPiece(
         tester,
-        Display('I' * letterCount, step: step, error: true),
+        Display('I' * letterCount, step: step),
         tokens: plainInks,
       );
       final painting = await paintingOf(tester);
-      final letters = painting.boundsOf(_errorLetters)!;
+      final letters = painting.boundsOf(_solidLetters)!;
       final pitch = tester.getSize(_display).width / letterCount;
 
       // Down the middle of each stem, clear of its two ends.
@@ -448,17 +428,15 @@ void _emptyTests() {
     tester,
   ) async {
     for (final step in _titleSteps) {
-      for (final error in [false, true]) {
-        await pumpPiece(
-          tester,
-          Display('', step: step, maxLines: 1, error: error),
-          tokens: plainInks,
-        );
+      await pumpPiece(
+        tester,
+        Display('', step: step, maxLines: 1),
+        tokens: plainInks,
+      );
 
-        expect(tester.takeException(), isNull, reason: step.name);
-        final painting = await paintingOf(tester);
-        expect(painting.boundsOf(_anyInk), isNull, reason: step.name);
-      }
+      expect(tester.takeException(), isNull, reason: step.name);
+      final painting = await paintingOf(tester);
+      expect(painting.boundsOf(_anyInk), isNull, reason: step.name);
     }
   });
 }
@@ -511,7 +489,6 @@ void _updateTests() {
     for (final (title, tokens) in [
       (const Display('Library', step: .display), dark),
       (const Display('Night Drive', step: .displayLarge), dark),
-      (const Display('Night Drive', step: .display, error: true), dark),
       (const Display('Night Drive', step: .display, textAlign: .center), dark),
       (first, light),
     ]) {
