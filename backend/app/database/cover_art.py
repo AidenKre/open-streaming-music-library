@@ -5,15 +5,14 @@ core and never another part.
 """
 
 import sqlite3
-import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER, Owner, _and_owner, _require_owner
 from app.database.core import TRACK_SELECT_COLUMNS, DatabaseCore, _row_to_track
+from app.database.library_writes import KeepIfJournaled
 from app.models.cover_art import CoverArt
 from app.models.track import Track
 
@@ -74,46 +73,23 @@ class CoverArtPart(DatabaseCore):
         *,
         owner_id: Owner,
         remove_file: Callable[[], None] | None = None,
-        keep_if_journaled: Literal["any"] | tuple[int, str] | None = None,
+        keep_if_journaled: KeepIfJournaled = None,
     ) -> bool:
         """Delete the row only when no trackmetadata references it. The check
         spans every owner, so only ANY_OWNER is accepted. When the row matched,
         ``remove_file`` runs inside the same write transaction before the
         commit; if it raises, the deletion rolls back (the row stays) and the
         exception propagates. ``keep_if_journaled`` also refuses, in the same
-        transaction, while an upload commit journal row names the art: ``"any"``
-        row at all, or, given a commit's ``(owner_id, operation_uuid)``, any row
-        but that commit's own (another owner's row with the same operation UUID
-        included)."""
+        transaction, while one of those upload commit journal rows names the art
+        (another owner's row with the commit's operation UUID is one)."""
         if owner_id is not ANY_OWNER:
             raise TypeError("delete_cover_art requires owner_id=ANY_OWNER")
-        if keep_if_journaled is None:
-            journaled, args = "", ()
-        elif keep_if_journaled == "any":
-            journaled = (
-                " AND NOT EXISTS (SELECT 1 FROM upload_commit_journal WHERE cover_art_id = ?)"
-            )
-            args = (cover_art_id,)
-        else:
-            journal_owner, operation_uuid = keep_if_journaled
-            journaled = (
-                " AND NOT EXISTS (SELECT 1 FROM upload_commit_journal o WHERE o.cover_art_id = ?"
-                " AND NOT (o.owner_id = ? AND o.operation_uuid = ?))"
-            )
-            args = (
-                cover_art_id,
-                _require_owner(journal_owner),
-                str(uuid.UUID(str(operation_uuid))),
-            )
         with self._connection(commit=True, immediate=True) as conn:
             deleted = (
-                conn.execute(
-                    # Reason: spliced text is a fixed fragment chosen above; values are bound.
-                    "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "  # noqa: S608
-                    "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?)" + journaled,
-                    (cover_art_id, cover_art_id, *args),
-                ).rowcount
-                > 0
+                self._delete_cover_art_if_unreferenced_in(
+                    conn, cover_art_id, keep_if_journaled=keep_if_journaled
+                )
+                is not None
             )
             if deleted and remove_file is not None:
                 remove_file()
@@ -174,7 +150,8 @@ class CoverArtPart(DatabaseCore):
         """Set cover_art_id for a specific track identified by uuid_id, only while
         it has none and the image row still exists, in the one statement: another
         path may release a still unreferenced image between its store and this
-        assignment, and art the track got meanwhile is left alone.
+        assignment, and art the track got meanwhile is left alone. False: declined
+        for one of these. A failure of the database raises.
 
         Allocates a fresh revision so the frontend's incremental sync sees the
         cover-art assignment — without it, a backfill-only change would never
@@ -182,26 +159,15 @@ class CoverArtPart(DatabaseCore):
         """
         _require_owner(owner_id)
         suffix, params = _and_owner("owner_id", owner_id)
-        try:
-            with self._connection(commit=True) as conn:
-                cursor = conn.execute(
-                    # Reason: only the fixed owner suffix is spliced; values are bound.
-                    "UPDATE trackmetadata SET cover_art_id = ?, cover_art_unusable = 0 "  # noqa: S608
-                    "WHERE uuid_id = ? "
-                    "AND cover_art_id IS NULL AND EXISTS (SELECT 1 FROM cover_arts WHERE id = ?) "
-                    "AND uuid_id IN (SELECT uuid_id FROM live_tracks WHERE uuid_id = ?"
-                    + suffix
-                    + ")",
-                    (cover_art_id, uuid_id, cover_art_id, uuid_id, *params),
-                )
-                if cursor.rowcount > 0:
-                    self._bump_track_revision(conn, uuid_id)
-                return cursor.rowcount > 0
-        except sqlite3.OperationalError:
-            # Refused (full, busy): rolled back; the caller counts it.
-            raise
-        # Reason: Refusals were re-raised above; any other failure is logged and reported as not
-        # updated.
-        except Exception as e:  # noqa: BLE001
-            operator_logger.error("Failed to update cover_art_id for track %s: %s", uuid_id, e)
-            return False
+        with self._connection(commit=True) as conn:
+            cursor = conn.execute(
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "UPDATE trackmetadata SET cover_art_id = ?, cover_art_unusable = 0 "  # noqa: S608
+                "WHERE uuid_id = ? "
+                "AND cover_art_id IS NULL AND EXISTS (SELECT 1 FROM cover_arts WHERE id = ?) "
+                "AND uuid_id IN (SELECT uuid_id FROM live_tracks WHERE uuid_id = ?" + suffix + ")",
+                (cover_art_id, uuid_id, cover_art_id, uuid_id, *params),
+            )
+            if cursor.rowcount > 0:
+                self._bump_track_revision(conn, uuid_id)
+            return cursor.rowcount > 0

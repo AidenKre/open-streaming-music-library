@@ -428,7 +428,8 @@ class TestTheMarkIsClearedWithTheArt:
 
         monkeypatch.setattr(db, "_bump_track_revision", fail)
 
-        assert db.update_track_cover_art_id(track.uuid_id, art_id, owner_id=db.owner_id) is False
+        with pytest.raises(RuntimeError, match="injected after the UPDATE"):
+            db.update_track_cover_art_id(track.uuid_id, art_id, owner_id=db.owner_id)
 
         assert seen_inside == [0]
         assert _unusable(db, track.uuid_id) == 1
@@ -1594,9 +1595,7 @@ _ASSIGNMENT_FAILS = (
 )
 
 
-def test_a_failed_assignment_raises_and_only_a_track_with_art_is_answered_false(
-    tmp_path: Path,
-) -> None:
+def test_a_failed_assignment_raises_and_a_track_with_art_keeps_it(tmp_path: Path) -> None:
     db, manager, track = _setup(tmp_path)
     first = manager.add_album_art(_png(), owner_id=db.owner_id)
     other = manager.add_album_art(

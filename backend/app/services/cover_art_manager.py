@@ -20,6 +20,7 @@ from app.core.media_types import COVER_ART_TYPES, PictureType
 from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER, DatabaseConstraintError, DatabaseError, DatabaseRefused
 from app.database.database import Database
+from app.database.library_writes import KeepIfJournaled
 from app.models.cover_art import CoverArt
 from app.models.track import Track
 from app.services.cover_art_thumbnails import ThumbnailMaker, remove_with_thumbnails
@@ -289,16 +290,7 @@ class CoverArtManager:
         With ``keep_journaled`` (the backfill's own release) they are kept too
         while any upload commit journal names the art, checked in the same
         transaction."""
-        with self._lock:
-            row = self.ctx.database.get_cover_art_by_id(cover_art_id)
-            if row is None:
-                return False
-            return self.ctx.database.delete_cover_art(
-                cover_art_id,
-                owner_id=ANY_OWNER,
-                remove_file=lambda: remove_with_thumbnails(self.path_of(row)),
-                keep_if_journaled="any" if keep_journaled else None,
-            )
+        return self._release(cover_art_id, "any" if keep_journaled else None)
 
     def release_for_commit(self, cover_art_id: int, *, owner_id: int, operation_uuid: str) -> bool:
         """Like ``release_if_unreferenced``, and refused too while any upload
@@ -306,6 +298,9 @@ class CoverArtManager:
         operation_uuid)`` names the art. Both checks are made inside the
         delete's transaction, so a journal written after the caller looked
         still keeps the art. False when the row is already gone."""
+        return self._release(cover_art_id, (owner_id, operation_uuid))
+
+    def _release(self, cover_art_id: int, keep_if_journaled: KeepIfJournaled) -> bool:
         with self._lock:
             row = self.ctx.database.get_cover_art_by_id(cover_art_id)
             if row is None:
@@ -314,7 +309,7 @@ class CoverArtManager:
                 cover_art_id,
                 owner_id=ANY_OWNER,
                 remove_file=lambda: remove_with_thumbnails(self.path_of(row)),
-                keep_if_journaled=(owner_id, operation_uuid),
+                keep_if_journaled=keep_if_journaled,
             )
 
     def backfill_cover_art(self) -> None:
@@ -525,48 +520,24 @@ class CoverArtManager:
                     except Exception:  # noqa: BLE001, S110
                         pass  # Ending quietly: the next start adopts it by its hash.
                 raise _Stopped
+            updated = False
             try:
                 updated = self.ctx.database.update_track_cover_art_id(
                     track.uuid_id, cover_art_id, owner_id=owner
                 )
-            except DatabaseRefused:
-                # Refused (full, busy): not marked, read again by the next pass.
-                owed.uuids.add(track.uuid_id)
-                updated = None
-            if updated:
-                operator_logger.debug(
-                    "  [%d/%d] Updated %s -> cover_art_id=%s",
-                    i,
-                    total,
-                    self._track_name(track),
-                    cover_art_id,
-                )
-            else:
-                if updated is not None:
-                    # Declined by the assignment's guard (the track got art
-                    # meanwhile, or the image row is gone): no fault, not owed.
-                    operator_logger.debug(
-                        "  [%d/%d] cover_art_id=%s not assigned to %s",
-                        i,
-                        total,
-                        cover_art_id,
-                        self._track_name(track),
-                    )
-                if result.was_created:
-                    # Art created for this track only: release it, not an orphan.
-                    try:
-                        self.release_if_unreferenced(cover_art_id, keep_journaled=True)
-                    except (ValueError, OSError, DatabaseRefused) as e:
-                        # Refused too (full, busy): the track is already
-                        # counted once for the pass's line.
-                        operator_logger.warning(
-                            "  [%d/%d] Cover art stored for %s could not be removed after it was "
-                            "not assigned (%s)",
-                            i,
-                            total,
-                            self._track_name(track),
-                            type(e).__name__,
-                        )
+            finally:
+                if not updated and result.was_created:
+                    self._release_unassigned(i, total, track, cover_art_id)
+            # Not assigned is the assignment's guard (the track got art meanwhile,
+            # or the image row is gone): no fault, not owed.
+            operator_logger.debug(
+                "  [%d/%d] cover_art_id=%s %s %s",
+                i,
+                total,
+                cover_art_id,
+                "assigned to" if updated else "not assigned to",
+                self._track_name(track),
+            )
         except ValueError as e:
             ending = self._mark_unusable(track)
             if ending is not None:
@@ -604,6 +575,20 @@ class CoverArtManager:
             operator_logger.warning(
                 "  [%d/%d] Cover art of %s was not stored (%s); "
                 "it is tried again at the next start",
+                i,
+                total,
+                self._track_name(track),
+                type(e).__name__,
+            )
+
+    def _release_unassigned(self, i: int, total: int, track: Track, cover_art_id: int) -> None:
+        """Release art created for this track only, which did not get it."""
+        try:
+            self.release_if_unreferenced(cover_art_id, keep_journaled=True)
+        except (ValueError, OSError, DatabaseError) as e:
+            operator_logger.warning(
+                "  [%d/%d] Cover art stored for %s could not be removed after it was "
+                "not assigned (%s)",
                 i,
                 total,
                 self._track_name(track),

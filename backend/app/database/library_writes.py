@@ -6,10 +6,11 @@ nothing from ``app.services`` at its top.
 
 import json
 import sqlite3
+import uuid
 from collections.abc import Collection, Mapping
 from pathlib import Path
 from sqlite3 import Connection
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
@@ -22,6 +23,10 @@ from app.database.track_writes import SIZE_UNCHANGED, AudioColumns, _SizeUnchang
 from app.models.batch_edit import RenamedAlbum
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
+
+# Which upload commit journal rows keep the cover art they name: ``"any"`` row, any
+# but the row of the commit ``(owner_id, operation_uuid)``, or (None) no row.
+type KeepIfJournaled = Literal["any"] | tuple[int, str] | None
 
 
 class _AlbumPlace(NamedTuple):
@@ -49,12 +54,36 @@ class LibraryWrites(IdentityWrites, Revisions):
     ``DatabaseCore``."""
 
     @staticmethod
-    def _delete_cover_art_if_unreferenced_in(conn: Connection, cover_art_id: int) -> str | None:
-        """The file name of the row deleted; None when a track still uses it or it is gone."""
+    def _delete_cover_art_if_unreferenced_in(
+        conn: Connection, cover_art_id: int, *, keep_if_journaled: KeepIfJournaled = None
+    ) -> str | None:
+        """The file name of the row deleted; None when it is gone, or a track or a
+        journal row of ``keep_if_journaled`` still uses it."""
+        if keep_if_journaled is None:
+            journaled, args = "", ()
+        elif keep_if_journaled == "any":
+            journaled = (
+                " AND NOT EXISTS (SELECT 1 FROM upload_commit_journal WHERE cover_art_id = ?)"
+            )
+            args = (cover_art_id,)
+        else:
+            journal_owner, operation_uuid = keep_if_journaled
+            journaled = (
+                " AND NOT EXISTS (SELECT 1 FROM upload_commit_journal o WHERE o.cover_art_id = ?"
+                " AND NOT (o.owner_id = ? AND o.operation_uuid = ?))"
+            )
+            args = (
+                cover_art_id,
+                _require_owner(journal_owner),
+                str(uuid.UUID(str(operation_uuid))),
+            )
         rows = conn.execute(
-            "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
-            "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?) RETURNING file_path",
-            (cover_art_id, cover_art_id),
+            # Reason: spliced text is a fixed fragment chosen above; values are bound.
+            "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "  # noqa: S608
+            "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?)"
+            + journaled
+            + " RETURNING file_path",
+            (cover_art_id, cover_art_id, *args),
         ).fetchall()
         return Path(rows[0]["file_path"]).name if rows else None
 

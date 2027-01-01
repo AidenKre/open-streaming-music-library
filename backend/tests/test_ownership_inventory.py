@@ -209,8 +209,7 @@ SERVER_WIDE = {
 
 # Global cover-art release: deletes a cover_arts row only when no
 # owner's trackmetadata references it, so it takes ``owner_id=ANY_OWNER`` and
-# nothing else. Its two callers are ``CoverArtManager.release_if_unreferenced``
-# and ``CoverArtManager.release_for_commit``.
+# nothing else. Its one caller is ``CoverArtManager._release``.
 COVER_ART_RELEASE = {"delete_cover_art"}
 
 # The offline admin CLI: user-lifecycle operations keyed by
@@ -438,8 +437,7 @@ ANY_OWNER_SITES: set[tuple[str, str]] = {
     ("main.py", "_interrupted_conversion_uuids"),
     ("services/cover_art_manager.py", "CoverArtManager.backfill_cover_art"),
     ("services/cover_art_manager.py", "CoverArtManager._live_pass"),
-    ("services/cover_art_manager.py", "CoverArtManager.release_if_unreferenced"),
-    ("services/cover_art_manager.py", "CoverArtManager.release_for_commit"),
+    ("services/cover_art_manager.py", "CoverArtManager._release"),
     # The identity worker's queue read and by-uuid subject read; its
     # CAS write names the owner read from the row.
     ("services/identity_worker.py", "AudioIdentityWorker._step"),
