@@ -75,18 +75,21 @@ class DrivenExecutor:
         self.pending.append((future, fn, args, kwargs))
         return future
 
-    def run_pending(self) -> None:
+    def run_next(self) -> None:
         """A job that raises raises here; its future holds the error too, so a stop
         does not wait for it."""
+        future, fn, args, kwargs = self.pending.pop(0)
+        if not future.set_running_or_notify_cancel():
+            return
+        try:
+            future.set_result(fn(*args, **kwargs))
+        except BaseException as error:
+            future.set_exception(error)
+            raise
+
+    def run_pending(self) -> None:
         while self.pending:
-            future, fn, args, kwargs = self.pending.pop(0)
-            if not future.set_running_or_notify_cancel():
-                continue
-            try:
-                future.set_result(fn(*args, **kwargs))
-            except BaseException as error:
-                future.set_exception(error)
-                raise
+            self.run_next()
 
     def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
         self.closed = True

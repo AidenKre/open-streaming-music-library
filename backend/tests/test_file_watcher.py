@@ -1194,7 +1194,7 @@ class TestQuietWindow:
         feed(watcher, path)
         assert len(driven.pending) == 1
         attempt = driven.pending[0][0]
-        driven.run_pending()
+        driven.run_next()
 
         assert attempt.result() is True
 

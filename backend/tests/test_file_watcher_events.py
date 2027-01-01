@@ -463,7 +463,7 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
         assert queued == [(watcher.process_file_after_stable, (path,))]
         assert path in watcher.processed  # one attempt per path: still in flight
 
-        driven.run_pending()  # the queued task: the copy has ended, the file is quiet now
+        driven.run_next()  # the queued task: the copy has ended, the file is quiet now
 
         assert on_file.calls == [path]
         assert driven.pending == []
