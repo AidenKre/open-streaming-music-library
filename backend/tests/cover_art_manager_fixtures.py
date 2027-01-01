@@ -48,14 +48,17 @@ def create_manager(tmp_path: Path, database: OwnedTestDatabase | None = None) ->
     return OwnedManager(ctx=ctx)
 
 
-def journal_naming(db: OwnedTestDatabase, tmp_path: Path, owner_id: int, cover_art_id: int) -> None:
+def journal_naming(
+    db: OwnedTestDatabase, tmp_path: Path, owner_id: int, cover_art_id: int, op: str | None = None
+) -> dict:
     """An upload commit journal row of this owner that names the image (no track does)."""
     uploads = tmp_path / f"uploads-{owner_id}" / ".uploads"
     uploads.mkdir(parents=True)
-    commit = accept(db, ready_item(db, uploads, owner_id=owner_id))
+    commit = accept(db, ready_item(db, uploads, owner_id=owner_id), op=op)
     sql(
         db,
-        "UPDATE upload_commit_journal SET cover_art_id = ? WHERE owner_id = ? AND "
-        "operation_uuid = ?",
+        "UPDATE upload_commit_journal SET cover_art_id = ?, cover_art_created = 1"
+        " WHERE owner_id = ? AND operation_uuid = ?",
         (cover_art_id, owner_id, commit["op"]),
     )
+    return commit

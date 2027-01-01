@@ -528,7 +528,7 @@ class CoverArtManager:
             finally:
                 if not updated and result.was_created:
                     self._release_unassigned(i, total, track, cover_art_id)
-            # Not assigned is the assignment's guard (the track got art meanwhile,
+            # Not assigned is the assignment's guard (the track got art or is gone,
             # or the image row is gone): no fault, not owed.
             operator_logger.debug(
                 "  [%d/%d] cover_art_id=%s %s %s",

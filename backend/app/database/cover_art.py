@@ -79,9 +79,10 @@ class CoverArtPart(DatabaseCore):
         spans every owner, so only ANY_OWNER is accepted. When the row matched,
         ``remove_file`` runs inside the same write transaction before the
         commit; if it raises, the deletion rolls back (the row stays) and the
-        exception propagates. ``keep_if_journaled`` also refuses, in the same
-        transaction, while one of those upload commit journal rows names the art
-        (another owner's row with the commit's operation UUID is one)."""
+        exception propagates. The delete is also refused, in the same
+        transaction, while a journal row that ``keep_if_journaled`` selects (see
+        ``KeepIfJournaled``) names the art; another owner's row with the commit's
+        operation UUID is selected."""
         if owner_id is not ANY_OWNER:
             raise TypeError("delete_cover_art requires owner_id=ANY_OWNER")
         with self._connection(commit=True, immediate=True) as conn:
@@ -150,8 +151,9 @@ class CoverArtPart(DatabaseCore):
         """Set cover_art_id for a specific track identified by uuid_id, only while
         it has none and the image row still exists, in the one statement: another
         path may release a still unreferenced image between its store and this
-        assignment, and art the track got meanwhile is left alone. False: declined
-        for one of these. A failure of the database raises.
+        assignment, and art the track got meanwhile is left alone. False: nothing
+        assigned, for one of these or because this owner has no such live track.
+        A failure of the database raises.
 
         Allocates a fresh revision so the frontend's incremental sync sees the
         cover-art assignment — without it, a backfill-only change would never

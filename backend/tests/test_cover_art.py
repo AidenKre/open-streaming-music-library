@@ -6,12 +6,10 @@ the answer for a track that has one."""
 from __future__ import annotations
 
 import sqlite3
-from io import BytesIO
 from pathlib import Path
 from typing import NoReturn
 
 import pytest
-from PIL import Image
 
 from app.core.invariant import not_none
 from app.database.database import DatabaseContext
@@ -26,6 +24,7 @@ from tests.cover_art_manager_fixtures import (
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must
 from tests.sqlite_helpers import sql_exec
+from tests.upload_recovery_fixtures import png
 
 
 def _setup(tmp_path: Path) -> tuple[OwnedTestDatabase, Track]:
@@ -127,23 +126,16 @@ def test_a_failed_assignment_raises_and_a_track_with_art_keeps_it(tmp_path: Path
     assert _state(db, track.uuid_id) == (first, 0)
 
 
-def _embedded_picture(monkeypatch: pytest.MonkeyPatch) -> bytes:
-    """The picture every track's file holds."""
-    buffer = BytesIO()
-    Image.new("RGB", (32, 32), (200, 10, 10)).save(buffer, format="PNG")
-    monkeypatch.setattr(
-        "app.services.cover_art_manager.extract_cover_art_bytes", lambda path: buffer.getvalue()
-    )
-    return buffer.getvalue()
-
-
 @pytest.mark.parametrize("in_use", ["by nobody", "stored before", "by an import"])
 def test_a_failed_assignment_releases_only_a_new_unused_picture_and_the_next_pass_assigns_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, in_use: str
 ) -> None:
     db, track = _setup(tmp_path)
     manager = create_manager(tmp_path, database=db)
-    picture = _embedded_picture(monkeypatch)
+    picture = png()
+    monkeypatch.setattr(
+        "app.services.cover_art_manager.extract_cover_art_bytes", lambda path: picture
+    )
     alex = add_test_user(db, "alex")
     if in_use == "stored before":
         manager.add_album_art(picture, owner_id=alex)
@@ -180,7 +172,10 @@ def test_a_release_that_fails_after_a_failed_assignment_hides_neither_failure(
 ) -> None:
     db, _track = _setup(tmp_path)
     manager = create_manager(tmp_path, database=db)
-    _embedded_picture(monkeypatch)
+    picture = png()
+    monkeypatch.setattr(
+        "app.services.cover_art_manager.extract_cover_art_bytes", lambda path: picture
+    )
     sql_exec(db, _ASSIGNMENT_FAILS)
 
     def broken(*args: object, **kwargs: object) -> NoReturn:

@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
-from typing import Literal, NotRequired, TypedDict, Unpack
+from typing import NotRequired, TypedDict, Unpack
 from unittest.mock import patch
 
 import pytest
@@ -17,6 +17,7 @@ from PIL import Image
 
 from app.core.owner import Owner
 from app.database import Database
+from app.database.library_writes import KeepIfJournaled
 from app.library import Library
 from app.models import Track, TrackMetaData
 from app.services.cover_art_manager import (
@@ -26,6 +27,7 @@ from app.services.cover_art_manager import (
 )
 from app.services.import_outcome import ImportOutcome
 from app.services.organizer import Organizer, OrganizerContext
+from tests.cover_art_manager_fixtures import journal_naming
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
@@ -49,7 +51,7 @@ def _png(size: int) -> bytes:
 class _DeleteArtOptions(TypedDict):
     owner_id: Owner
     remove_file: NotRequired[Callable[[], None] | None]
-    keep_if_journaled: NotRequired[Literal["any"] | tuple[int, str] | None]
+    keep_if_journaled: NotRequired[KeepIfJournaled]
 
 
 class _World:
@@ -156,36 +158,12 @@ def test_the_organizer_registers_art_for_its_contexts_owner(tmp_path: Path) -> N
     assert calls == [(b"art", 42)]
 
 
-def _journal_holding(
-    world: _World,
-    owner_id: int,
-    cover_art_id: int | None,
-    tmp_path: Path,
-    name: str,
-    op: str | None = None,
-) -> dict:
-    """An upload commit journal row of this owner that names the art (no track does)."""
-    from tests.identity_worker_fixtures import sql
-    from tests.upload_commit_fixtures import accept, ready_item
-
-    uploads = tmp_path / name / ".uploads"
-    uploads.mkdir(parents=True)
-    commit = accept(world.db, ready_item(world.db, uploads, owner_id=owner_id), op=op)
-    sql(
-        world.db,
-        "UPDATE upload_commit_journal SET cover_art_id = ?, cover_art_created = 1"
-        " WHERE owner_id = ? AND operation_uuid = ?",
-        (cover_art_id, owner_id, commit["op"]),
-    )
-    return commit
-
-
 def test_a_look_alike_of_art_the_owners_journal_holds_is_stored_as_its_own(
     tmp_path: Path, db: OwnedTestDatabase
 ) -> None:
     world = _World(tmp_path, db)
     first = world.manager.add_album_art_with_status(_png(200), owner_id=world.sam_id)
-    _journal_holding(world, world.sam_id, first.cover_art_id, tmp_path, "sam")
+    journal_naming(world.db, tmp_path, world.sam_id, first.cover_art_id)
 
     again = world.manager.add_album_art_with_status(_png(180), owner_id=world.sam_id)
 
@@ -198,7 +176,7 @@ def test_art_only_another_owners_journal_holds_is_not_reused(
 ) -> None:
     world = _World(tmp_path, db)
     first = world.manager.add_album_art_with_status(_png(200), owner_id=world.sam_id)
-    _journal_holding(world, world.sam_id, first.cover_art_id, tmp_path, "sam")
+    journal_naming(world.db, tmp_path, world.sam_id, first.cover_art_id)
 
     other = world.manager.add_album_art_with_status(_png(180), owner_id=world.alex_id)
 
@@ -267,8 +245,8 @@ def test_another_owners_journal_with_the_same_operation_uuid_refuses_the_release
     world = _World(tmp_path, db)
     art = world.manager.add_album_art_with_status(_png(200), owner_id=world.sam_id)
     path = must(world.manager.get_album_art(art.cover_art_id))
-    mine = _journal_holding(world, world.sam_id, art.cover_art_id, tmp_path, "sam")
-    _journal_holding(world, world.alex_id, art.cover_art_id, tmp_path, "alex", op=mine["op"])
+    mine = journal_naming(world.db, tmp_path, world.sam_id, art.cover_art_id)
+    journal_naming(world.db, tmp_path, world.alex_id, art.cover_art_id, op=mine["op"])
 
     assert (
         world.manager.release_for_commit(
@@ -304,7 +282,7 @@ def test_with_no_other_journal_the_rerun_gives_back_the_earlier_art(
 def test_releasing_art_already_gone_removes_nothing(tmp_path: Path, db: OwnedTestDatabase) -> None:
     world = _World(tmp_path, db)
     kept = world.manager.add_album_art_with_status(_png(200), owner_id=world.sam_id)
-    commit = _journal_holding(world, world.sam_id, kept.cover_art_id, tmp_path, "sam")
+    commit = journal_naming(world.db, tmp_path, world.sam_id, kept.cover_art_id)
 
     assert (
         world.manager.release_for_commit(
