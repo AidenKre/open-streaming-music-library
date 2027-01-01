@@ -51,7 +51,7 @@ class ChangeEntryDto {
 
     return ChangeEntryDto(
       type: type,
-      revision: jsonWholeInt(json, 'revision'),
+      revision: jsonInt(json, 'revision'),
       uuidId: uuidId,
       track: track,
     );

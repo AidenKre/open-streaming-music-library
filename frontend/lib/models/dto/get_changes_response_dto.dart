@@ -36,8 +36,8 @@ class GetChangesResponseDto extends ServerStartFacts {
         for (final e in jsonList(json, 'changes'))
           ChangeEntryDto.fromJson(jsonObject(e, 'change')),
       ],
-      nextCursor: jsonWholeIntOrNull(json, 'nextCursor'),
-      latestRevision: jsonWholeInt(json, 'latestRevision'),
+      nextCursor: jsonIntOrNull(json, 'nextCursor'),
+      latestRevision: jsonInt(json, 'latestRevision'),
       startMark: jsonStringOrNull(json, 'startMark'),
       isRestored: jsonBoolOrNull(json, 'restored') ?? false,
       servedBy: servedBy,

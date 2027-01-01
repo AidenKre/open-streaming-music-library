@@ -72,10 +72,8 @@ class LastfmException implements Exception {
         return LastfmException(
           problem,
           retryable: retryable,
-          storedAccount: plausibleLastfmAccountName(details?['stored_account']),
-          approvedAccount: plausibleLastfmAccountName(
-            details?['approved_account'],
-          ),
+          storedAccount: lastfmText(details?['stored_account']),
+          approvedAccount: lastfmText(details?['approved_account']),
         );
       }
       return LastfmException(problem, retryable: retryable);

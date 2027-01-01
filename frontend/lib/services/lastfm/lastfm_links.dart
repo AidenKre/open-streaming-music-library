@@ -3,7 +3,6 @@
 // authorization URL only as a value its validator accepted. No ui/ import;
 // logs nothing.
 import 'package:frontend/models/app/destination_payloads.dart';
-import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/models/lastfm_authorization_url.dart';
 import 'package:frontend/services/external_links.dart';
 import 'package:riverpod/riverpod.dart';
@@ -17,15 +16,9 @@ final Uri lastfmTermsUri = Uri.parse('https://www.last.fm/legal/terms');
 /// Last.fm's privacy policy.
 final Uri lastfmPrivacyUri = Uri.parse('https://www.last.fm/legal/privacy');
 
-/// `https://www.last.fm/user/<name>` with the name percent-encoded; null
-/// when the name is not a plausible account name (which `.` and `..` are
-/// not).
-Uri? lastfmProfileUri(String accountName) {
-  if (plausibleLastfmAccountName(accountName) == null) return null;
-  return Uri.parse(
-    'https://www.last.fm/user/${Uri.encodeComponent(accountName)}',
-  );
-}
+/// `https://www.last.fm/user/<name>` with the name percent-encoded.
+Uri lastfmProfileUri(String accountName) =>
+    Uri.parse('https://www.last.fm/user/${Uri.encodeComponent(accountName)}');
 
 /// What is said of a link that [LastfmLinks] could not open.
 const lastfmLinkNotOpenedText = "Couldn't open your browser.";
@@ -41,11 +34,8 @@ class LastfmLinks {
 
   Future<bool> openPrivacy() => _links.open(lastfmPrivacyUri);
 
-  /// False, opening nothing, when [accountName] gives no profile link.
-  Future<bool> openProfile(String accountName) async {
-    final uri = lastfmProfileUri(accountName);
-    return uri == null ? false : _links.open(uri);
-  }
+  Future<bool> openProfile(String accountName) =>
+      _links.open(lastfmProfileUri(accountName));
 
   Future<bool> openAuthorization(LastfmAuthorizationUrl url) =>
       _links.open(url.uri);

@@ -73,9 +73,8 @@ void main() {
     for (final MapEntry(key: name, value: expected) in table.entries) {
       test('"$name" -> $expected', () {
         final uri = lastfmProfileUri(name);
-        expect(uri, isNotNull);
         expect(uri.toString(), expected);
-        expect(uri!.scheme, 'https');
+        expect(uri.scheme, 'https');
         expect(uri.host, 'www.last.fm');
         expect(uri.hasPort, isFalse);
         expect(uri.userInfo, isEmpty);

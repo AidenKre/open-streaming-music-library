@@ -29,34 +29,10 @@ LastfmAccountState _state(Object? v) => switch (v) {
 };
 
 int? _int(Object? v) => v is int ? v : null;
-String? _string(Object? v) => v is String ? v : null;
 
-final _badAccountChars = RegExp(
-  r'[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]',
-  unicode: true,
-);
-
-/// The account name when plausible: 1-64 characters (runes) with no control,
-/// format, surrogate or separator characters, and not `.` or `..`; otherwise
-/// null.
-String? plausibleLastfmAccountName(Object? v) {
-  if (v is! String) return null;
-  final n = v.runes.length;
-  if (n < 1 || n > 64 || _badAccountChars.hasMatch(v)) return null;
-  if (v == '.' || v == '..') return null;
-  return v;
-}
-
-/// The operator's registered application name when plausible: a trimmed string
-/// of 1-100 characters (runes) with no control, format, surrogate or
-/// line/paragraph separator characters; otherwise null.
-String? plausibleLastfmAppName(Object? v) {
-  if (v is! String) return null;
-  final t = v.trim();
-  final n = t.runes.length;
-  if (n < 1 || n > 100 || _badAccountChars.hasMatch(t)) return null;
-  return t;
-}
+/// [v] when it is text, else null (unknown). A name is taken as the server
+/// sent it: the server checks it.
+String? lastfmText(Object? v) => v is String ? v : null;
 
 class LastfmCounts {
   const LastfmCounts({
@@ -120,7 +96,7 @@ class LastfmProblemRow {
       track: track,
       listenedAt: listenedAt,
       status: status,
-      code: _string(row['code']),
+      code: lastfmText(row['code']),
     );
   }
 }
@@ -169,9 +145,9 @@ class LastfmStatus {
       service: _service(json['service']),
       state: _state(json['state']),
       needsReconnect: needsReconnect is bool ? needsReconnect : null,
-      accountName: plausibleLastfmAccountName(json['account_name']),
-      appName: plausibleLastfmAppName(json['app_name']),
-      connectionId: _string(json['connection_id']),
+      accountName: lastfmText(json['account_name']),
+      appName: lastfmText(json['app_name']),
+      connectionId: lastfmText(json['connection_id']),
       approvalExpiresAt: _int(json['approval_expires_at']),
       counts: LastfmCounts._fromJson(json['counts']),
       recentProblems: problems,
@@ -206,7 +182,7 @@ class LastfmCompleted {
 
   static LastfmCompleted? fromJson(Map<String, dynamic> json) {
     final id = json['connection_id'];
-    final name = plausibleLastfmAccountName(json['account_name']);
+    final name = lastfmText(json['account_name']);
     final state = _state(json['state']);
     if (id is! String || id.isEmpty || name == null) return null;
     if (state != LastfmAccountState.connectedDisabled &&

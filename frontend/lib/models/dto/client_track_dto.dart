@@ -40,12 +40,12 @@ class ClientTrackDto {
       metadata: TrackMetadataDto.fromJson(
         jsonObject(json['metadata'], 'metadata'),
       ),
-      createdAt: jsonWholeInt(json, 'created_at'),
-      lastUpdated: jsonWholeInt(json, 'last_updated'),
-      revision: jsonWholeInt(json, 'revision'),
-      masterSizeBytes: jsonWholeIntOrNull(json, 'master_size'),
-      bitDepth: jsonWholeIntOrNull(json, 'bits_per_sample'),
-      fileVersion: jsonWholeIntOrNull(json, 'file_version'),
+      createdAt: jsonInt(json, 'created_at'),
+      lastUpdated: jsonInt(json, 'last_updated'),
+      revision: jsonInt(json, 'revision'),
+      masterSizeBytes: jsonIntOrNull(json, 'master_size'),
+      bitDepth: jsonIntOrNull(json, 'bits_per_sample'),
+      fileVersion: jsonIntOrNull(json, 'file_version'),
     );
   }
 }
