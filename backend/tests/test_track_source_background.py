@@ -12,6 +12,7 @@ from app.services import track_source
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.work_pool import Slot, WorkLevel
 from tests.conftest import AppClient
+from tests.encoder_fixtures import build_encoder
 from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
 from tests.track_removal import delete_track
@@ -48,7 +49,8 @@ def _recording_coordinator(client: AppClient, calls: list[Path]) -> EncoderCoord
         dst.write_bytes(b"aac")
         return True
 
-    coordinator = EncoderCoordinator(
+    coordinator = build_encoder(
+        Path(client.app.state.encoded_cache.ctx.cache_dir),
         cache=client.app.state.encoded_cache,
         source_lookup=old.source_lookup,
         workers=1,
@@ -58,6 +60,7 @@ def _recording_coordinator(client: AppClient, calls: list[Path]) -> EncoderCoord
         admin_owner_id=old.admin_owner_id,
         owner_lookup=old.owner_lookup,
         pool=client.app.state.work_pool,
+        stored_audio_lookup=None,
     )
     old.shutdown()
     client.app.state.encoder_coordinator = coordinator

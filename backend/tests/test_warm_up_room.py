@@ -9,23 +9,23 @@ import pytest
 
 from app.core.storage_purposes import UPLOAD_RECEIVE
 from app.models import Track, TrackMetaData
-from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.encoder_coordinator import (
     EncodeCause,
     EncoderCoordinator,
     SourceAudio,
 )
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane, ToolOptions
+from app.services.transcoder import ORIGINAL_QUALITY
 from app.services.warm_up_room import WarmUpRoom
-from app.services.work_pool import WorkPool
 from tests.conftest import OpenAppClient
+from tests.encoder_fixtures import ADMIN, build_encoder, writing_transcode
 
 # Reason: The import alone applies this autouse fixture to the module.
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 from tests.rows import must
 
-ADMIN = 1
 GIB = 1024**3
+_encode = writing_transcode(payload=b"encoded")
 
 
 class Disk:
@@ -40,28 +40,14 @@ class Disk:
         return SimpleNamespace(free=self.free)
 
 
-def _encode(_src: Path, dest: Path, _bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
-    dest.write_bytes(b"encoded")
-    return True
-
-
 def _coordinator(tmp_path: Path, disk: Disk) -> EncoderCoordinator:
-    source = tmp_path / "source.flac"
-    source.write_bytes(b"audio")
-    return EncoderCoordinator(
-        cache=EncodedCache(
-            ctx=EncodedCacheContext(cache_dir=tmp_path / "stream", max_size_bytes=1024**2)
-        ),
-        default_cache=EncodedCache(
-            ctx=EncodedCacheContext(cache_dir=tmp_path / "default", max_size_bytes=0)
-        ),
-        source_lookup=lambda _uuid: source,
+    return build_encoder(
+        tmp_path,
         transcode_fn=_encode,
+        default_quality=ORIGINAL_QUALITY,
         all_uuids_fn=lambda: ["a", "b", "c"],
-        admin_owner_id=ADMIN,
         owner_lookup=lambda _uuid: ADMIN,
         stored_audio_lookup=lambda _uuid: SourceAudio("flac", 1000),
-        pool=WorkPool(hard_maximum=2, base_budget=2),
         warm_up_room=WarmUpRoom(floor_bytes=GIB, disk_usage=disk),
     )
 

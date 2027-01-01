@@ -30,10 +30,8 @@ def _fake_transcode_factory(payload_for_quality: Callable[[int], bytes]) -> Call
     def fake_transcode(source: Path, dest: Path, bitrate: int, options: _Opts = None) -> bool:
         if not source.exists():
             return False
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        body = payload_for_quality(bitrate)
-        dest.write_bytes(body)
-        return True
+        write = writing_transcode(payload=payload_for_quality(bitrate))
+        return write(source, dest, bitrate, options)
 
     return fake_transcode
 

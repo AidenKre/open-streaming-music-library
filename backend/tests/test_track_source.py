@@ -19,6 +19,7 @@ from app.models import Track, TrackMetaData
 from app.services import track_source
 from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
 from tests.conftest import AppClient
+from tests.encoder_fixtures import build_encoder
 from tests.pending_deletion import mark_pending_deletion
 from tests.sqlite_helpers import sql_rows, sqlite_error
 from tests.track_removal import delete_track
@@ -90,7 +91,8 @@ def _unknown_body(uuid_id: str, client: AppClient) -> dict[str, str]:
 def _install_coordinator(client: AppClient, transcode_fn: TranscodeFn) -> EncoderCoordinator:
     """The app's coordinator, rebuilt around a fake transcode (no ffmpeg)."""
     old: EncoderCoordinator = client.app.state.encoder_coordinator
-    coordinator = EncoderCoordinator(
+    coordinator = build_encoder(
+        Path(client.app.state.encoded_cache.ctx.cache_dir),
         cache=client.app.state.encoded_cache,
         source_lookup=old.source_lookup,
         workers=1,
@@ -99,6 +101,8 @@ def _install_coordinator(client: AppClient, transcode_fn: TranscodeFn) -> Encode
         default_quality=old.default_quality,
         admin_owner_id=old.admin_owner_id,
         owner_lookup=old.owner_lookup,
+        pool=None,
+        stored_audio_lookup=None,
     )
     old.shutdown()
     client.app.state.encoder_coordinator = coordinator

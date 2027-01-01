@@ -26,14 +26,6 @@ def _coordinator(
     events: list[tuple[str, str]] | None = None,
     admin_owner_id: int | None = ADMIN,
 ) -> tuple[EncoderCoordinator, EncodedCache, EncodedCache]:
-    source = tmp_path / "source.mp3"
-    source.write_bytes(b"audio" * 100)
-
-    def source_lookup(uuid_id: str) -> Path:
-        if events is not None:
-            events.append(("source", uuid_id))
-        return source
-
     def owner_lookup(uuid_id: str) -> int | None:
         if events is not None:
             events.append(("owner", uuid_id))
@@ -41,12 +33,19 @@ def _coordinator(
 
     coordinator = build_encoder(
         tmp_path,
-        source_lookup=source_lookup,
         default_quality=default_quality,
         all_uuids_fn=(lambda: list(uuids)) if uuids is not None else None,
         admin_owner_id=admin_owner_id,
         owner_lookup=owner_lookup,
     )
+    found = coordinator.source_lookup
+
+    def source_lookup(uuid_id: str) -> Path | None:
+        if events is not None:
+            events.append(("source", uuid_id))
+        return found(uuid_id)
+
+    coordinator.source_lookup = source_lookup
     return coordinator, coordinator.cache, must(coordinator.default_cache)
 
 

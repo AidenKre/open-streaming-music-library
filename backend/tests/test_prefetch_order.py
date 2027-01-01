@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 
 from app.models import Track, TrackMetaData
-from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.encoder_coordinator import EncoderCoordinator, SourceAudio
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from tests.conftest import AppClient, OpenAppClient
+from tests.encoder_fixtures import build_encoder
 
 # Reason: The import alone applies this autouse fixture to the module.
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
@@ -53,15 +53,15 @@ def _coordinator(tmp_path: Path, encodes: HeldEncodes, *, workers: int) -> Encod
         source.write_bytes(b"audio")
         return source
 
-    return EncoderCoordinator(
-        cache=EncodedCache(
-            ctx=EncodedCacheContext(cache_dir=tmp_path / "stream", max_size_bytes=1024**2)
-        ),
+    return build_encoder(
+        tmp_path,
         source_lookup=source_of,
         workers=workers,
         transcode_fn=encodes,
         owner_lookup=lambda _uuid: 1,
         stored_audio_lookup=lambda _uuid: SourceAudio("flac", 1000),
+        default_cache=None,
+        pool=None,
     )
 
 

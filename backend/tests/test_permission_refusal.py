@@ -29,6 +29,7 @@ from app.services.encoder_coordinator import EncoderCoordinator, EncodeResult
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.track_locks import TrackLocks
 from tests.chmod_denial import without_access
+from tests.encoder_fixtures import build_encoder
 from tests.rows import must
 
 DENIED = PermissionError(errno.EACCES, "Permission denied")
@@ -335,8 +336,6 @@ def _recording_coordinator(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[EncoderCoordinator, list[tuple[str, Path]]]:
     from app.services import encoder_coordinator as encoder_module
-    from app.services.encoded_cache import EncodedCache, EncodedCacheContext
-    from app.services.encoder_coordinator import EncoderCoordinator
 
     started: list[tuple[str, Path]] = []
 
@@ -351,11 +350,15 @@ def _recording_coordinator(
         return True
 
     monkeypatch.setattr(encoder_module, "get_audio_bitrate_kbps", probe)
-    cache = EncodedCache(
-        ctx=EncodedCacheContext(cache_dir=tmp_path / "cache", max_size_bytes=10 * 1024 * 1024)
-    )
-    coordinator = EncoderCoordinator(
-        cache=cache, source_lookup=lambda uuid_id: None, workers=1, transcode_fn=transcode
+    coordinator = build_encoder(
+        tmp_path,
+        source_lookup=lambda uuid_id: None,
+        workers=1,
+        transcode_fn=transcode,
+        default_cache=None,
+        admin_owner_id=None,
+        pool=None,
+        stored_audio_lookup=None,
     )
     return coordinator, started
 

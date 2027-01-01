@@ -34,7 +34,7 @@ from app.services.ffmpeg_runner import ToolLane, ToolOptions
 from app.services.transcoder import ORIGINAL_QUALITY
 from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.database_fixtures import OwnedTestDatabase
-from tests.encoder_fixtures import ADMIN, build_encoder
+from tests.encoder_fixtures import ADMIN, build_encoder, writing_transcode
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
@@ -211,9 +211,7 @@ class TestKeyLockDedup:
             # Hold here until every other thread has reached the per-key lock (a condition, not a
             # sleep): without the lock they would all be in here too.
             assert gate.wait(timeout=5)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded" * 10)
-            return True
+            return writing_transcode()(src, dst, bitrate, options)
 
         c = build_encoder(tmp_path, default_quality="192", transcode_fn=slow_transcode)
         key_lock = c._key_lock
@@ -252,6 +250,38 @@ class TestKeyLockDedup:
         # Every caller received the same usable result.
         assert results[0] is not None
         assert all(r == results[0] for r in results)
+
+    def test_an_encode_holds_up_no_other_quality_and_no_other_track(self, tmp_path: Path) -> None:
+        holding = threading.Event()
+        release = threading.Event()
+
+        def transcode(src: Path, dst: Path, bitrate: int, options: Opts = None) -> bool:
+            if not holding.is_set():
+                holding.set()
+                assert release.wait(timeout=10)
+            return writing_transcode()(src, dst, bitrate, options)
+
+        c = build_encoder(tmp_path, transcode_fn=transcode)
+
+        def request(uuid_id: str, quality: str) -> threading.Thread:
+            thread = threading.Thread(
+                target=c.encode_for_stream,
+                args=(uuid_id, quality),
+                kwargs={"owner_id": ADMIN, "cause": EncodeCause.STREAM, "held": ToolLane.PLAYBACK},
+            )
+            thread.start()
+            return thread
+
+        held = request("uuid-a", "192")
+        try:
+            assert holding.wait(timeout=5)
+            others = [request("uuid-a", "320"), request("uuid-b", "192")]
+            for thread in others:
+                thread.join(timeout=5)
+            assert not any(thread.is_alive() for thread in others)
+        finally:
+            release.set()
+            held.join(timeout=10)
 
     def test_transcode_failure_returns_none(self, tmp_path: Path) -> None:
         def failing_transcode(src: Path, dst: Path, bitrate: int, options: Opts = None) -> bool:
@@ -681,9 +711,7 @@ class TestShutdown:
             encoded.append(dst)
             first_started.set()
             assert release.wait(timeout=10)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded" * 10)
-            return True
+            return writing_transcode()(src, dst, bitrate, options)
 
         c = build_encoder(
             tmp_path, workers=1, transcode_fn=gated_transcode, all_uuids_fn=lambda: ["w1", "w2"]
@@ -834,9 +862,7 @@ class TestPlaybackCount:
                 seen_during.append(pool.playback)
             if fail:
                 raise RuntimeError("ffmpeg blew up")
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded" * 10)
-            return True
+            return writing_transcode()(src, dst, bitrate, options)
 
         c = build_encoder(tmp_path, default_quality="192", transcode_fn=transcode)
         c.pool = pool
@@ -1011,9 +1037,7 @@ def _recording_encoder(
 
     def transcode(src: Path, dst: Path, bitrate: int, options: Opts = None) -> bool:
         transcoded.append((bitrate, options))
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(b"encoded" * 10)
-        return True
+        return writing_transcode()(src, dst, bitrate, options)
 
     c = build_encoder(tmp_path, transcode_fn=transcode, stored_audio_lookup=None, **kwargs)
 

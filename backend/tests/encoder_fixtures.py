@@ -14,6 +14,7 @@ from app.services.encoder_coordinator import (
     TranscodeFn,
 )
 from app.services.ffmpeg_runner import ToolOptions
+from app.services.warm_up_room import WarmUpRoom
 from app.services.work_pool import WorkPool
 
 # The master admin's id: only its tracks are routed to default_cache.
@@ -50,6 +51,7 @@ class EncoderOptions(TypedDict, total=False):
     owner_lookup: Callable[[str], int | None] | None
     pool: WorkPool | None
     stored_audio_lookup: Callable[[str], SourceAudio | None] | None
+    warm_up_room: WarmUpRoom
 
 
 def build_encoder(folder: Path, **options: Unpack[EncoderOptions]) -> EncoderCoordinator:

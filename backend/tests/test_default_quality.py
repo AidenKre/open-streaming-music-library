@@ -229,9 +229,7 @@ class TestTwoTierCache:
             src: Path, dst: Path, bitrate: int, options: ToolOptions | None = None
         ) -> bool:
             assert gate.wait(10)  # block until both quality changes have been submitted
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded" * 10)
-            return True
+            return writing_transcode()(src, dst, bitrate, options)
 
         c, _ = self._recording(
             tmp_path,
