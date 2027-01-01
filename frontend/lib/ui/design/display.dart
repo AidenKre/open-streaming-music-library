@@ -95,7 +95,11 @@ class Display extends StatelessWidget {
     .displayEmptyCompact ||
     .displayCompact ||
     .displayChoiceList => .twice,
-    .display || .displayEmpty => .twiceWide,
+    .display ||
+    .displaySignIn ||
+    .displayConnect ||
+    .displaySignInCard ||
+    .displayEmpty => .twiceWide,
     .displayLarge || .displayPlayer => error ? .twiceWide : .twiceSlipped,
   };
 }

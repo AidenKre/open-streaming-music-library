@@ -20,6 +20,7 @@ from app.services.storage_ledger import (
     UPLOAD_SOURCE,
     InsufficientStorage,
     StorageLedger,
+    StorageLimitExceeded,
 )
 from tests.database_fixtures import OwnedTestDatabase
 from tests.test_query_plans import _traced
@@ -97,7 +98,7 @@ def test_settled_bytes_keep_counting_toward_the_limit_but_not_against_free_space
     # fits (it would not if the settled 800 still counted: 1000 - 800 - 100 = 100).
     ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=700, subject_ref="7")
     # Limit: still 800 of my 1000 are counted.
-    with pytest.raises(InsufficientStorage) as refused:
+    with pytest.raises(StorageLimitExceeded) as refused:
         _receive(ledger, db, 201, subject="item-2")
     assert (refused.value.code, refused.value.available, refused.value.limit) == (
         "storage_limit_exceeded",

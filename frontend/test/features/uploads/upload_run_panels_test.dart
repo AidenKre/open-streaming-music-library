@@ -224,15 +224,17 @@ void _ignoredTests() {
     List<String?> ignored() => [
       for (final run in h.runsState.runs) run.ignoredText,
     ];
-    h.manager.walkResult = const FolderWalkResult(
-      audioFiles: [],
-      bytesFound: 0,
-      otherFiles: 3,
-    );
-    for (final (isItsFolder, expected) in [
-      (false, null),
-      (true, '3 other files ignored'),
+    // Another folder without audio files is not offered as a new upload, which
+    // would wait for an answer.
+    for (final (isItsFolder, audioFiles, expected) in [
+      (false, <File>[], null),
+      (true, [File('/music/Jazz/a.flac')], '3 other files ignored'),
     ]) {
+      h.manager.walkResult = FolderWalkResult(
+        audioFiles: audioFiles,
+        bytesFound: 0,
+        otherFiles: 3,
+      );
       h.picker.enqueueFolder('/music/Jazz');
       h.manager.continueAnswer = isItsFolder;
       h.adding.pressChooseFolder('waits');

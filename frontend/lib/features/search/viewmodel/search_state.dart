@@ -72,10 +72,11 @@ final class SearchState extends ValueEqual {
   /// Whether the Downloaded filter is on.
   final bool isDownloadedOnly;
 
-  /// Loading until a first row is there or nothing was found, then ready,
-  /// whatever a later read or sync brings. Without a search it is ready too,
-  /// unless there is nothing to search in. An [EmptyStatus] has a message when
-  /// it is for the search text. An [ErrorStatus] says
+  /// Loading until a first row is there or nothing was found. With a row it is
+  /// ready, whatever a later read or sync brings. Without a search it is ready
+  /// too, unless there is nothing to search in. Before a whole sync a text
+  /// without a match is no result yet: the status then says that the library
+  /// has not synced, and is loading while a sync runs. An [ErrorStatus] says
   /// `libraryLoadFailedMessage` and can be retried.
   final LoadStatus status;
 

@@ -50,8 +50,8 @@ class TabsHarness {
   NavigationState get state => container.read(navigationProvider);
 
   DestinationAnswer _answerTo(Destination destination) =>
-      destination is OpenPlayer
-      ? RunsAction((_, _) {}, takesPlaceOfScreen: true)
+      destination is OpenEditConflict
+      ? RunsAction((_, _) {})
       : OpensPage(pages[destination] ?? _rows(destination));
 
   Widget _rows(Object name) => RowsPage(

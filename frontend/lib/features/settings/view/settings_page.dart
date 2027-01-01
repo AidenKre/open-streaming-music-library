@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/features/settings/view/followed_sections.dart';
+import 'package:frontend/features/settings/view/server_foot.dart';
 import 'package:frontend/features/settings/view/settings_results.dart';
 import 'package:frontend/features/settings/view/settings_sections.dart';
 import 'package:frontend/features/settings/view/settings_wide_body.dart';
@@ -39,7 +40,7 @@ class _SettingsPage extends ConsumerWidget {
           onShowAll: () => commands.search(''),
           builder: (_, places) => PageTemplate(
             layout.atLeast(.wide)
-                ? _wide(state, commands, places, width: page.maxWidth)
+                ? _wide(state, commands, places, size: page.biggest)
                 : _narrow(state, commands, places),
           ),
         ),
@@ -92,7 +93,7 @@ class _SettingsPage extends ConsumerWidget {
     SettingsState state,
     SettingsCommands commands,
     SectionPlaces places, {
-    required double width,
+    required Size size,
   }) {
     final isSearch = state._searched.isNotEmpty;
     return PageSpec(
@@ -100,12 +101,12 @@ class _SettingsPage extends ConsumerWidget {
       returnsToPlace: !isSearch,
       body: [
         SettingsWideBody(
-          pageWidth: width,
+          pageSize: size,
           search: _searchField(state, commands),
           places: places,
           serverRows: state.serverRows.isEmpty
               ? null
-              : SettingsRows(state.serverRows, commands: commands),
+              : ServerFoot(state.serverRows, commands: commands),
           rows: ({required isInTwoColumns}) => isSearch
               ? _results(state, commands)
               : SettingsSections(

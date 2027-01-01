@@ -60,12 +60,7 @@ class ListeningStatsRepository {
         .customSelect(
           'SELECT COUNT(*) AS n FROM history_events '
           'WHERE $_baseFilter AND pending_upload = 1 AND $_inRange',
-          // ?1..?3 of the shared fragments (?4 is not referenced here).
-          variables: _vars(
-            range,
-            boundaryLocalId,
-            capturedNowUtcMs,
-          ).sublist(0, 3),
+          variables: _vars(range, boundaryLocalId, capturedNowUtcMs),
           readsFrom: {_db.historyEvents},
         )
         .getSingle();
@@ -86,28 +81,6 @@ class ListeningStatsRepository {
     return row.read<int>('present') == 1;
   }
 
-  /// The UTC calendar years holding at least one counted listen (the
-  /// filters of [load], started before [capturedNowUtcMs]) among rows with
-  /// `local_id <=` [boundaryLocalId], newest first.
-  Future<List<int>> listeningYears(
-    int boundaryLocalId,
-    int capturedNowUtcMs,
-  ) async {
-    final rows = await _db
-        .customSelect(
-          "SELECT DISTINCT CAST(strftime('%Y', occurred_at / 1000, "
-          "'unixepoch') AS INTEGER) AS y FROM history_events "
-          'WHERE $_baseFilter AND occurred_at < ?2 ORDER BY y DESC',
-          variables: [
-            Variable.withInt(boundaryLocalId),
-            Variable.withInt(capturedNowUtcMs),
-          ],
-          readsFrom: {_db.historyEvents},
-        )
-        .get();
-    return [for (final r in rows) r.read<int>('y')];
-  }
-
   /// The first dates of the buckets of [range]'s chart that hold a counted
   /// listen: days of a week or month, months of a year, years of all time. The
   /// hours of a day have no date of their own, so theirs is the day's.
@@ -123,14 +96,13 @@ class ListeningStatsRepository {
     final points = await _secondsByInstant(
       _vars(range, boundaryLocalId, capturedNowUtcMs),
     );
-    final plan = window.bucketPlan(
+    final spans = window.bucketSpans(
       earliestListenUtcMs: points.firstOrNull?.instant,
     );
-    final zone = window.isLocal ? _offsetAt : (int _) => Duration.zero;
     return {
-      for (final bucket in _bucketsOf(plan, points))
+      for (final bucket in _bucketsOf(spans, points))
         if (bucket.listeningSeconds > 0)
-          localDateOf(bucket.startUtcMs, offsetAt: zone),
+          localDateOf(bucket.startUtcMs, offsetAt: _offsetAt),
     };
   }
 
@@ -143,14 +115,8 @@ class ListeningStatsRepository {
     final vars = _vars(range, boundaryLocalId, capturedNowUtcMs);
     final totals = await _totals(vars);
     final firstListenUtcMs = totals.read<int?>('earliest');
-    final plan = window.bucketPlan(earliestListenUtcMs: firstListenUtcMs);
-    final points = window.isLocal ? await _secondsByInstant(vars) : null;
-    final buckets = points == null
-        ? await _buckets(window, plan, vars)
-        : _bucketsOf(plan, points);
-    final activeDays = points == null
-        ? totals.read<int>('days')
-        : _localDayCount(points);
+    final spans = window.bucketSpans(earliestListenUtcMs: firstListenUtcMs);
+    final points = await _secondsByInstant(vars);
     final trackRows = await _ranking(vars, _trackKey);
     final artistRows = await _ranking(vars, _artistKey);
     final albumRows = await _ranking(vars, _albumKey);
@@ -171,16 +137,10 @@ class ListeningStatsRepository {
         listeningSeconds: totals.read<double>('secs'),
         qualifiedPlays: totals.read<int>('q'),
         uniqueTracks: totals.read<int>('uniq'),
-        activeDays: activeDays,
+        activeDays: _localDayCount(points),
         firstListenUtcMs: firstListenUtcMs,
       ),
-      unavailable: ListeningSubtotal(
-        listeningSeconds: totals.read<double>('u_secs'),
-        qualifiedPlays: totals.read<int>('u_q'),
-      ),
-      futureTimestampCount: totals.read<int>('future'),
-      buckets: buckets,
-      chartCapped: plan.capped,
+      buckets: _bucketsOf(spans, points),
       topTracks: _entries(
         _ranked<TrackUI, String>(trackRows, tracks, (t) => t.uuidId),
       ),
@@ -193,7 +153,7 @@ class ListeningStatsRepository {
     );
   }
 
-  /// The positional variables ?1..?4 of the shared fragments.
+  /// The positional variables ?1..?3 of the shared fragments.
   List<Variable> _vars(
     StatsRange range,
     int boundaryLocalId,
@@ -204,7 +164,6 @@ class ListeningStatsRepository {
       Variable.withInt(boundaryLocalId),
       Variable.withInt(window.countedEndUtcMs),
       Variable.withInt(window.startUtcMs ?? _minUtcMs),
-      Variable.withInt(capturedNowUtcMs),
     ];
   }
 
@@ -221,7 +180,7 @@ class ListeningStatsRepository {
           'FROM history_events '
           'WHERE $_baseFilter AND $_inRange '
           'GROUP BY occurred_at / $_quarterHourMs ORDER BY instant',
-          variables: vars.sublist(0, 3),
+          variables: vars,
           readsFrom: {_db.historyEvents},
         )
         .get();
@@ -231,13 +190,12 @@ class ListeningStatsRepository {
     ];
   }
 
-  /// The seconds of [points] in the plan's buckets, which tile the window:
+  /// The seconds of [points] in the chart's buckets, which tile the window:
   /// each instant falls in the one bucket that holds it.
   List<ListeningBucket> _bucketsOf(
-    StatsBucketPlan plan,
+    List<StatsBucketSpan> spans,
     List<({int instant, double secs})> points,
   ) {
-    final spans = plan.spans;
     final sums = List<double>.filled(spans.length, 0.0);
     var i = 0;
     for (final p in points) {
@@ -262,67 +220,18 @@ class ListeningStatsRepository {
     for (final p in points) localDateOf(p.instant, offsetAt: _offsetAt),
   }.length;
 
-  /// One row of totals, the unavailable subtotal, the future count and the
-  /// earliest counted listen.
+  /// One row of totals and the earliest counted listen.
   Future<QueryRow> _totals(List<Variable> vars) => _db
       .customSelect(
-        'SELECT '
-        'COALESCE(SUM(CASE WHEN $_inRange THEN seconds_played END), 0.0) '
-        'AS secs, '
-        'COUNT(CASE WHEN $_inRange AND $_qualified THEN 1 END) AS q, '
-        'COUNT(DISTINCT CASE WHEN $_inRange AND $_qualified '
-        'THEN entity_ref END) AS uniq, '
-        'COUNT(DISTINCT CASE WHEN $_inRange '
-        'THEN occurred_at / ${Duration.millisecondsPerDay} END) AS days, '
-        'COALESCE(SUM(CASE WHEN $_inRange AND NOT $_resolvable '
-        'THEN seconds_played END), 0.0) AS u_secs, '
-        'COUNT(CASE WHEN $_inRange AND $_qualified AND NOT $_resolvable '
-        'THEN 1 END) AS u_q, '
-        'COUNT(CASE WHEN occurred_at >= ?4 THEN 1 END) AS future, '
-        'MIN(CASE WHEN $_inRange THEN occurred_at END) AS earliest '
-        'FROM history_events WHERE $_baseFilter',
+        'SELECT COALESCE(SUM(seconds_played), 0.0) AS secs, '
+        'COUNT(CASE WHEN $_qualified THEN 1 END) AS q, '
+        'COUNT(DISTINCT CASE WHEN $_qualified THEN entity_ref END) AS uniq, '
+        'MIN(occurred_at) AS earliest '
+        'FROM history_events WHERE $_baseFilter AND $_inRange',
         variables: vars,
-        readsFrom: {_db.historyEvents, _db.tracks, _db.trackmetadata},
+        readsFrom: {_db.historyEvents},
       )
       .getSingle();
-
-  /// The zero-filled chart: one grouped sum, then a walk over the plan.
-  Future<List<ListeningBucket>> _buckets(
-    StatsWindow window,
-    StatsBucketPlan plan,
-    List<Variable> vars,
-  ) async {
-    if (plan.spans.isEmpty) return const [];
-    final isDay = window.unit == StatsBucketUnit.day;
-    final keyExpr = isDay
-        ? 'occurred_at / ${Duration.millisecondsPerDay}'
-        : "strftime('%Y-%m', occurred_at / 1000, 'unixepoch')";
-    final rows = await _db
-        .customSelect(
-          'SELECT $keyExpr AS k, SUM(seconds_played) AS secs '
-          'FROM history_events '
-          'WHERE $_baseFilter AND $_inRange AND occurred_at >= ?5 '
-          'GROUP BY k',
-          variables: [...vars, Variable.withInt(plan.spans.first.startUtcMs)],
-          readsFrom: {_db.historyEvents},
-        )
-        .get();
-    final byKey = {
-      for (final r in rows) r.data['k'].toString(): r.read<double>('secs'),
-    };
-    return [
-      for (final span in plan.spans)
-        ListeningBucket(
-          startUtcMs: span.startUtcMs,
-          endUtcMs: span.endUtcMs,
-          listeningSeconds:
-              byKey[isDay
-                  ? (span.startUtcMs ~/ Duration.millisecondsPerDay).toString()
-                  : _monthKey(span.startUtcMs)] ??
-              0.0,
-        ),
-    ];
-  }
 
   /// Rows `(k, micros, q)` grouped by [keyExpr] (a SQL expression over an
   /// `entity_ref`; NULL = not ranked), ranked by seconds, qualified plays,
@@ -337,7 +246,7 @@ class ListeningStatsRepository {
     List<Variable> vars,
     String keyExpr, {
     RankCursor<Object>? after,
-    int? limit = _topLimit,
+    int? limit = topListLength,
   }) {
     final keyVar = switch (after?.key) {
       final int k => Variable.withInt(k),
@@ -358,9 +267,9 @@ class ListeningStatsRepository {
           'FROM history_events WHERE $_baseFilter AND $_inRange '
           'GROUP BY entity_ref) LIMIT -1) '
           'WHERE k IS NOT NULL GROUP BY k '
-          '${after == null ? '' : 'HAVING micros < ?6 OR (micros = ?6 AND '
-                    '(q < ?7 OR (q = ?7 AND k > ?8))) '}'
-          'ORDER BY micros DESC, q DESC, k ASC LIMIT ?5',
+          '${after == null ? '' : 'HAVING micros < ?5 OR (micros = ?5 AND '
+                    '(q < ?6 OR (q = ?6 AND k > ?7))) '}'
+          'ORDER BY micros DESC, q DESC, k ASC LIMIT ?4',
           variables: [
             ...vars,
             // SQLite reads a negative LIMIT as "no limit".
@@ -558,8 +467,6 @@ class ListeningStatsRepository {
   }
 }
 
-const _topLimit = 10;
-
 /// The most seconds one listen row may carry and still count: seven days of
 /// played audio, which no real listen of a single track reaches. Rows above
 /// it are excluded from every statistic, which keeps the integer-microsecond
@@ -584,14 +491,8 @@ const _albumKey =
     'JOIN albums al ON al.id = tm.album_id '
     'JOIN artists aa ON aa.id = al.artist_id WHERE t.uuid_id = entity_ref)';
 
-String _monthKey(int utcMs) {
-  final d = DateTime.fromMillisecondsSinceEpoch(utcMs, isUtc: true);
-  return '${d.year.toString().padLeft(4, '0')}-'
-      '${d.month.toString().padLeft(2, '0')}';
-}
-
 // SQL fragments shared by the aggregates. Positional variables: ?1 boundary
-// local_id, ?2 counted end, ?3 start (all time binds _minUtcMs), ?4 now.
+// local_id, ?2 counted end, ?3 start (all time binds _minUtcMs).
 
 /// Listens within the insertion boundary, whatever their seconds.
 const _playRows = '$listenPredicate AND local_id <= ?1';

@@ -515,13 +515,9 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 self._journal_level(claimed), self._clock() + BUSY_RETRY_S
             )
             return
-        if state.reservation_id is not None:
-            try:
-                self._ledger.release(state.reservation_id)
-                state.reservation_id = None
-            # Reason: A reservation not released is logged; the lease is still given back.
-            except Exception as e:  # noqa: BLE001
-                log.warning("commit work reservation not released: %s", type(e).__name__)
+        reserved = state.reservation_id
+        if reserved is not None and self._ledger.release_or_leave(reserved):
+            state.reservation_id = None
         self._database.release_upload_commit_lease(
             owner_id=claimed["owner_id"],
             operation_uuid=claimed["operation_uuid"],
@@ -556,11 +552,10 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
 
     def run_step(self) -> None:
         self._step_ran = False
-        wait_s = super().run_step()
+        super().run_step()
         # After a step that claimed a journal, once the slot is released: what is left to import.
         if self._step_ran and self._sources is not None:
             self._refresh_own(self._sources["upload_import"])
-        return wait_s
 
     def run(self, state: _ClaimState, slot: Slot | None) -> str:
         """One claimed import; raises only a busy database error (the base gives
@@ -601,6 +596,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
         except Exception as e:
             if self._interrupted():
+                outcome = "interrupted"
                 operator_logger.info(
                     "upload commit step stopped by the shutdown: %s", type(e).__name__
                 )
@@ -887,11 +883,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         full database refused waits on the list (no line of its own) until it
         lands."""
         if state.reservation_id is not None:
-            try:
-                self._ledger.release(state.reservation_id)
-            # Reason: A reservation not released is logged; the leases are still given back.
-            except Exception as e:  # noqa: BLE001
-                log.warning("commit work reservation not released: %s", type(e).__name__)
+            self._ledger.release_or_leave(state.reservation_id)
         key = ("upload commit lease", claimed["owner_id"], claimed["operation_uuid"])
         try:
             self._database.release_upload_commit_lease(

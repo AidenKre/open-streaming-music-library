@@ -26,9 +26,8 @@ UNKNOWN = "00000000-0000-4000-8000-000000000000"
 
 def _add_track(client: AppClient, title: str = "Lucky") -> Track:
     library = client.app.state.admin_library
-    return library_track(
-        library, library.root / "Radiohead" / f"{title}.flac", title=title, write=MARKER
-    )
+    folder = client.app.state.settings.music_library_dir / "admin"
+    return library_track(library, folder / "Radiohead" / f"{title}.flac", title=title, write=MARKER)
 
 
 @pytest.fixture(scope="module")
@@ -45,7 +44,7 @@ def module_app_seed(seeded: dict) -> Callable[[AppClient], None]:
         seeded["lucky"] = _add_track(client)
         db = client.app.state.database
         sam = Library(db, add_test_user(db, "sam"))
-        source = client.app.state.admin_library.root.parent / "sam" / "Theirs.flac"
+        source = client.app.state.settings.music_library_dir / "sam" / "Theirs.flac"
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_bytes(b"sam's bytes")
         theirs = Track(

@@ -4,6 +4,7 @@ How to install, run and look after the OSML server.
 
 - [Requirements](#requirements)
 - [Install and start](#install-and-start)
+- [Run with Docker](#run-with-docker)
 - [Stopping the server](#stopping-the-server)
 - [Where things live on disk](#where-things-live-on-disk)
 - [Import folders](#import-folders)
@@ -93,12 +94,88 @@ Every user, the master admin included, may upload through the app until their li
 - Server-wide: `STORAGE_LIMIT_DEFAULT_BYTES=500G` in `.env`, or `none`. Read at start.
 - One user: `uv run python -m app.cli users set-storage-limit NAME SIZE|none|default`. Takes effect at once.
 
+## Run with Docker
+
+Docker builds the server from this clone and keeps it running: it starts at boot and restarts after a crash. Tested on macOS only; Linux and Windows should work but are untested.
+
+### Start
+
+```sh
+cd backend/docker
+./setup.sh
+docker compose up -d
+```
+
+- `setup.sh` writes `.env` (your user and group ID, the admin username) and `admin-password` (typed hidden), both `chmod 600`. It never overwrites either file.
+- The first `up` builds the image, which takes a few minutes. `osml-files/` appears next to the compose file with an empty `music/`, `import/` and `import-users/`.
+- Open `http://<this computer's address>:8000/`: it answers `{"message":"Healthy"}`. Enter that address in the app and sign in as the admin.
+
+**Without bash:** copy `.env.example` to `.env`, set `PUID` and `PGID` to what `id -u` and `id -g` print, and set `OSML_ADMIN_USERNAME`. Write the password on one line in a file named `admin-password` next to it. On Windows the server then warns that the file is readable by others; that is harmless.
+
+**Signup is open.** Anyone on the same Wi-Fi or network can create an account. If the port can be reached from the internet, anyone at all can. Exposing the server to the internet is not recommended: the traffic is unencrypted `http://`. To close signup, add `OSML_SIGNUP_ENABLED=false` to `.env` and run `docker compose up -d`.
+
+### Everyday use
+
+| Task | Command (in `backend/docker/`) |
+| --- | --- |
+| Add music | Drop files in `osml-files/import/` (admin) or `osml-files/import-users/<folder>/`. On Mac and Windows they can take up to a minute to appear. |
+| Stop / start | `docker compose stop` (allows 75 seconds) / `docker compose start` |
+| Logs | `docker compose logs` (kept: 3 files of 10 MB) |
+| Admin tool | `docker compose exec osml osml-admin users list` |
+| Upgrade | `git pull`, then `docker compose up -d --build`. The database and your files are kept; the server updates the database format on start. |
+| Change a setting | Edit `.env`, then `docker compose up -d`. Any setting from [Settings](#settings) works there. |
+
+- `osml-admin` runs the [admin tool](#admin-tool) as your user, so it never leaves files owned by root.
+- `users delete`, `library write-marks` and `lastfm purge` need the server stopped: `docker compose stop`, then `docker compose run --rm osml osml-admin users delete NAME`, then `docker compose start`.
+- Auto-restart comes from `restart: unless-stopped` in `docker-compose.yml`; remove that line to turn it off. On Mac and Windows, set Docker Desktop to start when you log in.
+- The port is `OSML_PORT` in `.env`; the files folder is `OSML_FILES_DIR`.
+
+### Where data lives, and how big it gets
+
+| Place | What | Size |
+| --- | --- | --- |
+| `osml-files/` (your disk) | `music/`, `import/`, `import-users/`, and the server's working folders inside `music/` | your library |
+| the Docker volume `osml_data` | database, cover art, transcode cache, the admin's pre-encoded copies, `osml.lock` | database: small. Cover art: about 420 MB per 1,000 albums (measured on 4 albums, 10 tracks: each album's embedded cover is kept once, as it is, from 60 KB to 870 KB). Transcode cache: up to `ENCODED_CACHE_SIZE_GB` (5 GB). Pre-encoded copies: none while the admin's streaming quality is "original"; otherwise a full transcoded copy of the admin's library, with no limit. |
+
+### Backup and restore
+
+Both with the server stopped, in `backend/docker/`:
+
+```sh
+docker compose stop
+docker run --rm -v osml_data:/data -v "$PWD":/backup --entrypoint tar osml-server -czf /backup/osml-data.tar.gz -C /data .
+docker compose start
+```
+
+```sh
+docker compose stop
+docker run --rm -v osml_data:/data -v "$PWD":/backup --entrypoint sh osml-server -c 'find /data -mindepth 1 -delete && tar -xzpf /backup/osml-data.tar.gz -C /data'
+docker compose start
+```
+
+This covers the database, cover art and caches. Back up `osml-files/` like any folder.
+
+**`docker compose down -v` and `docker volume prune` delete the database:** every account, playlist and play history. The music in `osml-files/` survives.
+
+### Platform notes
+
+- **Mac and Windows:** the volume lives inside Docker Desktop's virtual disk, which has its own size limit (Docker Desktop settings, Resources).
+- **Windows:** a files folder inside WSL is faster than one on the C: drive.
+
+### Troubleshooting
+
+- **The server keeps restarting:** `docker compose logs` names the setting it refuses.
+- **Port 8000 is in use:** set another `OSML_PORT` in `.env`.
+- **Files in `osml-files/` belong to root (Linux):** check `PUID` and `PGID` in `.env` against `id -u` and `id -g`.
+- **Docker Desktop's disk is full (Mac, Windows):** raise its disk limit in Docker Desktop settings.
+- **An import shows up late:** on Mac and Windows it can take up to a minute.
+
 ## Stopping the server
 
 Send it one SIGTERM (what `systemctl stop` and `docker stop` send).
 
 - It stops taking requests, gives the requests in flight up to 30 seconds, ends those still running, puts unfinished work back and exits.
-- The app sends an interrupted upload again when the server is back. An interrupted conversion runs again after the next start.
+- The app sends an interrupted upload again when the server is back. An interrupted conversion runs again after the next start. An import that was cut off is finished then too.
 - Whatever stops the server must wait at least 75 seconds before killing it: a stop takes about 30 seconds, more during a long import. Docker waits 10 seconds by default; use `stop_grace_period: 75s` in a compose file or `docker stop -t 75`.
 - Without `--timeout-graceful-shutdown 30`, a stop waits for the slowest upload or listener, with no limit.
 - Send no second signal: a SIGINT after the SIGTERM makes the web server exit at once, without the application's shutdown.
@@ -129,16 +206,26 @@ backend/
 - A user's `<folder>` is shown by `users list`. It is the username in lower case, with `-2`, `-3`, ... added when that name is taken or reserved.
 - At start the server creates `import-users/` and an import folder for every user, the admin included. A folder made in advance as `import-users/<name>/` is used by the user with that folder name when they sign up (letter case ignored).
 - `.staging/`, `.uploads/`, `.deleting/` and `.import-unpack/` at the top of `music/` are the server's working folders. `.import-unpack/` holds archives from import folders while they are unpacked and is emptied at each start.
+- `.server-mark` in `music/` and in `import-users/` is the server's proof that the right disk is there; see [The music disk](#the-music-disk).
 
-### When the music disk is not there
+### The music disk
 
-At its first start the server writes one random value into the file `.server-mark` at the top of `music/` and of `import-users/`. Every later start looks for that value in `music/`. Without it, the server takes the disk for not mounted:
+At its first start the server writes one random value into the file `.server-mark` at the top of `music/` and of `import-users/`, and keeps the same value in its database. A mark that is missing or different means that the disk is not mounted, or that another disk is at that path.
+
+Every start looks for the mark in `music/`. Without it:
 
 - The log says so at ERROR.
 - The server answers and the library can be browsed, but it does not touch `music/`: uploads, edits, conversions and new accounts are refused, and imports and deletions wait.
 - To go on, mount the disk and start the server again. Waiting uploads and half-finished imports then continue.
 
-If you emptied or replaced `music/` on purpose, write the value back and start the server again. The log line has the whole command, `printf %s VALUE > .server-mark`; run it in `music/` (the file must have no line break). Tracks and uploads whose files are not there are then taken as gone. Copy the file along when you move the library to another disk.
+Deleting an account needs both marks, or its music could be left behind without an owner. While either is missing or different, the server deletes no account and stops a deletion under way: the log names the mark at each start, and `users delete` refuses.
+
+After emptying or replacing `music/`, or moving it to another disk, on purpose:
+
+1. If a folder's path changed, set it, then start the server once.
+2. Stop the server.
+3. Check that what should be in `music/` is there: tracks and uploads whose files are not there are taken as gone. Then run `uv run python -m app.cli library write-marks`. The command marks whatever disk is at that path.
+4. Start the server.
 
 ### Backups and the database files
 
@@ -197,6 +284,7 @@ uv run python -m app.cli users enable NAME
 uv run python -m app.cli users set-storage-limit NAME SIZE|none|default
 uv run python -m app.cli users delete NAME
 uv run python -m app.cli library check [NAME]
+uv run python -m app.cli library write-marks
 uv run python -m app.cli work status
 uv run python -m app.cli lastfm purge
 ```
@@ -209,6 +297,7 @@ uv run python -m app.cli lastfm purge
 | `users set-storage-limit` | Sets one user's own limit, or `default` to follow `STORAGE_LIMIT_DEFAULT_BYTES` | yes |
 | `users delete` | Deletes a user and all their data | **no** |
 | `library check` | Compares music folders with tracks; writes nothing | yes |
+| `library write-marks` | Writes new `.server-mark` files (see [The music disk](#the-music-disk)) | **no** |
 | `work status` | Prints the background work waiting, the work pool's budget and the age of the figures; writes nothing | yes |
 | `lastfm purge` | Deletes all Last.fm data (see [Purging Last.fm data](#7-purging-lastfm-data)) | **no** |
 
@@ -229,7 +318,7 @@ Exit codes: `0` done, `1` refused or failed, `2` bad usage or refused settings.
 2. Run it. It prints `NAME: N tracks, B bytes in <folder>` and asks `Type the username (NAME) to delete it and all its data:`.
 3. It removes the user's music folder, import folder, database rows, sessions and cached encodings.
 
-It refuses when its music, import or user-import folder differs from the one the server recorded at its last start, or when that record cannot be read (`could not read the server's recorded folders ...; nothing was deleted`). An interrupted delete finishes when you run it again or at the next server start.
+It refuses while a `.server-mark` file is missing or different (see [The music disk](#the-music-disk)), and when its music, import or user-import folder differs from the one the server recorded at its last start, or when that record cannot be read (`could not read the server's recorded folders ...; nothing was deleted`). An interrupted delete finishes when you run it again or at the next server start.
 
 ### `library check`
 

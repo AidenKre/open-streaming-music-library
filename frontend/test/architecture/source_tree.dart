@@ -13,7 +13,7 @@ import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
 /// One Dart file. A target of [imports] or [exports] in the same package is
-/// its path under lib/ (`ui/login_page.dart`); any other is its URI
+/// its path under lib/ (`ui/search_page.dart`); any other is its URI
 /// (`package:flutter/widgets.dart`, `dart:io`). Every URI of a conditional
 /// import counts, and `part` and `part of` count as imports.
 class SourceFile {
