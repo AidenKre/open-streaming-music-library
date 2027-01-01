@@ -6,16 +6,20 @@ its parent has not reaped yet. A child orphaned by a group kill is re-parented
 to PID 1; where PID 1 does not reap (a container started without an init),
 the zombie stays for good. A zombie runs nothing, so it counts as gone here.
 
-``expired_capture`` is a fixture for a ``run_capture`` whose deadline passes
-while it waits on the tool, with no process started.
+Three fixtures for the runner, with no process started: ``expired_capture`` is a
+run whose deadline passes while it waits on the tool, ``scripted_tools`` are tools
+that wrote what a test gives them, and ``fresh_low_priority`` forgets what is known
+of the low disk priority.
 """
 
 import os
+import selectors
 import signal
 import subprocess
 import sys
 import types
-from collections.abc import Hashable
+from collections.abc import Hashable, Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import NoReturn
 
@@ -172,3 +176,73 @@ def expired_capture(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(ffmpeg_runner.os, "killpg", killpg)
     monkeypatch.setattr(ffmpeg_runner, "time", types.SimpleNamespace(monotonic=clock.monotonic))
     return rig
+
+
+class _ToolChild:
+    """A started tool. What it wrote lies ready in two files; it has ended with
+    ``returncode``, or runs until its group is killed when that is None."""
+
+    def __init__(self, pid: int, wrote: tuple[Path, Path], returncode: int | None) -> None:
+        self.pid = pid
+        self.stdout, self.stderr = (path.open("rb") for path in wrote)
+        self.returncode = returncode
+        self.reaped = False
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        if self.returncode is None:
+            raise AssertionError("the tool was waited on while it runs")
+        self.reaped = True
+        return self.returncode
+
+
+class ScriptedTools:
+    """The tools a test starts: each writes ``errors`` and ends with ``returncode``
+    (None: it runs until it is killed), or fails to start with ``cannot_start``."""
+
+    def __init__(self, folder: Path) -> None:
+        self.errors = b""
+        self.returncode: int | None = 0
+        self.cannot_start: OSError | None = None
+        self.commands: list[list[str]] = []
+        self.children: list[_ToolChild] = []
+        self._wrote = (folder / "tool.stdout", folder / "tool.stderr")
+
+    def popen(self, argv: list[str], **kwargs: object) -> _ToolChild:
+        self.commands.append(list(argv))
+        if self.cannot_start is not None:
+            raise self.cannot_start
+        for path, content in zip(self._wrote, (b"", self.errors), strict=True):
+            path.write_bytes(content)
+        child = _ToolChild(5000 + len(self.children), self._wrote, self.returncode)
+        self.children.append(child)
+        return child
+
+    def killpg(self, pid: int, sig: int) -> None:
+        for child in self.children:
+            if child.pid == pid and child.returncode is None:
+                child.returncode = -sig
+
+    def all_ended(self) -> bool:
+        """Whether every started tool is reaped and its pipes are closed."""
+        return all(c.reaped and c.stdout.closed and c.stderr.closed for c in self.children)
+
+
+@pytest.fixture
+def scripted_tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ScriptedTools:
+    tools = ScriptedTools(tmp_path)
+    monkeypatch.setattr(ffmpeg_runner.subprocess, "Popen", tools.popen)
+    monkeypatch.setattr(ffmpeg_runner.os, "killpg", tools.killpg)
+    # Unlike epoll, ``select`` takes the plain files that stand in for the pipes.
+    monkeypatch.setattr(ffmpeg_runner.selectors, "DefaultSelector", selectors.SelectSelector)
+    return tools
+
+
+@pytest.fixture
+def fresh_low_priority() -> Iterator[None]:
+    """Nothing is known of the low disk priority before the test, nor after it."""
+    ffmpeg_runner._low_priority_prefix.cache_clear()
+    yield
+    ffmpeg_runner._low_priority_prefix.cache_clear()

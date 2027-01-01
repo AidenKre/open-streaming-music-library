@@ -14,6 +14,7 @@ the same process-group kill/registry semantics.
 """
 
 import errno
+import functools
 import logging
 import os
 import re
@@ -181,6 +182,11 @@ class ToolOptions:
     low_priority: bool = False
     input_format: str | None = None
     held: Any = None
+
+    @property
+    def at_low_priority(self) -> bool:
+        """Whether the tool runs behind playback: asked for, or its slot is not interactive."""
+        raise NotImplementedError
 
 
 NO_OPTIONS = ToolOptions()
@@ -503,6 +509,7 @@ def _ionice_usable(ionice: str) -> bool:
         return known
 
 
+@functools.cache
 def _low_priority_prefix() -> list[str]:
     """``nice -n 10`` (plus ``ionice -c3`` on Linux where it can set the
     priority) for whichever tools exist. A command prefix, never
