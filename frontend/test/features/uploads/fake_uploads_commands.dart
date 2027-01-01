@@ -11,13 +11,6 @@ class FakeUploadsCommands
         UploadsNoticeCommands {
   final calls = <String>[];
 
-  /// The pages on the screen.
-  final visible = <Object>{};
-
-  @override
-  void setPageVisible(Object page, {required bool isVisible}) =>
-      isVisible ? visible.add(page) : visible.remove(page);
-
   @override
   void chooseFilter(UploadFilter filter) => calls.add('show ${filter.name}');
 

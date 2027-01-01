@@ -3,11 +3,6 @@ import 'package:frontend/models/upload_filter.dart';
 
 /// What the user can do with the list of the Uploads page and its rows.
 abstract interface class UploadsCommands {
-  /// [page], one of the places that draw the Uploads page, is on screen or no
-  /// longer. The state of the uploads is asked of the server while one is and
-  /// the app is in front.
-  void setPageVisible(Object page, {required bool isVisible});
-
   void chooseFilter(UploadFilter filter);
 
   /// Reads a list or rows that could not be read once more.

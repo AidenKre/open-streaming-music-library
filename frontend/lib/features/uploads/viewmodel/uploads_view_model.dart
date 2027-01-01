@@ -5,7 +5,6 @@ import 'package:frontend/features/uploads/viewmodel/upload_rows.dart';
 import 'package:frontend/features/uploads/viewmodel/upload_storage.dart';
 import 'package:frontend/features/uploads/viewmodel/uploads_commands.dart';
 import 'package:frontend/features/uploads/viewmodel/uploads_notice_view_model.dart';
-import 'package:frontend/features/uploads/viewmodel/uploads_page_presence.dart';
 import 'package:frontend/features/uploads/viewmodel/uploads_reading.dart';
 import 'package:frontend/features/uploads/viewmodel/uploads_state.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -26,13 +25,13 @@ import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/upload_storage_use.dart';
 import 'package:frontend/services/uploads/uploads_notices.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
+import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The list of the Uploads page, and the actions of its rows.
 class UploadsViewModel extends ViewModel<UploadsState>
     with UploadActions<UploadsState>
     implements UploadsCommands {
-  late UploadsPagePresence _presence;
   UploadFilter _filter = UploadFilter.all;
   bool _isPicking = false;
 
@@ -40,7 +39,7 @@ class UploadsViewModel extends ViewModel<UploadsState>
   UploadsState build() {
     keepWhileOpen(ref, const OpenUploads());
     watchNotice();
-    _presence = ref.watch(uploadsPagePresenceProvider);
+    ref.watch(_usageReadWhenShownProvider);
     ref.watch(uploadsReadingProvider);
     return _currentState();
   }
@@ -92,10 +91,6 @@ class UploadsViewModel extends ViewModel<UploadsState>
     final overview = _reading.overview!;
     return overview.runs.isNotEmpty || overview.otherBatches.isNotEmpty;
   }
-
-  @override
-  void setPageVisible(Object page, {required bool isVisible}) =>
-      _presence.setPageVisible(page, isVisible: isVisible);
 
   @override
   void chooseFilter(UploadFilter filter) {
@@ -223,6 +218,20 @@ class UploadsViewModel extends ViewModel<UploadsState>
     );
   }
 }
+
+/// Reads the storage use each time the page comes on screen. A provider of its
+/// own, so that a new build of the view model does not read it.
+final _usageReadWhenShownProvider = Provider.autoDispose<void>((ref) {
+  final visible = ref.watch(uploadsVisibilityProvider).visible;
+  final usage = ref.watch(uploadUsageProvider.notifier);
+  void read() {
+    if (visible.value) unawaited(usage.refresh());
+  }
+
+  visible.addListener(read);
+  ref.onDispose(() => visible.removeListener(read));
+  read();
+});
 
 final uploadsStateProvider =
     NotifierProvider.autoDispose<UploadsViewModel, UploadsState>(

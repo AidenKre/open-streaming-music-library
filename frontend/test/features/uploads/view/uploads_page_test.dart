@@ -27,7 +27,6 @@ void main() {
   _placeTests();
   _endTests();
   _progressTests();
-  _visibilityTests();
 }
 
 void _commandTests() {
@@ -371,18 +370,5 @@ void _progressTests() {
     for (final (at, widget) in others().indexed) {
       expect(widget, same(before[at]));
     }
-  });
-}
-
-void _visibilityTests() {
-  testWidgets('the state of the uploads is asked for as long as the page is '
-      'there', (tester) async {
-    final stage = UploadsStage();
-    await stage.show(tester);
-    expect(stage.commands.visible, hasLength(1));
-
-    await tester.pumpWidget(const SizedBox());
-    expect(find.byType(UploadsPage), findsNothing);
-    expect(stage.commands.visible, isEmpty);
   });
 }

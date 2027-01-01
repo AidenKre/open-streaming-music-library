@@ -40,13 +40,11 @@ class UploadsPage extends ConsumerStatefulWidget {
 }
 
 class _UploadsPageState extends ConsumerState<UploadsPage> {
-  late final UploadsCommands _commands;
+  late final UploadsCommands _commands = ref.read(uploadsCommandsProvider);
 
   @override
   void initState() {
     super.initState();
-    _commands = ref.read(uploadsCommandsProvider)
-      ..setPageVisible(this, isVisible: true);
     // One that was asked while the page was away.
     _afterFrame(() {
       if (ref.read(uploadAddingStateProvider).question != null) {
@@ -62,12 +60,6 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
       if (mounted) open();
     })
     ..ensureVisualUpdate();
-
-  @override
-  void dispose() {
-    _commands.setPageVisible(this, isVisible: false);
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
