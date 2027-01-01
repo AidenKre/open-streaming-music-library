@@ -108,6 +108,9 @@ def test_each_registry_owner_predicate_selects_exactly_that_users_rows(
             assert selected == expected[table], table
 
 
+# --- guards (before anything changes) -----------------------------------------------
+
+
 def _bare_sam(bare: BareUser) -> dict:
     return must(bare.db.get_user(bare.sam))
 
