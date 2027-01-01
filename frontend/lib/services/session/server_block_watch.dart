@@ -71,12 +71,9 @@ class _ServerBlockWatch {
     }
   }
 
-  /// The one place "blocked: different server" is decided, for a live
-  /// session's every connection (launch, networkRecovered, appResume). A
-  /// different server blocks: offline, with health polling cancelled so the
-  /// healthy server can't flip it back online. The bound server answering
-  /// again clears it. Subscribed once, before the session's first connection
-  /// starts.
+  /// Follows the gate for every connection of a live session (launch,
+  /// networkRecovered, appResume). Subscribed once, before the session's
+  /// first connection starts.
   void watchServerBlock() {
     if (_gateWatch != null) return;
     _gateWatch = _ref.read(serverBindingGateProvider).states.listen((state) {

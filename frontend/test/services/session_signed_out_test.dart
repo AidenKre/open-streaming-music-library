@@ -331,6 +331,7 @@ void main() {
       ], reason: 'work parked by the other server resumes');
 
       recoveries.clear();
+      c.read(offlineModeProvider.notifier).enterOffline(poll: false);
       service().onUnauthorized();
       await publish(verified);
       await publish(verified);
@@ -338,6 +339,11 @@ void main() {
         recoveries,
         [RecoveryTrigger.boundServerBack],
         reason: 'work parked by a 401 resumes once, not at every contact',
+      );
+      expect(
+        c.read(offlineModeProvider),
+        isTrue,
+        reason: 'only a different-server block takes the app back online',
       );
     });
   });
