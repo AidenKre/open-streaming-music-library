@@ -230,15 +230,18 @@ void _waitTests() {
       final held = await _verifiedGate();
       final gate = held.gate;
       bool? answer;
+      bool? elsewhere;
       unawaited(gate.startConnection(_url));
       expect(gate.state, isA<BindingVerifying>());
       unawaited(gate.whenMaySendTokenTo(_url).then((v) => answer = v));
+      unawaited(gate.whenMaySendTokenTo('http://b').then((v) => elsewhere = v));
       await pumpEventQueue();
       expect(answer, isNull, reason: 'the check is still running');
 
       end(held);
       await pumpEventQueue();
       expect(answer, allowed);
+      expect(elsewhere, isFalse, reason: 'another address');
       expect(gate.allowsTokenTo(_request), allowed);
       expect(
         held.timers.pending.map((t) => t.$1),

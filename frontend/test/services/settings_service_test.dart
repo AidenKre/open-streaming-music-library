@@ -24,11 +24,9 @@ ApiClient api = testApiClient(
   MockClient((_) async => fail('unexpected request')),
 );
 
-/// The connection of a session scope, verified for good (the backend
-/// reconcile is a gated network runner).
-
-/// A session scope over [prefs] and the current [api], with a verified
-/// connection and no database.
+/// A session scope over [prefs] and the current [api], with no database and a
+/// connection verified for good (the backend reconcile is a gated network
+/// runner).
 ProviderContainer _containerWith(
   SharedPreferences prefs, {
   ServerBindingGate? gate,

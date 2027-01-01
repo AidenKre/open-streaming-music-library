@@ -54,7 +54,7 @@ class BindingVerified extends BindingGateState {
   final String baseUrl;
 }
 
-/// The probe failed; a retry is scheduled with backoff.
+/// A check failed, or a 401 did not say which server sent it.
 class BindingUnverified extends BindingGateState {
   const BindingUnverified();
 }
@@ -229,7 +229,11 @@ class ServerBindingGate implements TokenPermit {
   String? get _verifiedBaseUrl => switch (_state) {
     BindingVerified(:final baseUrl) => baseUrl,
     BindingVerifying(:final verifiedBaseUrl) => verifiedBaseUrl,
-    _ => null,
+    BindingIdle() ||
+    BindingNoSession() ||
+    BindingUnverified() ||
+    BindingDifferentServer() ||
+    BindingSignedOut() => null,
   };
 
   /// The bound of [waitWithinBound]: how long a request waits for a verdict
@@ -388,7 +392,7 @@ class ServerBindingGate implements TokenPermit {
   }
 
   /// Ends the current check: a probe in flight is dropped (by generation) and
-  /// a scheduled retry is cancelled. The caller publishes what holds next.
+  /// a scheduled retry is cancelled. The published state stays as it is.
   void _invalidate() {
     _generation++;
     _retryTimer?.cancel();
