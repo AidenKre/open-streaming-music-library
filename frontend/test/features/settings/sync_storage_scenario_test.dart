@@ -1,8 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/settings/settings.dart';
-import 'package:frontend/scenarios/all_scenarios.dart';
-import 'package:frontend/scenarios/log_lines.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../scenarios/scenario_harness.dart';
@@ -36,20 +34,13 @@ String _shown(WidgetTester tester) {
 void _runTests() {
   testWidgets("the scripted run keeps the server's copy, tries the history "
       'again, looks at the uploads and deletes the downloads', (tester) async {
-    tester.view
-      ..devicePixelRatio = 1
-      ..physicalSize = const Size(390, 2400);
-    addTearDown(tester.view.reset);
-    final shown = <String>[];
-    final probe = ScenarioProbe(tester);
-    probe.onLine = (line) {
-      if (line.startsWith('SCENARIO_SHOT ')) shown.add(_shown(tester));
-    };
+    final shown = await shotsOfRun(
+      tester,
+      'sync_storage',
+      () => _shown(tester),
+      window: const Size(390, 2400),
+    );
 
-    probe.run(['sync_storage'], allScenarios());
-    await probe.pumpToEnd();
-
-    expect(probe.lines.last, scenarioDoneLine);
     expect(find.byType(SyncStoragePage), findsOneWidget);
     expect(shown, [
       '1 conflict needs your choice, 18 more albums',

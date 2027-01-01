@@ -2,8 +2,38 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/scenarios/all_scenarios.dart';
+import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/scenarios/runner.dart';
 import 'package:frontend/scenarios/scenario.dart';
+
+import '../ui/design/page_stage.dart' show compactWindow;
+
+const _shotPrefix = 'SCENARIO_SHOT ';
+
+/// Runs the scripted run [name] to its end in a window of [window], and returns
+/// what [look] sees at each of its shots. A run that fails fails the test.
+Future<List<T>> shotsOfRun<T>(
+  WidgetTester tester,
+  String name,
+  T Function() look, {
+  Size window = compactWindow,
+  List<Scenario>? scenarios,
+}) async {
+  tester.view
+    ..devicePixelRatio = 1
+    ..physicalSize = window;
+  addTearDown(tester.view.reset);
+  final shots = <T>[];
+  final probe = ScenarioProbe(tester);
+  probe.onLine = (line) {
+    if (line.startsWith(_shotPrefix)) shots.add(look());
+  };
+  probe.run([name], scenarios ?? allScenarios());
+  await probe.pumpToEnd();
+  expect(probe.lines.last, scenarioDoneLine);
+  return shots;
+}
 
 /// Runs scenarios under the test's fake clock and keeps what they `print`.
 class ScenarioProbe {
@@ -29,7 +59,7 @@ class ScenarioProbe {
 
   Duration get _lastFrame => tester.binding.currentSystemFrameTimeStamp;
 
-  List<String> get shots => _starting('SCENARIO_SHOT ');
+  List<String> get shots => _starting(_shotPrefix);
   List<String> get failures => _starting('SCENARIO_FAILED ');
   List<String> get dones => _starting('SCENARIO_DONE');
 

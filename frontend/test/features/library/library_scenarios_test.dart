@@ -1,6 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/scenarios/all_scenarios.dart';
-import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/ui/design/sheet.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -25,23 +23,6 @@ String _shown(WidgetTester tester) {
   return rows.isEmpty
       ? spoken.firstWhere((it) => it.startsWith('No '))
       : rows.take(2).join('; ');
-}
-
-/// What the page shows at each shot of the scenario [name].
-Future<List<String>> _shots(WidgetTester tester, String name) async {
-  tester.view
-    ..devicePixelRatio = 1
-    ..physicalSize = compactWindow;
-  addTearDown(tester.view.reset);
-  final shots = <String>[];
-  final probe = ScenarioProbe(tester);
-  probe.onLine = (line) {
-    if (line.startsWith('SCENARIO_SHOT ')) shots.add(_shown(tester));
-  };
-  probe.run([name], allScenarios());
-  await probe.pumpToEnd();
-  expect(probe.lines.last, scenarioDoneLine);
-  return shots;
 }
 
 const _everyArtist =
@@ -83,7 +64,7 @@ void _runTests() {
     testWidgets('the scripted run $name shows each of its states', (
       tester,
     ) async {
-      expect(await _shots(tester, name), shots);
+      expect(await shotsOfRun(tester, name, () => _shown(tester)), shots);
     });
   }
 }

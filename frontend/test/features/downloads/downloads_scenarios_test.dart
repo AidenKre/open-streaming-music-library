@@ -1,7 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
-import 'package:frontend/scenarios/all_scenarios.dart';
-import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/ui/design/sheet.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -39,32 +37,9 @@ void _runTests() {
     testWidgets('the scripted run "$name" shows its downloads at each step', (
       tester,
     ) async {
-      expect(await _shotsOf(tester, name, () => numbersOn(tester)), shown);
+      expect(await shotsOfRun(tester, name, () => numbersOn(tester)), shown);
     });
   }
-}
-
-/// What [look] sees at each picture of the scripted run [name].
-Future<List<T>> _shotsOf<T>(
-  WidgetTester tester,
-  String name,
-  T Function() look,
-) async {
-  tester.view
-    ..devicePixelRatio = 1
-    ..physicalSize = compactWindow;
-  addTearDown(tester.view.reset);
-  final seen = <T>[];
-  final probe = ScenarioProbe(tester);
-  probe.onLine = (line) {
-    if (line.startsWith('SCENARIO_SHOT ')) seen.add(look());
-  };
-
-  probe.run([name], allScenarios());
-  await probe.pumpToEnd();
-
-  expect(probe.lines.last, scenarioDoneLine);
-  return seen;
 }
 
 void _changedTests() {
@@ -75,7 +50,7 @@ void _changedTests() {
         .evaluate()
         .length;
     expect(
-      await _shotsOf(
+      await shotsOfRun(
         tester,
         'downloads_changed',
         () => (
@@ -99,7 +74,7 @@ void _changedTests() {
     bool shows(String text) =>
         find.text(text).hitTestable().evaluate().isNotEmpty;
     expect(
-      await _shotsOf(
+      await shotsOfRun(
         tester,
         'downloads_in_settings',
         () => [
@@ -126,7 +101,7 @@ void _qualityTests() {
   testWidgets('the scripted run "downloads_quality" picks another default, and '
       'then a quality for one album, which it queues', (tester) async {
     expect(
-      await _shotsOf(
+      await shotsOfRun(
         tester,
         'downloads_quality',
         () => [

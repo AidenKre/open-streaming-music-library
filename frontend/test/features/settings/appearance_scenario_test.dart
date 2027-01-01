@@ -1,13 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/scenarios/all_scenarios.dart';
-import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../scenarios/scenario_harness.dart';
-import '../../ui/design/page_stage.dart' show compactWindow;
 
 void main() {
   setUpAll(loadAppFonts);
@@ -37,20 +34,12 @@ String _shown(WidgetTester tester) {
 void _runTests() {
   testWidgets('the scripted run of Appearance changes the theme and each '
       'switch, and opens the themes', (tester) async {
-    tester.view
-      ..devicePixelRatio = 1
-      ..physicalSize = compactWindow;
-    addTearDown(tester.view.reset);
-    final shown = <String>[];
-    final probe = ScenarioProbe(tester);
-    probe.onLine = (line) {
-      if (line.startsWith('SCENARIO_SHOT ')) shown.add(_shown(tester));
-    };
+    final shown = await shotsOfRun(
+      tester,
+      'settings_appearance',
+      () => _shown(tester),
+    );
 
-    probe.run(['settings_appearance'], allScenarios());
-    await probe.pumpToEnd();
-
-    expect(probe.lines.last, scenarioDoneLine);
     expect(shown, [
       'in dark colours, Dark, 2 off',
       'in light colours, Light, 2 off',

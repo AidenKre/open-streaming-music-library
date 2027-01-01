@@ -1,13 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/scenarios/all_scenarios.dart';
-import 'package:frontend/scenarios/log_lines.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/text_fields.dart';
 import '../../scenarios/scenario_harness.dart';
 import '../../ui/common/tag_form_stage.dart' show fieldLabelled;
 import '../../ui/design/buttons.dart' show buttonNamed;
-import 'view/get_info_page_stage.dart' show compactWindow;
 
 void main() {
   setUpAll(loadAppFonts);
@@ -50,29 +47,12 @@ void main() {
     testWidgets('the scripted run "$name" shows its page at each step', (
       tester,
     ) async {
-      expect(await _shotsOf(tester, name), shown);
+      expect(await shotsOfRun(tester, name, () => _shown(tester)), shown);
     });
   }
 }
 
-/// Edit or Save, the title, and the sentences on the screen, at each picture of
-/// the scripted run [name].
-Future<List<List<String>>> _shotsOf(WidgetTester tester, String name) async {
-  tester.view
-    ..devicePixelRatio = 1
-    ..physicalSize = compactWindow;
-  addTearDown(tester.view.reset);
-  final shots = <List<String>>[];
-  final probe = ScenarioProbe(tester);
-  probe.onLine = (line) {
-    if (line.startsWith('SCENARIO_SHOT ')) shots.add(_shown(tester));
-  };
-  probe.run([name], allScenarios());
-  await probe.pumpToEnd();
-  expect(probe.lines.last, scenarioDoneLine);
-  return shots;
-}
-
+/// Edit or Save, the title, and the sentences on the screen.
 List<String> _shown(WidgetTester tester) {
   final title = fieldLabelled('Title');
   return [

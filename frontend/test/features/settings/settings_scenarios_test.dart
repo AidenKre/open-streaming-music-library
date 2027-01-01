@@ -1,10 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/scenarios/all_scenarios.dart';
-import 'package:frontend/scenarios/log_lines.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../scenarios/scenario_harness.dart';
-import '../../ui/design/page_stage.dart' show compactWindow;
 
 void main() {
   setUpAll(loadAppFonts);
@@ -33,20 +30,8 @@ void _runTests() {
     'the scripted run turns a switch off, searches twice, empties the '
     'field and opens a choice',
     (tester) async {
-      tester.view
-        ..devicePixelRatio = 1
-        ..physicalSize = compactWindow;
-      addTearDown(tester.view.reset);
-      final shown = <String>[];
-      final probe = ScenarioProbe(tester);
-      probe.onLine = (line) {
-        if (line.startsWith('SCENARIO_SHOT ')) shown.add(_shown());
-      };
+      final shown = await shotsOfRun(tester, 'settings', _shown);
 
-      probe.run(['settings'], allScenarios());
-      await probe.pumpToEnd();
-
-      expect(probe.lines.last, scenarioDoneLine);
       expect(shown, [
         'Notify about changes, Rediscover, 2 off',
         'Notify about changes, Rediscover, 3 off',
@@ -62,10 +47,6 @@ void _runTests() {
 void _syncRunTests() {
   testWidgets('the scripted run of Sync & storage syncs badly and well, clears '
       'the covers and goes offline', (tester) async {
-    tester.view
-      ..devicePixelRatio = 1
-      ..physicalSize = compactWindow;
-    addTearDown(tester.view.reset);
     const texts = [
       'Up to date',
       'Syncing your library…',
@@ -75,23 +56,17 @@ void _syncRunTests() {
       'until it is reset',
       'Unavailable while offline',
     ];
-    final shown = <String>[];
-    final probe = ScenarioProbe(tester);
-    probe.onLine = (line) {
-      if (!line.startsWith('SCENARIO_SHOT ')) return;
-      shown.add(
-        [
-          for (final text in texts)
-            if (find.textContaining(text).hitTestable().evaluate().isNotEmpty)
-              text,
-        ].join(', '),
-      );
-    };
 
-    probe.run(['settings_sync'], allScenarios());
-    await probe.pumpToEnd();
+    final shown = await shotsOfRun(
+      tester,
+      'settings_sync',
+      () => [
+        for (final text in texts)
+          if (find.textContaining(text).hitTestable().evaluate().isNotEmpty)
+            text,
+      ].join(', '),
+    );
 
-    expect(probe.lines.last, scenarioDoneLine);
     expect(shown, [
       'Up to date, 48 MB',
       'Up to date, Syncing your library…, 48 MB',
