@@ -32,7 +32,15 @@ def family_number(base: str, name: str) -> int | None:
 
 def stored_hash(row: dict | None) -> ExactAudioHash | None:
     """The exact hash a track row stores, when it is current."""
-    if row is None or row.get("exact_state") != "current" or not row.get("exact_digest"):
+    if row is None or row.get("exact_state") != "current":
+        return None
+    return kept_hash(row)
+
+
+def kept_hash(row: dict) -> ExactAudioHash | None:
+    """The exact hash a track row keeps, also one that is due again: a tag write keeps it,
+    a change of the audio clears it."""
+    if not row.get("exact_digest"):
         return None
     return ExactAudioHash(
         row["exact_kind"],

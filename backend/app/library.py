@@ -72,6 +72,7 @@ OWNED_METHODS = frozenset(
         "staged_master_copy",
         "track_path_in_use",
         "track_identities_in_folder",
+        "track_identities_with_hash",
         "live_track_paths",
         "delete_journal_entry",
         "get_tracks_missing_cover_art",

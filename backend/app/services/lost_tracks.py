@@ -1,5 +1,5 @@
-"""Tracks whose own file is gone from the library folder: a file with the same audio
-that is imported under their name takes the place of the lost one."""
+"""Tracks whose own file is gone from the library folder: an imported file with the same
+audio takes the place of the lost one, when only one lost track has that audio."""
 
 import logging
 import os
@@ -11,13 +11,20 @@ from typing import TYPE_CHECKING, NamedTuple
 # As a module: it loads the services, this one too, before it has its own names.
 from app import library as owner_library
 from app.core.invariant import not_none
+from app.core.log_text import escape_unprintable
 from app.database import DatabaseError
 from app.database.database import Database
 from app.database.track_writes import AudioColumns
 from app.models.track import Track
-from app.services.audio_identity import exact_match, snapshot_size, stat_snapshot
-from app.services.folder_tracks import family_number, stored_hash
+from app.services.audio_identity import (
+    ExactAudioHash,
+    exact_match,
+    snapshot_size,
+    stat_snapshot,
+)
+from app.services.folder_tracks import family_number, kept_hash
 from app.services.identity_wakeup import Notifier
+from app.services.import_outcome import tell_operator
 from app.services.path_sanitize import PathEscapesRoot
 from app.services.track_locks import TrackLocks
 
@@ -59,22 +66,36 @@ class LostTracks:
         self._track_locks = track_locks
         self._identity_signal = identity_signal
 
-    def find(
-        self, destination: Path, incoming: object, folder_tracks: Iterable[dict]
-    ) -> LostTrack | None:
-        """The lost track, of the destination folder's ``folder_tracks``, that a file with the
-        exact hash ``incoming`` belongs to when it is imported as ``destination``. Raises
-        ``LossUnknown`` while the library folder is not there, the track's path cannot be
-        examined, or an edit of the track is not finished."""
+    def find(self, incoming: object) -> list[LostTrack]:
+        """The owner's lost tracks with the exact hash ``incoming``. Raises ``LossUnknown``
+        while the library folder is not there, such a track's path cannot be examined, or an
+        edit of it is not finished."""
+        if not isinstance(incoming, ExactAudioHash):
+            return []
+        rows = self._library.track_identities_with_hash(incoming.kind, incoming.digest)
+        return [
+            LostTrack(row["uuid_id"], Path(row["file_path"]))
+            for row in rows
+            if exact_match(incoming, kept_hash(row)) and self._is_lost(row)
+        ]
+
+    def tell_unprinted(self, destination: Path, folder_tracks: Iterable[dict]) -> None:
+        """Name to the operator each lost track of the destination's name, of the folder's
+        ``folder_tracks``, that has no stored hash: its sound cannot be recognised."""
         for row in folder_tracks:
             path = Path(row["file_path"])
             if (
-                exact_match(incoming, stored_hash(row))
+                kept_hash(row) is None
+                and row["live"]
                 and family_number(destination.name, path.name) is not None
-                and self._is_lost(row)
+                and has_lost_file(self._library, row["uuid_id"], str(path))
             ):
-                return LostTrack(row["uuid_id"], path)
-        return None
+                tell_operator(
+                    'The lost file of "%s" of user %s has no stored sound print; '
+                    "it is not replaced",
+                    escape_unprintable(path.name),
+                    self._library.owner_id,
+                )
 
     @contextmanager
     def held(self, lost: LostTrack) -> Iterator[bool]:

@@ -593,13 +593,14 @@ class Organizer:
     def _choose_destination(
         self, base: Path, source: Path, incoming: _Exact
     ) -> Path | Literal[ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN] | LostTrack:
-        """The track of that name or a numbered one that has lost its file with the
-        same audio; else ``base`` when the name is free; DUPLICATE when it or any of its
+        """The one lost track with the same audio, when ``base`` has its file's format;
+        else ``base`` when the name is free; DUPLICATE when it or any of its
         numbered names holds the same audio as ``source`` (ALREADY_IN when that
         file holds the very same bytes and a live track names it; a read error
         answers DUPLICATE); otherwise the next
         numbered name, one above the highest in use (the base counts as 1; gaps
-        are not reused). The folder is listed and its tracks read once."""
+        are not reused). A lost track holds no audio here. The folder is listed and its
+        tracks read once."""
         folder = base.parent
         try:
             names = os.listdir(folder)
@@ -619,9 +620,13 @@ class Organizer:
                 on_disk[1] = row
             else:
                 entries.append([row_path, row])
-        lost = self._lost_track(base, incoming, rows)
-        if lost is not None:
-            return lost
+        lost = self._lost_tracks(incoming)
+        # The track keeps its path, so the file must be of the format that path names.
+        if len(lost) == 1 and _fold_path(lost[0].path.suffix) == _fold_path(base.suffix):
+            return lost[0]
+        if self.ctx.lost_tracks is not None:
+            self.ctx.lost_tracks.tell_unprinted(base, rows)
+        gone = {track.uuid_id for track in lost}
         base_key = _fold_path(base.name)
         if base_key not in taken:
             if not os.path.lexists(base):
@@ -639,6 +644,8 @@ class Organizer:
         # A certain duplicate wins over a copy that cannot be read now.
         not_now: _AudioNotReadableNow | None = None
         for existing, row in family:
+            if row is not None and row["uuid_id"] in gone:
+                continue
             try:
                 if self._same_audio(source, incoming, existing, row):
                     try:
@@ -657,11 +664,11 @@ class Organizer:
             raise not_now
         return folder / numbered_name(stem, highest + 1, ext)
 
-    def _lost_track(self, base: Path, incoming: _Exact, rows: list[dict]) -> LostTrack | None:
+    def _lost_tracks(self, incoming: _Exact) -> list[LostTrack]:
         if self.ctx.lost_tracks is None:
-            return None
+            return []
         try:
-            return self.ctx.lost_tracks.find(base, incoming, rows)
+            return self.ctx.lost_tracks.find(incoming)
         except LossUnknown as e:
             tell_operator("import deferred: %s", e)
             raise self._not_now() from e

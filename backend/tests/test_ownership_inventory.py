@@ -56,6 +56,8 @@ OWNED = {
     # The tracks (and stored exact hashes) whose master lies in one library
     # folder; the import's name-clash test (ANY_OWNER from make_pipeline).
     "track_identities_in_folder",
+    # The owner's tracks with one exact hash; the import's search for a lost song.
+    "track_identities_with_hash",
     # The admin tool's library check: the master paths of one owner's live tracks.
     "live_track_paths",
     "get_all_track_uuids",

@@ -113,3 +113,15 @@ CONVERSION_JOB_COLUMNS = (
     "id, uuid_id, target_codec, target_container, target_bitrate, "
     "base_revision, status, error_text, retryable, batch_id, created_at, updated_at, owner_id"
 )
+
+# A track as an import compares it: its stored hash, and ``live``: 0 while a deletion still
+# names or journals it. Binds ``DELETION_ITEM_OPEN_STATES``; reads ``tracks t``,
+# ``track_audio_identity i`` and ``deletion_journal d``.
+TRACK_IDENTITY_SELECT = (
+    "SELECT t.uuid_id, t.file_path, i.exact_state, i.exact_kind, i.exact_digest, "
+    "i.sample_rate_hz, i.channels, i.bits_per_sample, d.uuid_id IS NULL AND NOT EXISTS "
+    "(SELECT 1 FROM deletion_jobs j INDEXED BY idx_deletion_jobs_unfinished "
+    "JOIN deletion_job_items p USING (owner_id, operation_uuid) "
+    "WHERE j.owner_id = t.owner_id AND j.status = 'accepted' "
+    "AND p.uuid_id = t.uuid_id AND p.status IN (?, ?)) AS live "
+)

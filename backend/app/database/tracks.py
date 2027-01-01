@@ -39,6 +39,7 @@ from app.database.core import (
     _row_to_track,
 )
 from app.database.operation_receipts import Replay
+from app.database.track_rows import TRACK_IDENTITY_SELECT
 from app.database.track_writes import (
     SIZE_UNCHANGED,
     AudioColumns,
@@ -652,6 +653,20 @@ class TracksPart(DatabaseCore):
                 is not None
             )
 
+    def track_identities_with_hash(self, kind: str, digest: str, *, owner_id: int) -> list[dict]:
+        """The owner's tracks that keep this exact audio hash, also one that is due again
+        after a tag write; rows as ``track_identities_in_folder`` gives them."""
+        with self._connection() as conn:
+            rows = conn.execute(
+                TRACK_IDENTITY_SELECT + "FROM track_audio_identity i INDEXED BY idx_tai_exact "
+                "CROSS JOIN tracks t ON t.uuid_id = i.uuid_id "
+                "LEFT JOIN deletion_journal d ON d.uuid_id = t.uuid_id "
+                "WHERE i.exact_kind = ? AND i.exact_digest = ? AND i.exact_digest IS NOT NULL "
+                "AND i.exact_state IN ('current','pending') AND t.owner_id = ?",
+                (*DELETION_ITEM_OPEN_STATES, kind, digest, _require_owner(owner_id)),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
     def track_identities_in_folder(self, folder: str, *, owner_id: Owner) -> list[dict]:
         """Every track of ``owner_id`` (or ``ANY_OWNER``) whose master file is directly in
         ``folder`` (compared as in ``track_path_in_use``), with its exact audio hash (None columns
@@ -660,13 +675,7 @@ class TracksPart(DatabaseCore):
         with self._connection() as conn:
             rows = conn.execute(
                 # Reason: only the fixed owner suffix is spliced; values are bound.
-                "SELECT t.uuid_id, t.file_path, i.exact_state, i.exact_kind, i.exact_digest, "  # noqa: S608
-                "i.sample_rate_hz, i.channels, i.bits_per_sample, d.uuid_id IS NULL AND NOT EXISTS "
-                "(SELECT 1 FROM deletion_jobs j INDEXED BY idx_deletion_jobs_unfinished "
-                "JOIN deletion_job_items p USING (owner_id, operation_uuid) "
-                "WHERE j.owner_id = t.owner_id AND j.status = 'accepted' "
-                "AND p.uuid_id = t.uuid_id AND p.status IN (?, ?)) AS live "
-                "FROM tracks t INDEXED BY idx_tracks_file_folder_fold "
+                TRACK_IDENTITY_SELECT + "FROM tracks t INDEXED BY idx_tracks_file_folder_fold "
                 "LEFT JOIN track_audio_identity i ON i.uuid_id = t.uuid_id "
                 "LEFT JOIN deletion_journal d ON d.uuid_id = t.uuid_id "
                 "WHERE t.file_folder_fold = ?" + suffix,
