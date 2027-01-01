@@ -62,8 +62,8 @@ class SamplePages {
   final bool isWide;
 
   /// The Albums tab of the library, with [listHead] above its albums where that
-  /// is given. No music matches [searchWithoutMatch], which stands in its search
-  /// field, and the counts are those of the matches.
+  /// is given. No music matches [searchWithoutMatch], which stands in its
+  /// search field, and the counts are those of the matches.
   PageSpec library({String? searchWithoutMatch, Widget? listHead}) => PageSpec(
     title: PageTitle(
       'Library',

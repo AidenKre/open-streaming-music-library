@@ -13,8 +13,8 @@ import 'sample_pictures.dart';
 const _compact = Size(390, 844);
 const _wide = Size(1280, 800);
 
-/// The approved sign-in page, over which it rains. It has no bar for the rain to
-/// land on.
+/// The approved sign-in page, over which it rains. It has no bar for the rain
+/// to land on.
 const _scenes = <({Size size, SamplePage page})>[
   (size: _compact, page: signInOnCompact),
   (size: _wide, page: signInOnWide),
