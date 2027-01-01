@@ -1254,6 +1254,41 @@ void main() {
     });
   });
 
+  _permissionRefusals();
+
+  group('folder notices', () {
+    test('no audio files names the folder', () {
+      expect(noAudioFilesText('Music'), 'No audio files in Music.');
+    });
+
+    test('no audio files says how many archives are not included', () {
+      expect(
+        noAudioFilesText('Music', archives: 1),
+        'No audio files in Music. 1 archive is not included.',
+      );
+      expect(
+        noAudioFilesText('Music', archives: 2),
+        'No audio files in Music. 2 archives are not included.',
+      );
+      expect(archivesNotIncludedText(1000), '1,000 archives are not included.');
+    });
+
+    test('an unreadable folder names the folder', () {
+      expect(
+        folderUnreadableText('Music'),
+        "The folder Music couldn't be read.",
+      );
+    });
+
+    test('more left-out files, singular and plural with a thousands comma', () {
+      expect(moreLeftOutText(1), 'and 1 more file');
+      expect(moreLeftOutText(5), 'and 5 more files');
+      expect(moreLeftOutText(1500), 'and 1,500 more files');
+    });
+  });
+}
+
+void _permissionRefusals() {
   group(
     'an import that met a permission refusal reads the server\'s sentence',
     () {
@@ -1333,35 +1368,4 @@ void main() {
       });
     },
   );
-
-  group('folder notices', () {
-    test('no audio files names the folder', () {
-      expect(noAudioFilesText('Music'), 'No audio files in Music.');
-    });
-
-    test('no audio files says how many archives are not included', () {
-      expect(
-        noAudioFilesText('Music', archives: 1),
-        'No audio files in Music. 1 archive is not included.',
-      );
-      expect(
-        noAudioFilesText('Music', archives: 2),
-        'No audio files in Music. 2 archives are not included.',
-      );
-      expect(archivesNotIncludedText(1000), '1,000 archives are not included.');
-    });
-
-    test('an unreadable folder names the folder', () {
-      expect(
-        folderUnreadableText('Music'),
-        "The folder Music couldn't be read.",
-      );
-    });
-
-    test('more left-out files, singular and plural with a thousands comma', () {
-      expect(moreLeftOutText(1), 'and 1 more file');
-      expect(moreLeftOutText(5), 'and 5 more files');
-      expect(moreLeftOutText(1500), 'and 1,500 more files');
-    });
-  });
 }
