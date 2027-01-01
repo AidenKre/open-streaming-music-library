@@ -95,7 +95,7 @@ def _lib(orch: ConversionOrchestrator) -> Library:
 
 def _a_slot() -> Slot:
     """A real grant on a pool of its own, for a call that only passes the slot along."""
-    return Slot(WorkPool(hard_maximum=1, base_budget=1), WorkLevel.BULK, "stand-in", 1)
+    return Slot(WorkPool(hard_maximum=1, base_budget=1), WorkLevel.INTERACTIVE, "stand-in", 1)
 
 
 class _FakeCoordinator:
