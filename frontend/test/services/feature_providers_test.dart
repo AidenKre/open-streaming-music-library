@@ -1,11 +1,10 @@
 // One provider per feature, with provenance.
-//  * `historyFeatureProvider` / `uploadsFeatureProvider` expose the typed
-//    block of the scope's app info, or null when the server doesn't
-//    advertise it (or advertises it malformed);
+//  * each provider exposes its typed block of the scope's app info, or null
+//    when the server doesn't advertise it (or advertises it malformed);
 //  * a block read from the prefs-cached blob (offline, or the refresh
 //    failed) is marked `fromCache`: the UI may still show the feature, but
-//    the cached blob never enables a network action by itself; only a block
-//    the server sent on this read is `fromCache: false`;
+//    `featureForNetwork` refuses it, so a cached block never starts network
+//    work;
 //  * the built-in default (cold offline, no cache) advertises no feature.
 import 'dart:async';
 import 'dart:convert';
@@ -25,7 +24,7 @@ import '../helpers/test_container.dart';
 
 const _blob = {
   'entities': <dynamic, dynamic>{},
-  'history': {'version': 1},
+  'history': {'version': 2},
   'uploads': {
     'version': 1,
     'limits': {'max_files_per_batch': 100, 'receives_per_device': 1},
@@ -35,7 +34,18 @@ const _blob = {
     'server_delete': true,
     'duplicate_review': false,
   },
+  'integrations': {
+    'version': 1,
+    'lastfm': {'available': true},
+  },
 };
+
+final _features = [
+  historyFeatureProvider,
+  uploadsFeatureProvider,
+  libraryToolsFeatureProvider,
+  integrationsFeatureProvider,
+];
 
 ProviderContainer _container({
   required bool offline,
@@ -54,197 +64,164 @@ http.Response _ok() => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
-void main() {
-  test('online: the blocks the server sent now, not from the cache', () async {
-    SharedPreferences.setMockInitialValues({});
-    final c = _container(offline: false, server: _ok);
+http.Response _noServer() => throw StateError('offline: no request');
 
-    final uploads = await readTestProvider(c, uploadsFeatureProvider);
-    final history = await readTestProvider(c, historyFeatureProvider);
-
-    expect(uploads!.fromCache, isFalse);
-    expect(uploads.block.limits.maxFilesPerBatch, 100);
-    expect(uploads.block.limits.receivesPerDevice, 1);
-    expect(history!.fromCache, isFalse);
-    expect(history.block.version, 1);
-  });
-
-  test(
-    'offline: the cached blob shows the feature but is marked fromCache',
-    () async {
-      SharedPreferences.setMockInitialValues({
-        'appInfo.cache': jsonEncode(_blob),
-      });
-      final c = _container(
-        offline: true,
-        server: () => throw StateError('offline: no request'),
-      );
-
-      final uploads = await readTestProvider(c, uploadsFeatureProvider);
-
-      expect(uploads, isNotNull);
-      expect(uploads!.fromCache, isTrue);
-      expect(uploads.block.limits.maxFilesPerBatch, 100);
-    },
-  );
-
-  test('a failed refresh falls back to the cache: fromCache', () async {
-    SharedPreferences.setMockInitialValues({
-      'appInfo.cache': jsonEncode(_blob),
-    });
-    final c = _container(offline: false, server: () => http.Response('x', 500));
-
-    expect(
-      (await readTestProvider(c, uploadsFeatureProvider))!.fromCache,
-      isTrue,
-    );
-    expect((await readTestProvider(c, appInfoProvider)).fromCache, isTrue);
-  });
-
-  test(
-    'cold offline without a cache: every feature is unknown, not absent',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final c = _container(
-        offline: true,
-        server: () => throw StateError('offline: no request'),
-      );
-
-      for (final provider in [
-        historyFeatureProvider,
-        uploadsFeatureProvider,
-        integrationsFeatureProvider,
-      ]) {
-        c.listen(provider, (_, _) {});
-        await expectLater(
-          c.read(provider.future),
-          throwsA(isA<FeatureInfoUnknown>()),
-        );
-      }
-    },
-  );
-
-  test('no cache and a failed read: uploads and history are unknown', () async {
-    SharedPreferences.setMockInitialValues({});
-    final c = _container(offline: false, server: () => http.Response('x', 500));
-
-    for (final provider in [
-      historyFeatureProvider,
-      uploadsFeatureProvider,
-      integrationsFeatureProvider,
-    ]) {
-      c.listen(provider, (_, _) {});
-      await expectLater(
-        c.read(provider.future),
-        throwsA(isA<FeatureInfoUnknown>()),
-      );
-    }
-    expect(c.read(uploadsAdvertisedProvider), isFalse);
-  });
-
-  testWidgets('nothing known is not retried: the read runs exactly once', (
-    tester,
-  ) async {
-    var runs = 0;
-    final provider = advertisedFeatureProvider<HistoryFeature>((features) {
-      runs++;
-      return features.history;
-    });
-    final c = testContainer(
-      overrides: [
-        appInfoProvider.overrideWith(
-          (ref) async => AppInfo.fromJson({
-            'entities': <dynamic, dynamic>{},
-          }).asBuiltInDefault(),
-        ),
-      ],
-    );
-
+Future<void> _expectEveryFeatureUnknown(ProviderContainer c) async {
+  for (final provider in _features) {
     c.listen(provider, (_, _) {});
-    // Long enough for several retries of an ordinary error to have run.
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 30));
+    await expectLater(
+      c.read(provider.future),
+      throwsA(isA<FeatureInfoUnknown>()),
+    );
+  }
+  expect(c.read(uploadsAdvertisedProvider), isFalse);
+  expect(c.read(libraryToolsAdvertisedProvider), isFalse);
+}
 
-    expect(runs, 1);
-    expect(c.read(provider).error, isA<FeatureInfoUnknown>());
-  });
+void main() {
+  _provenanceTests();
+  _unknownAndAbsentTests();
+  _readFeatureTests();
+}
 
-  test(
-    'a server without the blocks (or a malformed one) has no feature',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final c = _container(
-        offline: false,
-        server: () => http.Response(
-          jsonEncode({
-            'entities': <dynamic, dynamic>{},
-            'uploads': {'version': 1}, // no limits object
-          }),
-          200,
-        ),
-      );
-
-      expect(await readTestProvider(c, uploadsFeatureProvider), isNull);
-      expect(await readTestProvider(c, historyFeatureProvider), isNull);
-    },
-  );
-
-  test(
-    'an overridden app info (tests, older code paths) is not a cache read',
-    () async {
-      final c = testContainer(
-        overrides: [
-          appInfoProvider.overrideWith(
-            (ref) async => AppInfo.fromJson({
-              'history': {'version': 1},
-            }),
-          ),
-        ],
-      );
-
-      final history = await readTestProvider(c, historyFeatureProvider);
-      expect(history!.fromCache, isFalse);
-    },
-  );
-
-  // The library_tools provider pair, same provenance rules as uploads;
-  // `featureForNetwork` gives network work only a block the server sent on this
-  // read.
-  group('library_tools', () {
-    test('online: the block the server sent, not from the cache', () async {
+void _provenanceTests() {
+  group('provenance', () {
+    test('online: each feature hands out its own block from this read, '
+        'usable for network work', () async {
       SharedPreferences.setMockInitialValues({});
       final c = _container(offline: false, server: _ok);
 
+      final history = await readTestProvider(c, historyFeatureProvider);
+      final uploads = await readTestProvider(c, uploadsFeatureProvider);
       final tools = await readTestProvider(c, libraryToolsFeatureProvider);
+      final integrations = await readTestProvider(
+        c,
+        integrationsFeatureProvider,
+      );
 
+      expect(history!.fromCache, isFalse);
+      expect(history.block.version, 2);
+      expect(featureForNetwork(history), same(history.block));
+      expect(uploads!.fromCache, isFalse);
+      expect(uploads.block.limits.maxFilesPerBatch, 100);
+      expect(uploads.block.limits.receivesPerDevice, 1);
+      expect(featureForNetwork(uploads), same(uploads.block));
       expect(tools!.fromCache, isFalse);
       expect(tools.block.serverDelete, isTrue);
       expect(tools.block.duplicateReview, isFalse);
-      expect(c.read(libraryToolsAdvertisedProvider), isTrue);
       expect(featureForNetwork(tools), same(tools.block));
+      expect(integrations!.fromCache, isFalse);
+      expect(integrations.block.lastfm!.available, isTrue);
+      expect(featureForNetwork(integrations), same(integrations.block));
+      expect(c.read(uploadsAdvertisedProvider), isTrue);
+      expect(c.read(libraryToolsAdvertisedProvider), isTrue);
     });
 
     test(
-      'offline: the cached block is shown but never enables network work',
+      'offline: the cached blocks are shown but never enable network work',
       () async {
         SharedPreferences.setMockInitialValues({
           'appInfo.cache': jsonEncode(_blob),
         });
-        final c = _container(
-          offline: true,
-          server: () => throw StateError('offline: no request'),
-        );
+        final c = _container(offline: true, server: _noServer);
 
-        final tools = await readTestProvider(c, libraryToolsFeatureProvider);
-
-        expect(tools!.fromCache, isTrue);
+        for (final provider in _features) {
+          final advertised = await readTestProvider(c, provider);
+          expect(advertised!.fromCache, isTrue, reason: '$advertised');
+          expect(featureForNetwork<Object?>(advertised), isNull);
+        }
+        expect(c.read(uploadsAdvertisedProvider), isTrue);
         expect(c.read(libraryToolsAdvertisedProvider), isTrue);
-        expect(featureForNetwork(tools), isNull);
       },
     );
 
+    test('a failed refresh falls back to the cache: fromCache', () async {
+      SharedPreferences.setMockInitialValues({
+        'appInfo.cache': jsonEncode(_blob),
+      });
+      final c = _container(
+        offline: false,
+        server: () => http.Response('x', 500),
+      );
+
+      final uploads = await readTestProvider(c, uploadsFeatureProvider);
+
+      expect(uploads!.fromCache, isTrue);
+      expect(uploads.block.limits.maxFilesPerBatch, 100);
+      expect((await readTestProvider(c, appInfoProvider)).fromCache, isTrue);
+    });
+
     test(
-      'a server without the block (or a malformed one): unavailable',
+      'an overridden app info (tests, older code paths) is not a cache read',
+      () async {
+        final c = testContainer(
+          overrides: [
+            appInfoProvider.overrideWith(
+              (ref) async => AppInfo.fromJson({
+                'history': {'version': 1},
+              }),
+            ),
+          ],
+        );
+
+        final history = await readTestProvider(c, historyFeatureProvider);
+        expect(history!.fromCache, isFalse);
+      },
+    );
+  });
+}
+
+void _unknownAndAbsentTests() {
+  group('unknown and absent', () {
+    test(
+      'cold offline without a cache: every feature is unknown, not absent',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final c = _container(offline: true, server: _noServer);
+
+        await _expectEveryFeatureUnknown(c);
+      },
+    );
+
+    test('no cache and a failed read: every feature is unknown', () async {
+      SharedPreferences.setMockInitialValues({});
+      final c = _container(
+        offline: false,
+        server: () => http.Response('x', 500),
+      );
+
+      await _expectEveryFeatureUnknown(c);
+    });
+
+    testWidgets('nothing known is not retried: the read runs exactly once', (
+      tester,
+    ) async {
+      var runs = 0;
+      final provider = advertisedFeatureProvider<HistoryFeature>((features) {
+        runs++;
+        return features.history;
+      });
+      final c = testContainer(
+        overrides: [
+          appInfoProvider.overrideWith(
+            (ref) async => AppInfo.fromJson({
+              'entities': <dynamic, dynamic>{},
+            }).asBuiltInDefault(),
+          ),
+        ],
+      );
+
+      c.listen(provider, (_, _) {});
+      // Long enough for several retries of an ordinary error to have run.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 30));
+
+      expect(runs, 1);
+      expect(c.read(provider).error, isA<FeatureInfoUnknown>());
+    });
+
+    test(
+      'a server without a block (or with a malformed one) has no such feature',
       () async {
         SharedPreferences.setMockInitialValues({});
         final c = _container(
@@ -253,48 +230,22 @@ void main() {
             jsonEncode({
               'entities': <dynamic, dynamic>{},
               'history': {'version': 1},
+              'uploads': {'version': 1}, // no limits object
               'library_tools': {'version': 1, 'server_delete': true},
             }),
             200,
           ),
         );
 
+        expect(await readTestProvider(c, uploadsFeatureProvider), isNull);
         expect(await readTestProvider(c, libraryToolsFeatureProvider), isNull);
-        expect(c.read(libraryToolsAdvertisedProvider), isFalse);
-        expect(featureForNetwork<LibraryToolsFeature>(null), isNull);
+        expect(await readTestProvider(c, integrationsFeatureProvider), isNull);
         expect(await readTestProvider(c, historyFeatureProvider), isNotNull);
+        expect(c.read(uploadsAdvertisedProvider), isFalse);
+        expect(c.read(libraryToolsAdvertisedProvider), isFalse);
+        expect(featureForNetwork<Object>(null), isNull);
       },
     );
-
-    // With no cached blob, a failed (or impossible) server-info read knows
-    // nothing about the server: library tools are unknown, never "not offered"
-    // (unknown is not absent).
-    test('no cache and a failed read: unknown, not absent', () async {
-      SharedPreferences.setMockInitialValues({});
-      final c = _container(
-        offline: false,
-        server: () => http.Response('x', 500),
-      );
-      c.listen(libraryToolsFeatureProvider, (_, _) {});
-      await expectLater(
-        c.read(libraryToolsFeatureProvider.future),
-        throwsA(isA<FeatureInfoUnknown>()),
-      );
-      expect(c.read(libraryToolsAdvertisedProvider), isFalse);
-    });
-
-    test('cold offline without a cache: unknown, not absent', () async {
-      SharedPreferences.setMockInitialValues({});
-      final c = _container(
-        offline: true,
-        server: () => throw StateError('offline: no request'),
-      );
-      c.listen(libraryToolsFeatureProvider, (_, _) {});
-      await expectLater(
-        c.read(libraryToolsFeatureProvider.future),
-        throwsA(isA<FeatureInfoUnknown>()),
-      );
-    });
 
     test('a cached answer without the block stays absent after a failed '
         'read', () async {
@@ -308,7 +259,9 @@ void main() {
       expect(await readTestProvider(c, libraryToolsFeatureProvider), isNull);
     });
   });
+}
 
+void _readFeatureTests() {
   group('readFeature', () {
     // A reader the way a background wiring holds one: a closure over the
     // scope's ref that is called later.
