@@ -1062,7 +1062,6 @@ class TestImportedTextIsNfc:
             "genre": nfd("Post-rock é"),
             "date": nfd("1999 é"),
         }
-
         self._import(org, tmp_path, "cafe.mp3", tags)
 
         [track] = stored_tracks(db)

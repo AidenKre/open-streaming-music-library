@@ -32,6 +32,8 @@ Map<String, dynamic> _without(Map<String, dynamic> m, String key) =>
 final _malformed = throwsA(isA<FormatException>());
 
 void main() {
+  _audioPropertyTests();
+
   group('jsonWholeInt / jsonWholeIntOrNull (the lenient integer reader)', () {
     test('an int and a whole float are read as the integer', () {
       expect(jsonWholeInt({'n': 7}, 'n'), 7);
@@ -153,23 +155,6 @@ void main() {
         isFalse,
       );
     });
-
-    test('duration, sample_rate_hz, channels: read like the other numbers; a '
-        'string is malformed', () {
-      for (final key in ['duration', 'sample_rate_hz', 'channels']) {
-        expect(
-          () => TrackMetadataDto.fromJson(_meta({key: '180'})),
-          _malformed,
-          reason: key,
-        );
-      }
-      final m = TrackMetadataDto.fromJson(
-        _meta({'duration': null, 'sample_rate_hz': null, 'channels': null}),
-      );
-      expect(m.duration, isNull);
-      expect(m.sampleRateHz, isNull);
-      expect(m.channels, isNull);
-    });
   });
 
   group('ClientTrackDto.fromJson', () {
@@ -280,5 +265,26 @@ void main() {
         expect(() => GetChangesResponseDto.fromJson(json), _malformed);
       });
     }
+  });
+}
+
+void _audioPropertyTests() {
+  group('TrackMetadataDto.fromJson audio properties', () {
+    test('duration, sample_rate_hz, channels: read like the other numbers; a '
+        'string is malformed', () {
+      for (final key in ['duration', 'sample_rate_hz', 'channels']) {
+        expect(
+          () => TrackMetadataDto.fromJson(_meta({key: '180'})),
+          _malformed,
+          reason: key,
+        );
+      }
+      final m = TrackMetadataDto.fromJson(
+        _meta({'duration': null, 'sample_rate_hz': null, 'channels': null}),
+      );
+      expect(m.duration, isNull);
+      expect(m.sampleRateHz, isNull);
+      expect(m.channels, isNull);
+    });
   });
 }

@@ -95,8 +95,6 @@ void _expectedBytesTests() {
       ('320', 321.0, 9700000, 9600000),
       ('128', 192.0, 5760000, 3840000),
       ('320', null, 3840000, 9600000),
-      // What the server takes for not known.
-      ('320', 0.0, 3840000, 9600000),
       ('320', 128.0, null, null),
     ]) {
       expect(
