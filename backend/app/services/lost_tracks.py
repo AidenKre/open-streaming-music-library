@@ -13,6 +13,7 @@ from app import library as owner_library
 from app.core.invariant import not_none
 from app.core.log_text import escape_unprintable
 from app.database import DatabaseError
+from app.database.core import _fold_path
 from app.database.database import Database
 from app.database.track_writes import AudioColumns
 from app.models.track import Track
@@ -37,6 +38,11 @@ logger = logging.getLogger(__name__)
 class LostTrack(NamedTuple):
     uuid_id: str
     path: Path
+
+
+class LostSearch(NamedTuple):
+    replaced: LostTrack | None  # the one whose place the imported file takes
+    uuids: frozenset[str]  # every lost track with the file's audio
 
 
 class LossUnknown(Exception):
@@ -66,10 +72,23 @@ class LostTracks:
         self._track_locks = track_locks
         self._identity_signal = identity_signal
 
-    def find(self, incoming: object) -> list[LostTrack]:
-        """The owner's lost tracks with the exact hash ``incoming``. Raises ``LossUnknown``
-        while the library folder is not there, such a track's path cannot be examined, or an
-        edit of it is not finished."""
+    def find(
+        self, destination: Path, incoming: object, folder_tracks: Iterable[dict]
+    ) -> LostSearch:
+        """The owner's lost tracks with the exact hash ``incoming``, and the one a file imported
+        as ``destination`` replaces: the only one, when its path names the file's format. Without
+        one, the lost tracks of that name among ``folder_tracks`` that have no stored hash are
+        named to the operator. Raises ``LossUnknown`` while the library folder is not there, a
+        track's path cannot be examined, or an edit of it is not finished."""
+        lost = self._with_audio(incoming)
+        uuids = frozenset(track.uuid_id for track in lost)
+        # The track keeps its path.
+        if len(lost) == 1 and _fold_path(lost[0].path.suffix) == _fold_path(destination.suffix):
+            return LostSearch(lost[0], uuids)
+        self._tell_unprinted(destination, folder_tracks)
+        return LostSearch(None, uuids)
+
+    def _with_audio(self, incoming: object) -> list[LostTrack]:
         if not isinstance(incoming, ExactAudioHash):
             return []
         rows = self._library.track_identities_with_hash(incoming.kind, incoming.digest)
@@ -79,9 +98,7 @@ class LostTracks:
             if exact_match(incoming, kept_hash(row)) and self._is_lost(row)
         ]
 
-    def tell_unprinted(self, destination: Path, folder_tracks: Iterable[dict]) -> None:
-        """Name to the operator each lost track of the destination's name, of the folder's
-        ``folder_tracks``, that has no stored hash: its sound cannot be recognised."""
+    def _tell_unprinted(self, destination: Path, folder_tracks: Iterable[dict]) -> None:
         for row in folder_tracks:
             path = Path(row["file_path"])
             if (

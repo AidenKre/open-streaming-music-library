@@ -52,7 +52,7 @@ from app.services.import_outcome import (
     importing_archive_members,
     tell_operator,
 )
-from app.services.lost_tracks import LossUnknown, LostTrack, LostTracks
+from app.services.lost_tracks import LossUnknown, LostSearch, LostTrack, LostTracks
 from app.services.metadata import (
     CoverArtTooLarge,
     ProbeUnavailable,
@@ -620,13 +620,9 @@ class Organizer:
                 on_disk[1] = row
             else:
                 entries.append([row_path, row])
-        lost = self._lost_tracks(incoming)
-        # The track keeps its path, so the file must be of the format that path names.
-        if len(lost) == 1 and _fold_path(lost[0].path.suffix) == _fold_path(base.suffix):
-            return lost[0]
-        if self.ctx.lost_tracks is not None:
-            self.ctx.lost_tracks.tell_unprinted(base, rows)
-        gone = {track.uuid_id for track in lost}
+        lost, gone = self._lost_tracks(base, incoming, rows)
+        if lost is not None:
+            return lost
         base_key = _fold_path(base.name)
         if base_key not in taken:
             if not os.path.lexists(base):
@@ -664,11 +660,11 @@ class Organizer:
             raise not_now
         return folder / numbered_name(stem, highest + 1, ext)
 
-    def _lost_tracks(self, incoming: _Exact) -> list[LostTrack]:
+    def _lost_tracks(self, base: Path, incoming: _Exact, rows: list[dict]) -> LostSearch:
         if self.ctx.lost_tracks is None:
-            return []
+            return LostSearch(None, frozenset())
         try:
-            return self.ctx.lost_tracks.find(incoming)
+            return self.ctx.lost_tracks.find(base, incoming, rows)
         except LossUnknown as e:
             tell_operator("import deferred: %s", e)
             raise self._not_now() from e
