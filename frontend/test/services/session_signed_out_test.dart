@@ -7,8 +7,8 @@
 //    healthy server can't flip it back), and only in-memory state is set
 //    (the stored credentials stay). Another server answering is the
 //    different-server block (`session_replaced_server_test.dart`);
-//  * `BindingVerified` clears only `differentServer`; `signedOut` clears only
-//    through a scope rebuild; `differentServer` wins when both apply.
+//  * `BindingVerified` clears `differentServer`; `signedOut` clears only
+//    through a scope rebuild.
 import 'dart:async';
 import 'dart:io';
 
@@ -39,9 +39,8 @@ import '../helpers/test_database.dart';
 http.Client _healthy() =>
     MockClient((_) async => http.Response('{"message":"Healthy"}', 200));
 
-/// A gate whose published states the test scripts (to drive a
-/// `BindingVerified` after the sign-out, which a real closed gate never
-/// sends), recording each identity check a 401 asks for.
+/// A gate whose published states the test scripts, recording each identity
+/// check a 401 asks for.
 class _ScriptedGate extends ServerBindingGate {
   _ScriptedGate(AppDatabase db)
     : super(
@@ -318,17 +317,6 @@ void main() {
       expect(gate.script.hasListener, isFalse);
     });
 
-    test('BindingVerified does not clear signedOut', () async {
-      await publish(signedOut);
-      await publish(verified);
-      expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
-      expect(
-        c.read(offlineModeProvider),
-        isTrue,
-        reason: 'offline stays on while signed out',
-      );
-    });
-
     test('BindingVerified clears differentServer alone', () async {
       await publish(different);
       expect(
@@ -342,21 +330,5 @@ void main() {
         RecoveryTrigger.boundServerBack,
       ], reason: 'work parked by the other server resumes');
     });
-
-    test(
-      'both apply: differentServer wins; verified leaves signedOut',
-      () async {
-        await publish(signedOut);
-        await publish(different);
-        expect(
-          service().serverBlocked.value,
-          ServerBlockedReason.differentServer,
-        );
-        await publish(verified);
-        expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
-        expect(c.read(offlineModeProvider), isTrue);
-        expect(recoveries, isEmpty, reason: 'signed out: nothing resumes');
-      },
-    );
   });
 }

@@ -103,7 +103,7 @@ bool isDatabaseRefusal(Object error) => databaseVersionRefusalIn(error) != null;
 /// - [_PendingResetCheck] (`session_resets.dart`): is an interrupted reset
 ///   still pending? Asked first by launch, connect and sign-in.
 /// - [_ServerBlockWatch] (`server_block_watch.dart`): the binding gate's
-///   verdict on the live connection; the blocked flags.
+///   verdict on the live connection; the blocked reason.
 /// - [_SignInFlow] (`sign_in_flow.dart`): login, register, and the sign-in
 ///   held in memory until a reset is confirmed.
 /// - [_SessionResets] (`session_resets.dart`): the resets a user asks for,

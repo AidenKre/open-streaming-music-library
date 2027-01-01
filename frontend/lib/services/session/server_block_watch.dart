@@ -2,8 +2,8 @@ part of '../session_service.dart';
 
 /// What the binding gate says about the live session's connection: ready
 /// (the first verdict), blocked by a different server, or signed out by a
-/// 401. Every use the session makes of the gate is in this class, and so are
-/// the blocked flags: no other part reads or writes them.
+/// 401. Every use the session makes of the gate is in this class, and so is
+/// the blocked reason: no other part writes it.
 class _ServerBlockWatch {
   _ServerBlockWatch(this._ref);
 
@@ -11,8 +11,6 @@ class _ServerBlockWatch {
   final _serverBlocked = ValueNotifier<ServerBlockedReason>(
     ServerBlockedReason.none,
   );
-  bool _differentServer = false;
-  bool _signedOut = false;
 
   /// A 401 that did not sign this session out: work it parked resumes at
   /// the next verified contact.
@@ -82,38 +80,48 @@ class _ServerBlockWatch {
   void watchServerBlock() {
     if (_gateWatch != null) return;
     _gateWatch = _ref.read(serverBindingGateProvider).states.listen((state) {
-      final offline = _ref.read(offlineModeProvider.notifier);
-      if (state is BindingDifferentServer) {
-        _differentServer = true;
-        _publishBlocked();
-        offline.enterOffline(poll: false);
-      } else if (state is BindingVerified) {
-        final wasBlocked = _differentServer;
-        final resume = (wasBlocked || _parkedBy401) && !_signedOut;
-        _parkedBy401 = false;
-        if (wasBlocked) {
-          _differentServer = false;
-          _publishBlocked();
-          if (!_signedOut) offline.exitOffline();
-        }
-        // Work a 401 parked (another server's, or one whose sender was
-        // never known) resumes in this scope with the same sign-in; a real
-        // sign-out never verifies again, so never gets here.
-        if (resume) {
-          unawaited(
-            _ref
-                .read(recoveryServiceProvider)
-                .runFor(RecoveryTrigger.boundServerBack),
-          );
-        }
-      } else if (state is BindingSignedOut && !_signedOut) {
-        // Signed out: offline with polling stopped. Memory only (stored
-        // credentials stay); cleared only by a scope rebuild.
-        _signedOut = true;
-        _publishBlocked();
-        offline.enterOffline(poll: false);
+      switch (state) {
+        case BindingDifferentServer():
+          _blockFor(ServerBlockedReason.differentServer);
+        case BindingSignedOut():
+          // Memory only (stored credentials stay). The gate says nothing more
+          // after this: only a scope rebuild clears it.
+          _blockFor(ServerBlockedReason.signedOut);
+        case BindingVerified():
+          _boundServerAnswered();
+        case BindingIdle() ||
+            BindingNoSession() ||
+            BindingVerifying() ||
+            BindingUnverified():
+          break;
       }
     });
+  }
+
+  /// Offline with polling stopped, so a healthy server can't flip it back.
+  void _blockFor(ServerBlockedReason reason) {
+    _serverBlocked.value = reason;
+    _ref.read(offlineModeProvider.notifier).enterOffline(poll: false);
+  }
+
+  /// Clears a different-server block, and resumes in this scope, with the same
+  /// sign-in, the work that block or a 401 parked.
+  void _boundServerAnswered() {
+    final wasDifferent =
+        _serverBlocked.value == ServerBlockedReason.differentServer;
+    final resume = wasDifferent || _parkedBy401;
+    _parkedBy401 = false;
+    if (wasDifferent) {
+      _serverBlocked.value = ServerBlockedReason.none;
+      _ref.read(offlineModeProvider.notifier).exitOffline();
+    }
+    if (resume) {
+      unawaited(
+        _ref
+            .read(recoveryServiceProvider)
+            .runFor(RecoveryTrigger.boundServerBack),
+      );
+    }
   }
 
   /// The authenticated client got a 401; [servedBy] is the answer's
@@ -124,7 +132,7 @@ class _ServerBlockWatch {
   /// [SessionService.onUnauthorized] checks first that the scope is not
   /// disposed.
   void onUnauthorized(String? servedBy) {
-    if (_signedOut) return;
+    if (_serverBlocked.value == ServerBlockedReason.signedOut) return;
     watchServerBlock();
     _parkedBy401 = true;
     _ref
@@ -133,14 +141,5 @@ class _ServerBlockWatch {
           _ref.read(apiClientProvider).baseUrl,
           servedBy: servedBy,
         );
-  }
-
-  /// A different server wins over signed out when both apply.
-  void _publishBlocked() {
-    _serverBlocked.value = _differentServer
-        ? ServerBlockedReason.differentServer
-        : _signedOut
-        ? ServerBlockedReason.signedOut
-        : ServerBlockedReason.none;
   }
 }
