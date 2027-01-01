@@ -824,11 +824,8 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
     @staticmethod
     def _archive_warnings(caplog: pytest.LogCaptureFixture, name: str) -> list[logging.LogRecord]:
         starts = (f"archive kept: {name}", f"import failed: {name}")
-        return [
-            r
-            for r in caplog.records
-            if r.levelno > logging.INFO and r.getMessage().startswith(starts)
-        ]
+        loud = (r for r in caplog.records if r.levelno > logging.INFO)
+        return [r for r in loud if r.getMessage().startswith(starts)]
 
     @pytest.mark.parametrize(
         "failure",
@@ -1614,8 +1611,7 @@ class TestMetadataProbeThatCannotStart:
         assert archive.read_bytes() == before
         assert not (folder / ".imported").exists()
         add.assert_not_called()
-        records = TestAnEnvironmentalFailureKeepsTheArchive._archive_warnings(caplog, "album.zip")
-        warnings = [r.getMessage() for r in records]
+        warnings = [r.getMessage() for r in caplog.records if "kept: album.zip" in r.getMessage()]
         assert warnings == ["archive kept: album.zip of user None (tool_unavailable)"]
 
 
