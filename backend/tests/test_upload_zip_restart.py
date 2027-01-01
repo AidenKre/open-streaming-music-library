@@ -33,6 +33,7 @@ from tests.upload_zip_fixtures import (
     many_worker,
     stage_zip,
     stop_at,
+    unpack_rows,
     wrap,
     zip_worker,
 )
@@ -75,7 +76,7 @@ def test_stop_mid_expansion_leaves_manifest_and_releases_parent(
     assert (row["state"], row["kind"], row["lease_boot_id"]) == ("validating", "zip", None)
     assert set(kids) == {ONE, TWO}
     assert all(c["source_path"] is None and c["state"] == "validating" for c in kids.values())
-    assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
+    assert unpack_rows(db) == []
     assert staged["source"].exists()
 
 
@@ -227,7 +228,7 @@ def test_a_publication_cut_between_its_chunks_continues_at_restart(
     } == first
     quota = sql(db, "SELECT subject_ref FROM storage_reservations WHERE purpose = 'upload_source'")
     assert sorted(r["subject_ref"] for r in quota) == sorted(c["item_uuid"] for c in after)
-    assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
+    assert unpack_rows(db) == []
     assert files_under(root) == {Path(c["source_path"]) for c in after}
     for n, c in enumerate(after):
         assert Path(c["source_path"]).read_bytes() == bytes([n % 251])
@@ -239,19 +240,19 @@ def test_each_published_chunk_lowers_the_reservation_and_only_the_last_expands(
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
-    expand_rows = (
-        "SELECT SUM(bytes) AS bytes FROM storage_reservations"
-        " WHERE purpose IN ('upload_expand', 'import_unpack') HAVING COUNT(*) > 0"
-    )
+
+    def held_bytes() -> list[int]:
+        """The sum of both reservations; empty once neither is held."""
+        held = [r["bytes"] for r in unpack_rows(db)]
+        return [sum(held)] if held else []
+
     reserved, seen = [], []
     with wrap(
         db,
         "finish_upload_expansion",
-        before=lambda n: (
-            reserved.extend(r["bytes"] for r in sql(db, expand_rows)) if n == 0 else None
-        ),
+        before=lambda n: reserved.extend(held_bytes()) if n == 0 else None,
         after=lambda n, result: seen.append(
-            ([r["bytes"] for r in sql(db, expand_rows)], item_row(db, staged)["state"], len(result))
+            (held_bytes(), item_row(db, staged)["state"], len(result))
         ),
     ):
         assert many_worker(db, root, tmp_path, many).process_one() == "expanded"
@@ -307,25 +308,15 @@ def test_a_crash_between_publication_chunks_is_finished_at_restart_with_nothing_
         if c["source_path"] is not None
     }
     assert len(first) == rows and item_row(db, staged)["lease_boot_id"] == BOOT
-    held = sql(
-        db,
-        "SELECT SUM(bytes) AS bytes, MIN(lease_boot_id) AS boot FROM storage_reservations"
-        " WHERE purpose IN ('upload_expand', 'import_unpack')",
-    )
-    assert held == [{"bytes": (many - rows) * cost, "boot": BOOT}]
+    held = unpack_rows(db)
+    assert sum(r["bytes"] for r in held) == (many - rows) * cost
+    assert {r["lease_boot_id"] for r in held} == {BOOT}
 
     # The restart: the start-up steps, then the next checker.
     reconcile_upload_validation(db, boot_id=BOOT2)
     make_ledger(db, tmp_path, boot_id=BOOT2).reconcile()
     reconcile_expanded_archives(db, root)
-    assert (
-        sql(
-            db,
-            "SELECT * FROM storage_reservations WHERE purpose IN "
-            "('upload_expand', 'import_unpack')",
-        )
-        == []
-    )
+    assert unpack_rows(db) == []
     spy = LedgerSpy(make_ledger(db, tmp_path, boot_id=BOOT2))
     assert (
         many_worker(db, root, tmp_path, many, boot_id=BOOT2, ledger=spy).process_one() == "expanded"
@@ -338,12 +329,5 @@ def test_a_crash_between_publication_chunks_is_finished_at_restart_with_nothing_
     } == first
     quota = sql(db, "SELECT subject_ref FROM storage_reservations WHERE purpose = 'upload_source'")
     assert sorted(r["subject_ref"] for r in quota) == sorted(c["item_uuid"] for c in after)
-    assert (
-        sql(
-            db,
-            "SELECT * FROM storage_reservations WHERE purpose IN "
-            "('upload_expand', 'import_unpack')",
-        )
-        == []
-    )
+    assert unpack_rows(db) == []
     assert files_under(root) == {Path(c["source_path"]) for c in after}

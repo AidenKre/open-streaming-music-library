@@ -8,12 +8,12 @@ staged child file, and carries no path or member name in its message."""
 import errno
 import stat
 import zipfile
-from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, Unpack
 
 import pytest
 
+from app.core.storage_limit import StorageLimitKind
 from app.services.storage_ledger import StorageLedger
 from tests.database_fixtures import OwnedTestDatabase
 from tests.sqlite_helpers import sqlite_error
@@ -21,6 +21,7 @@ from tests.upload_validation_fixtures import item_row, source_rows
 from tests.upload_zip_fixtures import (
     Entry,
     FailingFiles,
+    LedgerSpy,
     ReserveArgs,
     children_of,
     corrupt_local_name,
@@ -43,8 +44,8 @@ def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
-def two(extra: Sequence[Entry] = ()) -> list[Entry]:
-    return [Entry(ONE, DATA), Entry(TWO, DATA[::-1]), *extra]
+def two() -> list[Entry]:
+    return [Entry(ONE, DATA), Entry(TWO, DATA[::-1])]
 
 
 def expect_failed(
@@ -133,8 +134,6 @@ def test_insufficient_free_space(db: OwnedTestDatabase, root: Path, tmp_path: Pa
 
 
 def test_storage_limit(db: OwnedTestDatabase, root: Path, tmp_path: Path) -> None:
-    from app.core.storage_limit import StorageLimitKind
-
     staged = stage_zip(db, root, tmp_path, two())
     assert staged["source"].is_file()
     db.set_storage_limit(StorageLimitKind.BYTES, 100, owner_id=db.owner_id)
@@ -267,8 +266,6 @@ def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(
 ) -> None:
     """A busy database on the first release must not skip the second one or
     replace the ZIP's own content failure."""
-
-    from tests.upload_zip_fixtures import LedgerSpy
 
     class BusyFirstRelease(LedgerSpy):
         def __init__(self, ledger: StorageLedger) -> None:

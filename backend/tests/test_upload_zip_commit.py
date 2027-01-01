@@ -69,17 +69,33 @@ def _commit(client: AppClient, item_uuid: object) -> Response:
     )
 
 
-def test_a_review_ready_child_is_committed_like_a_single_file(env: _Env) -> None:
+class _StubImporter:
+    """A stand-in for a commit worker: records its wakes."""
+
+    def __init__(self) -> None:
+        self.wakes = 0
+
+    def wake(self) -> None:
+        self.wakes += 1
+
+
+def test_a_review_ready_child_is_committed_like_a_single_file(
+    env: _Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, db, root, staged = env
     kids = children_of(db, staged)
     assert [k["state"] for k in kids] == ["review_ready", "review_ready"]
     child = kids[0]
 
-    response = _commit(client, child["item_uuid"])
+    importer = _StubImporter()
+    with monkeypatch.context() as m:
+        m.setattr(client.app.state, "upload_commit_worker", [importer])
+        response = _commit(client, child["item_uuid"])
 
     assert response.status_code == 202, response.text
     assert response.json()["state"] == "committing"
     assert client.app.state.upload_sources["upload_import"].refreshes == 1
+    assert importer.wakes == 0  # waking the worker is the refreshed source's work
     [journal] = sql(
         db, "SELECT * FROM upload_commit_journal WHERE item_uuid = ?", (child["item_uuid"],)
     )
@@ -114,11 +130,3 @@ def test_an_expanded_parent_itself_is_not_committable(env: _Env) -> None:
 
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["error"] == "upload_item_not_committable"
-
-
-def test_the_commit_route_has_no_second_wake_path() -> None:
-    from pathlib import Path
-
-    import app.routers.uploads as uploads_module
-
-    assert "upload_commit_worker" not in Path(uploads_module.__file__).read_text()

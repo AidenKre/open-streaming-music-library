@@ -180,9 +180,9 @@ def janitor(db: OwnedTestDatabase, root: Path, now: int = NOW + 60) -> UploadJan
     )
 
 
-def cancelled_archive(db: OwnedTestDatabase, root: Path, tmp_path: Path, n: int = 1) -> dict:
+def cancelled_archive(db: OwnedTestDatabase, root: Path, tmp_path: Path) -> dict:
     """An expanded archive whose parent is cancelled while its children are left behind."""
-    staged = stage_zip(db, root, tmp_path, entries(n))
+    staged = stage_zip(db, root, tmp_path, entries(1))
     zip_worker(db, root, tmp_path).process_one()
     sql(
         db,

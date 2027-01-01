@@ -33,6 +33,7 @@ from tests.upload_zip_fixtures import (
     make_ledger,
     stage_zip,
     tiny_limits,
+    unpack_rows,
     zip_worker,
 )
 
@@ -90,7 +91,7 @@ def test_parent_is_expanded_and_archive_gone(db: OwnedTestDatabase, expanded: _E
         sql(db, "SELECT * FROM storage_reservations WHERE subject_ref = ?", (staged["item_uuid"],))
         == []
     )
-    assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
+    assert unpack_rows(db) == []
 
 
 def test_children_manifest(db: OwnedTestDatabase, expanded: _Expanded) -> None:

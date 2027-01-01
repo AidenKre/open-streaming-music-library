@@ -56,12 +56,12 @@ class Env(UploadApi):
     def stage_zip(self, entries: list[Entry], **kw: Unpack[StageFields]) -> dict:
         return stage_zip(self.db, self.root, self.tmp, entries, owner_id=self.owner, **kw)
 
-    def run(self, limit: int = 50) -> None:
+    def run(self) -> None:
         expander = make_expander(
             self.db, self.root, self.tmp, archive_limits=tiny_limits(max_archive_entries=20)
         )
         worker = zip_worker(self.db, self.root, self.tmp, expander=expander, probe=ContentProbe())
-        for _ in range(limit):
+        for _ in range(50):
             if worker.process_one() == "idle":
                 return
         raise AssertionError("worker never went idle")
@@ -77,8 +77,8 @@ def env(client: TestClient, tmp_path: Path) -> Env:
     return Env(client, tmp_path)
 
 
-def good(i: int, n: int = 30) -> Entry:
-    return Entry(f"m{i}.flac", bytes([i + 1]) * n)
+def good(i: int) -> Entry:
+    return Entry(f"m{i}.flac", bytes([i + 1]) * 30)
 
 
 def test_item_dtos_carry_kind_and_skipped_members(env: Env) -> None:

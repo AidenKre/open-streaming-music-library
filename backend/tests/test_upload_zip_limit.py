@@ -20,7 +20,6 @@ from app.services.storage_ledger import InsufficientStorage, StorageLedger
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_receipt import owner_dir
 from app.services.upload_validation import UploadValidationWorker
-from app.services.upload_zip import ArchiveLimits
 from app.services.uploads import cancel
 from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
@@ -29,7 +28,6 @@ from tests.upload_validation_fixtures import BOOT, item_row, source_rows
 from tests.upload_zip_fixtures import (
     CallbackFiles,
     Entry,
-    FailingFiles,
     LedgerSpy,
     children_of,
     files_under,
@@ -53,10 +51,6 @@ def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
-def roomy() -> ArchiveLimits:
-    return tiny_limits()
-
-
 def two() -> list[Entry]:
     return [Entry("one.flac", b"\x01" * MEMBER), Entry("two.flac", b"\x02" * MEMBER)]
 
@@ -70,7 +64,7 @@ def run(
     ledger: StorageLedger | None = None,
 ) -> LedgerSpy:
     spy = LedgerSpy(ledger or make_ledger(db, tmp_path))
-    expander = make_expander(db, root, tmp_path, archive_limits=roomy(), ledger=spy)
+    expander = make_expander(db, root, tmp_path, archive_limits=tiny_limits(), ledger=spy)
     zip_worker(db, root, tmp_path, expander=expander).process_one()
     return spy
 
@@ -188,8 +182,8 @@ def disk_of(root: Path, staged: dict, entries: list[Entry]) -> int:
 class Disk:
     """A fake disk whose free space the test sets."""
 
-    def __init__(self, free: int = 10**12) -> None:
-        self.free = free
+    def __init__(self) -> None:
+        self.free = 10**12
 
     def usage(self, path: object) -> SimpleNamespace:
         return SimpleNamespace(free=self.free)
@@ -217,15 +211,13 @@ def held_run(
     db: OwnedTestDatabase,
     root: Path,
     tmp_path: Path,
-    at_first_member: Callable[[UploadValidationWorker], object] | None,
+    at_first_member: Callable[[UploadValidationWorker], object],
     *,
     ledger: StorageLedger,
-    tokens: CancelTokens | None = None,
-    files: FailingFiles | None = None,
 ) -> object:
     """One worker step on the queued ZIP; ``at_first_member(worker)`` runs at the
     first write of its first member, while the unpack holds its reservations."""
-    seam = files or CallbackFiles(nth=1)
+    seam = CallbackFiles(nth=1)
     expander = make_expander(
         db,
         root,
@@ -234,10 +226,8 @@ def held_run(
         ledger=ledger,
         files=seam,
     )
-    worker = zip_worker(db, root, tmp_path, expander=expander, tokens=tokens)
-    if at_first_member is not None:
-        assert isinstance(seam, CallbackFiles)
-        seam.callback = lambda: at_first_member(worker)
+    worker = zip_worker(db, root, tmp_path, expander=expander)
+    seam.callback = lambda: at_first_member(worker)
     return worker.process_one()
 
 
