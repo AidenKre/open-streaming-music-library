@@ -1,8 +1,8 @@
-"""GET /changes answers a database error itself.
+"""What GET /changes answers when its read fails.
 
 A busy database answers the shared 503 (code, Retry-After, retryable) so the
-app retries its sync pass; any other fault is answered with the plain 500 and
-logged once at ERROR with its type.
+app retries its sync pass. Any other fault is left to the server, which answers
+its plain 500 and logs the traceback.
 """
 
 import logging
@@ -37,41 +37,28 @@ def _library_get_changes_raises(
     return calls
 
 
-def test_a_busy_database_answers_503_with_retry_after(
-    app_client: AppClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls = _library_get_changes_raises(monkeypatch, app_client, sqlite_error("database is locked"))
-
-    response = _quiet_client(app_client).get("/changes")
-
-    assert calls
-    assert response.status_code == 503, response.text
-    assert response.headers["Retry-After"] == "1"
-    assert response.json() == {"detail": database_busy_error().detail}
-
-
-def test_another_fault_returns_no_internal_text(
-    app_client: AppClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _library_get_changes_raises(monkeypatch, app_client, RuntimeError("boom"))
-
-    response = _quiet_client(app_client).get("/changes")
-
-    assert response.status_code == 500
-    assert response.text == "Internal Server Error"
-
-
-def test_another_fault_is_answered_500_and_logged_once_with_its_type(
+def test_only_a_sync_fault_that_is_not_busy_reaches_the_server(
     app_client: AppClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.ERROR)
+    quiet = _quiet_client(app_client)
+    calls = _library_get_changes_raises(monkeypatch, app_client, sqlite_error("database is locked"))
+
+    busy = quiet.get("/changes")
+
+    assert calls
+    assert busy.status_code == 503, busy.text
+    assert busy.headers["Retry-After"] == "1"
+    assert busy.json() == {"detail": database_busy_error().detail}
+
     _library_get_changes_raises(monkeypatch, app_client, RuntimeError("boom"))
-    loud = TestClient(app_client.app, raise_server_exceptions=True)
-    loud.headers.update({"Authorization": app_client.headers["Authorization"]})
 
-    with caplog.at_level(logging.ERROR):
-        response = loud.get("/changes")
+    failed = quiet.get("/changes")
 
-    assert response.status_code == 500
-    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
-    assert len(errors) == 1
-    assert "RuntimeError" in errors[0].getMessage()
+    assert failed.status_code == 500
+    assert failed.text == "Internal Server Error"
+    # The server logs what reaches it, with the traceback; a line of the app's
+    # own would report the fault a second time.
+    with pytest.raises(RuntimeError, match="boom"):
+        app_client.get("/changes")
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []

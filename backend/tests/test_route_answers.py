@@ -120,18 +120,6 @@ def test_root_answers_healthy(module_app_client: AppClient) -> None:
 # ── GET /changes ─────────────────────────────────────────────────────────────
 
 
-def test_changes_fetch_failure_is_500(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _replace(monkeypatch, _db(client), "get_changes", RuntimeError("boom"))
-    quiet = TestClient(client.app, raise_server_exceptions=False)
-    quiet.headers.update({"Authorization": client.headers["Authorization"]})
-
-    r = quiet.get("/changes")
-
-    assert calls
-    assert r.status_code == 500
-    assert r.text == "Internal Server Error"
-
-
 def test_changes_negative_revision_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get("/changes", params={"after_revision": -1})
@@ -389,16 +377,21 @@ def test_put_quality_unsupported_is_422(module_app_client: AppClient) -> None:
     assert r.json() == {"detail": "Unsupported quality preset: 999"}
 
 
-def test_put_quality_persist_failure_is_500(
+def test_a_quality_that_cannot_be_stored_reaches_the_server(
     client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = _replace(monkeypatch, _db(client), "set_user_setting", RuntimeError("boom"))
+    quiet = TestClient(client.app, raise_server_exceptions=False)
+    quiet.headers.update({"Authorization": client.headers["Authorization"]})
 
-    r = client.put("/settings/quality", json={"quality": "192"})
+    r = quiet.put("/settings/quality", json={"quality": "192"})
 
     assert calls
     assert r.status_code == 500
-    assert r.json() == {"detail": "Failed to persist default quality setting"}
+    assert r.text == "Internal Server Error"
+    # The server logs what reaches it, with the traceback.
+    with pytest.raises(RuntimeError, match="boom"):
+        client.put("/settings/quality", json={"quality": "192"})
 
 
 def test_put_quality_ok(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> None:
