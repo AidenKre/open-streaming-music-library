@@ -45,7 +45,7 @@ void _dismissTests() => group('Dismiss', () {
       ..pressDismiss(unknown)
       ..pressDismiss(refused);
     final state = await h.shows(
-      (state) => state.unfinished.every((row) => !row.offersDismiss),
+      (state) => state.notInReceipts.every((row) => !row.offersDismiss),
     );
 
     expect(state.first, [refused, unknown]);
@@ -70,7 +70,10 @@ void _dismissTests() => group('Dismiss', () {
     expect(state.second, [done, 'elsewhere']);
     expect(h.historyReads, [null]);
     expect(
-      [...state.unfinished, ...state.receipts].map((row) => row.offersDismiss),
+      [
+        ...state.notInReceipts,
+        ...state.receipts,
+      ].map((row) => row.offersDismiss),
       everyElement(isFalse),
     );
     expect(h.deletions.manager.acknowledged.value, isEmpty);

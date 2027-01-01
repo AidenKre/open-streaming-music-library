@@ -2,12 +2,17 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/api_exception.dart';
+import 'package:frontend/api/api_client.dart';
+import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/deletion_history_text.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import '../../helpers/run_async_until.dart';
+import '../../helpers/server_binding.dart';
+import '../../helpers/test_database.dart';
 import 'deletions_harness.dart';
 
 /// The page with one receipt, 'old', of a track that was deleted and one that
@@ -43,7 +48,7 @@ void _openTests() => group('an open deletion', () {
       [for (final t in state.row('old').details!.tracks) t.wasNotDeleted],
       [false, true],
     );
-    expect(h.states.expand((state) => state.unfinished), isEmpty);
+    expect(h.states.expand((state) => state.notInReceipts), isEmpty);
     expect(h.historyReads, [null]);
     h.commands.closeDetails('old');
     expect(h.state.row('old').details, isNull);
@@ -85,7 +90,7 @@ void _openTests() => group('an open deletion', () {
     final id = await h.delete(['b', 'a']);
     await h.showsPage();
 
-    h.commands.openUnfinished(id);
+    h.commands.openNotInReceipts(id);
     final open = await h.shows(
       (state) => state.row(id).details?.tracks.first.title != null,
     );
@@ -115,7 +120,7 @@ void _failedTitleTests() => group('titles that the library could not give', () {
     final id = await h.delete(['b', 'a']);
     h.reads.areTracksByIdFailing = true;
     await h.showsPage();
-    h.commands.openUnfinished(id);
+    h.commands.openNotInReceipts(id);
     await h.container.pump();
     final failed = h.reads.tracksByIdReads.length;
     await h.container.pump();
@@ -128,7 +133,7 @@ void _failedTitleTests() => group('titles that the library could not give', () {
     h.reads.areTracksByIdFailing = false;
     h.commands
       ..closeDetails(id)
-      ..openUnfinished(id);
+      ..openNotInReceipts(id);
     await h.shows((state) => state.row(id).details?.tracks.first.title != null);
     expect(titles(), ['Birch', 'Amber']);
   });
@@ -186,45 +191,6 @@ void _unreadableTests() => group(
         );
       },
     );
-
-    test('each receipt opened while the server is not verified says so, also '
-        'behind one that waits already', () async {
-      final h = await _oneReceipt();
-      h.serverHas('older', 'failed', createdAt: 50);
-      h.openPage();
-      await h.shows((state) => state.receipts.length == 2);
-      h.deletions.gate.gate.stop();
-
-      h.commands.openReceipt('old');
-      await turnsUntil(
-        () => h.state.row('old').details!.status is ErrorStatus,
-        reason: 'the first one says so',
-      );
-      h.commands.openReceipt('older');
-
-      for (final id in ['old', 'older']) {
-        expect(
-          h.state.row(id).details!.status,
-          const ErrorStatus(message: needsConnectionText, canRetry: true),
-        );
-      }
-    });
-
-    test('a receipt opened while the app does not know what the server offers '
-        'says that it needs a connection', () async {
-      final h = await _oneReceipt();
-      h.deletions.feature = null;
-
-      h.commands.openReceipt('old');
-
-      final state = await h.shows(
-        (state) => state.row('old').details?.status is ErrorStatus,
-      );
-      expect(
-        state.row('old').details!.status,
-        const ErrorStatus(message: needsConnectionText, canRetry: true),
-      );
-    });
 
     test('a receipt opened after the sign-in ended says why and offers no Try '
         'again', () async {
@@ -340,9 +306,140 @@ void _namesTests() => group('the names on a receipt', () {
   });
 });
 
+/// The names in the row of the receipt [id], once they are read.
+Future<String?> _namesOnRow(DeletionsHarness h, String id) async {
+  final row = h.container.listen(receiptNamesProvider(id), (_, _) {});
+  await turnsUntil(() => row.read() != null, reason: 'the names of $id');
+  return row.read();
+}
+
+void _oneReadingTests() => group('one reading for the row and the details', () {
+  test('a finished deletion whose names are shown opens without a further '
+      'request, and counts as seen as before', () async {
+    final h = await DeletionsHarness.create();
+    h.serverHas('old', 'failed', createdAt: 100);
+    final own = await h.delete(['a']);
+    ((h.api.serverJobs[own]!['items'] as List).single as Map)['title'] =
+        'Amber';
+    h.serverEnds(own, 'failed', itemStatus: 'busy');
+    await h.poll();
+    await h.showsPage();
+    await _namesOnRow(h, own);
+    await _namesOnRow(h, 'old');
+    await h.container.pump();
+    expect(h.told, ['Could not delete 1 track']);
+    final asked = h.api.callsOf('getJob');
+
+    h.commands
+      ..openReceipt(own)
+      ..openReceipt('old');
+
+    expect(h.state.row(own).details!.status, const ReadyStatus());
+    expect(h.state.row('old').details!.status, const ReadyStatus());
+    await h.deletions.settlePass();
+    await h.container.pump();
+    expect(h.api.callsOf('getJob'), asked);
+    expect(h.deletions.manager.acknowledged.value, {'old'});
+    expect(h.state.row('old').offersDismiss, isFalse);
+    expect(h.state.row(own).offersDismiss, isTrue);
+    expect(h.told, ['Could not delete 1 track']);
+
+    h.commands.pressDismiss(own);
+    await h.shows((state) => !state.row(own).offersDismiss);
+    await h.container.pump();
+    expect(h.told, isEmpty);
+  });
+
+  test('a deletion that could not be read for its names shows that in its '
+      'details, and Try again reads it for both', () async {
+    final h = await _oneReceipt();
+    final give = h.api.onGetJob;
+    final asked = Completer<void>();
+    h.api.onGetJob = (_) async {
+      asked.complete();
+      throw apiError(500, 'server_error', retryable: false);
+    };
+    final row = h.container.listen(receiptNamesProvider('old'), (_, _) {});
+    await asked.future;
+    await h.container.pump();
+
+    h.commands.openReceipt('old');
+
+    expect(
+      h.state.row('old').details!.status,
+      const ErrorStatus(message: deletionTracksFailedText, canRetry: true),
+    );
+    await h.deletions.settlePass();
+    expect(h.api.callsOf('getJob'), ['getJob old']);
+    expect(h.deletions.manager.acknowledged.value, isEmpty);
+
+    h.api.onGetJob = give;
+    h.commands.pressDetailsTryAgain('old');
+    expect(h.state.row('old').details!.status, const LoadingStatus());
+    await h.shows(
+      (state) => state.row('old').details?.status == const ReadyStatus(),
+    );
+
+    expect(row.read(), 'Ember, Fern');
+    expect(h.api.callsOf('getJob'), ['getJob old', 'getJob old']);
+    await h.container.pump();
+    expect(h.deletions.manager.acknowledged.value, {'old'});
+  });
+
+  test('a server that is not verified yet is named in the details, and the '
+      'deletion is read once it is verified', () async {
+    final h = await _oneReceipt();
+    h.deletions.gate.gate.stop();
+    final row = h.container.listen(receiptNamesProvider('old'), (_, _) {});
+
+    h.commands.openReceipt('old');
+    final waiting = await h.shows(
+      (state) => state.row('old').details?.status is ErrorStatus,
+    );
+
+    expect(
+      waiting.row('old').details!.status,
+      const ErrorStatus(message: needsConnectionText, canRetry: true),
+    );
+    expect(h.api.callsOf('getJob'), isEmpty);
+
+    await h.deletions.verify();
+    await h.shows(
+      (state) => state.row('old').details?.status == const ReadyStatus(),
+    );
+
+    expect(row.read(), 'Ember, Fern');
+    expect(h.api.callsOf('getJob'), ['getJob old']);
+  });
+
+  test('the client asked not to wait for the server check refuses a '
+      'deletion at once and sends nothing', () async {
+    final db = testDatabase();
+    final gate = ControlledGate(db);
+    addTearDown(gate.dispose);
+    var sent = 0;
+    final client = MockClient((_) async {
+      sent++;
+      return http.Response('{}', 200);
+    });
+    final api = LibraryToolsApi(
+      api: testApiClient('http://test', client),
+      gate: gate.gate,
+    );
+
+    await expectLater(
+      api.getJob('old', waitForBinding: false),
+      throwsA(isA<LibraryToolsNotConnected>()),
+    );
+
+    expect(sent, 0);
+  });
+});
+
 void main() {
   _openTests();
   _failedTitleTests();
   _unreadableTests();
   _namesTests();
+  _oneReadingTests();
 }

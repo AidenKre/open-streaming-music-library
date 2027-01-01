@@ -232,7 +232,9 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
   Future<DeletionJobDto> getJob(
     String operationUuid, {
     Future<void>? abortTrigger,
-  }) {
+    bool waitForBinding = true,
+  }) async {
+    _failFast(waitForBinding);
     _record('getJob $operationUuid');
     return _abortable(onGetJob(operationUuid), abortTrigger);
   }

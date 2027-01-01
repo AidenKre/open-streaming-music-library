@@ -233,7 +233,7 @@ class DeletionsHarness extends LibraryHarness {
         deletionsStateProvider,
         matches,
         describe: (state) =>
-            '${state?.status}, ${state?.unfinished.map(lineOf)}, '
+            '${state?.status}, ${state?.notInReceipts.map(lineOf)}, '
             '${state?.receipts.map(lineOf)}, ${state?.moreStatus}',
       );
 
@@ -296,11 +296,11 @@ String lineOf(DeletionRow row) => '${row.id}: ${row.statusText}';
 List<String> idsOf(List<DeletionRow> rows) => [for (final row in rows) row.id];
 
 extension RowsOfDeletions on DeletionsState {
-  List<String> get first => idsOf(unfinished);
+  List<String> get first => idsOf(notInReceipts);
   List<String> get second => idsOf(receipts);
 
   DeletionRow row(String id) =>
-      [...unfinished, ...receipts].singleWhere((row) => row.id == id);
+      [...notInReceipts, ...receipts].singleWhere((row) => row.id == id);
 }
 
 /// What an open row says of each track: its title and what became of it.

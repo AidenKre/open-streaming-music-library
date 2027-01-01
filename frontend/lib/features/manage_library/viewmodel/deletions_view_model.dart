@@ -31,7 +31,7 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
   /// The deletions that are receipts, also those below the pages loaded.
   final _receiptIds = <String>{};
 
-  /// The finished deletions of the first part that a first page was asked for.
+  /// The finished deletions that a first page was asked for.
   final _awaited = <String>{};
 
   DeleteJobsManager get _manager => ref.read(deleteJobsManagerProvider);
@@ -68,19 +68,19 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
 
   DeletionsState _currentState() {
     _receiptIds.addAll(_pages.receipts.map((job) => job.operationUuid));
-    final unfinished = [
+    final notInReceipts = [
       for (final job in _reading.jobs.values)
         if (!_receiptIds.contains(job.operationUuid)) job,
     ];
     final read = _readReceipts();
-    _awaitReceiptsOf(unfinished);
+    _awaitReceiptsOf(notInReceipts);
     _lookUpTracksOf([
-      ...unfinished,
+      ...notInReceipts,
       ..._opened.map((id) => _reading.jobs[id] ?? read[id]).nonNulls,
     ]);
     return DeletionsParts(
       reading: _reading,
-      unfinished: unfinished,
+      notInReceipts: notInReceipts,
       pages: _pages,
       tracks: _tracks,
       opened: _opened,
@@ -96,9 +96,9 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
         id: ?ref.read(receiptJobProvider(id)).value,
   };
 
-  void _awaitReceiptsOf(List<DeleteJob> unfinished) {
+  void _awaitReceiptsOf(List<DeleteJob> jobs) {
     final ended = [
-      for (final job in unfinished)
+      for (final job in jobs)
         if (job.phase.hasReceipt) job.operationUuid,
     ];
     if (ended.where(_awaited.add).toList().isNotEmpty) _pages.readFirst();
@@ -119,12 +119,12 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
   }
 
   DeletionRow? _rowOf(String id) => [
-    ...state.unfinished,
+    ...state.notInReceipts,
     ...state.receipts,
   ].firstWhereOrNull((row) => row.id == id);
 
   @override
-  void openUnfinished(String id) {
+  void openNotInReceipts(String id) {
     _opened.add(id);
     _show();
   }

@@ -1,9 +1,10 @@
 /// What the person does on the Deletions page.
 abstract interface class DeletionsCommands {
-  /// Shows the tracks of a deletion in the first part.
-  void openUnfinished(String id);
+  /// Shows the tracks of a deletion that is not among the receipts yet.
+  void openNotInReceipts(String id);
 
-  /// Shows the tracks of a receipt, which are read from the server then.
+  /// Shows the tracks of a receipt, which are read from the server unless the
+  /// names in its row were.
   void openReceipt(String id);
 
   /// Hides the tracks of a deletion in either part.

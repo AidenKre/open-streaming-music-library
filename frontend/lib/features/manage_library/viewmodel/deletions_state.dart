@@ -6,19 +6,19 @@ import 'package:frontend/models/app/value_equal.dart';
 final class DeletionsState extends ValueEqual {
   DeletionsState({
     required this.status,
-    required List<DeletionRow> unfinished,
+    required List<DeletionRow> notInReceipts,
     required List<DeletionRow> receipts,
     required this.moreStatus,
     required this.hasMore,
-  }) : unfinished = List.unmodifiable(unfinished),
+  }) : notInReceipts = List.unmodifiable(notInReceipts),
        receipts = List.unmodifiable(receipts);
 
   /// Ready as soon as either part has a row.
   final LoadStatus status;
 
-  /// The first part: under way, refused, of an unknown result, or finished and
-  /// not among the [receipts] yet.
-  final List<DeletionRow> unfinished;
+  /// The first part, the deletions that are not among the [receipts] yet: under
+  /// way, refused, of an unknown result, or finished.
+  final List<DeletionRow> notInReceipts;
 
   /// The second part, the newest first.
   final List<DeletionRow> receipts;
@@ -33,7 +33,7 @@ final class DeletionsState extends ValueEqual {
   @override
   List<Object?> get fields => [
     status,
-    unfinished,
+    notInReceipts,
     receipts,
     moreStatus,
     hasMore,

@@ -172,10 +172,15 @@ class LibraryToolsApi implements DuplicateSummaryApi, DuplicatePairsApi {
   Future<DeletionJobDto> getJob(
     String operationUuid, {
     Future<void>? abortTrigger,
-  }) => _gated(() async {
-    final json = await _api.getJson(['tracks', 'deletions', operationUuid]);
-    return DeletionJobDto.fromJson(json);
-  }, abortTrigger);
+    bool waitForBinding = true,
+  }) => _gated(
+    () async {
+      final json = await _api.getJson(['tracks', 'deletions', operationUuid]);
+      return DeletionJobDto.fromJson(json);
+    },
+    abortTrigger,
+    waitForBinding: waitForBinding,
+  );
 
   /// `GET /tracks/deletions?after=&limit=`, with `unfinished=true` when only
   /// the jobs not yet finished are wanted.

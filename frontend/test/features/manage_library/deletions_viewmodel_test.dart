@@ -25,7 +25,7 @@ void _firstPartTests() => group('the first part', () {
 
     expect(state.receipts, isEmpty);
     expect(state.first, [refused, forgotten]);
-    final [refusedRow, forgottenRow] = state.unfinished;
+    final [refusedRow, forgottenRow] = state.notInReceipts;
     expect(refusedRow.statusText, 'The server refused the request');
     expect(
       refusedRow.reason,
@@ -50,12 +50,12 @@ void _firstPartTests() => group('the first part', () {
     h.openPage();
     final state = await h.shows(
       (state) =>
-          state.receipts.isNotEmpty && state.unfinished[0].namesText != null,
+          state.receipts.isNotEmpty && state.notInReceipts[0].namesText != null,
     );
 
     expect(state.first, [running]);
     expect(state.second, ['old']);
-    final row = state.unfinished.single;
+    final row = state.notInReceipts.single;
     expect(row.namesText, 'Birch, Amber');
     expect(row.reason, isNull);
     expect(row.dateText, '2 Dec 2026, 5:12 PM');
@@ -72,10 +72,10 @@ void _firstPartTests() => group('the first part', () {
     h.serverHas('right', 'running', createdAt: decemberSecond + 9);
 
     h.openPage();
-    final state = await h.shows((state) => state.unfinished.length == 3);
+    final state = await h.shows((state) => state.notInReceipts.length == 3);
 
     expect(state.first, [sending, 'right', 'left']);
-    expect(state.unfinished.first.statusText, 'Sending to the server');
+    expect(state.notInReceipts.first.statusText, 'Sending to the server');
   });
 
   test('a running deletion below the receipts loaded, which could not be asked '
@@ -109,13 +109,13 @@ void _firstPartTests() => group('the first part', () {
     );
     h.goOffline();
     h.openPage();
-    expect(h.state.unfinished, isEmpty);
+    expect(h.state.notInReceipts, isEmpty);
 
     h.goOnline();
-    final state = await h.shows((state) => state.unfinished.isNotEmpty);
+    final state = await h.shows((state) => state.notInReceipts.isNotEmpty);
 
     expect(state.first, ['elsewhere']);
-    expect(state.unfinished.single.namesText, 'Cedar, Dune');
+    expect(state.notInReceipts.single.namesText, 'Cedar, Dune');
     expect((await h.showsRead()).second, isEmpty);
   });
 });
@@ -192,7 +192,7 @@ void _elsewhereTests() => group('deletions of another device', () {
       ..goOffline()
       ..goOnline();
 
-    final state = await h.shows((state) => state.unfinished.isNotEmpty);
+    final state = await h.shows((state) => state.notInReceipts.isNotEmpty);
     expect(state.first, ['elsewhere']);
     expect(state.second, ['new']);
   });
@@ -208,14 +208,14 @@ void _elsewhereTests() => group('deletions of another device', () {
     );
     await h.showsPage();
 
-    h.commands.openUnfinished('elsewhere');
+    h.commands.openNotInReceipts('elsewhere');
     final state = await h.shows(
       (state) =>
-          state.unfinished.isNotEmpty &&
-          state.unfinished.single.details!.tracks.last.title != null,
+          state.notInReceipts.isNotEmpty &&
+          state.notInReceipts.single.details!.tracks.last.title != null,
     );
 
-    final row = state.unfinished.single;
+    final row = state.notInReceipts.single;
     expect(row.namesText, unknownTrackName);
     expect(row.countText, '2 tracks');
     expect([
@@ -238,7 +238,7 @@ void _movingTests() => group('from one part to the other', () {
     await h.poll();
     await h.historyAsked(2);
     final waiting = await h.shows(
-      (state) => state.unfinished.any((row) => row.statusText == 'Deleted'),
+      (state) => state.notInReceipts.any((row) => row.statusText == 'Deleted'),
     );
     expect(waiting.second, isEmpty);
     gate.complete();
@@ -247,7 +247,7 @@ void _movingTests() => group('from one part to the other', () {
     expect(state.first, isEmpty);
     expect(state.second, [id]);
     expect(h.historyReads, [null, null]);
-    for (final shown in h.states.skipWhile((it) => it.unfinished.isEmpty)) {
+    for (final shown in h.states.skipWhile((it) => it.notInReceipts.isEmpty)) {
       expect([...shown.first, ...shown.second], [id]);
     }
   });
@@ -263,7 +263,7 @@ void _movingTests() => group('from one part to the other', () {
 
     h.serverEnds(id, 'failed', itemStatus: 'busy');
     await h.poll();
-    await h.shows((state) => state.unfinished.single.needsAttention);
+    await h.shows((state) => state.notInReceipts.single.needsAttention);
     gate.complete();
     final state = await h.shows((state) => state.receipts.isNotEmpty);
 
@@ -286,7 +286,7 @@ void _movingTests() => group('from one part to the other', () {
 
     expect(state.second, ['old']);
     expect(state.receipts.single.details, isNull);
-    expect(h.states.expand((state) => state.unfinished), isEmpty);
+    expect(h.states.expand((state) => state.notInReceipts), isEmpty);
   });
 
   test('coming back to the page reads its first receipts again', () async {

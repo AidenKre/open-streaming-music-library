@@ -27,7 +27,7 @@ typedef _NamedTrack = ({
 final class DeletionsParts {
   const DeletionsParts({
     required this.reading,
-    required this.unfinished,
+    required this.notInReceipts,
     required this.pages,
     required this.tracks,
     required this.opened,
@@ -37,8 +37,8 @@ final class DeletionsParts {
 
   final DeletionsReading reading;
 
-  /// The deletions of the first part, in no order.
-  final List<DeleteJob> unfinished;
+  /// The deletions that are not among the receipts yet, in no order.
+  final List<DeleteJob> notInReceipts;
   final ReceiptPages pages;
   final DeletedTracks tracks;
   final Set<String> opened;
@@ -48,7 +48,9 @@ final class DeletionsParts {
   bool get _retryHelps => libraryToolsRetryHelps(reading.blocked);
 
   DeletionsState build() {
-    final rows = [for (final job in _ordered(unfinished)) _unfinishedRow(job)];
+    final rows = [
+      for (final job in _ordered(notInReceipts)) _notInReceiptsRow(job),
+    ];
     final receipts = [for (final job in pages.receipts) _receiptRow(job)];
     final listStatus = _listStatus;
     final hasRows = rows.isNotEmpty || receipts.isNotEmpty;
@@ -60,7 +62,7 @@ final class DeletionsParts {
           : pages.isLoadingUnfinished
           ? const LoadingStatus()
           : const EmptyStatus(message: noDeletionsText),
-      unfinished: rows,
+      notInReceipts: rows,
       receipts: receipts,
       moreStatus: hasRows ? listStatus : const ReadyStatus(),
       hasMore: pages.hasMore,
@@ -118,7 +120,7 @@ final class DeletionsParts {
     final seconds => seconds * 1000,
   };
 
-  DeletionRow _unfinishedRow(DeleteJob job) {
+  DeletionRow _notInReceiptsRow(DeleteJob job) {
     final named = _namedTracksOf(job);
     final timeMs = _timeMs(job);
     return DeletionRow(
