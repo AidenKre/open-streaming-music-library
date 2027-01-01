@@ -16,9 +16,8 @@ import os
 import threading
 from collections import namedtuple
 from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import Future
 from pathlib import Path
-from typing import Any, Protocol, TypedDict, Unpack
+from typing import Any, Protocol, Unpack
 from unittest.mock import MagicMock
 
 import pytest
@@ -45,7 +44,9 @@ from tests.file_watcher_rig import (
     LATE_LOOK_CLOCK,
     UNREADABLE_LINE,
     ClockedStop,
+    DrivenExecutor,
     FakeClock,
+    WatcherOptions,
     build_watcher,
     drive,
     settle,
@@ -88,17 +89,12 @@ def _file(path: Path, data: bytes = b"audio") -> Path:
     return path
 
 
-class _WatcherOptions(TypedDict, total=False):
-    waiting_work: WaitingWork | None
-    rescan_clock: Callable[[], float] | None
-
-
 @pytest.fixture
 def make_watcher(tmp_path: Path) -> Iterator[Callable[..., FileWatcher]]:
     watchers = []
 
     def make(
-        on_file: Callable[[Path], ImportOutcome | None], **kwargs: Unpack[_WatcherOptions]
+        on_file: Callable[[Path], ImportOutcome | None], **kwargs: Unpack[WatcherOptions]
     ) -> FileWatcher:
         watcher = build_watcher(tmp_path / "import", on_file, **kwargs)
         watcher.import_dir.mkdir(exist_ok=True)
@@ -265,7 +261,6 @@ def test_an_import_that_raises_is_logged_and_its_path_forgotten(
     assert calls == [path, path]
 
     # An error the watcher does not catch fails the test at the line that runs the job.
-    watcher.executor.shutdown()
     driven = drive(watcher)
     broken_wait = MagicMock(side_effect=RuntimeError("the wait broke"))
     monkeypatch.setattr(file_watcher, "wait_until_ready", broken_wait)
@@ -406,7 +401,7 @@ _AttemptResult = tuple[
     FileWatcher,
     Path,
     _Recorder,
-    list[tuple[Callable[..., object], tuple[object, ...]]],
+    DrivenExecutor,
     FakeClock,
 ]
 
@@ -446,15 +441,7 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
                 [(float(t), append) for t in range(1, last_write + 1)]
                 + ([(last_write + 0.5, then(path, stop))] if then else [])
             )
-        queued = []
-
-        def submit(fn: Callable[..., object], *args: object) -> Future[None]:
-            queued.append((fn, args))
-            done: Future[None] = Future()
-            done.set_result(None)
-            return done
-
-        monkeypatch.setattr(watcher.executor, "submit", submit)
+        driven = drive(watcher)
         clocked.setattr(
             file_watcher, "wait_until_stable", functools.partial(original_wait, clock=clock)
         )
@@ -462,24 +449,24 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
             monkeypatch.setattr(file_watcher, "can_open_for_read", lambda p: False)
         watcher.processed.add(path)  # as ``_submit_new`` does before the task runs
         watcher.process_file_after_stable(path)
-        return watcher, path, on_file, queued, clock
+        return watcher, path, on_file, driven, clock
 
     attempts: list[FileWatcher] = []
     # Undone here, before the virtual wait it stands over is taken away.
     clocked = pytest.MonkeyPatch()
     try:
-        watcher, path, on_file, queued, clock = attempt(last_write=59)
+        watcher, path, on_file, driven, clock = attempt(last_write=59)
 
         assert clock.now >= 60  # the one wait kept its 60 s bound
         assert on_file.calls == []
+        queued = [(fn, args) for _, fn, args, _ in driven.pending]
         assert queued == [(watcher.process_file_after_stable, (path,))]
         assert path in watcher.processed  # one attempt per path: still in flight
 
-        fn, args = queued.pop()
-        fn(*args)  # the queued task: the copy has ended, the file is quiet now
+        driven.run_pending()  # the queued task: the copy has ended, the file is quiet now
 
         assert on_file.calls == [path]
-        assert queued == []
+        assert driven.pending == []
         assert path not in watcher.processed
 
         def vanish(path: Path, stop: threading.Event) -> Callable[[], None]:
@@ -495,8 +482,8 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
             {"last_write": 59, "then": stopped},
             {"unreadable": True},
         ):
-            watcher, path, on_file, queued, _ = attempt(**case)
-            assert queued == [], case
+            watcher, path, on_file, driven, _ = attempt(**case)
+            assert driven.pending == [], case
             assert on_file.calls == [], case
             assert path not in watcher.processed, case
     finally:

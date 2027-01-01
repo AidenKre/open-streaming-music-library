@@ -5,7 +5,7 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import Future
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypedDict, Unpack, cast
 
 from app.services import file_watcher
 from app.services.file_watcher import FileWatcher
@@ -24,32 +24,36 @@ UNREADABLE_LINE = (
 )
 
 
+class WatcherOptions(TypedDict, total=False):
+    """The watcher's arguments that a test gives only when it is about them."""
+
+    stop_event: threading.Event | None
+    waiting_work: WaitingWork | None
+    rescan_clock: Callable[[], float] | None
+    follow_folder_links: bool
+    owned_folders: Callable[[], set[str] | None] | None
+
+
 def build_watcher(
     import_dir: Path,
     on_file: Callable[[Path], ImportOutcome | None],
     *,
-    stop_event: threading.Event | None = None,
     pool: WorkPool | None = None,
     threads: int = 8,
-    quiet_window_s: float = file_watcher.STABILITY_QUIET_WINDOW_S,
+    quiet_window_s: float | None = None,
     poll_s: float = 0.2,
-    waiting_work: WaitingWork | None = None,
-    rescan_clock: Callable[[], float] | None = None,
-    follow_folder_links: bool = False,
-    owned_folders: Callable[[], set[str] | None] | None = None,
+    **options: Unpack[WatcherOptions],
 ) -> FileWatcher:
+    if quiet_window_s is None:
+        quiet_window_s = file_watcher.STABILITY_QUIET_WINDOW_S
     return FileWatcher(
         import_dir,
         on_file,
-        stop_event=stop_event,
         pool=pool,
         threads=threads,
         quiet_window_s=quiet_window_s,
         poll_s=poll_s,
-        waiting_work=waiting_work,
-        rescan_clock=rescan_clock,
-        follow_folder_links=follow_folder_links,
-        owned_folders=owned_folders,
+        **options,
     )
 
 
@@ -102,8 +106,8 @@ def drive(watcher: FileWatcher) -> DrivenExecutor:
 
 def settle(watcher: FileWatcher) -> None:
     """Wait for every submitted import to finish, and for every import one of them
-    queued in turn (it is recorded before the one that queued it ends); an import
-    that raised fails the test here. A driven executor runs them here instead."""
+    queued in turn (it is recorded before the one that queued it ends); an error the
+    watcher did not catch fails the test here. A driven executor runs them here instead."""
     if isinstance(watcher.executor, DrivenExecutor):
         watcher.executor.run_pending()
         return

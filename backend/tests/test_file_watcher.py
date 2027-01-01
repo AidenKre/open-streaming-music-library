@@ -26,6 +26,7 @@ from tests.file_watcher_rig import (
     UNREADABLE_LINE,
     ClockedStop,
     FakeClock,
+    WatcherOptions,
     build_watcher,
     drive,
 )
@@ -47,12 +48,6 @@ class _StableOptions(TypedDict, total=False):
     interval: float
     quiet_window: float | None
     wall_clock: Callable[[], float] | None
-
-
-class _WatcherOptions(TypedDict, total=False):
-    rescan_clock: Callable[[], float] | None
-    follow_folder_links: bool
-    owned_folders: Callable[[], set[str] | None] | None
 
 
 class _WalkOptions(TypedDict, total=False):
@@ -1177,8 +1172,6 @@ class TestQuietWindow:
     ) -> FakeClock:
         """A file last changed an hour ago (by the injected wall clock) is fed to a watcher by
         ``feed``; its one queued attempt runs on the fake clock. Returns the clock."""
-        from concurrent.futures import Future
-
         root = tmp_path / "import"
         root.mkdir()
         path = root / "a.flac"
@@ -1190,15 +1183,7 @@ class TestQuietWindow:
         watcher = build_watcher(
             root, on_file, stop_event=ClockedStop(clock), threads=1, quiet_window_s=2.0
         )
-        queued = []
-
-        def submit(fn: Callable[..., object], *args: object, **kwargs: object) -> Future[None]:
-            queued.append((fn, args, kwargs))
-            done: Future[None] = Future()
-            done.set_result(None)
-            return done
-
-        monkeypatch.setattr(watcher.executor, "submit", submit)
+        driven = drive(watcher)
         monkeypatch.setattr(
             file_watcher,
             "wait_until_stable",
@@ -1207,10 +1192,11 @@ class TestQuietWindow:
             ),
         )
         feed(watcher, path)
-        assert len(queued) == 1
-        fn, args, kwargs = queued.pop()
+        assert len(driven.pending) == 1
+        attempt = driven.pending[0][0]
+        driven.run_pending()
 
-        assert fn(*args, **kwargs) is True
+        assert attempt.result() is True
 
         on_file.assert_called_once_with(path)
         return clock
@@ -1318,15 +1304,15 @@ class TestQuietWindow:
         clock = FakeClock()
         waits = []
 
-        class _Stop(threading.Event):
+        class _RecordingStop(ClockedStop):
             def wait(self, timeout: float | None = None) -> bool:
                 waits.append(must(timeout))
-                clock.sleep(must(timeout))
-                if clock.now >= 1.0:
-                    self.set()
-                return self.is_set()
+                return super().wait(timeout)
 
-        assert file_watcher.wait_until_stable(path, interval=0.2, stop=_Stop(), clock=clock) is None
+        stop = _RecordingStop(clock)
+        clock.events = [(1.0, stop.set)]
+
+        assert file_watcher.wait_until_stable(path, interval=0.2, stop=stop, clock=clock) is None
 
         assert waits and all(w == 0.2 for w in waits)
         assert clock.now < 2.0
@@ -1857,7 +1843,7 @@ class TestTheRegularLook:
         tmp_path: Path,
         on_file: Callable[[Path], ImportOutcome | None],
         name: str = "import",
-        **kwargs: Unpack[_WatcherOptions],
+        **kwargs: Unpack[WatcherOptions],
     ) -> FileWatcher:
         root = tmp_path / name
         root.mkdir()
