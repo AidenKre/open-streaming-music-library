@@ -37,12 +37,26 @@ WAIT_S = 10.0  # Only bounds a failure.
 
 
 class JobRig(FileRig):
-    """A running app whose inline limit is 2, and a batch edit worker with no thread."""
+    """A running app whose inline limits are 2 (``inline_limit=None``: the server's own),
+    and a batch edit worker with no thread."""
 
-    def __init__(self, client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(
+        self,
+        client: AppClient,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        inline_limit: int | None = 2,
+    ) -> None:
         super().__init__(client, tmp_path, monkeypatch)
-        monkeypatch.setattr(batch_edit_router, "BATCH_EDIT_INLINE_LIMIT", 2)
+        if inline_limit is not None:
+            self.limit_inline(inline_limit)
         self.worker = self.make_worker()
+
+    def limit_inline(self, tracks: int) -> None:
+        """A batch of more tracks runs in the background, with files or without."""
+        for name in ("BATCH_EDIT_INLINE_LIMIT", "BATCH_EDIT_INLINE_FILES"):
+            self.patch.setattr(batch_edit_router, name, tracks)
 
     def make_worker(
         self, *, lock_wait_s: float = STOP_LOOK_S, library_only: bool = False
@@ -255,7 +269,7 @@ def test_a_batch_is_saved_while_its_files_are_still_swapped_in(jobs: JobRig) -> 
 def test_the_status_counts_the_files_the_server_has_still_to_swap_in(
     jobs: JobRig, limit: int
 ) -> None:
-    jobs.patch.setattr(batch_edit_router, "BATCH_EDIT_INLINE_LIMIT", limit)
+    jobs.limit_inline(limit)
     done, *late = jobs.album()
     replace = cast("Callable[..., None]", os.replace)
 
@@ -340,10 +354,10 @@ def test_the_status_of_a_refused_batch_has_the_reason_the_inline_route_gives(
     album = jobs.album()
     body, detail = refuse(jobs, album)
     before = jobs.state()
-    jobs.patch.setattr(batch_edit_router, "BATCH_EDIT_INLINE_LIMIT", 3)
+    jobs.limit_inline(3)
     inline = jobs.post(body)
     assert (inline.status_code, inline.json()["detail"]) == (code, detail)
-    jobs.patch.setattr(batch_edit_router, "BATCH_EDIT_INLINE_LIMIT", 2)
+    jobs.limit_inline(2)
 
     jobs.accept(body)
     assert jobs.worker.process_one() == "done"

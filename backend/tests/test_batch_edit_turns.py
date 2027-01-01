@@ -248,7 +248,7 @@ def test_a_track_changed_between_two_files_refuses_the_batch_as_the_inline_route
     assert [slot.source for slot in jobs.writer.slots].count("batch_edit") == copies
     assert [jobs.library()] == after_the_change
     assert jobs.left_over() == NOTHING
-    jobs.patch.setattr(batch_edit_router, "BATCH_EDIT_INLINE_LIMIT", 3)
+    jobs.limit_inline(3)
     inline = jobs.post(body)
     assert (inline.status_code, inline.json()["detail"]) == (code, detail)
 
