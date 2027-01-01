@@ -29,7 +29,7 @@ BATCH_EDIT_BODY_LIMIT = 4 * 1024 * 1024
 # The most tracks a batch may have to be answered with its result at once, fewer when it
 # writes their files; a larger one is accepted and runs in the background.
 BATCH_EDIT_INLINE_LIMIT = 200
-BATCH_EDIT_INLINE_FILES = 20
+BATCH_EDIT_INLINE_WRITE_LIMIT = 20
 
 router = APIRouter()
 
@@ -52,7 +52,7 @@ def batch_edit_tracks(
     which ``expected_merge_artist_id`` must name.
 
     A batch of more than ``BATCH_EDIT_INLINE_LIMIT`` tracks, or of more than
-    ``BATCH_EDIT_INLINE_FILES`` that writes their files, is answered 202 with its
+    ``BATCH_EDIT_INLINE_WRITE_LIMIT`` that writes their files, is answered 202 with its
     batch id, before any check of its tracks; ``GET /tracks/batch-edit/{batch_id}``
     says where it stands. The same request again gets the same 202 until the batch
     has ended, and its result once it is saved.
@@ -60,7 +60,7 @@ def batch_edit_tracks(
     A refused edit saves nothing; ``tag_edit_answers`` has the answer to each refusal.
     When the file of one track stops the batch, the answer has its ``uuid_id``."""
     inline_limit = (
-        BATCH_EDIT_INLINE_FILES
+        BATCH_EDIT_INLINE_WRITE_LIMIT
         if request.write_mode is WriteMode.db_and_master
         else BATCH_EDIT_INLINE_LIMIT
     )

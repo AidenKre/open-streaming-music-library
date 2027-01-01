@@ -55,7 +55,7 @@ class JobRig(FileRig):
 
     def limit_inline(self, tracks: int) -> None:
         """A batch of more tracks runs in the background, with files or without."""
-        for name in ("BATCH_EDIT_INLINE_LIMIT", "BATCH_EDIT_INLINE_FILES"):
+        for name in ("BATCH_EDIT_INLINE_LIMIT", "BATCH_EDIT_INLINE_WRITE_LIMIT"):
             self.patch.setattr(batch_edit_router, name, tracks)
 
     def make_worker(

@@ -11,9 +11,9 @@ class TracksApi {
 
   final ApiClient _apiClient;
 
-  /// 200 tracks whose files are rewritten took 29 to 37 seconds on a fast
-  /// server. A server that is still at work is not an app that is offline, and
-  /// the edit outbox sends a batch, and asks about one, again itself.
+  /// A batch can take long to answer: one saved within its request writes every
+  /// file first. A server that is still at work is not an app that is offline,
+  /// and the edit outbox sends a batch, and asks about one, again itself.
   static const _batchPolicy = RetryPolicy(
     maxAttempts: 1,
     silenceLimit: Duration(minutes: 5),

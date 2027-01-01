@@ -28,8 +28,15 @@ ONE_SLOT = {"WORK_POOL_MAX_SLOTS": "1", "WORK_POOL_SLOTS": "1", "WORK_POOL_ADAPT
 class TurnRig(JobRig):
     """The batch worker of ``JobRig``, with tag edits that never wait for a slot or a lock."""
 
-    def __init__(self, client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        super().__init__(client, tmp_path, monkeypatch)
+    def __init__(
+        self,
+        client: AppClient,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        inline_limit: int | None = 2,
+    ) -> None:
+        super().__init__(client, tmp_path, monkeypatch, inline_limit=inline_limit)
         monkeypatch.setattr(tracks_router, "TAG_EDIT_WAIT_S", 0.0)
         monkeypatch.setattr(batch_edit_router, "TAG_EDIT_WAIT_S", 0.0)
         self.pool = client.app.state.work_pool
