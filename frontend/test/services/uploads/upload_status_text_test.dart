@@ -1258,12 +1258,16 @@ void main() {
     'an import that met a permission refusal reads the server\'s sentence',
     () {
       const sentence =
-          "The server doesn't have permission to read this music. The server's "
-          'admin needs to fix it.';
+          "The server doesn't have permission to store this music. The "
+          "server's admin needs to fix it.";
 
       test('the app holds the server\'s sentence under the server\'s code', () {
         expect(libraryPermissionDeniedCode, 'permission_refused');
-        expect(libraryPermissionText, sentence);
+        expect(
+          libraryPermissionText,
+          "The server doesn't have permission to read this music. The server's "
+          'admin needs to fix it.',
+        );
       });
 
       test('the review_ready line reads it, with and without an archive', () {
@@ -1320,6 +1324,10 @@ void main() {
       );
 
       test('it never says Try again and shows no code', () {
+        expect(
+          uploadDetailText(.failed, errorCode: libraryPermissionDeniedCode),
+          isNot(anyOf(contains('Try again'), contains('permission_refused'))),
+        );
         expect(libraryPermissionText, isNot(contains('Try again')));
         expect(libraryPermissionText, isNot(contains('permission_refused')));
       });

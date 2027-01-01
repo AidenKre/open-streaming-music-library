@@ -13,6 +13,7 @@ from tests.sqlite_helpers import sqlite_error
 from tests.test_upload_receipt_api import (
     DATA,
     FaultyFiles,
+    _ledger_with_disk,
     allocate,
     assert_error,
     item_error,
@@ -99,7 +100,8 @@ def test_a_permission_error_is_a_final_refusal_with_one_operator_line_naming_it(
 
     assert_error(sent, 500, "permission_refused", False)
     assert sent.json()["detail"]["message"] == (
-        "The server doesn't have permission to read this music. The server's admin needs to fix it."
+        "The server doesn't have permission to store this music. "
+        "The server's admin needs to fix it."
     )
     assert item_error(client, it) == ("allocated", "permission_refused", 0)
     lines = [
@@ -270,3 +272,29 @@ def test_a_full_database_disk_during_progress_is_a_retryable_507_that_waits_for_
     assert_error(sent, 507, "insufficient_storage", True)
     assert item_error(client, it) == ("allocated", "insufficient_storage", 1)
     assert_ended_once(client, it, slots)
+
+
+@pytest.mark.parametrize(
+    ("code", "free", "fault"),
+    [
+        ("insufficient_storage", len(DATA) - 1, None),
+        ("free_space_unknown", None, None),
+        ("insufficient_storage", None, errno.ENOSPC),
+    ],
+    ids=["too_little_before", "unknown_before", "full_while_writing"],
+)
+def test_a_refusal_for_lack_of_room_names_a_five_minute_wait(
+    client: AppClient, code: str, free: int | None, fault: int | None
+) -> None:
+    _batch, [it] = allocate(client, DATA)
+    if fault is None:
+        error = OSError("no statvfs") if free is None else None
+        runtime(client).ledger = _ledger_with_disk(client, free=free, error=error)
+    else:
+        runtime(client).files = FaultyFiles("write_block", OSError(fault, "No space left"))
+
+    sent = put(client, it, [DATA])
+
+    assert_error(sent, 507, code, True)
+    assert sent.headers["retry-after"] == "300"
+    assert sent.json()["detail"]["retry_after_s"] == 300

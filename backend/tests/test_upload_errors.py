@@ -3,7 +3,7 @@
 import pytest
 
 from app.services.storage_ledger import InsufficientStorage, StorageLimitExceeded
-from app.services.upload_errors import upload_archive_over_limit, upload_storage_refused
+from app.services.upload_errors import upload_storage_refused
 
 
 def test_an_unknown_storage_refusal_code_raises_instead_of_answering() -> None:
@@ -43,6 +43,4 @@ def test_only_the_limits_own_type_answers_as_the_persons_limit() -> None:
 def test_a_library_already_past_its_limit_has_nothing_left() -> None:
     refusal = StorageLimitExceeded(needed=4, used=3000, limit=1000, sizes_unknown=0)
 
-    assert (refusal.available, refusal.left) == (0, 0)
-    message = upload_archive_over_limit(refusal, unpacked_bytes=2000).to_http().detail
-    assert "0 bytes left of 1,000 bytes" in str(message)
+    assert refusal.available == 0

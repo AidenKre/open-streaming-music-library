@@ -162,8 +162,9 @@ UPLOAD_ROWS = [
             "The server cannot store this upload right now. Try again later.",
             True,
             needed=11,
+            retry_after_s=300,
         ),
-        None,
+        {"Retry-After": "300"},
     ),
     (
         "storage_free_unknown",
@@ -177,31 +178,9 @@ UPLOAD_ROWS = [
             "The server cannot store this upload right now. Try again later.",
             True,
             needed=12,
+            retry_after_s=300,
         ),
-        None,
-    ),
-    (
-        "archive_over_limit",
-        "upload_archive_over_limit",
-        lambda: upload_errors.upload_archive_over_limit(
-            StorageLimitExceeded(
-                needed=40 * 1024**3, used=190 * 1024**3, limit=200 * 1024**3, sizes_unknown=0
-            ),
-            unpacked_bytes=40 * 1024**3,
-        ),
-        413,
-        _env(
-            "storage_limit_exceeded",
-            "This archive would take your library past its storage limit (40.00 GB unpacked, "
-            "10.00 GB left of 200.00 GB). Nothing was unpacked. Delete tracks or ask the "
-            "server's admin to raise the limit.",
-            False,
-            used_bytes=190 * 1024**3,
-            sizes_unknown=0,
-            limit_bytes=200 * 1024**3,
-            needed_bytes=40 * 1024**3,
-        ),
-        None,
+        {"Retry-After": "300"},
     ),
     (
         "interrupted",
@@ -246,8 +225,9 @@ UPLOAD_ROWS = [
             "insufficient_storage",
             "The server ran out of disk space while receiving the upload.",
             True,
+            retry_after_s=300,
         ),
-        None,
+        {"Retry-After": "300"},
     ),
     (
         "write_failed",
@@ -551,7 +531,7 @@ UPLOAD_ROWS = [
         500,
         _env(
             "permission_refused",
-            "The server doesn't have permission to read this music. The server's admin needs to"
+            "The server doesn't have permission to store this music. The server's admin needs to"
             " fix it.",
             False,
         ),

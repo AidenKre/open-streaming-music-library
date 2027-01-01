@@ -36,7 +36,7 @@ REFUSED = (
     " server. After the server's admin fixes it, cancel this upload and add the file again."
 )
 PERMISSION_SENTENCE = (
-    "The server doesn't have permission to read this music. The server's admin needs to fix it."
+    "The server doesn't have permission to store this music. The server's admin needs to fix it."
 )
 
 

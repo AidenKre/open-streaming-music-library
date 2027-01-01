@@ -618,7 +618,7 @@ def test_a_publish_syncs_only_the_folders_it_made(
 
 
 REFUSED = (
-    "The server doesn't have permission to read this music. The server's admin needs to fix it."
+    "The server doesn't have permission to store this music. The server's admin needs to fix it."
 )
 
 

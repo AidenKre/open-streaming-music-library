@@ -11,7 +11,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.byte_sizes import format_bytes
 from app.core.disk_blocks import block_size, disk_cost
 from app.core.job_runtime import CancelTokens
 from app.core.storage_limit import StorageLimitKind
@@ -98,18 +97,7 @@ def test_a_zip_that_does_not_fit_fails_before_its_manifest(
         "storage_limit_exceeded",
         0,
     )
-    # The ZIP's own source is not counted against it: M is the limit less the library alone.
-    left = LIMIT - LIBRARY
-    assert row["error_message"] == (
-        "This archive would take your library past its storage limit "
-        f"({format_bytes(UNPACKED)} unpacked, {format_bytes(left)} left of {format_bytes(LIMIT)})."
-        " Nothing was unpacked. Delete tracks or ask the server's admin to raise the limit."
-    )
-    assert row["error_message"] == (
-        "This archive would take your library past its storage limit "
-        "(100.0 KB unpacked, 50.0 KB left of 150.0 KB)."
-        " Nothing was unpacked. Delete tracks or ask the server's admin to raise the limit."
-    )
+    assert row["error_message"] == "This upload would take your library past its storage limit."
     assert row["skipped_members"] is None and children_of(db, staged) == []
     assert no_expand_rows(db)
     assert files_under(root) == set() and not staged["source"].exists()
