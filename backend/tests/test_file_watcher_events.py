@@ -289,7 +289,9 @@ def test_a_modify_under_a_dot_folder_is_ignored(make_watcher: Callable[..., File
 
 
 def test_an_import_that_raises_is_logged_and_its_path_forgotten(
-    make_watcher: Callable[..., FileWatcher], caplog: pytest.LogCaptureFixture
+    make_watcher: Callable[..., FileWatcher],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = []
 
@@ -316,6 +318,16 @@ def test_an_import_that_raises_is_logged_and_its_path_forgotten(
     watcher.dispatch(FileCreatedEvent(str(path)))  # dropped again: handled again
     _settle(watcher)
     assert calls == [path, path]
+
+    # An error the watcher does not catch fails the test at the line that runs the job.
+    watcher.executor.shutdown()
+    driven = _DrivenExecutor()
+    monkeypatch.setattr(watcher, "executor", driven)
+    broken_wait = MagicMock(side_effect=RuntimeError("the wait broke"))
+    monkeypatch.setattr(file_watcher, "wait_until_ready", broken_wait)
+    watcher.dispatch(FileCreatedEvent(str(path)))
+    with pytest.raises(RuntimeError, match="the wait broke"):
+        driven.run_pending()
 
 
 # two threads submitting one path -----------------------------------------------------------
