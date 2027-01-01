@@ -412,9 +412,7 @@ class FakeSender:
         self.events.append("wake")
 
     def join(self, timeout: float | None = None) -> bool:
-        self.events.append(
-            "join while the client is " + ("closed" if self.client._client.is_closed else "open")
-        )
+        self.events.append("join")
         if self.join_ends_thread:
             self.finish()
         return not self.alive

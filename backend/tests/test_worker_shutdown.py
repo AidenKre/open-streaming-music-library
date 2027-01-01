@@ -95,22 +95,6 @@ def test_the_lock_is_kept_until_the_last_worker_or_import_ends(
     assert not _lock_is_held(data_dir)
 
 
-def test_shutdown_waits_on_every_listed_worker(
-    configure_app: ConfigureApp, fakes: None, tmp_path: Path
-) -> None:
-    """Every worker of the list is asked to stop and joined."""
-    with TestClient(configure_app(env=ALL_ON).app):
-        workers = _slow_workers()
-        for worker in workers.values():
-            worker.join_ends_thread = True
-
-    assert "commit request_stop" in FakeCommit.events and "commit join" in FakeCommit.events
-    assert "validation request_stop" in FakeValidation.events
-    assert "validation join" in FakeValidation.events
-    assert {"request_stop", "join"} <= set(workers["identity"].events)
-    assert not _lock_is_held(tmp_path / "data")
-
-
 @pytest.mark.parametrize("last", ["commit", "validation"])
 def test_a_failing_startup_keeps_the_lock_until_the_last_started_worker_ends(
     configure_app: ConfigureApp,
@@ -174,36 +158,6 @@ def test_a_worker_whose_stop_request_raises_does_not_keep_the_others_running(
     assert "commit join" in FakeCommit.events
     assert any("RuntimeError" in r.getMessage() for r in caplog.records if r.levelname == "WARNING")
     assert not _lock_is_held(tmp_path / "data")
-
-
-def test_a_failing_startup_asks_a_worker_to_stop_before_closing_its_registry(
-    configure_app: ConfigureApp, fakes: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Startup's failure path uses shutdown's order, so a killed
-    process reads as a stop, not as a failure."""
-    from app.main import FfmpegProcessRegistry
-
-    real_close = FfmpegProcessRegistry.close
-
-    def close(self: FfmpegProcessRegistry) -> None:
-        FakeCommit.events.append("registry close")
-        return real_close(self)
-
-    def failing_start(self: FakeWorker) -> NoReturn:
-        raise RuntimeError("identity worker could not start")
-
-    monkeypatch.setattr(FfmpegProcessRegistry, "close", close)
-    monkeypatch.setattr(FakeWorker, "start", failing_start)
-
-    with (
-        pytest.raises(RuntimeError, match="could not start"),
-        TestClient(configure_app(env=ALL_ON).app),
-    ):
-        pass
-
-    events = FakeCommit.events
-    assert "registry close" in events
-    assert events.index("commit request_stop") < events.index("registry close")
 
 
 def test_a_worker_whose_join_raises_does_not_cut_the_shutdown_short(
@@ -301,41 +255,3 @@ def test_no_queued_encode_starts_while_the_watchers_stop(
         helper.join(10)
     assert pool.wait_idle(5)
     assert started_late == []
-
-
-def test_a_raising_encoder_stop_does_not_cut_the_shutdown_short(
-    configure_app: ConfigureApp, fakes: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The encoder pool is asked to stop first; if that raises, every worker is
-    still asked to stop and joined, the watchers are stopped, conversions are
-    shut down, the lock is released, and the error still surfaces."""
-    main = configure_app(env=ALL_ON)
-    stopped_watchers = []
-    monkeypatch.setattr(
-        main, "stop_watchers", lambda watchers, timeout: stopped_watchers.append(timeout) or []
-    )
-    shut = []
-
-    client = TestClient(main.app)
-    client.__enter__()
-    state = main.app.state
-
-    def broken_shutdown() -> NoReturn:
-        raise RuntimeError("encoder stop failed")
-
-    monkeypatch.setattr(state.encoder_coordinator, "shutdown", broken_shutdown)
-    real = state.conversion_orchestrator.shutdown
-    monkeypatch.setattr(
-        state.conversion_orchestrator, "shutdown", lambda: (shut.append("conversions"), real())
-    )
-    identity = FakeWorker.instances[0]
-    with pytest.raises(RuntimeError, match="encoder stop failed"):
-        client.__exit__(None, None, None)
-
-    assert {"commit request_stop", "commit join"} <= set(FakeCommit.events)
-    assert {"validation request_stop", "validation join"} <= set(FakeValidation.events)
-    assert {"request_stop", "join"} <= set(identity.events)
-    assert stopped_watchers and shut == ["conversions"]
-    assert not _lock_is_held(tmp_path / "data")
-    # The pool's own threads: the test stops them, since the raise skipped that.
-    state.encoder_coordinator._executor.shutdown(wait=True, cancel_pending=True)

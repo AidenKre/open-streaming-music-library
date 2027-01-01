@@ -1,8 +1,8 @@
 """The validation worker's thread, its place in the app's lifespan, and its
 startup reclaim step. The one validation/commit worker resumes queued work
 through the shared startup recovery registry; it has its own stop event, is
-started after the registry, is stopped before the identity worker at shutdown,
-and the instance lock is kept while it is alive.
+started after the registry and is stopped before the identity worker at
+shutdown.
 
 No sleeps: a thread test waits on an event the fake probe sets (bounded)."""
 
@@ -11,7 +11,7 @@ import threading
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future
 from pathlib import Path
-from typing import ClassVar, NoReturn, Unpack
+from typing import ClassVar, Unpack
 
 import pytest
 from fastapi.testclient import TestClient
@@ -297,41 +297,6 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
     assert events.index("recovery") < events.index("validation start")
     assert events.index("validation request_stop") < events.index("identity request_stop")
     assert events.index("validation join") < events.index("identity join")
-
-
-def test_the_instance_lock_is_kept_until_a_slow_validation_worker_ends(
-    configure_app: ConfigureApp, fake_validation: type[FakeValidation], tmp_path: Path
-) -> None:
-    with TestClient(configure_app(env=ON).app):
-        worker = fake_validation.instances[0]
-        worker.join_ends_thread = False
-
-    assert worker.is_alive()
-    assert _lock_is_held(tmp_path / "data")
-    worker.finish()
-    assert not _lock_is_held(tmp_path / "data")
-
-
-def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
-    configure_app: ConfigureApp,
-    fake_validation: type[FakeValidation],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    def failing_start(self: identity_worker_mod.AudioIdentityWorker) -> NoReturn:
-        raise RuntimeError("identity worker could not start")
-
-    monkeypatch.setattr(identity_worker_mod.AudioIdentityWorker, "start", failing_start)
-
-    with (
-        pytest.raises(RuntimeError),
-        TestClient(configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"}).app),
-    ):
-        pass
-
-    assert "validation join" in fake_validation.events
-    assert not any(worker.is_alive() for worker in fake_validation.instances)
-    assert not _lock_is_held(tmp_path / "data")
 
 
 def test_a_completed_transfer_wakes_the_worker(

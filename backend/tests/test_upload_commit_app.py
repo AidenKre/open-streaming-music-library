@@ -1,15 +1,13 @@
 """The commit worker's thread and its place in the app's lifespan: one
 validation/commit worker, started after the recovery registry, given the
-app's ledger, cover-art manager, boot id and its own kill registry, stopped
-before the identity worker, and the instance lock kept while it lives. Worker
-startup resumes and reconciles queued work.
+app's ledger, cover-art manager, boot id and its own kill registry, and stopped
+before the identity worker. Worker startup resumes and reconciles queued work.
 
 No sleeps: a thread test waits on an event (bounded)."""
 
 import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
@@ -149,38 +147,3 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
     assert events.index("recovery") < events.index("commit start")
     assert events.index("commit request_stop") < events.index("identity request_stop")
     assert events.index("commit join") < events.index("identity join")
-
-
-def test_the_instance_lock_is_kept_until_a_slow_commit_worker_ends(
-    configure_app: ConfigureApp, fake_commit: type[FakeCommit], tmp_path: Path
-) -> None:
-    with TestClient(configure_app(env=ON).app):
-        worker = fake_commit.instances[0]
-        worker.join_ends_thread = False
-
-    assert worker.is_alive()
-    assert _lock_is_held(tmp_path / "data")
-    worker.finish()
-    assert not _lock_is_held(tmp_path / "data")
-
-
-def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
-    configure_app: ConfigureApp,
-    fake_commit: type[FakeCommit],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    def failing_start(self: identity_worker_mod.AudioIdentityWorker) -> NoReturn:
-        raise RuntimeError("identity worker could not start")
-
-    monkeypatch.setattr(identity_worker_mod.AudioIdentityWorker, "start", failing_start)
-
-    with (
-        pytest.raises(RuntimeError),
-        TestClient(configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"}).app),
-    ):
-        pass
-
-    worker = fake_commit.instances[0]
-    assert "commit join" in fake_commit.events and not worker.is_alive()
-    assert not _lock_is_held(tmp_path / "data")

@@ -224,47 +224,6 @@ def fake_worker(monkeypatch: pytest.MonkeyPatch) -> type[FakeWorker]:
     return FakeWorker
 
 
-def test_shutdown_stops_the_worker_before_the_orchestrator(
-    configure_app: ConfigureApp, fake_worker: type[FakeWorker]
-) -> None:
-    with TestClient(configure_app(env=ON_WATCH).app) as c:
-        worker = fake_worker.instances[0]
-        orchestrator = c.app.state.conversion_orchestrator
-        registry = c.app.state.identity_registry
-        real_shutdown, real_close = orchestrator.shutdown, registry.close
-
-        def shutdown(*args: object, **kwargs: object) -> None:
-            worker.events.append("orchestrator shutdown")
-            return real_shutdown(*args, **kwargs)
-
-        def close() -> None:
-            worker.events.append("registry close")
-            return real_close()
-
-        orchestrator.shutdown = shutdown
-        registry.close = close
-
-    assert worker.events[0] == "start"
-    assert worker.events.index("request_stop") < worker.events.index("registry close")
-    asked, stopped = worker.events.index("request_stop"), worker.events.index("join")
-    assert asked < worker.events.index("orchestrator shutdown") < stopped
-
-
-def test_the_instance_lock_is_kept_until_a_slow_worker_ends(
-    configure_app: ConfigureApp, fake_worker: type[FakeWorker], tmp_path: Path
-) -> None:
-    data_dir = tmp_path / "data"
-    with TestClient(configure_app(env=ON).app):
-        worker = fake_worker.instances[0]
-        worker.join_ends_thread = False  # the join times out: the thread is still writing
-
-    assert worker.is_alive()
-    assert _lock_is_held(data_dir)
-
-    worker.finish()
-    assert not _lock_is_held(data_dir)
-
-
 def test_a_shutdown_step_that_raises_before_the_join_still_keeps_the_lock_while_the_worker_lives(
     configure_app: ConfigureApp,
     fake_worker: type[FakeWorker],

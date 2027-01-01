@@ -1,6 +1,5 @@
 import os
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -755,36 +754,6 @@ class TestWarmEndpoint:
         assert client.app.state.encoded_cache.has(track2.uuid_id, "192")
         assert encoded["calls"] == 2
 
-    def test_warm__idempotent(self, client: AppClient, tmp_path: Path) -> None:
-        track = _add_track_with_file(client, tmp_path)
-        encoded = {"calls": 0}
-
-        def payload(bitrate: int) -> bytes:
-            encoded["calls"] += 1
-            return b"x" * 10
-
-        coordinator = _install_fake_coordinator(client, payload_for_quality=payload)
-        body = {
-            "quality": "192",
-            "track_uuids": [track.uuid_id],
-        }
-
-        r = client.post("/tracks/warm", json=body)
-        assert r.status_code == 200
-        assert r.json()["prefetch_queued"] == 1
-        deadline = time.monotonic() + 5  # the pool keeps running: wait for the encode
-        while not client.app.state.encoded_cache.has(track.uuid_id, "192"):
-            assert time.monotonic() < deadline
-            time.sleep(0.001)
-
-        # The same request again is accepted and encodes nothing more.
-        r = client.post("/tracks/warm", json=body)
-        assert r.status_code == 200
-        assert r.json()["accepted"] is True
-        assert (r.json()["prefetch_queued"], r.json()["prefetch_skipped"]) == (0, 1)
-        coordinator.drain()
-        assert encoded["calls"] == 1
-
     def test_warm__invalid_quality__rejected(self, client: AppClient, tmp_path: Path) -> None:
         track = _add_track_with_file(client, tmp_path)
         r = client.post(
@@ -822,13 +791,29 @@ class TestWarmEndpoint:
         coordinator.drain()
         assert encoded["calls"] == 0
 
-    def test_warm__already_cached__counted_as_skipped(
-        self, client: AppClient, tmp_path: Path
+    def test_warm__a_ready_song__is_accepted_and_encodes_nothing(
+        self, client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         track = _add_track_with_file(client, tmp_path)
-        coordinator = _install_fake_coordinator(
-            client, payload_for_quality=lambda br: b"CACHED" * 10
-        )
+        encoded = {"calls": 0}
+
+        def payload(bitrate: int) -> bytes:
+            encoded["calls"] += 1
+            return b"CACHED" * 10
+
+        coordinator = _install_fake_coordinator(client, payload_for_quality=payload)
+        ready = threading.Event()
+        insert = coordinator.cache.insert
+
+        def insert_and_tell(
+            uuid_id: str, quality: str, source: Path, expected_generation: int | None = None
+        ) -> Path | None:
+            try:
+                return insert(uuid_id, quality, source, expected_generation)
+            finally:
+                ready.set()
+
+        monkeypatch.setattr(coordinator.cache, "insert", insert_and_tell)
 
         # First warm queues a real encode.
         body = {
@@ -838,14 +823,16 @@ class TestWarmEndpoint:
         r = client.post("/tracks/warm", json=body)
         assert r.status_code == 200
         assert r.json()["prefetch_queued"] == 1
-        coordinator.drain()
+        assert ready.wait(5)  # an upper bound; the pool keeps running
 
         # Second warm sees a cache hit — must NOT be counted as queued work.
         r = client.post("/tracks/warm", json=body)
         assert r.status_code == 200
         data = r.json()
-        assert data["prefetch_queued"] == 0
-        assert data["prefetch_skipped"] == 1
+        assert data["accepted"] is True
+        assert (data["prefetch_queued"], data["prefetch_skipped"]) == (0, 1)
+        coordinator.drain()
+        assert encoded["calls"] == 1
 
     def test_warm__too_many_uuids__rejected(self, client: AppClient) -> None:
         uuids = [f"u-{i}" for i in range(501)]

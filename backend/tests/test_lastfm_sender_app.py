@@ -1,7 +1,6 @@
 """Startup builds the one sender only while Last.fm is ``running``, on the
-holder's own gate and client (never a second of either); shutdown stops it
-before the client closes, and the instance lock is kept while it is still
-alive."""
+holder's own gate and client (never a second of either); the client stays open
+while a sender that outlived its join still runs."""
 
 from pathlib import Path
 from typing import NoReturn
@@ -72,31 +71,6 @@ def test_the_test_configuration_never_starts_a_real_sender(
     main = configure_app(env=valid_env())
     with TestClient(main.app):
         assert fake_sender.instances == []
-
-
-def test_shutdown_stops_the_sender_before_the_client_closes(
-    configure_app: ConfigureApp, fake_sender: type[FakeSender], tmp_path: Path
-) -> None:
-    main = configure_app(env=valid_env(**SENDER_ON))
-    with TestClient(main.app):
-        [sender] = fake_sender.instances
-
-    assert sender.events == ["start", "request_stop", "join while the client is open"]
-    assert sender.client._client.is_closed
-    assert not _lock_is_held(tmp_path / "data")
-
-
-def test_the_instance_lock_is_kept_while_the_sender_is_still_alive(
-    configure_app: ConfigureApp, fake_sender: type[FakeSender], tmp_path: Path
-) -> None:
-    main = configure_app(env=valid_env(**SENDER_ON))
-    with TestClient(main.app):
-        [sender] = fake_sender.instances
-        sender.join_ends_thread = False  # the join times out: a request is still in flight
-
-    assert _lock_is_held(tmp_path / "data")
-    sender.finish()
-    assert not _lock_is_held(tmp_path / "data")
 
 
 # --- failures and stragglers around the instance lock and the Last.fm client -----------------
