@@ -1296,8 +1296,12 @@ void _permissionRefusals() {
           "The server doesn't have permission to store this music. The "
           "server's admin needs to fix it.";
 
-      test('the app holds the server\'s sentence under the server\'s code', () {
+      test('one code reads as storing on an upload, as reading elsewhere', () {
         expect(libraryPermissionDeniedCode, 'permission_refused');
+        expect(
+          uploadDetailText(.failed, errorCode: libraryPermissionDeniedCode),
+          sentence,
+        );
         expect(
           libraryPermissionText,
           "The server doesn't have permission to read this music. The server's "
