@@ -17,7 +17,6 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
-import 'package:frontend/services/recap_export_files.dart';
 import 'package:frontend/services/session/known_servers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:http/http.dart' as http;
@@ -39,13 +38,6 @@ class _NoDownloads extends Fake implements DownloadManager {
 }
 
 class _NoCoverFiles extends Fake implements LocalCoverArtStore {
-  @override
-  int get resetPriority => ResetPriority.deleteFiles;
-  @override
-  Future<void> resetLocalState() async {}
-}
-
-class _NoRecapFiles extends Fake implements RecapExportFiles {
   @override
   int get resetPriority => ResetPriority.deleteFiles;
   @override
@@ -141,7 +133,6 @@ ProviderContainer _scope({SharedPreferences? preferences}) {
       ...sessionOverrides(store: _store, quiescables: const []),
       downloadManagerProvider.overrideWithValue(_NoDownloads()),
       localCoverArtStoreProvider.overrideWithValue(_NoCoverFiles()),
-      recapExportFilesProvider.overrideWithValue(_NoRecapFiles()),
       coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
       if (preferences != null)
         sharedPreferencesProvider.overrideWith((_) async => preferences),

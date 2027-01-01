@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/features/stats/view/stats_picker_grid.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -11,7 +12,16 @@ import 'package:frontend/ui/design/tokens.dart';
 /// or years, with buttons to turn it, one for the current period and one to
 /// close it.
 class StatsPickerSheet extends ConsumerStatefulWidget {
-  const StatsPickerSheet({super.key, required this.width});
+  const StatsPickerSheet({
+    super.key,
+    required this.state,
+    required this.commands,
+    required this.width,
+  });
+
+  /// Those of the page under the sheet.
+  final ProviderListenable<PeriodState> state;
+  final ProviderListenable<PeriodCommands> commands;
 
   final double width;
 
@@ -28,12 +38,12 @@ class _StatsPickerSheetState extends ConsumerState<StatsPickerSheet> {
   );
 
   /// The last state with a picker, which stays drawn while the sheet closes.
-  StatsState? _shown;
+  PeriodState? _shown;
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(statsStateProvider);
-    final commands = ref.watch(statsCommandsProvider);
+    final state = ref.watch(widget.state);
+    final commands = ref.watch(widget.commands);
     if (state.picker != null) _shown = state;
     final shown = _shown;
     if (shown == null) return const SizedBox.shrink();
@@ -57,7 +67,7 @@ class _StatsPickerSheetState extends ConsumerState<StatsPickerSheet> {
     );
   }
 
-  Widget _foot(StatsState state, StatsCommands commands) => Row(
+  Widget _foot(PeriodState state, PeriodCommands commands) => Row(
     mainAxisAlignment: .spaceBetween,
     children: [
       Flexible(
@@ -80,7 +90,7 @@ class _Head extends StatelessWidget {
   const _Head(this.picker, this.commands, {required this.form});
 
   final StatsPicker picker;
-  final StatsCommands commands;
+  final PeriodCommands commands;
   final PickerForm form;
 
   static const _signWidth = 44.0;

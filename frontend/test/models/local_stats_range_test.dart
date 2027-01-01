@@ -10,13 +10,13 @@ import '../helpers/test_zones.dart';
 (int?, int) _bounds(StatsWindow w) => (w.startUtcMs, w.endUtcMs);
 
 /// Every bucket's length in hours, checking that they tile the window.
-List<int> _hours(StatsWindow w, StatsBucketPlan plan) {
-  expect(plan.spans.first.startUtcMs, w.startUtcMs);
-  expect(plan.spans.last.endUtcMs, w.endUtcMs);
-  for (var i = 1; i < plan.spans.length; i++) {
-    expect(plan.spans[i].startUtcMs, plan.spans[i - 1].endUtcMs);
+List<int> _hours(StatsWindow w, List<StatsBucketSpan> spans) {
+  expect(spans.first.startUtcMs, w.startUtcMs);
+  expect(spans.last.endUtcMs, w.endUtcMs);
+  for (var i = 1; i < spans.length; i++) {
+    expect(spans[i].startUtcMs, spans[i - 1].endUtcMs);
   }
-  return [for (final s in plan.spans) (s.endUtcMs - s.startUtcMs) ~/ 3600000];
+  return [for (final s in spans) (s.endUtcMs - s.startUtcMs) ~/ 3600000];
 }
 
 StatsWindow _pacific(StatsRange range) =>
@@ -33,19 +33,19 @@ void _dayTests() {
       expect(_bounds(w), (utcMs(2026, 6, 14, 14), utcMs(2026, 6, 15, 14)));
       expect(w.countedEndUtcMs, now);
       expect(w.unit, StatsBucketUnit.hour);
-      expect(_hours(w, w.bucketPlan()), List.filled(24, 1));
+      expect(_hours(w, w.bucketSpans()), List.filled(24, 1));
     });
 
     test('the spring-forward day has 23 hours', () {
       final w = _pacific(LocalDayRange(DateTime.utc(2026, 3, 8)));
       expect(_bounds(w), (utcMs(2026, 3, 8, 8), utcMs(2026, 3, 9, 7)));
-      expect(_hours(w, w.bucketPlan()), List.filled(23, 1));
+      expect(_hours(w, w.bucketSpans()), List.filled(23, 1));
     });
 
     test('the fall-back day has 25 hours', () {
       final w = _pacific(LocalDayRange(DateTime.utc(2026, 11, 1)));
       expect(_bounds(w), (utcMs(2026, 11, 1, 7), utcMs(2026, 11, 2, 8)));
-      expect(_hours(w, w.bucketPlan()), List.filled(25, 1));
+      expect(_hours(w, w.bucketSpans()), List.filled(25, 1));
     });
 
     test('previous and next step one date, over a leap day, and equal dates '
@@ -85,7 +85,7 @@ void _weekStartTests() {
       ).resolve(utcMs(2026, 7, 1), offsetAt: fixedZone(Duration.zero));
       expect(_bounds(window), (utcMs(2026, 6, 14), utcMs(2026, 6, 21)));
       expect(window.unit, StatsBucketUnit.day);
-      expect(_hours(window, window.bucketPlan()), List.filled(7, 24));
+      expect(_hours(window, window.bucketSpans()), List.filled(7, 24));
     });
   });
 }
@@ -99,7 +99,7 @@ void _weekStepTests() {
       );
       final w = _pacific(week);
       expect(_bounds(w), (utcMs(2026, 3, 2, 8), utcMs(2026, 3, 9, 7)));
-      expect(_hours(w, w.bucketPlan()), [24, 24, 24, 24, 24, 24, 23]);
+      expect(_hours(w, w.bucketSpans()), [24, 24, 24, 24, 24, 24, 23]);
       expect(_bounds(_pacific(week.previous)), (
         utcMs(2026, 2, 23, 8),
         utcMs(2026, 3, 2, 8),
@@ -135,12 +135,12 @@ void _monthAndYearTests() {
       final feb = _pacific(february);
       expect(_bounds(feb), (utcMs(2028, 2, 1, 8), utcMs(2028, 3, 1, 8)));
       expect(feb.unit, StatsBucketUnit.day);
-      expect(_hours(feb, feb.bucketPlan()), List.filled(29, 24));
+      expect(_hours(feb, feb.bucketSpans()), List.filled(29, 24));
 
       final march = _pacific(february.next);
       expect(february.next, LocalMonthRange(2028, 3));
       expect(_bounds(march), (utcMs(2028, 3, 1, 8), utcMs(2028, 4, 1, 7)));
-      final days = _hours(march, march.bucketPlan());
+      final days = _hours(march, march.bucketSpans());
       expect(days, hasLength(31));
       expect(days[11], 23);
 
@@ -160,7 +160,7 @@ void _monthAndYearTests() {
       final w = _pacific(year);
       expect(_bounds(w), (utcMs(2028, 1, 1, 8), utcMs(2029, 1, 1, 8)));
       expect(w.unit, StatsBucketUnit.month);
-      expect(_hours(w, w.bucketPlan()), [
+      expect(_hours(w, w.bucketSpans()), [
         744, 696, 743, 720, 744, 720, 744, 744, 720, 744, 721, 744, //
       ]);
       expect(year.firstDate, DateTime.utc(2028, 1, 1));
@@ -187,40 +187,16 @@ void _allTimeTests() {
       expect(w.unit, StatsBucketUnit.year);
 
       // 1 January 2026 03:00 UTC is still 2025 on the Pacific coast.
-      final plan = w.bucketPlan(earliestListenUtcMs: utcMs(2026, 1, 1, 3));
+      final spans = w.bucketSpans(earliestListenUtcMs: utcMs(2026, 1, 1, 3));
       expect(
-        [for (final s in plan.spans) (s.startUtcMs, s.endUtcMs)],
+        [for (final s in spans) (s.startUtcMs, s.endUtcMs)],
         [
           for (final year in [2025, 2026, 2027, 2028])
             (utcMs(year, 1, 1, 8), utcMs(year + 1, 1, 1, 8)),
         ],
       );
-      expect(plan.capped, isFalse);
-      expect(w.bucketPlan().spans, isEmpty);
+      expect(w.bucketSpans(), isEmpty);
     });
-  });
-}
-
-void _isLocalTests() {
-  test('only the windows of the local ranges are local', () {
-    final day = DateTime.utc(2026, 6, 15);
-    for (final range in [
-      LocalDayRange(day),
-      LocalWeekRange(day, firstWeekday: DateTime.monday),
-      LocalMonthRange(2026, 6),
-      LocalYearRange(2026),
-      const LocalAllTimeRange(),
-    ]) {
-      expect(_pacific(range).isLocal, isTrue, reason: '$range');
-    }
-    for (final range in [
-      StatsRange.last7Days,
-      StatsRange.thisUtcYear,
-      const StatsRange.year(2026),
-      StatsRange.allTime,
-    ]) {
-      expect(_pacific(range).isLocal, isFalse, reason: '$range');
-    }
   });
 }
 
@@ -230,5 +206,4 @@ void main() {
   _weekStepTests();
   _monthAndYearTests();
   _allTimeTests();
-  _isLocalTests();
 }

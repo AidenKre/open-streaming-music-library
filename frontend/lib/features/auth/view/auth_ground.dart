@@ -40,7 +40,11 @@ class AuthGround extends StatelessWidget {
             background: color(.background),
           ),
           if (hasPatches) WanderingPatches(isWide: layout.atLeast(.wide)),
-          _Scrolling(child: child),
+          // Text needs a style of its own where no Material is above.
+          DefaultTextStyle(
+            style: context.osml.type(.body).copyWith(color: color(.text)),
+            child: _Scrolling(child: child),
+          ),
         ],
       ),
     );

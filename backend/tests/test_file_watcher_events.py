@@ -36,6 +36,7 @@ from app.services.import_outcome import (
     FileSignature,
     ImportOutcome,
     attempt_note,
+    file_identity,
     file_signature,
 )
 from app.services.waiting_work import LOOK_INTERVAL_S, RoomNeeded, WaitingWork
@@ -971,7 +972,7 @@ def test_a_hand_back_whose_file_is_gone_forgets_its_left_behind_record(
     waiting = must(watcher._waiting_work)
     path = _file(watcher.import_dir / "album.flac")
     version = must(file_signature(path))
-    watcher._left_behind[path] = version
+    watcher._left_behind[path] = must(file_identity(path))
     waiting.wait(path, version, (), lambda: None)
     path.unlink()
 
@@ -989,14 +990,14 @@ def test_a_hand_back_whose_file_was_replaced_keeps_its_left_behind_record(
     waiting = must(watcher._waiting_work)
     path = _file(watcher.import_dir / "album.flac")
     version = must(file_signature(path))
-    watcher._left_behind[path] = version
+    left = watcher._left_behind[path] = must(file_identity(path))
     waiting.wait(path, version, (), lambda: None)
     path.write_bytes(b"other audio bytes")
 
     watcher._feed_waiting(path, version)
 
     assert path not in waiting._entries
-    assert watcher._left_behind[path] == version
+    assert watcher._left_behind[path] == left
 
 
 def test_a_delete_event_ends_a_wait_only_when_the_file_is_gone(waiting_rig: _WaitingRig) -> None:
@@ -1005,7 +1006,7 @@ def test_a_delete_event_ends_a_wait_only_when_the_file_is_gone(waiting_rig: _Wai
     waiting = must(watcher._waiting_work)
     path = _file(watcher.import_dir / "album.flac")
     version = must(file_signature(path))
-    watcher._left_behind[path] = version
+    watcher._left_behind[path] = must(file_identity(path))
     waiting.wait(path, version, (), lambda: None)
 
     watcher.on_deleted(FileDeletedEvent(str(path)))  # a late event of a file replaced since
@@ -1024,7 +1025,7 @@ def test_a_delete_event_of_a_gone_file_ends_its_left_behind_record_and_its_wait(
     waiting = must(watcher._waiting_work)
     path = _file(watcher.import_dir / "album.flac")
     version = must(file_signature(path))
-    watcher._left_behind[path] = version
+    watcher._left_behind[path] = must(file_identity(path))
     waiting.wait(path, version, (), lambda: None)
     path.unlink()
 
@@ -1041,8 +1042,7 @@ def test_a_delete_event_of_a_replaced_file_keeps_its_left_behind_record_and_the_
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
     waiting = must(watcher._waiting_work)
     path = _file(watcher.import_dir / "album.flac")
-    old = must(file_signature(path))
-    watcher._left_behind[path] = old
+    left = watcher._left_behind[path] = must(file_identity(path))
     path.write_bytes(b"other audio bytes")
     newer = file_signature(path)
     waiting.wait(path, newer, (), lambda: None)
@@ -1050,7 +1050,7 @@ def test_a_delete_event_of_a_replaced_file_keeps_its_left_behind_record_and_the_
     watcher.on_deleted(FileDeletedEvent(str(path)))  # the old version's late event
 
     assert waiting._entries[path].version == newer
-    assert watcher._left_behind[path] == old
+    assert watcher._left_behind[path] == left
 
 
 # The promise of a later try is written only where a wait was registered -----
@@ -1251,8 +1251,8 @@ def test_the_look_leaves_an_archive_being_unpacked_by_its_being_in_flight_alone(
 def test_a_late_event_for_a_file_the_look_took_up(
     waiting_rig: _WaitingRig, left_in_the_folder: bool
 ) -> None:
-    """While the look's attempt is queued the event is ignored; after it, the event
-    attempts the file again only when that attempt left it in the folder."""
+    """While the look's attempt is queued the event is ignored, and after it too: the
+    file is gone, or still the one that attempt left in the folder."""
     make, _, _ = waiting_rig
     calls = []
 
@@ -1273,7 +1273,7 @@ def test_a_late_event_for_a_file_the_look_took_up(
 
     watcher.dispatch(FileCreatedEvent(str(path)))  # later still
     _settle(watcher)
-    assert calls == ([path, path] if left_in_the_folder else [path])
+    assert calls == [path]
 
 
 def test_the_look_leaves_a_file_in_the_waiting_list_to_the_list(waiting_rig: _WaitingRig) -> None:

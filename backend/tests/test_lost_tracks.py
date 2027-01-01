@@ -23,6 +23,7 @@ from app.services.track_locks import TrackLocks
 from tests import name_clash_rig
 from tests.conftest import ConfigureApp
 from tests.identity_worker_fixtures import set_identity, sql
+from tests.import_startup_fixtures import admin_pipeline
 from tests.name_clash_rig import META, ImportRig
 from tests.observer_stand_in import InertObserver
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
@@ -331,7 +332,8 @@ def test_the_servers_imports_wait_for_the_locks_its_deletions_hold(
     monkeypatch.setattr(pipeline, "make_pipeline", spy)
 
     app = configure_app(env={"ENABLE_FILE_WATCHER": "true"}).app
-    with TestClient(app):
+    with TestClient(app) as client:
+        admin_pipeline(client)
         locks = app.state.track_locks
 
     assert [call.kwargs["track_locks"] for call in spy.call_args_list] == [locks]

@@ -695,10 +695,6 @@ const modelCommands = {
 };
 
 const oldSessionViews = {
-  'ui/server_address_page.dart',
-  'ui/login_page.dart',
-  'ui/create_account_page.dart',
-  'ui/startup_gate.dart',
   'ui/session/session_host.dart',
   'ui/widgets/server_blocked_banner.dart',
   'ui/settings/credential_storage_diagnostics_view.dart',
