@@ -213,9 +213,8 @@ class Ingestor:
     def _set_aside_loose(
         self, file_path: Path, imported_dir: Path, identity: _Identity, outcome: ImportOutcome
     ) -> bool:
-        """Moves the refused loose file to ``imported_dir`` and tells the operator,
-        also of a refused move, which leaves it. False, with nothing told, when
-        the file changed: it stays."""
+        """Moves the refused loose file to ``imported_dir`` and tells the operator, also of a
+        refused move, which leaves it. False, with nothing told, for a changed file."""
         name = _in_folder(file_path, imported_dir.parent)
         owner = self._archives.owner_id
         try:
@@ -344,12 +343,7 @@ class Ingestor:
         return None
 
     def _copy_and_import(
-        self,
-        file_path: Path,
-        name: str,
-        before: _Sig,
-        identity: _Identity,
-        tally: ArchiveTally,
+        self, file_path: Path, name: str, before: _Sig, identity: _Identity, tally: ArchiveTally
     ) -> ImportOutcome | None:
         """Copies the archive's audio files out under an unpack slot, then imports
         them into ``tally`` under the job's pool slot; an outcome when it ends early."""
@@ -409,8 +403,7 @@ class Ingestor:
         slot: Slot | None,
         tally: ArchiveTally,
     ) -> bool:
-        """Imports each copied audio file, counted in ``tally``, and names each refused
-        one; True when a stop ended it."""
+        """Imports each copied file into ``tally``, names each refused one; True on a stop."""
         answered = self._answered.setdefault(identity, {}) if identity is not None else {}
         with ExitStack() as members:
             if slot is not None:
@@ -522,9 +515,8 @@ class Ingestor:
             return ImportOutcome.CHANGED
         except SetAsideRefused as e:
             line = (
-                "The archive %s of user %s could not be set aside in .imported (%s);"
-                " it stays in the folder and is tried again when it changes or when the server"
-                " restarts."
+                "The archive %s of user %s could not be set aside in .imported (%s); it stays"
+                " in the folder and is tried again when it changes or when the server restarts."
             )
             note = attempt_note.get()
             if e.reason in _SET_ASIDE_NEEDS_THE_OPERATOR:
@@ -534,9 +526,8 @@ class Ingestor:
             else:
                 if note is not None:  # the watcher's list tries the move again by itself
                     note.promise(
-                        f"The archive {name} of user {owner} could not be set aside"
-                        f" in .imported ({e.reason});"
-                        " moving it aside is tried again later."
+                        f"The archive {name} of user {owner} could not be set aside in"
+                        f" .imported ({e.reason}); moving it aside is tried again later."
                     )
                 else:
                     operator_logger.warning(line, name, owner, e.reason)

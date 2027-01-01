@@ -824,9 +824,7 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
     @staticmethod
     def _archive_warnings(caplog: pytest.LogCaptureFixture, name: str) -> list[logging.LogRecord]:
         return [
-            r
-            for r in caplog.records
-            if r.levelno >= logging.WARNING and f": {name}" in r.getMessage()
+            r for r in caplog.records if r.levelno > logging.INFO and f": {name}" in r.getMessage()
         ]
 
     @pytest.mark.parametrize(
@@ -2668,6 +2666,10 @@ class TestALeftBehindFileSaysItIsTriedAgain:
     archive whose set-aside may pass says the move is tried again."""
 
     OWNER = 7
+    LATER = (
+        f"The archive album.zip of user {OWNER} could not be set "
+        "aside in .imported (EACCES); moving it aside is tried again later."
+    )
 
     @classmethod
     def _ingestor(
@@ -3037,10 +3039,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         )
 
         assert (first, note.retry) == (ImportOutcome.MOVE_FAILED, True)
-        assert note.lines == [
-            f"The archive album.zip of user {self.OWNER} could not be set "
-            "aside in .imported (EACCES); moving it aside is tried again later."
-        ]
+        assert note.lines == [self.LATER]
 
     def test_the_set_aside_promise_is_kept_apart_from_the_note_s_other_lines(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -3049,10 +3048,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
             tmp_path, monkeypatch
         )
 
-        assert note.promises == [
-            f"The archive album.zip of user {self.OWNER} could not be set "
-            "aside in .imported (EACCES); moving it aside is tried again later."
-        ]
+        assert note.promises == [self.LATER]
 
     def test_the_retried_set_aside_repeats_the_count_with_members_already_in_the_library(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

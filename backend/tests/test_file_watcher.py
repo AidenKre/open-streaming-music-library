@@ -2861,7 +2861,8 @@ class TestTheRegularLook:
         assert [
             r.getMessage() for r in caplog.records if "could not be read" in r.getMessage()
         ] == [
-            "a folder could not be read: Closed (PermissionError); its files are not imported",
+            "a folder could not be read: import/Closed (PermissionError); "
+            "its files are not imported",
         ]
         assert [call.args[0] for call in on_file.call_args_list] == [sibling, later]
 

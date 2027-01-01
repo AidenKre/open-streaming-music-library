@@ -199,7 +199,7 @@ class TestWhatTheServerMayNotReadIsNamed:
 
         assert sorted(_warnings(caplog, tmp_path)) == [
             f"a folder could not be read: {name} (PermissionError); its files are not imported"
-            for name in ("kim/Albums", "sam/Albums")
+            for name in ("import-users/kim/Albums", "import-users/sam/Albums")
         ]
 
     def test_an_unreadable_import_folder_is_told_by_its_own_name(

@@ -359,15 +359,12 @@ class FileWatcher(FileSystemEventHandler):
                 name_unfollowed_link(path, self.import_dir)
 
     def _folder_unreadable(self, exc: OSError) -> None:
-        """The walk's answer to a folder it cannot list (it goes on with the others):
-        one warning per folder."""
-        folder = Path(exc.filename)
-        if f"folder {folder}" not in self._look_failures:
-            self._look_failures.add(f"folder {folder}")
-            base = self.import_dir.parent if folder == self.import_dir else self.import_dir
+        """One warning per folder the walk cannot list (it goes on with the others)."""
+        if exc.filename not in self._look_failures:
+            self._look_failures.add(exc.filename)
             logger.warning(
                 "a folder could not be read: %s (%s); its files are not imported",
-                _in_folder(folder, base),
+                _in_folder(Path(exc.filename), self.import_dir.parent),
                 type(exc).__name__,
             )
 
