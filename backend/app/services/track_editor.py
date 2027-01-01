@@ -48,6 +48,7 @@ from app.services.journal_recovery import (  # noqa: F401
     reached_durable_point,
 )
 from app.services.journal_settle import reconcile_journal  # noqa: F401
+from app.services.master_paths import master_is_gone
 from app.services.master_replace import (
     Move,
     MoveRefused,
@@ -536,10 +537,13 @@ class TrackEditor:
             raise MasterFileRefused() from refused
         try:
             st = source.stat()
-        except FileNotFoundError:
-            # It went after the look above: the same edit a moment later would
-            # find it missing.
-            return None
+        except OSError as e:
+            with contextlib.suppress(OSError):  # as when the folder itself went away
+                if master_is_gone(source, root):
+                    # It went after the look above: the same edit a moment later
+                    # would find it missing.
+                    return None
+            raise MasterWriteError("the server can't read this track's file") from e
         # A case-only rename on a case-insensitive disk builds another spelling of the
         # same file: edit in place, keeping the on-disk spelling (both disks resolve it).
         if is_another_spelling_of(dest, source):

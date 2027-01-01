@@ -757,19 +757,6 @@
    "cyclomatic-complexity": 19
   }
  },
- "frontend/lib/ui/annual_recap_export_image.dart": {
-  "RecapExportImage.build": {
-   "source-lines-of-code": 167
-  }
- },
- "frontend/lib/ui/annual_recap_page.dart": {
-  "_AnnualRecapPageState._openPreview": {
-   "source-lines-of-code": 85
-  },
-  "_AnnualRecapPageState._recapBody": {
-   "source-lines-of-code": 84
-  }
- },
  "frontend/lib/ui/duplicates/duplicates_controller.dart": {
   "<file>": {
    "file-lines": 958
@@ -796,14 +783,6 @@
  "frontend/lib/ui/integrations/integrations_page.dart": {
   "_IntegrationsPageState._known": {
    "source-lines-of-code": 147
-  }
- },
- "frontend/lib/ui/listening_stats_page.dart": {
-  "_Content.build": {
-   "source-lines-of-code": 86
-  },
-  "_ListeningStatsPageState.build": {
-   "source-lines-of-code": 83
   }
  },
  "frontend/lib/ui/manage_library/deletion_review_controller.dart": {
@@ -854,12 +833,7 @@
  },
  "frontend/test/database/schema_version_test.dart": {
   "<file>": {
-   "file-lines": 2186
-  },
-  "_snapshotDifferences": {
-   "cyclomatic-complexity": 51,
-   "maximum-nesting-level": 6,
-   "source-lines-of-code": 237
+   "file-lines": 1343
   }
  },
  "frontend/test/database/search_index_mismatch_test.dart": {
@@ -962,11 +936,6 @@
   }
  },
  "frontend/test/services/operations/durable_submission_test.dart": {
-  "main": {
-   "maximum-nesting-level": 6
-  }
- },
- "frontend/test/services/recap_export_service_test.dart": {
   "main": {
    "maximum-nesting-level": 6
   }
