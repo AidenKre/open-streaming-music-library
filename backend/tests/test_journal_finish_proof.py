@@ -93,7 +93,7 @@ def test_a_lost_rename_after_the_commit_puts_the_staged_copy_in_place(
 ) -> None:
     """The database committed the move, the rename did not reach the disk: the
     staged copy is put where the database points, then the old master goes by
-    proof (the move is now complete). Never both copies lost; no path in the log."""
+    proof (the move is now complete). Never both copies lost; no absolute path in the log."""
     db, old, new, temp, track = _world(tmp_path, db_at="new", old=1, new=0, temp=1)
     _journal(db, intent, track, old, new, temp)
 
@@ -107,7 +107,7 @@ def test_a_lost_rename_after_the_commit_puts_the_staged_copy_in_place(
     lines = _operator_lines(caplog)
     assert any(track.uuid_id in line for line in lines)
     for line in lines:
-        assert str(tmp_path) not in line and "song" not in line and "Old" not in line
+        assert str(tmp_path) not in line  # files are named below the music folder only
 
 
 # --- the finish branch, every file state ----------------------------------------------------------
@@ -280,7 +280,7 @@ def test_undoing_a_move_whose_old_master_is_missing_adopts_a_copy(
         assert current == str(new) and new.read_bytes() == STAGED
     assert db.list_journal_entries() == []
     for line in _operator_lines(caplog):
-        assert str(tmp_path) not in line and "song" not in line and "Old" not in line
+        assert str(tmp_path) not in line  # files are named below the music folder only
 
 
 @pytest.mark.parametrize("intent", INTENTS)

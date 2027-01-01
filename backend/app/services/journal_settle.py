@@ -36,6 +36,7 @@ from app.services.conversion_texts import TRACK_CHANGED_ERROR
 from app.services.cover_art_manager import CoverArtManager
 from app.services.file_ops import flush_move, move_back, move_file, prune_empty_dirs
 from app.services.identity_wakeup import Notifier
+from app.services.journal_lines import journal_file_name, tell_kept, tell_left, tell_unreadable
 from app.services.journal_recovery import (
     JournalOwnershipUnproven,
     is_current_master,
@@ -125,9 +126,7 @@ def reconcile_journal(
                 if isinstance(e, (JournalOwnershipUnproven, JournalRowKept, LossUnknown))
                 else type(e).__name__
             )
-            operator_logger.warning(
-                "journal entry %s for track %s kept: %s", entry["id"], entry["uuid_id"], reason
-            )
+            tell_kept(database, entry, music_library_dir, reason)
 
 
 def settle_journal_row(
@@ -202,7 +201,7 @@ class _Row:
         self._readings: dict[Path, AudioReading] = {}
         self._moved: list[tuple[Path, Path]] = []  # (placed at, came from), not yet referenced
         self._durable = False  # a durable point since the last database change
-        self._left = 0  # left-in-place lines, written once the row is settled
+        self._left: list[Path] = []  # left in place, told once the row is settled
         self.swap_outcome: str | None = None  # SWAP_DONE or a final job text
 
     def _examine_files(self) -> bool:
@@ -213,6 +212,12 @@ class _Row:
             return self.D is not None and Path(self.D).is_file()
         except OSError as e:
             raise JournalRowKept("the track's file cannot be examined") from e
+
+    def _name(self, path: Path) -> str:
+        return journal_file_name(path, self.root.parent)
+
+    def _named(self, phrase: str, path: Path) -> str:
+        return f'{phrase} ("{self._name(path)}")'
 
     # --- predicates ------------------------------------------------------------------------------
 
@@ -452,16 +457,16 @@ class _Row:
 
     def _old_by_proof(self, path: Path) -> None:
         self.deletes.append((path, "a"))
-        self.phrases.append("the old file was removed")
+        self.phrases.append(self._named("the old file was removed", path))
 
     def _new_by_proof(self, path: Path) -> None:
         self.deletes.append((path, "a"))
-        self.phrases.append("the unfinished copy was removed")
+        self.phrases.append(self._named("the unfinished copy was removed", path))
 
     def _adopt_file(self, path: Path) -> None:
         self.adopt_src = self.adopt_dest = path
         self.final = str(path)
-        self.phrases.append("the file at the other location was adopted")
+        self.phrases.append(self._named("the file at the other location was adopted", path))
 
     def _adopt_staged(self, targets: list) -> None:
         if self.S == self.T:
@@ -535,12 +540,13 @@ class _Row:
             if reading.probe == PROBE_OK:
                 self.in_library.append((path, reading))
             else:
-                self._left += 1
+                self._left.append(path)
         if self.staged_orphan:
             reading = self.read(not_none(self.T, "the staged path"))
             self.place_staged = True
             self.staged_track = reading if reading.probe == PROBE_OK else None
-            self._left += reading.probe != PROBE_OK
+            if reading.probe != PROBE_OK:
+                self._left.append(not_none(self.T, "the staged path"))
         if self._left and self.adopt_src == self.T and self.adopt_dest != self.R:
             self._retarget_to_recovered(reference)
         if self.place_staged:
@@ -551,12 +557,9 @@ class _Row:
         except BaseException:
             self._put_staged_copy_back()
             raise
-        for _ in range(self._left):
-            operator_logger.warning(
-                "journal entry %s for track %s: a file nothing could read was left in place",
-                self.entry["id"],
-                self.uuid,
-            )
+        for path in self._left:
+            kept_at = not_none(self.R, "the recovered name") if path == self.T else path
+            tell_left(self.entry, self._name(kept_at))
         operator_logger.info(
             "journal entry %s for track %s settled: %s",
             self.entry["id"],
@@ -572,17 +575,18 @@ class _Row:
             verdict = {REDUNDANT: MAKE_TRACK, UNREADABLE: LEAVE}.get(verdict, verdict)
         if verdict == REDUNDANT:
             self._delete(path, "b")
-            self.phrases.append("a redundant copy was removed")
+            self.phrases.append(self._named("a redundant copy was removed", path))
         elif verdict == UNREADABLE:
             self._delete(path, "c")
         elif path == self.T:  # MAKE_TRACK or LEAVE: never left in staging
             self.place_staged = True
             self.staged_track = reading if verdict == MAKE_TRACK else None
-            self._left += verdict == LEAVE
+            if verdict == LEAVE:
+                self._left.append(path)
         elif verdict == MAKE_TRACK:
             self.in_library.append((path, reading))
         else:
-            self._left += 1
+            self._left.append(path)
 
     def _retarget_to_recovered(self, reference: AudioReading | None) -> None:
         """A file is left in place and the staged copy would land at an ordinary
@@ -595,7 +599,7 @@ class _Row:
         O = self.old_by_adoption
         if O is not None:
             self.deletes.remove((O, "a"))
-            self.phrases.remove("the old file was removed")
+            self.phrases.remove(self._named("the old file was removed", O))
             self.old_by_adoption = None
             # A P-old by adoption had the track's file read as the reference.
             self._apply_verdict(O, not_none(reference, "the reference reading"))
@@ -644,13 +648,13 @@ class _Row:
                 path.unlink(missing_ok=True)
                 prune_empty_dirs(path.parent, self.root)
                 if rule == "c":
-                    self._unreadable_removed()
+                    self._unreadable_removed(path)
         for folder in self.prune:
             prune_empty_dirs(folder, self.root)
         if self.delete_temp and is_regular_file(self.T):
             self.T.unlink(missing_ok=True)
             if self.temp_unreadable:
-                self._unreadable_removed()
+                self._unreadable_removed(self.T)
         elif temp_link:
             not_none(self.T, "the staged path").unlink(missing_ok=True)
 
@@ -672,7 +676,7 @@ class _Row:
         self._durable = False
         if new_uuid is None:
             raise JournalRowKept("a leftover file could not become a track")
-        self.phrases.append(f"a leftover file became track {new_uuid}")
+        self.phrases.append(self._named(f"a leftover file became track {new_uuid}", path))
 
     def _durable_point(self) -> None:
         if not reached_durable_point(self.db):
@@ -693,13 +697,9 @@ class _Row:
                     type(e).__name__,
                 )
 
-    def _unreadable_removed(self) -> None:
-        self.phrases.append("an unreadable leftover file was removed")
-        operator_logger.warning(
-            "journal entry %s for track %s: an unreadable leftover file was removed",
-            self.entry["id"],
-            self.uuid,
-        )
+    def _unreadable_removed(self, path: Path) -> None:
+        self.phrases.append(self._named("an unreadable leftover file was removed", path))
+        tell_unreadable(self.entry, self._name(path))
 
     def _delete(self, path: Path, rule: str) -> None:
         if path == self.T:

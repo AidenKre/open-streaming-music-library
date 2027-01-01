@@ -1,4 +1,5 @@
 import os
+from pathlib import PurePath
 
 _ESCAPES = {"\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r"}
 
@@ -12,4 +13,7 @@ def escape_unprintable(text: str) -> str:
 def name_in_music_folder(path: str | os.PathLike[str], music_folder: str | os.PathLike[str]) -> str:
     """``path`` as it is named inside the music folder, worked out from the
     names alone, never from the disk. Not yet fit for a log line."""
-    raise NotImplementedError
+    try:
+        return PurePath(path).relative_to(music_folder).as_posix()
+    except ValueError:
+        return "(a path outside the music folder)"

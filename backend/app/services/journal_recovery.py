@@ -47,17 +47,13 @@ from app.database.database import Database
 from app.library import Library, library_root
 from app.services.file_ops import flush_move, prune_empty_dirs
 from app.services.identity_wakeup import Notifier
+from app.services.journal_lines import kept_row_subject
 from app.services.keyed_locks import LocksBusy
 from app.services.path_sanitize import assert_within
 from app.services.track_locks import TrackLocks
 
 # These functions log under track_editor.py's logger name.
 logger = logging.getLogger("app.services.track_editor")
-
-
-def kept_row_subject(database: Database, entry: dict, music_library_dir: Path) -> str:
-    """The end of a line about a kept row: its file, its person and what waits."""
-    raise NotImplementedError
 
 
 def finish_track_journal_rows(
@@ -526,9 +522,12 @@ def finish_kept_journal_rows(
             # Kept for the next start, which reads the file; nothing changed here.
             if reported is None or _row_key(entry) not in reported:
                 operator_logger.warning(
-                    "a conversion's unfinished record for one track is kept: the track "
-                    "cannot be edited or converted until the server is next started, "
-                    "and the start settles it when it can read the file"
+                    "a conversion's unfinished record is kept, and a later start settles it "
+                    "when it can read the file: %s",
+                    # A same-file conversion: the row's path is the track's file.
+                    kept_row_subject(
+                        database, entry, music_library_dir, track_file=entry["old_path"]
+                    ),
                 )
                 if reported is not None:
                     reported.add(_row_key(entry))
