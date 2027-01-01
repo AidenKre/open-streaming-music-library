@@ -20,8 +20,8 @@ QueuePlaybackEntry entry(int id, {String? path}) => QueuePlaybackEntry(
   filePath: path,
 );
 
-class _Queue extends QueueRepository {
-  _Queue(super.db);
+class ListQueue extends QueueRepository {
+  ListQueue(super.db);
   List<QueuePlaybackEntry> entries = [];
   int reads = 0;
   @override
@@ -45,14 +45,72 @@ class _Queue extends QueueRepository {
   }
 }
 
+late ListQueue queue;
+late PlaybackTargetResolver resolver;
+final existing = <String>{};
+
+void _offlineAdvanceTests() {
+  group('offline advance', () {
+    Future<PlaybackTargetResolution> advance(
+      int from,
+      PlayOrderDirection direction, {
+      bool includeStart = false,
+    }) => resolver.resolveAdvance(
+      sessionId: 1,
+      fromPlayPosition: from,
+      direction: direction,
+      repeatMode: QueueRepeatMode.off,
+      totalCount: queue.entries.length,
+      offline: true,
+      includeStart: includeStart,
+    );
+
+    test(
+      'Previous finds the nearest download before the current one',
+      () async {
+        queue.entries = [
+          entry(1, path: '/a'),
+          entry(2, path: '/b'),
+          entry(3),
+          entry(4, path: '/d'),
+          entry(5, path: '/e'),
+        ];
+        existing.addAll(['/a', '/b', '/d', '/e']);
+        final result = await advance(3, PlayOrderDirection.backward);
+        expect(result.target?.entry.itemId, 2);
+      },
+    );
+
+    test('a start on a missing file goes to the next one there', () async {
+      queue.entries = [
+        entry(1, path: '/a'),
+        entry(2, path: '/missing'),
+        entry(3),
+        entry(4, path: '/d'),
+      ];
+      existing.addAll(['/a', '/d']);
+      Future<PlaybackTargetResolution> startAt(int position) =>
+          advance(position, PlayOrderDirection.forward, includeStart: true);
+      final result = await startAt(1);
+      expect(result.target?.entry.itemId, 4);
+      expect(
+        result.issues.whereType<LocalFileMissing>().single.path,
+        '/missing',
+      );
+      expect(
+        (await startAt(0)).target?.entry.itemId,
+        1,
+        reason: 'a start that is there is kept',
+      );
+    });
+  });
+}
+
 void main() {
   late AppDatabase db;
-  late _Queue queue;
-  late PlaybackTargetResolver resolver;
-  final existing = <String>{};
   setUp(() {
     db = testDatabase();
-    queue = _Queue(db);
+    queue = ListQueue(db);
     existing.clear();
     resolver = PlaybackTargetResolver(
       queue,
@@ -286,54 +344,59 @@ void main() {
     expect(result.target?.entry.itemId, 3);
     expect(result.issues, isEmpty, reason: 'neither file is missing');
   });
-  // Offline, an Enqueue into an active queue keeps only the members that play
-  // from a local file, by the same rule a landing target uses (usable download,
-  // decodable codec, the file on disk).
+
+  _offlineAdvanceTests();
+  _filterPlayableOfflineTests();
+  _offlineFileCheckTests();
+}
+
+late AppDatabase library;
+late PlaybackTargetResolver filter;
+final onDisk = <String>{};
+
+Future<void> download(String uuid, String codec, {bool damaged = false}) async {
+  final path = '/dl/$uuid.$codec';
+  await (library.update(
+    library.tracks,
+  )..where((t) => t.uuidId.equals(uuid))).write(
+    TracksCompanion(
+      filePath: Value(path),
+      downloadedAtRevision: const Value(1),
+      downloadedCodec: Value(codec),
+      damagedFilePath: Value(damaged ? path : null),
+    ),
+  );
+}
+
+Future<void> _seedOfflineLibrary() async {
+  library = testDatabase();
+  await seedLibrary(library, [
+    for (final u in ['p1', 'p2', 'x1', 'm1', 'r1', 'd1', 'n1'])
+      SeedTrack(
+        uuid: u,
+        title: u,
+        artistId: 1,
+        artist: 'Ann',
+        albumId: 1,
+        album: 'A',
+      ),
+  ]);
+  onDisk.clear();
+  filter = PlaybackTargetResolver(
+    QueueRepository(library),
+    fileExists: (path) async => onDisk.contains(path),
+    localSources: LocalSourcePolicy(
+      codecs: const CodecSupport({AudioCodecFamily.mp3}),
+    ),
+  );
+}
+
+// Offline, an Enqueue into an active queue keeps only the members that play
+// from a local file, by the same rule a landing target uses (usable download,
+// decodable codec, the file on disk).
+void _filterPlayableOfflineTests() {
   group('filterPlayableOffline', () {
-    late AppDatabase library;
-    late PlaybackTargetResolver filter;
-    final onDisk = <String>{};
-
-    Future<void> download(
-      String uuid,
-      String codec, {
-      bool damaged = false,
-    }) async {
-      final path = '/dl/$uuid.$codec';
-      await (library.update(
-        library.tracks,
-      )..where((t) => t.uuidId.equals(uuid))).write(
-        TracksCompanion(
-          filePath: Value(path),
-          downloadedAtRevision: const Value(1),
-          downloadedCodec: Value(codec),
-          damagedFilePath: Value(damaged ? path : null),
-        ),
-      );
-    }
-
-    setUp(() async {
-      library = testDatabase();
-      await seedLibrary(library, [
-        for (final u in ['p1', 'p2', 'x1', 'm1', 'r1', 'd1', 'n1'])
-          SeedTrack(
-            uuid: u,
-            title: u,
-            artistId: 1,
-            artist: 'Ann',
-            albumId: 1,
-            album: 'A',
-          ),
-      ]);
-      onDisk.clear();
-      filter = PlaybackTargetResolver(
-        QueueRepository(library),
-        fileExists: (path) async => onDisk.contains(path),
-        localSources: LocalSourcePolicy(
-          codecs: const CodecSupport({AudioCodecFamily.mp3}),
-        ),
-      );
-    });
+    setUp(_seedOfflineLibrary);
 
     test(
       'keeps decodable downloads on disk, in order, and drops the rest',
@@ -400,6 +463,12 @@ void main() {
       final result = await suspicious.filterPlayableOffline(['p1', 'p2']);
       expect(result.playable, ['p2']);
     });
+  });
+}
+
+void _offlineFileCheckTests() {
+  group('filterPlayableOffline file checks', () {
+    setUp(_seedOfflineLibrary);
 
     test(
       'checks the files together and keeps the order of the answer',
