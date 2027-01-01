@@ -88,7 +88,7 @@ class ExactUnavailable:
     reason: str | None
 
 
-def _positive_int(value: object) -> int | None:
+def positive_int(value: object) -> int | None:
     """Robust int parse ("44100", 44100, "N/A", 0, None); non-positive or
     unparseable is None (unknown is not zero)."""
     if isinstance(value, bool):
@@ -126,10 +126,10 @@ def _probe(path: Path, options: ToolOptions) -> tuple[int | None, int | None, in
             raise TypeError
     except (ValueError, AttributeError, TypeError, IndexError, KeyError):
         raise CaptureFailed(REASON_PROBE_ERROR) from None
-    bits = _positive_int(stream.get("bits_per_raw_sample")) or _positive_int(
+    bits = positive_int(stream.get("bits_per_raw_sample")) or positive_int(
         stream.get("bits_per_sample")
     )
-    return _positive_int(stream.get("sample_rate")), _positive_int(stream.get("channels")), bits
+    return positive_int(stream.get("sample_rate")), positive_int(stream.get("channels")), bits
 
 
 def hash_audio(path: Path, ffmpeg_codec: str, *, options: ToolOptions) -> str:

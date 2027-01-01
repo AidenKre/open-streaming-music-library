@@ -511,8 +511,8 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
         if stream_bitrate is not None
         else _bitrate_kbps(json_data.get("format", {}).get("bit_rate"))
     )
-    metadata.sample_rate_hz = _positive(_parse_int(audio_stream.get("sample_rate")))
-    metadata.channels = _positive(_parse_int(audio_stream.get("channels")))
+    metadata.sample_rate_hz = audio_identity.positive_int(audio_stream.get("sample_rate"))
+    metadata.channels = audio_identity.positive_int(audio_stream.get("channels"))
 
     metadata.has_album_art = has_album_art
 
@@ -596,7 +596,7 @@ def _parse_int(value: object) -> int | None:
         return None
 
 
-def _positive[N: (int, float)](value: N | None) -> N | None:
+def _positive(value: float | None) -> float | None:
     """``value``, or None for a figure no audio has: zero or less."""
     return value if value is not None and value > 0 else None
 

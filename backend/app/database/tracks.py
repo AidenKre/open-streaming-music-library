@@ -255,7 +255,6 @@ class TracksPart(DatabaseCore):
         old_artist_id = cur["artist_id"]
         old_album_id = cur["album_id"]
 
-        # Merge present edits over current values.
         def pick(col: str) -> object:
             return fields[col] if col in fields else cur[col]
 

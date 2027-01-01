@@ -320,12 +320,10 @@ def _source_params_from_probe(
             bits = int(raw_bits)
         else:
             bits = _INT_SAMPLE_FMT_BITS.get(str(stream.get("sample_fmt", "")))
-        sample_rate = str(stream.get("sample_rate", ""))
-        channels = stream.get("channels")
         return SourceAudioParams(
             bits_per_sample=bits,
-            sample_rate_hz=int(sample_rate) if sample_rate.isdigit() else None,
-            channels=channels if isinstance(channels, int) and channels > 0 else None,
+            sample_rate_hz=audio_identity.positive_int(stream.get("sample_rate")),
+            channels=audio_identity.positive_int(stream.get("channels")),
         )
     return None
 
