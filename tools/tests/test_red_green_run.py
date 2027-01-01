@@ -456,7 +456,7 @@ def test_a_test_with_the_same_text_is_changed_when_only_the_new_files_make_it_fa
     prefix = "test_" if path == SERVER_TESTS else ""
     change.before = change.repo.commit({path: table(path, 1, kept="1", broken="2")})
     change.commit({path: table(path, 3, kept="1", broken="2")})
-    change.runs.holding = {("old", f"{prefix}table", "ROWS = [3]"): FAIL}
+    change.runs.outcomes_with_text = {("old", f"{prefix}table", "ROWS = [3]"): FAIL}
     # it failed before the pull request too, so the new files did not change it
     change.runs.outcomes = {("old", f"{prefix}broken"): FAIL}
     code, page = change.run()
@@ -472,7 +472,7 @@ def test_a_changed_case_that_fails_on_the_new_code_is_red_and_one_that_cannot_ru
 ) -> None:
     change.before = change.repo.commit({SERVER_TESTS: table(SERVER_TESTS, 1, unbuilt="1")})
     change.commit({SERVER_TESTS: table(SERVER_TESTS, 3, unbuilt="1")})
-    change.runs.holding = {
+    change.runs.outcomes_with_text = {
         ("old", "test_table", "ROWS = [3]"): FAIL,
         ("new", "test_table", "ROWS = [3]"): FAIL,
         # as every test of a file whose new helper needs the new code
@@ -493,7 +493,9 @@ def test_a_moved_test_whose_case_was_changed_is_changed_and_not_listed_as_moved(
     there = path.replace("rows", "test_moved" if server else "moved/rows")
     change.before = change.repo.commit({path: table(path, 1, kept="1")})
     change.commit({path: None, there: table(path, 3, kept="1")})
-    change.runs.holding = {("old", "test_table" if server else "table", "ROWS = [3]"): FAIL}
+    change.runs.outcomes_with_text = {
+        ("old", "test_table" if server else "table", "ROWS = [3]"): FAIL
+    }
     code, page = change.run()
     assert code == 0
     assert moved(page) == [f"{there}::{'test_' if server else 'rows '}kept"]

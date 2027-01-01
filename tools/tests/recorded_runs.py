@@ -39,7 +39,7 @@ class RecordedRuns:
         # (side, test name) -> outcome; a test not named here passes
         self.outcomes: dict[tuple[str, str], str] = {}
         # (side, test name, text) -> outcome, while the test's file holds the text
-        self.holding: dict[tuple[str, str, str], str] = {}
+        self.outcomes_with_text: dict[tuple[str, str, str], str] = {}
         # (side, file name) that cannot be loaded
         self.broken: set[tuple[str, str]] = set()
         # files that lose their results when another one next to them does not compile
@@ -93,7 +93,7 @@ class RecordedRuns:
         ]
 
     def _outcome(self, side: str, test: str, source: str) -> str:
-        for (where, name, text), how in self.holding.items():
+        for (where, name, text), how in self.outcomes_with_text.items():
             if (where, name) == (side, test) and text in source:
                 return how
         return self.outcomes.get((side, test), FINE)
