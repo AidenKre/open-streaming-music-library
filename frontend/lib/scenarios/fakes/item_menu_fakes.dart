@@ -116,7 +116,7 @@ class ScenarioItems {
 
   /// The summary of [album], now and after every change.
   Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) =>
-      _watch(() => summaryOf(album));
+      _watch(() => _summaryOf(album));
 
   /// The artist [id], null while the library has none of their tracks.
   Stream<ArtistUI?> watchArtist(int id) => _watch(
@@ -138,8 +138,11 @@ class ScenarioItems {
     for (final track in sampleLibrary.tracks) ?_trackNow(track.uuidId),
   ]);
 
+  /// The sample library as the app's own reading finds it.
+  BrowseRepository get library => _ScenarioLibrary(this);
+
   List<Override> get overrides => [
-    browseRepositoryProvider.overrideWithValue(_ScenarioLibrary(this)),
+    browseRepositoryProvider.overrideWithValue(library),
     // A download is there at once, so none ever waits or runs.
     downloadManagerProvider.overrideWithValue(ScenarioDownloads()),
     offlineModeProvider.overrideWithBuild((_, _) => isOffline),
@@ -207,7 +210,7 @@ class ScenarioItems {
   }
 
   /// Null while the library has none of its tracks.
-  AlbumSummary? summaryOf(AlbumScope scope) {
+  AlbumSummary? _summaryOf(AlbumScope scope) {
     final tracks = tracksOf(scope);
     if (tracks.isEmpty) return null;
     final onDevice = [

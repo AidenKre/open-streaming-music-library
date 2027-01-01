@@ -109,7 +109,7 @@ class ScenarioStats {
       chartCapped: false,
       topTracks: _ranked([
         for (final title in const ['Salt Line', 'Night Drive', 'Velvet Notes'])
-          sampleLibrary.tracks.firstWhere((track) => track.title == title),
+          sampleLibrary.trackCalled(title),
       ]),
       topArtists: _ranked(sampleLibrary.artists),
       topAlbums: _ranked(sampleLibrary.albums),

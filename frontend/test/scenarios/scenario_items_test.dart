@@ -25,24 +25,26 @@ const _album = AlbumScope(artistId: 1, albumId: 1);
 
 void _summaryTests() {
   test('the summary of an album has the size and the quality of the downloads '
-      'it has now, and neither without one', () {
+      'it has now, and neither without one', () async {
     final items = ScenarioItems();
     final [saltLine, _, _, softMoon, ...] = sampleLibrary.tracksOf(
       sampleLibrary.albums.first,
     );
-    (int?, String?) onDevice() {
-      final summary = items.summaryOf(_album)!;
+    Future<(int?, String?)> onDevice() async {
+      final summary = (await items.library
+          .watchAlbumSummary(_album, downloadedArtFirst: false)
+          .first)!;
       return (summary.downloadedBytes, summary.downloadedQuality);
     }
 
     // 24000 bytes a second, at 192 kbps.
-    expect(onDevice(), (906 * 24000, '192'));
+    expect(await onDevice(), (906 * 24000, '192'));
     items.deleteDownloads(TrackScope(softMoon));
-    expect(onDevice(), (690 * 24000, '192'));
+    expect(await onDevice(), (690 * 24000, '192'));
     items.deleteDownloads(_album);
-    expect(onDevice(), (null, null));
+    expect(await onDevice(), (null, null));
     items.addDownloads(TrackScope(saltLine));
-    expect(onDevice(), (201 * 24000, '192'));
+    expect(await onDevice(), (201 * 24000, '192'));
   });
 }
 

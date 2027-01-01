@@ -18,16 +18,11 @@ List<Scenario> playerScenarios() => const [
 ];
 
 /// What the page reads of the library.
-List<Override> _library() {
-  final items = ScenarioItems();
-  return [
-    albumSummaryProvider.overrideWith(
-      (_, album) => Stream.value(items.summaryOf(album)),
-    ),
-    libraryCatalogSyncedProvider.overrideWith((_) => true),
-    hasWholeLibraryProvider.overrideWithValue(false),
-  ];
-}
+List<Override> _library() => [
+  browseRepositoryProvider.overrideWithValue(ScenarioItems().library),
+  libraryCatalogSyncedProvider.overrideWith((_) => true),
+  hasWholeLibraryProvider.overrideWithValue(false),
+];
 
 ScenarioScreen _page() {
   final queue = ScenarioQueue();
