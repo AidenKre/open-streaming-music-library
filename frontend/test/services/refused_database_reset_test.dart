@@ -2,7 +2,7 @@
 // reset ("Reset and disconnect") must still work on it. Its first step, the
 // fence, cannot write to that database: the reset then deletes the database
 // file and its side files, opens a fresh one, and goes on with every other step
-// (downloads through the owned-file checks, cover art, the recap folder,
+// (downloads through the owned-file checks, cover art,
 // caches, the database, preferences, the stored sign-in, the session log). A
 // reset that was killed anywhere on the way ends, on the next launch, in the
 // same clean state. These tests use real files and the real reset participants.
@@ -29,8 +29,6 @@ import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/local_reset_service.dart';
-import 'package:frontend/services/recap_export_files.dart';
-import 'package:frontend/services/recap_export_platform.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:http/testing.dart';
@@ -38,7 +36,6 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/auth/auth_harness.dart' show launched, nextQuestion;
-import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
@@ -75,7 +72,7 @@ Future<void> _writeOtherBuild(File file) async {
 }
 
 /// What a person's device holds before the reset (and what the reset must
-/// remove): a download, a stored cover, a shared recap, the session log,
+/// remove): a download, a stored cover, the session log,
 /// settings and the sign-in.
 class _Device {
   _Device(this.root);
@@ -85,16 +82,9 @@ class _Device {
   Directory get support => Directory(p.join(root.path, 'support'));
   Directory get documents => Directory(p.join(root.path, 'documents'));
   Directory get tracks => Directory(p.join(documents.path, 'tracks'));
-  Directory get temp => Directory(p.join(root.path, 'tmp'));
-  Directory get recap =>
-      Directory(p.join(temp.path, RecapExportFiles.folderName));
   final secure = FakeSecureBackend();
 
   CredentialStore credentials() => FakeKeychainStore(secure, support);
-  RecapExportPlatform recapExport() => NativeRecapExportPlatform(
-    capabilities: macDevice,
-    temporaryDirectory: () async => temp,
-  );
   SessionEventLogFile sessionLog() => SessionEventLogFile(support);
 
   Future<void> fill({
@@ -104,14 +94,11 @@ class _Device {
     bool credentialsDone = false,
   }) async {
     support.createSync(recursive: true);
-    temp.createSync(recursive: true);
     if (!tracksDone) {
       tracks.createSync(recursive: true);
       File(p.join(tracks.path, 'old-track.m4a')).writeAsBytesSync([1, 2]);
     }
     if (!filesDone) {
-      recap.createSync(recursive: true);
-      File(p.join(recap.path, 'year.png')).writeAsBytesSync([3]);
       final log = sessionLog();
       await log.append('Database not opened: reason=version_refused');
       await log.idle();
@@ -131,7 +118,6 @@ class _Device {
     expect(prefs.getKeys(), isEmpty, reason: 'settings and the marker');
     expect(await credentials().read(), isNull, reason: 'the sign-in');
     expect(tracks.existsSync(), isFalse, reason: 'the downloads');
-    expect(recap.existsSync(), isFalse, reason: 'the shared recap');
     expect(sessionLog().file.existsSync(), isFalse, reason: 'the session log');
   }
 }
@@ -177,7 +163,6 @@ void main() {
         localCoverArtStoreProvider.overrideWithValue(covers),
         downloadManagerProvider.overrideWithValue(downloads),
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        recapExportPlatformProvider.overrideWithValue(device.recapExport()),
         queuePlayerProvider.overrideWith(_StillQueuePlayer.new),
         offlineModeProvider.overrideWith(() => TestOffline(false)),
         credentialStoreProvider.overrideWithValue(device.credentials()),

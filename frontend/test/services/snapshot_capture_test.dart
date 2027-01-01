@@ -10,7 +10,7 @@
 // transactions it would run between them.
 //
 // Real in-memory SQLite; expected values from the independent workbook
-// (stats) or from a load taken before the write (recap, Home).
+// (stats) or from a load taken before the write (Home).
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -24,11 +24,11 @@ import 'package:frontend/repositories/home_suggestions_service.dart';
 import 'package:frontend/repositories/listening_rank_pagers.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 import 'package:frontend/repositories/suggestion_pools_repository.dart';
-import 'package:frontend/services/annual_recap_service.dart';
 import 'package:frontend/services/listening_stats_service.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/test_database.dart';
+import '../helpers/utc_stats.dart';
 import '../repositories/listening_stats_workbook.dart';
 
 const _eps = 1e-6;
@@ -110,7 +110,7 @@ Future<int> _counter(AppDatabase db, String key) async {
 
 void main() {
   final workbook = Workbook.load();
-  final seven = workbook.cases.firstWhere((c) => c.name == '7 days');
+  final week = workbook.cases.firstWhere((c) => c.name == 'week');
   late AppDatabase db;
   late _AfterSelect interceptor;
   late FakeClock clock;
@@ -119,7 +119,7 @@ void main() {
   Future<void>? writing;
 
   /// A history edit and a catalog tombstone: bumps both counters and
-  /// changes the 7-day totals.
+  /// changes the week's totals.
   Future<void> write() async {
     await db.customUpdate(
       'UPDATE history_events SET seconds_played = 9000 '
@@ -147,8 +147,8 @@ void main() {
     interceptor = _AfterSelect();
     db = AppDatabase(memoryExecutor().interceptWith(interceptor));
     await workbook.seed(db);
-    clock = FakeClock(startUtcMs: seven.capturedNowMs);
-    repo = ListeningStatsRepository(db, BrowseRepository(db));
+    clock = FakeClock(startUtcMs: week.capturedNowMs);
+    repo = utcStatsRepository(db);
     snapshots = HistorySnapshotService(db, clock: clock);
     writing = null;
   });
@@ -179,30 +179,30 @@ void main() {
     final snap = await ListeningStatsService(
       repo,
       snapshots,
-    ).snapshot(seven.range);
+    ).snapshot(week.range);
     await writing;
     expect(snap.token.historyContentVersion, hBefore);
     expect(snap.token.catalogAttributionVersion, aBefore);
     expect(
       snap.stats.totals.listeningSeconds,
-      closeTo(seven.listeningSeconds, _eps),
+      closeTo(week.listeningSeconds, _eps),
     );
     expect(
       [for (final e in snap.stats.topTracks) e.entity.uuidId],
-      [for (final w in seven.ranked('topTracks')) w.$1],
+      [for (final w in week.ranked('topTracks')) w.$1],
     );
     expect(snap.hasHistory, isTrue);
     expect(snap.stats.boundaryLocalId, snap.token.boundaryLocalId);
     expect(snap.stats.capturedNowUtcMs, snap.token.capturedNowUtcMs);
     // The writer did change the numbers (after the snapshot).
     final after = await repo.load(
-      seven.range,
+      week.range,
       workbook.maxLocalId,
-      seven.capturedNowMs,
+      week.capturedNowMs,
     );
     expect(
       after.totals.listeningSeconds,
-      isNot(closeTo(seven.listeningSeconds, _eps)),
+      isNot(closeTo(week.listeningSeconds, _eps)),
     );
   });
 
@@ -218,7 +218,7 @@ void main() {
       interceptor.failWhen = (statement) =>
           statement.contains('history_events') && !_isCaptureSelect(statement);
       try {
-        await service.snapshot(seven.range);
+        await service.snapshot(week.range);
       } catch (e) {
         thrown = e;
       }
@@ -227,40 +227,10 @@ void main() {
     interceptor.failWhen = null;
     expect(thrown, isA<_InjectedFailure>());
     expect(unhandled, isEmpty);
-    final snap = await service.snapshot(seven.range);
+    final snap = await service.snapshot(week.range);
     expect(
       snap.stats.totals.listeningSeconds,
-      closeTo(seven.listeningSeconds, _eps),
-    );
-  });
-
-  test('annual recap: recap, years and token from one snapshot', () async {
-    const year = 2025; // the UTC year of the edited e-rewind (workbook)
-    final expected = await repo.load(
-      StatsRange.year(year),
-      workbook.maxLocalId,
-      seven.capturedNowMs,
-    );
-    final hBefore = await _counter(db, 'history_content');
-    writeAfterCapture();
-    final snap = await AnnualRecapService(repo, snapshots).snapshot(year: year);
-    await writing;
-    expect(snap.recap.year, year);
-    expect(snap.recap.token.historyContentVersion, hBefore);
-    expect(
-      snap.recap.totals.listeningSeconds,
-      closeTo(expected.totals.listeningSeconds, _eps),
-    );
-    expect(snap.years, contains(year));
-    final after = await repo.load(
-      StatsRange.year(year),
-      workbook.maxLocalId,
-      seven.capturedNowMs,
-    );
-    expect(
-      after.totals.listeningSeconds,
-      isNot(closeTo(expected.totals.listeningSeconds, _eps)),
-      reason: 'the writer changes this year',
+      closeTo(week.listeningSeconds, _eps),
     );
   });
 
@@ -269,7 +239,7 @@ void main() {
   test('See all: the first page after a capture is never expired', () async {
     final pager = TopTracksPager(snapshots, repo);
     writeAfterCapture();
-    final (token, page) = await pager.first(seven.range, 50);
+    final (token, page) = await pager.first(week.range, 50);
     await writing;
     expect(
       page,
@@ -279,7 +249,7 @@ void main() {
         isNotEmpty,
       ),
     );
-    expect(token.filterKey, seven.range);
+    expect(token.filterKey, week.range);
   });
 
   test('Home suggestions: pools read under the token counters', () async {

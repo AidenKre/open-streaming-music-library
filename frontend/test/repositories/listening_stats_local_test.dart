@@ -166,7 +166,6 @@ void _longRangeTests() {
 
       final all = await _load(repo, const LocalAllTimeRange());
       expect(all.bucketUnit, StatsBucketUnit.year);
-      expect(all.chartCapped, isFalse);
       expect([for (final b in all.buckets) b.listeningSeconds], [78.0, 53.0]);
       expect(all.buckets.first.startUtcMs, utcMs(2026, 1, 1, 8));
       expect(all.totals.listeningSeconds, 131);
@@ -177,8 +176,7 @@ void _longRangeTests() {
 
 void _storedDataTests() {
   group('local ranges and stored data', () {
-    test('reading local ranges changes nothing stored, and the UTC ranges '
-        'keep their UTC buckets', () async {
+    test('reading local ranges changes nothing stored', () async {
       final db = testDatabase();
       final seed = CatalogSeed(db);
       await seed.listen(utcMs(2026, 6, 16, 13, 30), 31, pending: true);
@@ -209,11 +207,8 @@ void _storedDataTests() {
         await _load(repo, range);
         await repo.pendingListens(range, _boundary, _now);
       }
-      final utcYear = await _load(repo, StatsRange.year(2026));
 
       expect(await stored(), before);
-      expect(utcYear.buckets.first.startUtcMs, utcMs(2026, 1, 1));
-      expect(utcYear.totals.activeDays, 1);
     });
   });
 }
