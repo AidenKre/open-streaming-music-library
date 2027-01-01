@@ -5,6 +5,7 @@ library;
 
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/browse_filters.dart';
+import 'package:frontend/models/order_text.dart';
 
 /// A Rediscover track's last qualified play is at least this old.
 const Duration rediscoverMinAge = Duration(days: 14);
@@ -13,7 +14,7 @@ const Duration rediscoverMinAge = Duration(days: 14);
 /// listened.
 const Duration recentArtistWindow = Duration(days: 30);
 
-/// Maximum tracks per rail.
+/// Maximum Rediscover tracks.
 const int suggestionCap = 20;
 
 /// Maximum artists taken into More from your artists.
@@ -29,15 +30,11 @@ enum SuggestionRail { rediscover, moreFromArtists }
 class SuggestionCandidate extends ValueEqual {
   const SuggestionCandidate({
     required this.uuid,
-    this.artistId,
     this.title,
     required this.isDownloaded,
   });
 
   final String uuid;
-
-  /// The track's current artist; null when unknown.
-  final int? artistId;
 
   /// The track's current title; null when unknown.
   final String? title;
@@ -46,7 +43,7 @@ class SuggestionCandidate extends ValueEqual {
   final bool isDownloaded;
 
   @override
-  List<Object?> get fields => [uuid, artistId, title, isDownloaded];
+  List<Object?> get fields => [uuid, title, isDownloaded];
 
   @override
   String toString() => 'SuggestionCandidate($uuid)';
@@ -58,7 +55,6 @@ class RediscoverCandidate {
   const RediscoverCandidate({
     required this.track,
     required this.listeningMicros,
-    required this.qualifiedPlays,
     required this.lastQualifiedAtUtcMs,
   });
 
@@ -66,9 +62,6 @@ class RediscoverCandidate {
 
   /// All-time listening time in integer microseconds (exact ties).
   final int listeningMicros;
-
-  /// All-time qualified plays (>= 2).
-  final int qualifiedPlays;
 
   /// Start of the most recent qualified play (UTC ms).
   final int lastQualifiedAtUtcMs;
@@ -98,15 +91,7 @@ class ArtistPool {
 
 /// Everything the selection needs, read from one history snapshot.
 class SuggestionPools {
-  const SuggestionPools({
-    required this.boundaryLocalId,
-    required this.capturedNowUtcMs,
-    required this.rediscover,
-    required this.artists,
-  });
-
-  final int boundaryLocalId;
-  final int capturedNowUtcMs;
+  const SuggestionPools({required this.rediscover, required this.artists});
 
   /// Rediscover candidates, any order.
   final List<RediscoverCandidate> rediscover;
@@ -116,8 +101,6 @@ class SuggestionPools {
 
   /// These pools without the tracks [uuids].
   SuggestionPools without(Set<String> uuids) => SuggestionPools(
-    boundaryLocalId: boundaryLocalId,
-    capturedNowUtcMs: capturedNowUtcMs,
     rediscover: [
       for (final candidate in rediscover)
         if (!uuids.contains(candidate.track.uuid)) candidate,
@@ -174,10 +157,12 @@ Suggestions selectSuggestions(
     });
   final picks = <List<SuggestionCandidate>>[];
   for (final artist in rankedArtists) {
-    final usable = artist.candidates.where(eligible).toList();
+    final usable = [
+      for (final c in artist.candidates.where(eligible)) (c, _titleOrder(c)),
+    ];
     if (usable.isEmpty) continue;
     usable.sort(_compareByTitleThenUuid);
-    picks.add(usable.take(perArtistCap).toList());
+    picks.add([for (final (c, _) in usable.take(perArtistCap)) c]);
     if (picks.length == artistCap) break;
   }
   final interleaved = <SuggestionCandidate>[
@@ -190,22 +175,27 @@ Suggestions selectSuggestions(
     rediscover: List.unmodifiable(
       rediscover.take(suggestionCap).map((c) => c.track),
     ),
-    moreFromArtists: List.unmodifiable(interleaved.take(suggestionCap)),
+    moreFromArtists: List.unmodifiable(interleaved),
   );
 }
 
-String? _normalizedTitle(SuggestionCandidate c) =>
-    c.title?.trim().toLowerCase();
+String? _titleOrder(SuggestionCandidate c) => switch (c.title) {
+  null => null,
+  final title => orderText(title),
+};
 
-/// Normalized title ascending (unknown title after every known one), then uuid.
-int _compareByTitleThenUuid(SuggestionCandidate a, SuggestionCandidate b) {
-  final ta = _normalizedTitle(a);
-  final tb = _normalizedTitle(b);
+/// [orderText] of the title ascending (unknown title after every known one),
+/// then uuid.
+int _compareByTitleThenUuid(
+  (SuggestionCandidate, String?) a,
+  (SuggestionCandidate, String?) b,
+) {
+  final (ca, ta) = a;
+  final (cb, tb) = b;
   if (ta != tb) {
     if (ta == null) return 1;
     if (tb == null) return -1;
-    final c = ta.compareTo(tb);
-    if (c != 0) return c;
+    return ta.compareTo(tb);
   }
-  return a.uuid.compareTo(b.uuid);
+  return ca.uuid.compareTo(cb.uuid);
 }

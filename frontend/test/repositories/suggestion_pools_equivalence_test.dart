@@ -200,7 +200,7 @@ Future<void> _seed(AppDatabase db) async {
   });
 }
 
-typedef _Row = (String, int?, String?, bool);
+typedef _Row = (String, String?, bool);
 
 /// artist id -> [micros, qualified plays, candidates sorted by uuid] (lists,
 /// so the matcher compares them deeply).
@@ -208,8 +208,7 @@ Map<int, List<Object>> _normalized(List<ArtistPool> pools) {
   final out = <int, List<Object>>{};
   for (final p in pools) {
     final rows = [
-      for (final c in p.candidates)
-        (c.uuid, c.artistId, c.title, c.isDownloaded),
+      for (final c in p.candidates) (c.uuid, c.title, c.isDownloaded),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     expect(out.containsKey(p.artistId), isFalse, reason: 'one pool per artist');
     out[p.artistId] = [p.recentMicros, p.recentQualifiedPlays, rows];
@@ -285,9 +284,9 @@ void main() {
         // The fixture reaches the edges it claims (not a vacuous match).
         final candidates = w.values.expand((v) => v[2] as List<_Row>).toList();
         expect(w.length, greaterThan(artistCap));
-        expect(candidates.where((c) => c.$4), isNotEmpty);
-        expect(candidates.where((c) => !c.$4), isNotEmpty);
-        expect(candidates.where((c) => c.$3 == null), isNotEmpty);
+        expect(candidates.where((c) => c.$3), isNotEmpty);
+        expect(candidates.where((c) => !c.$3), isNotEmpty);
+        expect(candidates.where((c) => c.$2 == null), isNotEmpty);
         expect(
           w.values.where((v) => (v[2] as List).isEmpty),
           isNotEmpty,
@@ -295,15 +294,13 @@ void main() {
         );
 
         final legacy = SuggestionPools(
-          boundaryLocalId: boundary,
-          capturedNowUtcMs: now,
           rediscover: got.rediscover,
           artists: want,
         );
         const off = BrowseFilters();
         final on = off.userSetDownloaded(true);
         final first = selectSuggestions(legacy, filter: off);
-        expect(first.moreFromArtists, hasLength(suggestionCap));
+        expect(first.moreFromArtists, hasLength(artistCap * perArtistCap));
         final currents = <String?>[
           null,
           first.moreFromArtists.first.uuid,

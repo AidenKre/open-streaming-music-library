@@ -84,12 +84,7 @@ class _CounterPools implements SuggestionPoolsRepository {
         )
         .getSingle();
     seenHistoryContent = row.read<int>('h');
-    return SuggestionPools(
-      boundaryLocalId: boundaryLocalId,
-      capturedNowUtcMs: capturedNowUtcMs,
-      rediscover: const [],
-      artists: const [],
-    );
+    return const SuggestionPools(rediscover: [], artists: []);
   }
 
   @override

@@ -25,11 +25,10 @@ void main() {
     repo = SuggestionPoolsRepository(db);
   });
 
-  Map<String, (int, int, int, bool)> rediscoverOf(SuggestionPools p) => {
+  Map<String, (int, int, bool)> rediscoverOf(SuggestionPools p) => {
     for (final r in p.rediscover)
       r.track.uuid: (
         r.listeningMicros,
-        r.qualifiedPlays,
         r.lastQualifiedAtUtcMs,
         r.track.isDownloaded,
       ),
@@ -39,8 +38,6 @@ void main() {
     test('equals the fixture: at least two qualified plays, the last at '
         'least 14 days ago, resolvable, within the boundary', () async {
       final p = await repo.load(fixture.boundary, fixture.capturedNowMs);
-      expect(p.boundaryLocalId, fixture.boundary);
-      expect(p.capturedNowUtcMs, fixture.capturedNowMs);
       expect(rediscoverOf(p), fixture.rediscover);
       // More than 20 candidates, and the hand-picked boundaries.
       expect(p.rediscover.length, greaterThan(20));
@@ -66,12 +63,16 @@ void main() {
     test('candidates carry the current catalog artist and title', () async {
       final p = await repo.load(fixture.boundary, fixture.capturedNowMs);
       for (final r in p.rediscover) {
-        final (artistId, title) = fixture.catalogTrack(r.track.uuid);
-        expect(
-          (r.track.artistId, r.track.title),
-          (artistId, title),
-          reason: r.track.uuid,
-        );
+        final (_, title) = fixture.catalogTrack(r.track.uuid);
+        expect(r.track.title, title, reason: r.track.uuid);
+      }
+      for (final a in p.artists) {
+        for (final c in a.candidates) {
+          expect(fixture.catalogTrack(c.uuid), (
+            a.artistId,
+            c.title,
+          ), reason: c.uuid);
+        }
       }
     });
 
@@ -98,7 +99,6 @@ void main() {
         expect(fixture.rediscover['rd-future'], isNotNull);
         expect(rediscoverOf(p)['rd-future'], (
           120000000,
-          2,
           now - 39 * _day,
           false,
         ));
@@ -149,11 +149,6 @@ void main() {
       expect(comparable(artistsOf(p)), comparable(fixture.artists));
       // More than ten recent artists.
       expect(p.artists.length, greaterThan(10));
-      for (final a in p.artists) {
-        for (final c in a.candidates) {
-          expect(c.artistId, a.artistId, reason: c.uuid);
-        }
-      }
     });
 
     test('exactly 30 days is in; one ms earlier it is not', () async {

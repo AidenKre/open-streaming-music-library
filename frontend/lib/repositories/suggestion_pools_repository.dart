@@ -18,12 +18,7 @@ class SuggestionPoolsRepository {
       _db.transaction(() async {
         final rediscover = await _rediscover(boundaryLocalId, capturedNowUtcMs);
         final artists = await _artists(boundaryLocalId, capturedNowUtcMs);
-        return SuggestionPools(
-          boundaryLocalId: boundaryLocalId,
-          capturedNowUtcMs: capturedNowUtcMs,
-          rediscover: rediscover,
-          artists: artists,
-        );
+        return SuggestionPools(rediscover: rediscover, artists: artists);
       });
 
   /// Recently listened artists with their unplayed catalog tracks: two
@@ -64,7 +59,6 @@ class SuggestionPoolsRepository {
           .add(
             SuggestionCandidate(
               uuid: r.read<String>('uuid'),
-              artistId: id,
               title: r.read<String?>('title'),
               isDownloaded: r.read<int>('downloaded') != 0,
             ),
@@ -86,9 +80,8 @@ class SuggestionPoolsRepository {
   Future<List<RediscoverCandidate>> _rediscover(int boundary, int nowMs) async {
     final rows = await _db
         .customSelect(
-          'SELECT e.entity_ref AS uuid, e.micros AS micros, e.q AS q, '
-          'e.last_q AS last_q, tm.artist_id AS artist_id, '
-          'tm.title AS title, '
+          'SELECT e.entity_ref AS uuid, e.micros AS micros, '
+          'e.last_q AS last_q, tm.title AS title, '
           '($usableDownloadPredicate) AS downloaded '
           'FROM (SELECT entity_ref, '
           '$listeningMicrosSql AS micros, '
@@ -114,12 +107,10 @@ class SuggestionPoolsRepository {
         RediscoverCandidate(
           track: SuggestionCandidate(
             uuid: r.read<String>('uuid'),
-            artistId: r.read<int?>('artist_id'),
             title: r.read<String?>('title'),
             isDownloaded: r.read<int>('downloaded') != 0,
           ),
           listeningMicros: r.read<int>('micros'),
-          qualifiedPlays: r.read<int>('q'),
           lastQualifiedAtUtcMs: r.read<int>('last_q'),
         ),
     ];

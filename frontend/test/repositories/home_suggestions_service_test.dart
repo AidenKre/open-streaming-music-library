@@ -43,10 +43,9 @@ class _RecordingPools implements SuggestionPoolsRepository {
 const _all = BrowseFilters(policy: OfflineFilterPolicy.manual);
 final _downloadedOnly = _all.userSetDownloaded(true);
 
-SuggestionCandidate _c(String uuid, {bool downloaded = false, int? artist}) =>
+SuggestionCandidate _c(String uuid, {bool downloaded = false}) =>
     SuggestionCandidate(
       uuid: uuid,
-      artistId: artist,
       title: 'Title $uuid',
       isDownloaded: downloaded,
     );
@@ -56,7 +55,6 @@ RediscoverCandidate _r(String uuid, int micros, {bool downloaded = false}) =>
     RediscoverCandidate(
       track: _c(uuid, downloaded: downloaded),
       listeningMicros: micros,
-      qualifiedPlays: 2,
       lastQualifiedAtUtcMs: 1000,
     );
 
@@ -89,18 +87,8 @@ void main() {
     recentMicros: 5000000,
     recentQualifiedPlays: 3,
     candidates: [
-      SuggestionCandidate(
-        uuid: 'u-b',
-        artistId: 7,
-        title: 'alpha',
-        isDownloaded: false,
-      ),
-      SuggestionCandidate(
-        uuid: 'u-a',
-        artistId: 7,
-        title: 'beta',
-        isDownloaded: false,
-      ),
+      SuggestionCandidate(uuid: 'u-b', title: 'alpha', isDownloaded: false),
+      SuggestionCandidate(uuid: 'u-a', title: 'beta', isDownloaded: false),
     ],
   );
 
@@ -108,8 +96,6 @@ void main() {
     List<RediscoverCandidate>? rediscover,
     List<ArtistPool>? artists,
   }) => SuggestionPools(
-    boundaryLocalId: 0,
-    capturedNowUtcMs: 0,
     rediscover: rediscover ?? rediscoverPool(),
     artists: artists ?? [artistPool],
   );

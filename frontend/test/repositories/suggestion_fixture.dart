@@ -34,13 +34,12 @@ class SuggestionFixture {
       json['expected']! as Map<String, Object?>;
 
   /// Expected Rediscover pool, keyed by uuid:
-  /// `(micros, qualifiedPlays, lastQualifiedAtMs, downloaded)`.
-  Map<String, (int, int, int, bool)> get rediscover => {
+  /// `(micros, lastQualifiedAtMs, downloaded)`.
+  Map<String, (int, int, bool)> get rediscover => {
     for (final r
         in (_expected['rediscover']! as List).cast<Map<dynamic, dynamic>>())
       r['uuid'] as String: (
         r['micros'] as int,
-        r['qualifiedPlays'] as int,
         r['lastQualifiedAtMs'] as int,
         r['downloaded'] as bool,
       ),

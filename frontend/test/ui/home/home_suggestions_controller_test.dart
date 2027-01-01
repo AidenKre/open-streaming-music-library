@@ -68,12 +68,7 @@ class _Capture {
       capturedNowUtcMs: n,
       filterKey: HomeSuggestionsService.filterKey,
     ),
-    pools: SuggestionPools(
-      boundaryLocalId: n,
-      capturedNowUtcMs: n,
-      rediscover: const [],
-      artists: const [],
-    ),
+    pools: const SuggestionPools(rediscover: [], artists: []),
   );
 
   void complete() => completer.complete(snapshot);

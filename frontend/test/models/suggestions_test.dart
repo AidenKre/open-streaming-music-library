@@ -14,12 +14,7 @@ const _downloaded = BrowseFilters(
 SuggestionPools _pools({
   List<RediscoverCandidate> rediscover = const [],
   List<ArtistPool> artists = const [],
-}) => SuggestionPools(
-  boundaryLocalId: 100,
-  capturedNowUtcMs: 1800000000000,
-  rediscover: rediscover,
-  artists: artists,
-);
+}) => SuggestionPools(rediscover: rediscover, artists: artists);
 
 RediscoverCandidate _rd(
   String uuid, {
@@ -29,7 +24,6 @@ RediscoverCandidate _rd(
 }) => RediscoverCandidate(
   track: SuggestionCandidate(uuid: uuid, isDownloaded: downloaded),
   listeningMicros: micros,
-  qualifiedPlays: 2,
   lastQualifiedAtUtcMs: lastAt,
 );
 
@@ -46,16 +40,10 @@ List<RediscoverCandidate> _ranked(int n, {bool Function(int)? downloaded}) => [
 ];
 
 SuggestionCandidate _cand(
-  String uuid,
-  int artistId, {
+  String uuid, {
   String? title = 'Same title',
   bool downloaded = false,
-}) => SuggestionCandidate(
-  uuid: uuid,
-  artistId: artistId,
-  title: title,
-  isDownloaded: downloaded,
-);
+}) => SuggestionCandidate(uuid: uuid, title: title, isDownloaded: downloaded);
 
 /// An artist whose candidates all share one title, so uuid decides.
 ArtistPool _artist(
@@ -67,7 +55,7 @@ ArtistPool _artist(
   artistId: id,
   recentMicros: micros,
   recentQualifiedPlays: q,
-  candidates: [for (final u in uuids) _cand(u, id)],
+  candidates: [for (final u in uuids) _cand(u)],
 );
 
 void _titleOrderTests() {
@@ -88,7 +76,7 @@ void _titleOrderTests() {
               recentQualifiedPlays: 1,
               candidates: [
                 for (final MapEntry(:key, :value) in titles.entries)
-                  _cand(key, id, title: value),
+                  _cand(key, title: value),
               ],
             ),
         ],
@@ -107,9 +95,9 @@ void _titleOrderTests() {
             recentMicros: 10,
             recentQualifiedPlays: 1,
             candidates: [
-              _cand('a-untitled', 7, title: null),
-              _cand('z-titled', 7, title: 'zzz'),
-              _cand('b-untitled', 7, title: null),
+              _cand('a-untitled', title: null),
+              _cand('z-titled', title: 'zzz'),
+              _cand('b-untitled', title: null),
             ],
           ),
         ],
@@ -284,11 +272,11 @@ void main() {
             recentMicros: 10,
             recentQualifiedPlays: 1,
             candidates: [
-              _cand('u5', 7, title: null),
-              _cand('u4', 7, title: 'beta'),
-              _cand('u3', 7, title: '  Alpha'),
-              _cand('u2', 7, title: 'ALPHA'),
-              _cand('u1', 7, title: 'Gamma'),
+              _cand('u5', title: null),
+              _cand('u4', title: 'beta'),
+              _cand('u3', title: '  Alpha'),
+              _cand('u2', title: 'ALPHA'),
+              _cand('u1', title: 'Gamma'),
             ],
           ),
         ],
@@ -329,10 +317,10 @@ void main() {
                 recentMicros: 100 - a,
                 recentQualifiedPlays: 1,
                 candidates: switch (a) {
-                  2 => [_cand('x2-1', 2), _cand('x2-2', 2)],
-                  5 => [_cand('x5-1', 5, downloaded: true)],
+                  2 => [_cand('x2-1'), _cand('x2-2')],
+                  5 => [_cand('x5-1', downloaded: true)],
                   8 => const [],
-                  _ => [_cand('x$a-1', a, downloaded: true)],
+                  _ => [_cand('x$a-1', downloaded: true)],
                 },
               ),
           ],
@@ -366,11 +354,11 @@ void main() {
             recentMicros: 10,
             recentQualifiedPlays: 1,
             candidates: [
-              _cand('a', 1, title: 'a'),
-              _cand('b', 1, title: 'b'),
-              _cand('c', 1, title: 'c', downloaded: true),
-              _cand('d', 1, title: 'd', downloaded: true),
-              _cand('e', 1, title: 'e', downloaded: true),
+              _cand('a', title: 'a'),
+              _cand('b', title: 'b'),
+              _cand('c', title: 'c', downloaded: true),
+              _cand('d', title: 'd', downloaded: true),
+              _cand('e', title: 'e', downloaded: true),
             ],
           ),
         ],

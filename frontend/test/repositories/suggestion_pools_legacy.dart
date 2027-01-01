@@ -58,7 +58,6 @@ Future<List<ArtistPool>> legacyArtistPools(
         .add(
           SuggestionCandidate(
             uuid: r.read<String>('uuid'),
-            artistId: id,
             title: r.read<String?>('title'),
             isDownloaded: r.read<int>('downloaded') != 0,
           ),
