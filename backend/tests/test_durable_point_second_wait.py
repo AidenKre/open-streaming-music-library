@@ -8,14 +8,14 @@ tries once without waiting (``make_durable(timeout=0)``), so the extra wait
 stays at about one second. If the database became free in between, the second
 point works anyway and the old file goes as usual; if it is still busy, the
 old file and the row are kept exactly as when any second point fails. When
-the first point succeeded, the second waits as usual.
+the first point succeeded, the second waits as usual. Each failed point writes
+one operator line with the entry's id and the track's uuid, and no path.
 
-Timing-free: a spy records the ``timeout`` each call asks for; nothing sleeps.
+Timing-free: a stand-in records the ``timeout`` each call asks for; nothing sleeps.
 """
 
 import logging
 import sqlite3
-from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -25,48 +25,31 @@ from app.models.write_mode import WriteMode
 from app.services import metadata
 from app.services import track_editor as track_editor_module
 from app.services.track_editor import PendingOldMasters, TrackEditor
+from tests.durable_point_stand_in import (
+    FAILURE_IDS,
+    FAILURES,
+    OPERATOR,
+    ORDINARY_WAIT,
+    entry_ids,
+    operator_lines,
+    stand_in_durable_point,
+)
 from tests.identity_editor_fixtures import _settle
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
-from tests.owned_database import OwnedTestDatabase
 from tests.replace_matrix_rig import master
 from tests.rows import must
-from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.tool_stand_ins import copying_tags
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
-OPERATOR = "uvicorn.error"
-WAIT = 1  # the ordinary wait of a durable point, in seconds (the contract: "up to one second")
 NO_WAIT = 0
-FAILURES = [False, sqlite_error("database is locked")]
-FAILURE_IDS = ["answers-false", "raises"]
-NOT_GIVEN = object()
-
-
-def _operator_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [r.getMessage() for r in caplog.records if r.name == OPERATOR]
-
-
-def _durable_spy(
-    monkeypatch: pytest.MonkeyPatch,
-    db: OwnedTestDatabase,
-    answers: Sequence[bool | BaseException],
-) -> list[object]:
-    """Stands in for ``make_durable``: records the wait each call asks for (the
-    ``timeout`` argument; the method's own default when none is given) and answers
-    from ``answers`` (True/False or an exception to raise), the last one repeating."""
-    timeouts = []
-
-    def fake(*args: object, **kwargs: object) -> bool:
-        timeout = kwargs.get("timeout", NOT_GIVEN)
-        timeouts.append(WAIT if timeout is NOT_GIVEN else timeout)
-        answer = answers[min(len(timeouts) - 1, len(answers) - 1)]
-        if isinstance(answer, BaseException):
-            raise answer
-        return answer
-
-    monkeypatch.setattr(db, "make_durable", fake)
-    return timeouts
+# The line of each failed point, as the operator reads it.
+MOVING_LINE = (
+    "journal entry {entry} for track {uuid}: the file is about to move although it could not be "
+    "confirmed just now that database.db holds every saved change (the entry itself is "
+    "already on disk)"
+)
+WAITING_LINE = "journal entry {entry} for track {uuid}: the old file waits for a database flush"
 
 
 class _Edit:
@@ -137,7 +120,7 @@ def _registered(w: _Edit | _Conversion) -> bool:
 
 @pytest.mark.parametrize("failure", FAILURES, ids=FAILURE_IDS)
 @pytest.mark.parametrize("writer", WRITERS, ids=WRITER_IDS)
-def test_after_a_failed_first_point_the_second_tries_once_without_waiting_and_settles_as_usual(
+def test_a_failed_first_point_is_named_once_and_the_second_does_not_wait(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -147,22 +130,23 @@ def test_after_a_failed_first_point_the_second_tries_once_without_waiting_and_se
     """The database became free in between: the second point, without waiting,
     answers True, and the old file and the row go as usual."""
     w = writer(tmp_path, monkeypatch)
-    timeouts = _durable_spy(monkeypatch, w.db, [failure, True])
+    point = stand_in_durable_point(monkeypatch, w.db, [failure, True], lambda: entry_ids(w.db))
 
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         w.run()
 
-    assert timeouts == [WAIT, NO_WAIT]
+    assert point.waits == [ORDINARY_WAIT, NO_WAIT]
     assert w.db.get_track_file_path(w.track.uuid_id) == str(w.new) and w.new.exists()
     assert not w.old.exists()
     assert w.db.list_journal_entries() == []
-    assert len(_operator_lines(caplog)) == 1  # only the first point's line
+    [entry] = point.seen[0]
+    assert operator_lines(caplog) == [MOVING_LINE.format(entry=entry, uuid=w.track.uuid_id)]
 
 
 @pytest.mark.parametrize("second", FAILURES, ids=["second-" + i for i in FAILURE_IDS])
 @pytest.mark.parametrize("first", FAILURES, ids=["first-" + i for i in FAILURE_IDS])
 @pytest.mark.parametrize("writer", WRITERS, ids=WRITER_IDS)
-def test_after_a_failed_first_point_a_second_that_fails_without_waiting_keeps_everything_as_today(
+def test_two_failed_points_keep_the_old_file_and_name_the_entry_in_both_lines(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -170,28 +154,21 @@ def test_after_a_failed_first_point_a_second_that_fails_without_waiting_keeps_ev
     first: bool | sqlite3.OperationalError,
     second: bool | sqlite3.OperationalError,
 ) -> None:
-    """Still busy: the old file, the row and the registry entry are kept, one
-    operator line for each point, and no path in either line."""
+    """Still busy: the old file, the row and the registry entry are kept."""
     w = writer(tmp_path, monkeypatch)
-    timeouts = _durable_spy(monkeypatch, w.db, [first, second])
+    point = stand_in_durable_point(monkeypatch, w.db, [first, second])
 
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         w.run()
 
-    assert timeouts == [WAIT, NO_WAIT]
+    assert point.waits == [ORDINARY_WAIT, NO_WAIT]
     assert w.db.get_track_file_path(w.track.uuid_id) == str(w.new) and w.new.exists()
     assert w.old.read_bytes() == w.original
-    assert len(w.db.list_journal_entries()) == 1 and _registered(w)
-    lines = _operator_lines(caplog)
-    assert len(lines) == 2
-    assert (
-        "is about to move although it could not be confirmed just now that database.db holds"
-        in lines[0]
-    )
-    assert "old file waits for a database flush" in lines[1]
-    for line in lines:
-        assert w.track.uuid_id in line
-        assert str(tmp_path) not in line and w.old.name not in line and w.old.stem not in line
+    assert _registered(w)
+    [entry] = entry_ids(w.db)
+    assert operator_lines(caplog) == [
+        line.format(entry=entry, uuid=w.track.uuid_id) for line in (MOVING_LINE, WAITING_LINE)
+    ]
 
 
 @pytest.mark.parametrize("second", [True, False], ids=["second-succeeds", "second-fails"])
@@ -200,11 +177,11 @@ def test_after_a_successful_first_point_the_second_waits_as_today(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: type[_Edit | _Conversion], second: bool
 ) -> None:
     w = writer(tmp_path, monkeypatch)
-    timeouts = _durable_spy(monkeypatch, w.db, [True, second])
+    point = stand_in_durable_point(monkeypatch, w.db, [True, second])
 
     w.run()
 
-    assert timeouts == [WAIT, WAIT]
+    assert point.waits == [ORDINARY_WAIT, ORDINARY_WAIT]
     assert w.old.exists() is (not second)
     assert len(w.db.list_journal_entries()) == (0 if second else 1)
     if not second:
