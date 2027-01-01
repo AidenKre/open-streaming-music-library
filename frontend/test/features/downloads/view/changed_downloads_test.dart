@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
@@ -21,6 +23,7 @@ void main() {
 
   _rowTests();
   _longListTests();
+  _aboveButtonsTests();
   _sentenceTests();
   _unknownChangeTests();
   _commandTests();
@@ -51,11 +54,6 @@ Future<FakeDownloadsCommands> _showSheet(
 
 Finder _inSheet(Finder part) =>
     find.descendant(of: find.byType(Sheet), matching: part);
-
-Finder _buttonOf(String title, String label) => find.descendant(
-  of: _inSheet(downloadRow(title)),
-  matching: buttonNamed(label),
-);
 
 List<String> _titlesInSheet(WidgetTester tester) => [
   for (final row in tester.widgetList<JobRow>(_inSheet(find.byType(JobRow))))
@@ -132,9 +130,29 @@ void _longListTests() {
         .position
         .jumpTo(1e6);
     await tester.pumpAndSettle();
-    expect(_buttonOf('Track 500', 'Dismiss').hitTestable(), findsOneWidget);
+    expect(
+      downloadButton('Track 500', 'Dismiss').hitTestable(),
+      findsOneWidget,
+    );
     expect(buttonNamed('Dismiss all').hitTestable(), findsOneWidget);
   });
+}
+
+void _aboveButtonsTests() {
+  for (final (width, room) in const [(390.0, 48.0), (1280.0, 31.0)]) {
+    testWidgets('a long list stops clear of the buttons below it, '
+        '${width.round()} wide', (tester) async {
+      await _showSheet(tester, [
+        for (var i = 1; i <= 30; i++) changedRow('c$i', 'Track $i'),
+      ], width: width);
+      final list = tester.getRect(_inSheet(find.byType(Scrollable)));
+      final buttons = [
+        for (final name in ['Dismiss all', 'Re-download all'])
+          tester.getRect(buttonNamed(name)).top,
+      ];
+      expect(buttons.reduce(math.min) - list.bottom, closeTo(room, 0.5));
+    });
+  }
 }
 
 void _sentenceTests() {
@@ -218,9 +236,9 @@ void _commandTests() {
         'command of its own row, or that for all', (tester) async {
       final commands = await _showSheet(tester, approvedChanged, width: width);
       for (final (button, call) in [
-        (_buttonOf('Second Sky', 'Re-download'), 'redownload changed c5'),
-        (_buttonOf('Second Sky', 'Dismiss'), 'dismiss changed c5'),
-        (_buttonOf('Amber Garden', 'Dismiss'), 'dismiss changed c1'),
+        (downloadButton('Second Sky', 'Re-download'), 'redownload changed c5'),
+        (downloadButton('Second Sky', 'Dismiss'), 'dismiss changed c5'),
+        (downloadButton('Amber Garden', 'Dismiss'), 'dismiss changed c1'),
         (buttonNamed('Re-download all'), 'redownload all changed'),
         (buttonNamed('Dismiss all'), 'dismiss all changed'),
       ]) {
@@ -241,11 +259,11 @@ void _offTests() {
       tester,
       fullDownloads(isOffline: true).changed,
     );
-    await tester.tap(_buttonOf('Soft Moon', 'Re-download'));
+    await tester.tap(downloadButton('Soft Moon', 'Re-download'));
     await tester.tap(buttonNamed('Re-download all'));
     expect(commands.calls, isEmpty);
 
-    await tester.tap(_buttonOf('Soft Moon', 'Dismiss'));
+    await tester.tap(downloadButton('Soft Moon', 'Dismiss'));
     expect(commands.calls, ['dismiss changed c9']);
   });
 
@@ -259,9 +277,9 @@ void _offTests() {
         'The server changed the tags or artwork. Yours: 192 kbps',
       ),
     );
-    expect(_buttonOf('Second Sky', 'Re-download'), findsNothing);
-    expect(_buttonOf('Second Sky', 'Dismiss'), findsOneWidget);
-    expect(_buttonOf('Soft Moon', 'Re-download'), findsOneWidget);
+    expect(downloadButton('Second Sky', 'Re-download'), findsNothing);
+    expect(downloadButton('Second Sky', 'Dismiss'), findsOneWidget);
+    expect(downloadButton('Soft Moon', 'Re-download'), findsOneWidget);
     expect(find.textContaining('Re-downloading…'), findsOneWidget);
   });
 }
@@ -280,7 +298,7 @@ void _dismissTests() {
     await tester.pump();
     await _review(tester);
 
-    await tester.tap(_buttonOf('Second Sky', 'Dismiss'));
+    await tester.tap(downloadButton('Second Sky', 'Dismiss'));
     await tester.pump();
     await tester.pump();
     expect(_titlesInSheet(tester), ['Amber Garden']);
@@ -309,10 +327,10 @@ void _dismissTests() {
     await pumpDownloads(tester, width: 390, overrides: downloads.overrides);
     await tester.pump();
     await _review(tester);
-    final button = _buttonOf('Amber Garden', 'Dismiss');
+    final button = downloadButton('Amber Garden', 'Dismiss');
     await focusButton(tester, button);
 
-    await tester.tap(_buttonOf('Second Sky', 'Dismiss'));
+    await tester.tap(downloadButton('Second Sky', 'Dismiss'));
     await tester.pump();
     await tester.pump();
     expect(_titlesInSheet(tester), ['Amber Garden']);

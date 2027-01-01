@@ -8,6 +8,8 @@ import 'osml_theme.dart';
 import 'pressable.dart';
 import 'pressed_ground.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// A slip of paper with a button for each of [offered], beside each other. In
 /// a window too narrow for that they go on in a second row.
 class EditMenu extends StatelessWidget {

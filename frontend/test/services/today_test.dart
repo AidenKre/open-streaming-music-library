@@ -36,6 +36,20 @@ void main() {
     container.dispose();
   });
 
+  testWidgets('a day that passed while the device slept with the app in front '
+      'is told within a minute', (tester) async {
+    final clock = FakeClock(startUtcMs: utcMs(2026, 12, 3, 18));
+    final container = _container(clock);
+    container.listen(todayProvider, (_, _) {});
+    expect(container.read(todayProvider), DateTime.utc(2026, 12, 3));
+
+    // The timers stood still meanwhile.
+    clock.advance(const Duration(days: 2));
+    await tester.pump(const Duration(minutes: 1));
+    expect(container.read(todayProvider), DateTime.utc(2026, 12, 5));
+    container.dispose();
+  });
+
   test('a day that passed while the device slept is told once the app is in '
       'front again', () async {
     final clock = FakeClock(startUtcMs: utcMs(2026, 12, 3, 18));

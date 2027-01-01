@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -335,7 +336,7 @@ void main() {
 
       final body = transport.sent.single.$3;
       expect(body['edits'], <String, Object?>{});
-      expect(body['write_tags'], isFalse);
+      expect([body['write_tags'], body['use_file_tags']], [false, true]);
       expect(body['base_review_version'], 3);
     });
 

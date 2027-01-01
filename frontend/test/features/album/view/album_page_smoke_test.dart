@@ -23,7 +23,7 @@ void main() {
       page: const AlbumPage(album: shownAlbum),
       states: _states,
       statusOf: (state) => state.status,
-      moreWidths: const [320, 1000],
+      moreWidths: const [320, 600, 800, 1000],
       overridesFor: (state) => [
         ...albumFakes(state),
         coverArtCacheProvider.overrideWithValue(FakeCovers()),

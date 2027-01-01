@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from sqlite3 import Connection
 from typing import Any, NamedTuple
 
+from app.core.deletion_states import DELETION_ITEM_OPEN_STATES
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
@@ -29,13 +30,13 @@ from app.database.batch_edits import (
     saved_batch,
 )
 from app.database.core import (
+    TRACK_SELECT_COLUMNS,
     CoverArtGone,
     DatabaseCore,
     TrackNotFound,
     TrackPathTaken,
     _fold_path,
     _row_to_track,
-    _track_select_columns,
 )
 from app.database.operation_receipts import Replay
 from app.database.track_writes import (
@@ -119,8 +120,9 @@ class RevisionConflict(Exception):
         )
 
 
-# Leading 4-digit year prefix of a `date` string (e.g. "2019-05-01" -> "2019").
-_YEAR_PREFIX = re.compile(r"^\s*(\d{4})")
+# Leading 4-digit year prefix of a `date` string (e.g. "2019-05-01" -> "2019"). Only the
+# digits 0-9, which are all the app reads.
+_YEAR_PREFIX = re.compile(r"^\s*([0-9]{4})")
 
 
 def year_from_date(date_val: object) -> int | None:
@@ -148,7 +150,7 @@ def normalize_edit_fields(fields: dict) -> dict:
     - Keeps ``year``/``date`` consistent, with ``date`` canonical: editing
       ``date`` re-derives ``year`` from its leading 4 digits (unparseable /
       cleared -> ``year`` cleared); editing only ``year`` sets ``date`` to the
-      bare year.
+      year in four digits. Year 0 is no year.
 
     Applied by the database layer, so every edit gets the invariants without its
     caller knowing about them."""
@@ -158,15 +160,16 @@ def normalize_edit_fields(fields: dict) -> dict:
     if "date" in out:
         out["year"] = year_from_date(out["date"])
     elif "year" in out:
-        y = out["year"]
-        out["date"] = str(y) if y is not None else None
+        y = out["year"] or None
+        out["year"] = y
+        out["date"] = None if y is None else f"{y:04d}"
     return out
 
 
 class TracksPart(DatabaseCore):
     """A track's rows: add, the tag-edit spine, the edit journal, conversion jobs,
-    the file-derived fields, delete; and the reads by uuid and by path. The list,
-    count, change-stream and search reads are in ``browse.py``."""
+    the file-derived fields, delete; and the reads by uuid and by path. The
+    change stream is in ``browse.py``."""
 
     def add_track(
         self,
@@ -186,18 +189,22 @@ class TracksPart(DatabaseCore):
 
         try:
             # app.services imports this module
-            from app.services.audio_identity import stat_snapshot
+            from app.services.audio_identity import snapshot_size, stat_snapshot
 
-            # Stat before taking the write lock.
-            stat = stat_snapshot(track.file_path)
+            # Look at the file before taking the write lock.
+            file_size = snapshot_size(stat_snapshot(track.file_path))
             with self._connection(commit=True, timeout=timeout) as conn:
                 self._insert_track_in(
                     conn,
                     track,
                     owner_id=owner_id,
                     fingerprinter_present=fingerprinter_present,
-                    stat=stat,
-                    file_size=None if stat is None else stat[0],
+                    file_size=file_size,
+                )
+                # The note of the import goes in the commit that adds its track.
+                conn.execute(
+                    "DELETE FROM edit_journal WHERE uuid_id = ? AND owner_id = ?",
+                    (track.uuid_id, owner_id),
                 )
 
             return True
@@ -548,8 +555,7 @@ class TracksPart(DatabaseCore):
             return dict(row) if row is not None else None
 
     def has_journal_entry_for_uuid(self, uuid_id: str, *, owner_id: Owner) -> bool:
-        """Whether a destructive FS step on this track is still awaiting
-        reconcile (e.g. a same-path replace that failed in-process)."""
+        """Whether a file of this track is still to be replaced or removed."""
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection() as conn:
             return (
@@ -591,14 +597,13 @@ class TracksPart(DatabaseCore):
             )
 
     def get_track_by_uuid(self, uuid_id: str, *, owner_id: Owner) -> Track | None:
-        """The hydrated track for a uuid, or None. The one lookup shared by
-        the editor, the streaming source resolver, and GET /tracks/{uuid}.
-        A database error raises; it is never read as "no such track"."""
+        """The hydrated track for a uuid, or None. A database error raises; it is
+        never read as "no such track"."""
         owner_clause, owner_values = _and_owner("t.owner_id", owner_id)
         with self._connection(timeout=5) as conn:
             row = conn.execute(
                 # Reason: spliced text is a module constant and the owner clause; values are bound.
-                f"SELECT {_track_select_columns()} "  # noqa: S608
+                f"SELECT {TRACK_SELECT_COLUMNS} "  # noqa: S608
                 "FROM trackmetadata AS tm "
                 "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
                 f"WHERE t.uuid_id = ?{owner_clause}",
@@ -647,50 +652,25 @@ class TracksPart(DatabaseCore):
                 is not None
             )
 
-    def library_path_claimed(self, path: str, *, owner_id: Owner) -> bool:
-        """True when a journal of ``owner_id`` (of any owner with ``ANY_OWNER``)
-        names ``path``: an upload commit's ``final_path``, or an edit journal's
-        ``old_path``, ``new_path`` or ``temp_path``. Paths compare by the
-        canonical caseless form ``track_path_in_use`` compares. Those tables hold
-        journals in flight and finished ones not yet cleaned, so their non-null
-        paths are read and compared here. Answering "claimed" too often is the
-        safe side."""
-        suffix, params = _and_owner("owner_id", owner_id)
-        wanted = _fold_path(path)
-        with self._connection() as conn:
-            rows = conn.execute(
-                # Reason: only the fixed owner suffix is spliced; values are bound.
-                "SELECT final_path FROM upload_commit_journal WHERE final_path IS NOT NULL"  # noqa: S608
-                + suffix
-                + " UNION ALL SELECT old_path FROM edit_journal WHERE old_path IS NOT NULL"
-                + suffix
-                + " UNION ALL SELECT new_path FROM edit_journal WHERE new_path IS NOT NULL"
-                + suffix
-                + " UNION ALL SELECT temp_path FROM edit_journal WHERE temp_path IS NOT NULL"
-                + suffix,
-                (*params, *params, *params, *params),
-            ).fetchall()
-        return any(_fold_path(row[0]) == wanted for row in rows)
-
     def track_identities_in_folder(self, folder: str, *, owner_id: Owner) -> list[dict]:
-        """Every track (of ``owner_id``, or of any owner with ``ANY_OWNER``) whose
-        master file sits directly in ``folder``, with its stored exact audio hash
-        (None columns when it has no identity row), and ``live``: 1 unless its
-        deletion is in progress (the ``deletion_journal`` row ``live_tracks``
-        excludes), 0 then. Folders compare by the same
-        canonical caseless form as ``track_path_in_use``. One probe of the index
-        on the stored folded folder: only the folder's own tracks are read,
-        whatever lies below it and whatever the size of the library."""
+        """Every track of ``owner_id`` (or ``ANY_OWNER``) whose master file is directly in
+        ``folder`` (compared as in ``track_path_in_use``), with its exact audio hash (None columns
+        without an identity row) and ``live``: 0 while a deletion still names or journals it."""
         suffix, params = _and_owner("t.owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT t.file_path, i.exact_state, i.exact_kind, i.exact_digest, "
-                "i.sample_rate_hz, i.channels, i.bits_per_sample, d.uuid_id IS NULL AS live "
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "SELECT t.uuid_id, t.file_path, i.exact_state, i.exact_kind, i.exact_digest, "  # noqa: S608
+                "i.sample_rate_hz, i.channels, i.bits_per_sample, d.uuid_id IS NULL AND NOT EXISTS "
+                "(SELECT 1 FROM deletion_jobs j INDEXED BY idx_deletion_jobs_unfinished "
+                "JOIN deletion_job_items p USING (owner_id, operation_uuid) "
+                "WHERE j.owner_id = t.owner_id AND j.status = 'accepted' "
+                "AND p.uuid_id = t.uuid_id AND p.status IN (?, ?)) AS live "
                 "FROM tracks t INDEXED BY idx_tracks_file_folder_fold "
                 "LEFT JOIN track_audio_identity i ON i.uuid_id = t.uuid_id "
                 "LEFT JOIN deletion_journal d ON d.uuid_id = t.uuid_id "
                 "WHERE t.file_folder_fold = ?" + suffix,
-                (_fold_path(folder), *params),
+                (*DELETION_ITEM_OPEN_STATES, _fold_path(folder), *params),
             ).fetchall()
             return [dict(row) for row in rows]
 
@@ -745,32 +725,34 @@ class TracksPart(DatabaseCore):
         file_path: str | None = None,
         file_size: int | None,
     ) -> int | None:
-        """Re-write the file-derived fields of an owned track (settle check)
+        """Re-write the file-derived fields of an owned track whose file changed
         in one transaction and bump its revision. Unknown stays None;
         ``file_size`` is the size of the file read, None when it cannot be read.
         The audio identity is marked stale ('settle') in the same transaction.
         Returns the new revision, or None when the owner has no such track."""
         _require_owner(owner_id)
+        audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels, duration)
         with self._connection(commit=True) as conn:
-            owned = conn.execute(
-                "SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?",
-                (uuid_id, owner_id),
-            ).fetchone()
-            if owned is None:
-                return None
-            audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels, duration)
-            revision = self._apply_conversion_result(
-                conn, uuid_id, audio, file_path=file_path, file_size=file_size
+            return self._refresh_file_in(
+                conn,
+                uuid_id,
+                audio,
+                "settle",
+                owner_id=owner_id,
+                file_path=file_path,
+                file_size=file_size,
             )
-            # The file changed after import: every identity layer is stale.
-            self._mark_audio_identity_stale_in(conn, uuid_id, "settle")
-            # The mark says the old file's art was unusable; the new file's is unread.
-            conn.execute(
-                "UPDATE trackmetadata SET cover_art_unusable = 0 "
-                "WHERE uuid_id = ? AND cover_art_unusable = 1",
-                (uuid_id,),
+
+    def refresh_same_audio_file(
+        self, uuid_id: str, audio: AudioColumns, *, owner_id: int, file_size: int | None
+    ) -> int | None:
+        """``refresh_track_audio_properties`` for a new file that holds the track's
+        audio: the hash, the fingerprint and the duplicate pairs are kept."""
+        _require_owner(owner_id)
+        with self._connection(commit=True) as conn:
+            return self._refresh_file_in(
+                conn, uuid_id, audio, "tag_write", owner_id=owner_id, file_size=file_size
             )
-            return revision
 
     def filter_owned_track_uuids(self, uuid_ids: list[str], *, owner_id: int) -> list[str]:
         """The given uuids that are the owner's tracks, in input order

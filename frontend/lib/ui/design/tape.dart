@@ -8,6 +8,8 @@ import 'osml_theme.dart';
 import 'rough_cut.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 enum _Held {
   cover,
   loadingCover,
@@ -115,16 +117,28 @@ class _TapePainter extends CustomPainter {
   final int seed;
   final _Held held;
 
+  /// How far a strip on a cover may be from the middle, in parts of the width
+  /// of the cover, and by how many degrees it may be turned: half of each to
+  /// either side.
+  static const _asideOnCover = 0.3;
+  static const _turnOnCover = 8.0;
+
+  /// The middle of a strip across a corner, from the sides, and how it is
+  /// turned at the left and at the right corner.
+  static const _cornerInset = 14.0;
+  static const _cornerDrop = 6.0;
+  static const _acrossCorners = (-38.0, 36.0);
+
   @override
   void paint(Canvas canvas, Size size) {
     switch (held) {
       case .cover:
-        final aside = (noiseAt(seed, 1, 71) - 0.5) * 0.3 * size.width;
+        final aside = (noiseAt(seed, 1, 71) - 0.5) * _asideOnCover * size.width;
         _paintStrip(
           canvas,
           center: Offset(size.width / 2 + aside, -1),
           length: math.min(64, 0.4 * size.width),
-          degrees: noiseAt(seed, 1, 72) * 8 - 4,
+          degrees: (noiseAt(seed, 1, 72) - 0.5) * _turnOnCover,
           seed: seed + 1,
         );
       case .loadingCover:
@@ -144,7 +158,13 @@ class _TapePainter extends CustomPainter {
           seed: 1,
         );
       case .sheet:
-        _paintPair(canvas, size, inset: 14, length: 70, degrees: (-38, 36));
+        _paintPair(
+          canvas,
+          size,
+          inset: _cornerInset,
+          length: 70,
+          degrees: _acrossCorners,
+        );
       case .sheetTop:
         final (inset, length) = size.width < 440 ? (34.0, 70.0) : (40.0, 80.0);
         _paintPair(
@@ -155,13 +175,19 @@ class _TapePainter extends CustomPainter {
           degrees: (-6, 5),
         );
       case .bottomSheet:
-        _paintPair(canvas, size, inset: 14, length: 64, degrees: (-38, 36));
+        _paintPair(
+          canvas,
+          size,
+          inset: _cornerInset,
+          length: 64,
+          degrees: _acrossCorners,
+        );
       case .bottomMenu:
         _paintStrip(
           canvas,
-          center: const Offset(14, 6),
+          center: const Offset(_cornerInset, _cornerDrop),
           length: 64,
-          degrees: -38,
+          degrees: _acrossCorners.$1,
           seed: 3,
         );
     }
@@ -177,14 +203,14 @@ class _TapePainter extends CustomPainter {
   }) {
     _paintStrip(
       canvas,
-      center: Offset(inset, 6),
+      center: Offset(inset, _cornerDrop),
       length: length,
       degrees: degrees.$1,
       seed: 3,
     );
     _paintStrip(
       canvas,
-      center: Offset(size.width - inset, 6),
+      center: Offset(size.width - inset, _cornerDrop),
       length: length,
       degrees: degrees.$2,
       seed: 4,

@@ -9,7 +9,6 @@ import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/library_rows.dart';
@@ -90,8 +89,10 @@ final artistReadingProvider = Provider.autoDispose
       final found = ref.watch(libraryArtistProvider(artist.artistId));
       final play = open == null
           ? _playOfArtist(ref, artist)
-          // The order does not matter to whether anything plays.
-          : _playOfList(ref, queryOf(open.section, open.section.firstSort));
+          : watchPlayOfList(
+              ref,
+              QueryList(lists[open.section]!.query.unordered),
+            );
       return (
         tabName: ref.watch(
           navigationProvider.select((navigation) => navigation.tab.label),
@@ -114,10 +115,7 @@ final artistReadingProvider = Provider.autoDispose
         open: open,
         lists: lists,
         albums: watchCollectionMarks(ref, items),
-        tracks: watchTrackMarks(ref, [
-          for (final item in items)
-            if (item case TrackItem(:final track)) track,
-        ]),
+        tracks: watchTrackMarks(ref, tracksAmong(items)),
       );
     });
 
@@ -135,25 +133,13 @@ SectionReading _firstRows(SectionReading list, int count) {
   );
 }
 
-({bool canPlay, String? offReason}) _playOfArtist(Ref ref, ArtistScope artist) {
+ListPlay _playOfArtist(Ref ref, ArtistScope artist) {
   final availability = ref.watch(playbackAvailabilityProvider(artist));
   return (
     canPlay: availability.canPlay,
     offReason: playOffReasonOf(
       availability,
       isOffline: ref.watch(offlineModeProvider),
-    ),
-  );
-}
-
-({bool canPlay, String? offReason}) _playOfList(Ref ref, ListQuery query) {
-  final canPlay = ref.watch(canPlayListProvider(QueryList(query)));
-  return (
-    canPlay: canPlay ?? false,
-    offReason: playOffReasonOfList(
-      isOffline: ref.watch(offlineModeProvider),
-      onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
-      canPlay: canPlay,
     ),
   );
 }

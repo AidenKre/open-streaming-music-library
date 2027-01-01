@@ -8,8 +8,8 @@ const saveDefaultQualityFailedMessage =
     "Couldn't save the default quality. Try again.";
 
 /// Settings input: every Settings change goes through here; the
-/// model `SettingsNotifier` owns persistence, the backend pre-transcode
-/// call and their rules.
+/// model `SettingsNotifier` owns persistence, the call that stores a default on
+/// the server and their rules.
 abstract interface class SettingsControls {
   /// Whether a stream-quality default can be set now (the model's rule): the
   /// only quality setting whose change calls the server. Download quality is
@@ -19,8 +19,8 @@ abstract interface class SettingsControls {
   /// otherwise.
   bool get canChangeServerQuality;
 
-  /// Persist as the default and ask the server to pre-transcode. Throws when
-  /// the server did not take the default; the old default then stays.
+  /// Persists the default, on the server too. Throws when the server did not
+  /// take it; the old default then stays.
   Future<void> setStreamQualityDefault(String quality);
 
   /// This app session only; nothing persisted, no server call.

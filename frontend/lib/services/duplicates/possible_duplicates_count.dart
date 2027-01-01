@@ -11,7 +11,8 @@ import 'package:riverpod/riverpod.dart';
 /// not known: before the first answer, offline and after a failed read.
 ///
 /// Asks only while it is watched and the server itself, not the cache, offers
-/// the review. A number stands while it is read again after a library sync.
+/// the review. A number stands while it is read again: after a library sync,
+/// and after the user moved a pair to the other list.
 final possibleDuplicatesCountProvider = FutureProvider.autoDispose<int?>((ref) {
   final offered = ref.watch(
     libraryToolsFeatureProvider.select(

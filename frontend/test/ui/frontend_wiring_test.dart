@@ -55,7 +55,7 @@ void main() {
 }
 
 /// The app root keeps playbackWiringProvider alive for the whole provider
-/// scope, from before StartupGate has connected.
+/// scope, from before the sign-in gate has connected.
 void _mediaInputTest() {
   testWidgets('the app root binds OS media input for the scope lifetime', (
     tester,
@@ -68,7 +68,8 @@ void _mediaInputTest() {
 
     // Scope gone (e.g. a reset rebuilt it): the binding goes with it.
     await tester.pumpWidget(const SizedBox.shrink());
-    expect(bridge.onPlay, isNull);
+    await bridge.play();
+    expect(player.calls, ['resume'], reason: 'unbound with its scope');
   });
 }
 

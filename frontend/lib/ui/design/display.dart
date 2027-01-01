@@ -89,14 +89,17 @@ class Display extends StatelessWidget {
     .detail ||
     .body ||
     .title ||
-    .artistPlayer ||
     .headingCompact ||
     .heading => .worn,
     .displaySmall ||
     .displayEmptyCompact ||
     .displayCompact ||
     .displayChoiceList => .twice,
-    .display || .displayEmpty => .twiceWide,
+    .display ||
+    .displaySignIn ||
+    .displayConnect ||
+    .displaySignInCard ||
+    .displayEmpty => .twiceWide,
     .displayLarge || .displayPlayer => error ? .twiceWide : .twiceSlipped,
   };
 }

@@ -58,7 +58,7 @@ void main() {
       c.dispose();
       player.releaseVolume.complete();
       await tester.pump();
-      expect(bridge.onPlay, isNull);
+      await bridge.play(); // reaches no disposed player
       expect(
         errors,
         isEmpty,

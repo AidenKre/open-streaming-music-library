@@ -16,14 +16,14 @@ const _refusal =
     'The library on the server is damaged and cannot be read. Restore it from '
     'a backup.';
 
-/// Every line, whether it says that something failed, and the button its value
-/// names.
+/// Every line that a sync leaves when it ends, whether it says that something
+/// failed, and the button its value names.
 const _lines = <(SyncLine, bool, String?)>[
   (NoSyncLine(), false, null),
-  (SyncingLine(), false, null),
   (SyncFailedLine(), true, 'Try again'),
   (SyncRefusedLine(_refusal), true, null),
   (ServerRestoredLine(), true, 'Settings'),
+  (ListensRestoredLine(), true, 'Settings'),
 ];
 
 final _view = find.byType(SyncLineView);
@@ -37,7 +37,7 @@ Future<void> _pump(
   tester,
   SyncLineView(
     line: line,
-    onTryAgain: () => reports!.add('Try again'),
+    onTryAgain: () async => reports!.add('Try again'),
     onOpenSettings: () => reports!.add('Settings'),
   ),
   width: 354,

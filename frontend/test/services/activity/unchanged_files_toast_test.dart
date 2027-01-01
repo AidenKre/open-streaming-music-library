@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/services/batch_edit_follower.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/edit_outbox_harness.dart';
@@ -27,6 +28,7 @@ void main() {
   _albumTests(() => h, () => server);
   _filesLeftTests(() => h, () => server);
   _backgroundTests(() => h, () => server);
+  _keptFileTests(() => h, () => server);
 }
 
 typedef _App = EditOutboxHarness Function();
@@ -230,5 +232,63 @@ void _backgroundTests(_App app, _Server on) {
     server.filesLeft[id] = 0;
     expect(await _saidByNow(h), [_twoFiles]);
     expect(await h.entries(), isEmpty);
+  });
+}
+
+/// Every number of files still to be written that the app holds from now on.
+List<Object?> _numbersHeld(EditOutboxHarness h) {
+  final numbers = <Object?>[];
+  h.container.listen(
+    followedBatchEditsProvider,
+    (_, told) => numbers.addAll(told.filesLeft.values),
+  );
+  return numbers;
+}
+
+/// Edits the genre of 'b', whose file the server cannot change while this
+/// device does not know that, and of 'a', [late] of whose files it writes
+/// later.
+Future<void> _editWithKeptFile(
+  EditOutboxHarness h,
+  EditServer server, {
+  required int late,
+}) async {
+  server.tracks['b']!.codec = 'wav';
+  final id = await h.editAll(
+    firstAlbum,
+    ['b', 'a'],
+    {'genre': 'Jazz'},
+    mode: EditWriteMode.dbAndMaster,
+  );
+  server.filesLeft[id] = late;
+  await h.outbox.flush();
+}
+
+void _keptFileTests(_App app, _Server on) {
+  test('a file that an edit saved at once did not change is told as that, and '
+      'never as one that is still to be written', () async {
+    final (h, server) = (app(), on());
+    final numbers = _numbersHeld(h);
+    await _editWithKeptFile(h, server, late: 0);
+
+    expect(await _saidByNow(h), [
+      'The file of Dawn was not changed. The edit is saved in the library '
+          'only.',
+    ]);
+    expect(numbers, isEmpty);
+    expect(server.asked, isEmpty);
+  });
+
+  test('beside a file that is written later, only the one that stays is told, '
+      'and the number of files left is known at once', () async {
+    final (h, server) = (app(), on());
+    final numbers = _numbersHeld(h);
+    await _editWithKeptFile(h, server, late: 1);
+
+    expect(await _toasts(h, 1), [
+      'The file of a track was not changed. The edit is saved in the library '
+          'only.',
+    ]);
+    expect(numbers.toSet(), {1});
   });
 }

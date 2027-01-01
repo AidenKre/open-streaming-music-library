@@ -4,8 +4,6 @@
 // stored batch is the server's limit.
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -57,14 +55,7 @@ void _windowCases() {
 
   setUp(() async {
     h = await UploadHarness.create(shortcut: _PreparedDigests());
-    // No transfer slot: nothing is ever sent, so allocated items stay unsent.
-    h.feature = const AdvertisedFeature(
-      UploadsFeature(
-        version: 1,
-        limits: UploadLimits(maxFilesPerBatch: 100, receivesPerDevice: 0),
-      ),
-      fromCache: false,
-    );
+    h.feature = noSendingUploads;
   });
   tearDown(() => h.dispose());
 

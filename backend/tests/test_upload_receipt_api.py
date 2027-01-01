@@ -1362,12 +1362,12 @@ class _KeepSlots:
         return slot
 
 
-def _three_places_held(client: AppClient) -> tuple[_KeepSlots, str, list[Any]]:
+def _three_places_held(client: AppClient) -> tuple[_KeepSlots, str, list[_SlotLike]]:
     """Three of the sign-in's four places are taken by transfers that stay; the
     count is wrapped so the test can see the places the next transfer takes."""
     rt = runtime(client)
     sign_in = my_sign_in(client)
-    held = [rt.slots.try_acquire(sign_in) for _ in range(3)]
+    held = [must(rt.slots.try_acquire(sign_in)) for _ in range(3)]
     rt.slots = keep = _KeepSlots(rt.slots)
     assert places_held(keep, sign_in) == 3
     return keep, sign_in, held

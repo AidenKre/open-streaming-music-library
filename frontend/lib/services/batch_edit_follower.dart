@@ -5,19 +5,20 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/batch_edit.dart';
-import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/activity/unchanged_files_toast.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/batch_edit_sender.dart';
+import 'package:frontend/services/edit_refusals.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// What the server last said of the batches this app asks about, by batch id.
 final class FollowedBatchEdits extends ValueEqual {
   FollowedBatchEdits({
     Map<String, double> progress = const {},
-    Map<String, int?> filesLeft = const {},
+    Map<String, int> filesLeft = const {},
   }) : progress = Map.unmodifiable(progress),
        filesLeft = Map.unmodifiable(filesLeft);
 
@@ -25,9 +26,8 @@ final class FollowedBatchEdits extends ValueEqual {
   /// answered for yet is left out.
   final Map<String, double> progress;
 
-  /// How many files the server has still to write for each saved one; null
-  /// until it has said.
-  final Map<String, int?> filesLeft;
+  /// How many files the server has still to write for each saved one.
+  final Map<String, int> filesLeft;
 
   @override
   List<Object?> get fields => [progress, filesLeft];
@@ -102,7 +102,7 @@ class BatchEditFollower {
 
   FollowedBatchEdits get _told => sender.ref.read(followedBatchEditsProvider);
 
-  void _tell({Map<String, double>? progress, Map<String, int?>? filesLeft}) {
+  void _tell({Map<String, double>? progress, Map<String, int>? filesLeft}) {
     sender.ref
         .read(followedBatchEditsProvider.notifier)
         .set(
@@ -122,10 +122,11 @@ class BatchEditFollower {
     return _runner.whenIdle();
   }
 
-  /// Asks how many files of the saved batch [batchId] are left.
-  void askForFiles(String batchId) {
-    _tell(filesLeft: {..._told.filesLeft, batchId: null});
-    wake();
+  /// The batch [batchId], which was to change files, is saved, as [saved]
+  /// tells. While files are left, asks about them when their time has come.
+  void followFiles(String batchId, BatchEditSaved saved) {
+    _tellSaved(batchId, saved);
+    if (saved.filesLeft > 0) wake();
   }
 
   Future<void> quiesce() => _runner.quiesce();
@@ -180,11 +181,7 @@ class BatchEditFollower {
     for (final batchId in filesDue) {
       if (!sender.mayAsk(token)) return again;
       final answer = await _read(() => sender.api.batchEditStatus(batchId));
-      if (answer case BatchEditSaved(:final filesLeft?)) {
-        final isFirstNumber = _told.filesLeft[batchId] == null;
-        if (isFirstNumber) {
-          sender.tellUnchangedFiles(answer, filesLeft: filesLeft);
-        }
+      if (answer case BatchEditSaved(:final filesLeft)) {
         _tellFiles(batchId, filesLeft);
       } else {
         isUnread = true;
@@ -216,42 +213,60 @@ class BatchEditFollower {
   /// Whether [batch] has ended.
   Future<bool> _askAbout(SentBatch batch, String token) async {
     final batchId = batch.batchId;
-    final BatchEditAnswer answer;
+    final BatchEditStatus answer;
     try {
       answer = await sender.api.batchEditStatus(batchId);
     } on ApiException catch (e) {
-      if (!_isRefusal(e)) rethrow;
-      final outcome = await sender.recordRefusal(
-        batch,
-        e,
-        token,
-        // The batch can have ended with it, or the question alone.
-        maybeSaved: e.errorCode == libraryFolderUnusableCode,
-      );
-      _tellEnded(batchId);
-      if (outcome != RefusedBatch.waits) onOutOfTheWay();
-      return true;
+      if (!isUnknownBatch(e)) rethrow;
+      return _endRefused(batch, e, token);
     }
     switch (answer) {
       case BatchEditRunning(:final progress):
         _tell(progress: {..._told.progress, batchId: ?progress});
         return false;
-      case BatchEditSaved(:final filesLeft):
+      case BatchEditRefused(:final error):
+        return _endRefused(batch, error, token);
+      case BatchEditSaved():
         await sender.recordSaved(batch.entryId, answer, token);
         _tellEnded(batchId);
-        if (filesLeft != null) {
-          if (batch.writeMode == EditWriteMode.dbAndMaster) {
-            sender.tellUnchangedFiles(answer, filesLeft: filesLeft);
-          }
-          _tellFiles(batchId, filesLeft);
+        if (batch.writeMode == EditWriteMode.dbAndMaster) {
+          _tellSaved(batchId, answer);
         }
         onOutOfTheWay();
         return true;
     }
   }
 
+  /// Records that [batch] ended with [error] and nothing of it was saved.
+  Future<bool> _endRefused(
+    SentBatch batch,
+    ApiException error,
+    String token,
+  ) async {
+    final outcome = await sender.recordRefusal(
+      batch,
+      error,
+      token,
+      maybeSaved: false,
+    );
+    _tellEnded(batch.batchId);
+    if (outcome != RefusedBatch.waits) onOutOfTheWay();
+    return true;
+  }
+
   void _tellEnded(String batchId) =>
       _tell(progress: {..._told.progress}..remove(batchId));
+
+  /// Tells of the files that the saved batch was to change and never will, and
+  /// keeps the number of those still to be written.
+  void _tellSaved(String batchId, BatchEditSaved saved) {
+    if (!sender.ref.mounted) return;
+    sender.ref.read(unchangedFilesToastProvider)(
+      saved.unwritten,
+      stillToWrite: saved.filesLeft,
+    );
+    _tellFiles(batchId, saved.filesLeft);
+  }
 
   void _tellFiles(String batchId, int left) {
     final before = _told.filesLeft[batchId];
@@ -268,12 +283,4 @@ class BatchEditFollower {
     _filesWaits[batchId] = (interval: interval, left: interval);
     _tell(filesLeft: {..._told.filesLeft, batchId: left});
   }
-
-  /// Whether [e] is how the server ended the batch. Any other answer, such as
-  /// a proxy's or that of a busy database, is about the question alone.
-  static bool _isRefusal(ApiException e) =>
-      e.servedBy != null &&
-      (e.details != null || e.hasStringDetail) &&
-      !const {401, 403, 408, 429}.contains(e.statusCode) &&
-      e.errorCode != databaseBusyCode;
 }

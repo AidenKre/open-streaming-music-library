@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/recently_added/recently_added_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
-import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -10,6 +10,8 @@ import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/services/track_sync.dart';
 
+import '../../helpers/fake_clock.dart';
+import '../../helpers/held_timers.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/short_timers.dart';
 import 'recently_added_harness.dart';
@@ -55,6 +57,7 @@ const _downloaded = {
 void main() {
   _overviewTests();
   _rowTests();
+  _dayTests();
   _sortTests();
   _countTests();
   _pagingTests();
@@ -62,6 +65,7 @@ void main() {
   _liveTests();
   _filterTests();
   _emptyTests();
+  _firstSyncTests();
   _failureTests();
   _lateAnswerTests();
   _syncTests();
@@ -128,25 +132,6 @@ void _rowTests() {
     expect((tracksOf('Cove'), tracksOf('Bark')), (2, 1));
   });
 
-  test('the words follow the day once the page or the app is in front '
-      'again', () async {
-    final h = await RecentlyAddedHarness.create();
-    await h.open(homeSection);
-    String added() => h.state(homeSection).row(MediaKind.tracks, 'Hail').added;
-    expect(added(), 'Added today');
-    h.clock.advance(const Duration(days: 10));
-    h.leaveAppAndReturn();
-    await h.container.pump();
-    expect(added(), 'Added last week');
-
-    h.clock.advance(const Duration(days: 7));
-    h.container.read(navigationCommandsProvider)
-      ..selectTab(ShellTab.library)
-      ..selectTab(ShellTab.home);
-    await h.container.pump();
-    expect(added(), 'Added 2 weeks ago');
-  });
-
   test('the current track marks its rows, its artist and its album, and not '
       'the artist or album with the id of the other', () async {
     final h = await RecentlyAddedHarness.create();
@@ -180,6 +165,34 @@ void _rowTests() {
       },
     );
   });
+}
+
+void _dayTests() {
+  final timers = HeldTimers(FakeClock());
+  test(
+    'the words follow the day while the page stays in front, and at once when '
+    'the app comes back',
+    timers.during(() async {
+      final h = await RecentlyAddedHarness.create(clock: timers.clock);
+      String added(RecentlyAddedPageKey? page) =>
+          h.state(page).row(MediaKind.tracks, 'Hail').added;
+      for (final page in [allPage, homeSection]) {
+        await h.open(page);
+        expect(added(page), 'Added today');
+      }
+
+      await timers.elapse(const Duration(days: 1));
+      await h.container.pump();
+      expect(added(allPage), 'Added yesterday');
+      expect(added(homeSection), 'Added yesterday');
+
+      h.clock.advance(const Duration(days: 9));
+      h.leaveAppAndReturn();
+      await h.container.pump();
+      expect(added(allPage), 'Added last week');
+      expect(added(homeSection), 'Added last week');
+    }),
+  );
 }
 
 const _added = (sort: LibrarySort.dateAdded, label: 'Date added');
@@ -326,16 +339,16 @@ void _pagingTests() {
         // One comes while the longer list is asked for.
         h.commands(page).loadMore();
         await h.add(
-          // Of one time, so the later one goes first by its uuid.
-          'new-${9 - added}',
-          title: 'New $added',
+          'new-$added',
+          // Of one time and album, so the later one goes first by its title.
+          title: 'Added ${9 - added}',
           artistId: 7,
           albumId: 4,
         );
-        whole.insert(0, 'New $added');
+        whole.insert(0, 'Added ${9 - added}');
         await h.shows(
           (state) =>
-              state.names.first == 'New $added' && state.names.length > before,
+              state.names.first == whole.first && state.names.length > before,
           page: page,
         );
         final names = h.state(page).names;
@@ -506,6 +519,29 @@ void _emptyTests() {
     expect(all.namesByKind[MediaKind.singles], isEmpty);
     h.commands().pressTab(MediaKind.singles);
     await saysEmpty('No singles yet');
+  });
+}
+
+void _firstSyncTests() {
+  test('a library that has not synced yet says so, and is without music only '
+      'after a whole sync', () async {
+    const notSynced = EmptyStatus(
+      message: 'Your library has not synced to this device yet.',
+    );
+    final h = await RecentlyAddedHarness.create(
+      isEmpty: true,
+      hasSynced: false,
+    );
+    h.listen();
+    await h.shows((state) => state.status == notSynced);
+    h.sync.set(const TrackSyncState(library: SyncingLine()));
+    await h.shows((state) => state.status is LoadingStatus);
+    expect([
+      for (final state in h.states) state.status,
+    ], isNot(contains(const EmptyStatus())));
+
+    await h.endFirstSync();
+    await h.shows((state) => state.status == const EmptyStatus());
   });
 }
 

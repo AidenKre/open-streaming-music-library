@@ -25,11 +25,13 @@ import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/uploads/uploads_viewmodel.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -43,7 +45,6 @@ import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
@@ -53,7 +54,6 @@ import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
 import 'package:frontend/ui/uploads/upload_review_controller.dart';
-import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -62,6 +62,7 @@ import '../helpers/duplicate_fixtures.dart';
 import '../helpers/fake_uploads_api.dart' show FakeUploadsApi, itemJson;
 import '../helpers/run_once_track_sync.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 import '../helpers/upload_intent_record.dart';
@@ -782,32 +783,7 @@ void main() {
     });
 
     test("the Uploads page's Retry", () async {
-      final errors = await _unhandled(() async {
-        final db = AppDatabase(memoryExecutor());
-        final gate = _WatchedGate(db);
-        final visibility = NotifierUploadsVisibility();
-        final c = ProviderContainer(
-          overrides: [
-            uploadManagerProvider.overrideWithValue(_RetryManager(gate)),
-            uploadsVisibilityProvider.overrideWithValue(visibility),
-            uploadUsageProvider.overrideWith(_NoUsage.new),
-            uploadsOverviewProvider.overrideWith(
-              (ref) => fakeUploadsOverview(const []),
-            ),
-          ],
-        );
-        final controls = c.read(uploadsControllerFactoryProvider)();
-        unawaited(controls.retry('i'));
-        await gate.waiterPresent;
-        gate.dispose();
-        await _afterQueuedWork();
-        expect(controls.notice, isNotNull);
-        controls.dispose();
-        c.dispose();
-        visibility.dispose();
-        await db.close();
-      });
-      expect(errors, isEmpty);
+      expect(await _unhandled(_retryOnTheUploadsPage), isEmpty);
     });
 
     test('the unfinished deletions read of the duplicates page', () async {
@@ -944,4 +920,38 @@ void main() {
     });
     expect(errors, isEmpty);
   });
+}
+
+/// Presses Retry on the Uploads page and disposes the gate while it waits.
+Future<void> _retryOnTheUploadsPage() async {
+  final db = AppDatabase(memoryExecutor());
+  final gate = _WatchedGate(db);
+  final visibility = NotifierUploadsVisibility();
+  final c = testContainer(
+    db: db,
+    overrides: [
+      uploadManagerProvider.overrideWithValue(_RetryManager(gate)),
+      uploadsVisibilityProvider.overrideWithValue(visibility),
+      uploadUsageProvider.overrideWith(_NoUsage.new),
+      uploadsOverviewProvider.overrideWith(
+        (ref) => fakeUploadsOverview(const []),
+      ),
+      findUploadProvider.overrideWithValue(
+        (itemUuid) async =>
+            intentRecord(itemUuid, state: 'failed', lastErrorRetryable: true),
+      ),
+    ],
+  );
+  final page = c.listen(uploadsStateProvider, (_, _) {});
+  final notice = c.listen(uploadsNoticeProvider, (_, _) {});
+  c.read(uploadsCommandsProvider).pressRowAction('i', .retry);
+  await gate.waiterPresent;
+  gate.dispose();
+  await _afterQueuedWork();
+  expect(notice.read(), isNotNull);
+  page.close();
+  notice.close();
+  c.dispose();
+  visibility.dispose();
+  await db.close();
 }

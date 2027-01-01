@@ -16,6 +16,7 @@ void main() {
   _columnTests();
   _absenceTests();
   _storageTests();
+  _earlierSignInTests();
 }
 
 void _commandTests() {
@@ -148,7 +149,6 @@ void _columnTests() {
         'History sync',
         'Storage cleanup',
         'Downloaded files that',
-        'Uploads from an',
         'STORAGE',
         'RECENT SYNC',
         'DOWNLOADED, BY',
@@ -159,7 +159,10 @@ void _columnTests() {
     expect(tops.toSet(), hasLength(tops.length));
 
     await showSyncStorage(tester, syncStorageState(), width: 1280);
-    expect(lineOf('RECENT SYNC').top, greaterThan(lineOf('Uploads from').top));
+    expect(
+      lineOf('RECENT SYNC').top,
+      greaterThan(lineOf('Downloaded files that').top),
+    );
     expect(lineOf('STORAGE').top, lessThan(lineOf('Sign-in storage').top));
     expect(
       lineOf('DOWNLOADED, BY').top,
@@ -240,7 +243,7 @@ void _storageTests() {
           (
             usage(1, 5000000, null),
             32000000000,
-            'On this device 5 MB of 32 GB 1 track downloaded '
+            'On this device 5.0 MB of 32 GB 1 track downloaded '
                 '$server Downloads 1 track',
             0.00015625,
           ),
@@ -268,5 +271,21 @@ void _storageTests() {
         for (final bar in tester.widgetList<ProgressBar>(bars)) bar.value,
       ], share == null ? isEmpty : [share]);
     }
+  });
+}
+
+void _earlierSignInTests() {
+  testWidgets('the page says what stays on this device, and nothing of an '
+      'earlier sign-in or of Disconnect', (tester) async {
+    await showSyncStorage(
+      tester,
+      syncStorageState(parts: fineParts(open: SyncPart.values.toSet())),
+      width: 390,
+    );
+    final words = wordsOn(tester);
+
+    expect(words, contains(cleanupSentence));
+    expect(words, isNot(contains('earlier sign-in')));
+    expect(words, isNot(contains('Disconnect')));
   });
 }

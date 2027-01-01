@@ -44,7 +44,6 @@ class PlayerBarSection extends ConsumerWidget {
   static const _beforeCover = 2.0;
   static const _cover = 40.0;
   static const _beforeNames = 14.0;
-  static const _leastNames = 27.0;
   static const _beforeBars = 9.0;
   static const _beforePosition = 11.0;
   static const _beforeButtons = 15.0;
@@ -133,20 +132,23 @@ class PlayerBarSection extends ConsumerWidget {
   }
 
   /// How much of [room] the line of the position gets; the names get the rest.
-  /// In a narrow place the line gives up more than they do, until the slider
-  /// is as short as it can be.
-  double _seekWidth(BuildContext context, Duration? length, double room) =>
-      math.min(
-        math.max(0, room - _beforePosition),
-        math.max(
-          (room - 52) * 5 / 7,
-          PlayerSeekLine.leastWidthAt(context, length: length),
-        ),
-      );
+  /// In a narrow place the line gives up more than they do, to leave them
+  /// [PlayerNames.leastWidthAt], until the slider is as short as it can be.
+  double _seekWidth(BuildContext context, Duration? length, double room) {
+    final besideNames =
+        room - _beforePosition - PlayerNames.leastWidthAt(context);
+    return math.min(
+      math.max(0, room - _beforePosition),
+      math.max(
+        math.min((room - 52) * 5 / 7, besideNames),
+        PlayerSeekLine.leastWidthAt(context, length: length),
+      ),
+    );
+  }
 
   /// The cover, and in [room] the names with the bars at their right. The names
   /// leave the room of the bars also while those are away; the bars are away
-  /// where the names would have no room.
+  /// where the names would have too little room.
   Widget _buildTrack(
     BuildContext context,
     PlayerTrack track,
@@ -154,7 +156,7 @@ class PlayerBarSection extends ConsumerWidget {
     required bool isPlaying,
   }) {
     final besideBars = room - _beforeBars - PlayingBars.widthAt(context);
-    final hasBars = besideBars >= _leastNames;
+    final hasBars = besideBars >= PlayerNames.leastWidthAt(context);
     return Row(
       children: [
         ..._coverPlace(Cover(track.coverArtId)),

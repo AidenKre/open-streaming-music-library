@@ -10,8 +10,11 @@ import 'package:frontend/api/api_client.dart'
 import 'package:frontend/api/authenticated_client.dart'
     show TokenWithheldException;
 import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
+import 'package:frontend/models/byte_text.dart' show formatBytesBriefly;
 import 'package:frontend/models/count_text.dart' show countText, formatCount;
-import 'package:frontend/models/dto/upload_dtos.dart' show UploadHoldReason;
+import 'package:frontend/models/dto/upload_dtos.dart'
+    show UploadHoldReason, UploadTally;
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/library_permission_text.dart'
     show
         libraryFolderUnusableCode,
@@ -22,6 +25,8 @@ import 'package:frontend/services/operations/submission_failure_rules.dart'
     show valuesRefusedCode;
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show archivesNotIncludedText;
+import 'package:frontend/services/uploads/upload_intent_store.dart'
+    show archiveChildrenHeldCode;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show UploadRunState;
 import 'package:frontend/services/uploads/upload_types.dart'
@@ -62,9 +67,12 @@ String? reviewRefusalText(String? code) => switch (code) {
   'tag_write_failed' =>
     "The tags couldn't be written to the file. Try again, or import "
         'without writing tags.',
-  'insufficient_storage' || 'free_space_unknown' =>
+  'insufficient_storage' =>
     "The server doesn't have enough free space to import this file "
         'right now.',
+  'free_space_unknown' =>
+    "The server can't check its free space right now, so this file was "
+        'not imported.',
   'probe_timeout' || 'probe_unavailable' =>
     "The server couldn't check this file right now. Try again.",
   'upload_item_not_committable' =>
@@ -124,6 +132,22 @@ const storageLimitArchiveText =
     "This archive would take your library past its storage limit. Nothing "
     "was unpacked. Delete tracks or ask the server's admin to raise the "
     "limit.";
+
+/// What a picked file says that the server had already, so it was never sent.
+const ({String status, String? detail}) skippedUnsentTexts = (
+  status: 'Already on the server',
+  detail: 'not uploaded again',
+);
+
+/// The size of a file, or how much of it is [sent]; null while neither is
+/// known.
+String? uploadSizeText({int? sent, int? total}) => switch ((sent, total)) {
+  (final s?, final t?) =>
+    '${formatBytesBriefly(s)} of ${formatBytesBriefly(t)}',
+  (final s?, null) => '${formatBytesBriefly(s)} sent',
+  (null, final t?) => formatBytesBriefly(t),
+  _ => null,
+};
 
 /// The status of an adopted item whose bytes another device is sending.
 const otherDeviceSendingStatus = 'Uploading from another device';
@@ -194,11 +218,13 @@ String uploadStatusText(
   bool paused = false,
   UploadHoldReason? holdReason,
 }) => switch ((state, errorCode)) {
-  (UploadItemState.allocated, 'upload_slots_busy' || 'upload_write_failed') =>
+  (
+    UploadItemState.allocated,
+    'upload_slots_busy' || 'upload_write_failed' || 'free_space_unknown',
+  ) =>
     'Waiting for the server',
-  (UploadItemState.allocated, 'insufficient_storage' || 'free_space_unknown') =>
-    'Waiting for space',
-  (UploadItemState.allocating || UploadItemState.allocated, _) => 'Queued',
+  (UploadItemState.allocated, 'insufficient_storage') => 'Waiting for space',
+  (UploadItemState.allocating || UploadItemState.allocated, _) => 'Waiting',
   (UploadItemState.transferring || UploadItemState.receiving, _) =>
     paused ? 'Paused' : 'Uploading',
   (UploadItemState.validating, _) => 'Checking',
@@ -268,7 +294,7 @@ String? uploadDetailText(
     'The file changed after it was picked. Pick the original file again, '
         'or cancel it and add it again.',
   UploadItemState.failed || UploadItemState.rejected => switch (errorCode) {
-    'upload_archive_children_held' => archiveChildrenHeldText,
+    archiveChildrenHeldCode => archiveChildrenHeldText,
     'upload_too_large' => 'This file is larger than the server accepts.',
     'upload_limit_exceeded' => 'This upload is over a limit set by the server.',
     'storage_limit_exceeded' =>
@@ -426,6 +452,11 @@ String? notUploadedText(UploadRunSummary run) {
       '${countText(files, '1 file', 'files')}';
 }
 
+/// What can be done about the files that [notUploadedText] counts; null when it
+/// says nothing.
+String? overLimitAdviceText(UploadRunSummary run) =>
+    notUploadedText(run) == null ? null : storageLimitFileText;
+
 /// The line of a run, or null for none. "Paused" is read from the
 /// connection, never stored. A run waiting for its folder counts the files
 /// that still need it (the summary's `filesLeft`), whatever the connection.
@@ -490,4 +521,39 @@ String retryFailedImportsText(int sent, {int kept = 0}) {
       : '${formatCount(kept)} files you started editing were kept for '
             'review.';
   return '$sentText $keptText';
+}
+
+/// The line over one tally: "{n} files", then the groups that are above 0,
+/// joined with " · ", and the run's files left out. A null [total] (the run
+/// has not counted its files yet) leaves "{n} files" out, so the line starts
+/// with its first group; null when nothing is left to show. [needAttention]
+/// counts the run's files that wait on the person (see
+/// `UploadRunSummary.tallyOf`).
+String? tallyText({
+  required int? total,
+  required UploadTally tally,
+  int leftOut = 0,
+  int needAttention = 0,
+}) {
+  return joinKnownFacts([
+    if (total != null) countText(total, '1 file', 'files'),
+    if (tally.imported > 0) '${formatCount(tally.imported)} imported',
+    if (tally.skipped > 0)
+      '${formatCount(tally.skipped)} skipped (already in your library)',
+    if (tally.needReview > 0)
+      '${formatCount(tally.needReview)} '
+          '${tally.needReview == 1 ? 'needs' : 'need'} review',
+    if (tally.failed > 0) '${formatCount(tally.failed)} failed',
+    if (needAttention > 0)
+      '${formatCount(needAttention)} '
+          '${needAttention == 1 ? 'needs' : 'need'} attention',
+    if (tally.waitingToCheck > 0)
+      '${formatCount(tally.waitingToCheck)} waiting to be checked',
+    if (tally.queued > 0) '${formatCount(tally.queued)} queued',
+    if (tally.uploading > 0) '${formatCount(tally.uploading)} uploading',
+    if (tally.importing > 0) '${formatCount(tally.importing)} importing',
+    if (tally.cancelled > 0) '${formatCount(tally.cancelled)} cancelled',
+    if (tally.expired > 0) '${formatCount(tally.expired)} expired',
+    if (leftOut > 0) '${formatCount(leftOut)} left out',
+  ]);
 }

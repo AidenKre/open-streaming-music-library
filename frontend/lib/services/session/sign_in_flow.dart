@@ -1,5 +1,11 @@
 part of '../session_service.dart';
 
+/// What a refused sign-in or registration says.
+String _refusalSentence(ApiException refusal) =>
+    newAccountRefusalCodes.contains(refusal.errorCode)
+    ? newAccountsClosedMessage
+    : refusal.detailMessage ?? 'Could not sign in.';
+
 /// Signing in, and the one sign-in that may be held in memory while the user
 /// decides about a reset. This class is the only owner of the held sign-in:
 /// the resets take it through [takeHeld], and nothing else reads or clears
@@ -48,6 +54,22 @@ class _SignInFlow {
     if (held != null) unawaited(revokeSignIn(held));
   }
 
+  /// The saved address as a sign-in may use it, or why there is none.
+  Future<({String? url, String failure})> _signInAddress() async {
+    final prefs = await _ref.read(sharedPreferencesProvider.future);
+    final saved = prefs.getString(SessionService.serverUrlKey);
+    if (saved == null) {
+      return (
+        url: null,
+        failure: 'No server is set. Enter the server address.',
+      );
+    }
+    return (
+      url: _usableAddresses(_ref, saved).firstOrNull,
+      failure: httpsRequiredMessage,
+    );
+  }
+
   /// The shared login/register flow, in this order: the saved URL,
   /// any pending reset finished first, authentication through the unhooked
   /// client, then the (instance, user) pair compared with the binding row
@@ -62,11 +84,8 @@ class _SignInFlow {
   ) async {
     // A sign-in still held from an earlier attempt is revoked and dropped.
     await cancelPendingSignIn();
-    final prefs = await _ref.read(sharedPreferencesProvider.future);
-    final url = prefs.getString(SessionService.serverUrlKey);
-    if (url == null) {
-      return const SignInFailed('No server is set. Enter the server address.');
-    }
+    final (:url, :failure) = await _signInAddress();
+    if (url == null) return SignInFailed(failure);
     switch (await _resetCheck.completePendingReset()) {
       case _PendingResetFailed(:final message):
         return SignInFailed(message);
@@ -81,7 +100,7 @@ class _SignInFlow {
     try {
       session = await authenticate(authApi);
     } on ApiException catch (e) {
-      return SignInFailed(e.detailMessage ?? 'Could not sign in.');
+      return SignInFailed(_refusalSentence(e));
     } on FormatException {
       return const SignInFailed('The server sent an unexpected answer.');
     } catch (_) {
@@ -111,11 +130,9 @@ class _SignInFlow {
       await revokeSignIn(held);
       return const SignInFailed(SignInNotSavedFailure.message);
     }
-    // The same (instance, user) pair as the binding row, or no row. Every
-    // row carries both ids ([persistSignIn], its one writer, stores them), so
-    // a row lacking one is never the same pair. Exact on purpose: this
-    // decides a reset, and both ids come from the server's own answers.
-    // Only the header stamp is compared leniently.
+    // The same (instance, user) pair as the binding row, or no row. Exact on
+    // purpose: this decides a reset, and both ids come from the server's own
+    // answers. Only the header stamp is compared leniently.
     final sameInstance = row?.instanceId == session.serverInstanceId;
     if (row == null || (sameInstance && row.userId == session.user.id)) {
       try {
@@ -159,7 +176,9 @@ class _SignInFlow {
   /// it) and the binding row with both IDs.
   /// Credentials go first; if a later step fails they are deleted (best
   /// effort) so a half-persisted sign-in never stays, and the error rethrows.
+  /// A stored sign-in puts its server on top of [KnownServers].
   Future<void> persistSignIn(_HeldSignIn h) async {
+    final knownServers = _ref.read(knownServersProvider);
     final store = _ref.read(credentialStoreProvider);
     await store.save(h.session.credentials);
     try {
@@ -167,7 +186,7 @@ class _SignInFlow {
       // An existing row is returned unchanged: it is this same pair.
       await _ref
           .read(serverBindingRepositoryProvider)
-          .ensureProvisional(
+          .ensureBinding(
             h.url,
             userId: h.session.user.id,
             instanceId: h.session.serverInstanceId,
@@ -179,6 +198,7 @@ class _SignInFlow {
       } catch (_) {}
       rethrow;
     }
+    await knownServers.record(h.url);
   }
 
   /// The one revoke path, also used at dispose (so it never reads `_ref`):
@@ -188,7 +208,7 @@ class _SignInFlow {
     if (h.revoked) return;
     h.revoked = true;
     try {
-      await h.api.logout(bearerToken: h.session.credentials.token);
+      await h.api.logout(bearerToken: h.session.credentials.sessionToken);
     } catch (_) {}
   }
 

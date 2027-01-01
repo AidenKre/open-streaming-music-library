@@ -39,7 +39,6 @@ List<MenuItem> _itemsOf(MenuStage stage) => [
   stage.action('Play'),
   stage.action('Convert', disabledBecause: 'Not without a connection.'),
   MenuSplit(stage.action('+ Queue'), stage.action('Play next')),
-  const MenuSeparator(),
   stage.choice('Title'),
 ];
 

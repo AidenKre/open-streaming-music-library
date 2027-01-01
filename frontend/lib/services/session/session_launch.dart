@@ -42,9 +42,7 @@ class _SessionLaunch {
   /// Whether stored credentials may be used at launch: only with a binding
   /// row whose user is theirs. Never attach credentials to requests for a
   /// binding they don't match. Launch creates no row (login does), and a row
-  /// of another user is kept as is. (A row
-  /// without a user is never written: its one writer, the sign-in, stores
-  /// the user's id; it would count as another user's.)
+  /// of another user is kept as is.
   Future<_StoredSignIn> _storedSignInVerdict(Credentials credentials) async {
     final row = await _ref.read(serverBindingRepositoryProvider).current();
     if (row == null) return _StoredSignIn.noBinding;
@@ -74,6 +72,31 @@ class _SessionLaunch {
     );
   }
 
+  /// Closed before anything can end the launch early, so that no later resume
+  /// of the app probes a saved address this platform may not use.
+  Future<void> _closeGateToRefusedAddress() async {
+    final String? url;
+    try {
+      final prefs = await _ref.read(sharedPreferencesProvider.future);
+      url = prefs.getString(SessionService.serverUrlKey);
+    } catch (_) {
+      return; // The pending-reset question reports unreadable settings.
+    }
+    if (url != null && _usableAddresses(_ref, url).isEmpty) {
+      _ref.read(serverBindingGateProvider).closeSignedOut();
+    }
+  }
+
+  /// A saved address this platform may not use: nothing is sent to it, and
+  /// the sign-in and library stay.
+  SessionStart _refuseSavedAddress(String url) {
+    return SessionStart(
+      SessionStartKind.serverAddress,
+      serverUrl: url,
+      error: httpsRequiredMessage,
+    );
+  }
+
   /// Launch: resume the saved server, if any. A single health probe (a
   /// hanging saved URL must not hold the splash for the retry budget):
   /// a healthy answer opens online; any other answer, and no answer at all,
@@ -81,11 +104,12 @@ class _SessionLaunch {
   /// usable, and the binding row is kept, so the next connection is verified
   /// against it).
   ///
-  /// A session URL always has a binding row (provisional until verified).
+  /// A session URL always has a binding row.
   /// Online, the connection is verified through the binding gate and the
   /// session becomes ready on its verdict; a different server leaves the app
   /// blocked: offline, with no health polling to flip it back.
   Future<SessionStart> resumeSavedSession() async {
+    await _closeGateToRefusedAddress();
     // A reset that never finished its wipe is finished first, before the
     // saved URL creates a binding row on top of the old store.
     final pending = await _resetCheck.completePendingReset();
@@ -113,6 +137,7 @@ class _SessionLaunch {
         error: _loggedOutNotice,
       );
     }
+    if (_usableAddresses(_ref, url).isEmpty) return _refuseSavedAddress(url);
     // Credentials decide the route before anything is sent or created:
     // unreadable is unknown, never Log in; absent is Log in.
     if (_ref.read(credentialsUnavailableProvider)) {

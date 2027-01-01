@@ -1,9 +1,9 @@
-/// The known [facts] on one line, joined with " · ". A null or blank fact is
-/// left out; null when none is known.
-String? joinKnownFacts(List<String?> facts) {
+/// The known [facts] on one line, with [separator] between them. A null or
+/// blank fact is left out; null when none is known.
+String? joinKnownFacts(List<String?> facts, {String separator = ' · '}) {
   final known = [
     for (final fact in facts)
       if (fact != null && fact.trim().isNotEmpty) fact,
   ];
-  return known.isEmpty ? null : known.join(' · ');
+  return known.isEmpty ? null : known.join(separator);
 }

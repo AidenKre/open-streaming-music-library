@@ -10,6 +10,8 @@ import 'panel_paper.dart';
 import 'scrolling_content.dart';
 import 'torn_sheet.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// What a [Dialog] asks, which decides the sheet it is printed on.
 enum DialogKind {
   /// Something to confirm or to fill in, on a plain sheet. On a phone it has 16
@@ -21,6 +23,11 @@ enum DialogKind {
   /// each side together, otherwise the sheet is 420 pixels wide. The content
   /// stands 26 pixels inside its sides on a phone and 36 otherwise.
   choiceList,
+
+  /// A question that lists what its confirm deletes, with its name at the left.
+  /// On a phone it has 10 pixels of page at each side, otherwise it is 540
+  /// pixels wide. Its buttons are those of a [ButtonLines.underList].
+  listing,
 }
 
 /// A question on a torn sheet of paper with tape at its upper corners, for a
@@ -78,7 +85,7 @@ class Dialog extends StatelessWidget {
   Widget build(BuildContext context) => PanelBox(
     name: name,
     sizeIn: (layout, room) => Size(
-      layout.atLeast(.medium) ? _wideWidth : room.width - 2 * 16,
+      layout.atLeast(.medium) ? _wideWidth : room.width - 2 * _besideOnPhone,
       math.max(0, room.height - 2 * 24),
     ),
     builder: (layout) => Padding(
@@ -96,18 +103,24 @@ class Dialog extends StatelessWidget {
   );
 
   bool get _isDoubleLined => switch (kind) {
-    .question => false,
+    .question || .listing => false,
     .choiceList => true,
   };
 
   double get _wideWidth => switch (kind) {
     .question => 440,
     .choiceList => 420,
+    .listing => 540,
+  };
+
+  double get _besideOnPhone => switch (kind) {
+    .question || .choiceList => 16,
+    .listing => 10,
   };
 
   /// The room that the print at the right of the paper takes from its width.
   EdgeInsets _printBeside(OsmlLayout layout) => switch (kind) {
-    .question => EdgeInsets.zero,
+    .question || .listing => EdgeInsets.zero,
     .choiceList => layout.responsive(
       compact: TornSheet.linedPrintRoom,
       medium: EdgeInsets.zero,
@@ -124,6 +137,20 @@ class Dialog extends StatelessWidget {
           belowName: 24,
           nameAlign: .center,
         ),
+        (.listing, true) => const PaperMargins(
+          side: 40,
+          besideFoot: 36,
+          top: 30,
+          bottom: 32,
+          belowName: 16,
+          nameStep: .displayEmptyCompact,
+        ),
+        (.listing, false) => const PaperMargins(
+          side: 18,
+          top: 28,
+          bottom: 16,
+          belowName: 14,
+        ),
         (.choiceList, true) => const PaperMargins(
           side: 36,
           top: 14,
@@ -133,7 +160,7 @@ class Dialog extends StatelessWidget {
           nameAlign: .center,
         ),
         // A scrollbar, which only a mouse shows, comes close to the rows here:
-        // the rows are as wide as they were approved.
+        // the rows are as wide as in the drawing.
         (.choiceList, false) => const PaperMargins(
           side: 26,
           top: 13,
@@ -145,13 +172,14 @@ class Dialog extends StatelessWidget {
 
   /// The part of the free pixels below what scrolls that scrolls with it.
   double get _scrolledRoom => switch (kind) {
-    .question => 0,
+    .question || .listing => 0,
     .choiceList => 8,
   };
 
-  double get _aboveButtons => switch (kind) {
+  double _aboveButtons(OsmlLayout layout) => switch (kind) {
     .question => 18,
     .choiceList => 6,
+    .listing => layout.responsive(compact: 24, medium: 36),
   };
 
   Widget _withRoomBelow(Widget scrolled) => Padding(
@@ -160,8 +188,21 @@ class Dialog extends StatelessWidget {
   );
 
   double _loneButtonWidth(OsmlLayout layout) => switch (kind) {
-    .question => 180,
+    .question || .listing => 180,
     .choiceList => layout.responsive(compact: 160, medium: 210),
+  };
+
+  Widget _lines(OsmlLayout layout) => switch (kind) {
+    .listing => ButtonLines.underList(
+      isCompact: !layout.atLeast(.medium),
+      children: buttons,
+    ),
+    .question || .choiceList => ButtonLines(
+      shareWidth: true,
+      spacing: layout.responsive(compact: 12, medium: 14),
+      minHeight: 48,
+      children: buttons,
+    ),
   };
 
   Widget _foot(
@@ -178,7 +219,7 @@ class Dialog extends StatelessWidget {
           child: ScrollingContent(child: _withRoomBelow(remark)),
         ),
       ],
-      SizedBox(height: _aboveButtons),
+      SizedBox(height: _aboveButtons(layout)),
       if (isDestructive) DottedLine(ink: context.osml.color(.borderStrong)),
       switch (buttons) {
         [final only] => Center(
@@ -190,12 +231,7 @@ class Dialog extends StatelessWidget {
             child: only,
           ),
         ),
-        _ => ButtonLines(
-          shareWidth: true,
-          spacing: layout.responsive(compact: 12, medium: 14),
-          minHeight: 48,
-          children: buttons,
-        ),
+        _ => _lines(layout),
       },
     ],
   );

@@ -69,6 +69,13 @@ class PreviewViewModel extends ViewModel<PreviewState>
     _isOpen = false;
     unawaited(_player.close());
   }
+
+  @override
+  void closeOwn(bool Function(PreviewSource source) isOwn) {
+    // This one's own state stands still while no page is drawn.
+    final source = ref.read(previewPlayerProvider).source;
+    if (source != null && isOwn(source)) close();
+  }
 }
 
 final previewStateProvider =

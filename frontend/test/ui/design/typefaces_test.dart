@@ -16,19 +16,10 @@ Future<List<FontFile>> _filesOf(OsmlType step) =>
 
 /// The width of a letter in [step]'s typeface, as a part of the type size.
 /// Every letter of a typeface is equally wide.
-double _letterWidth(OsmlType step) => switch (step) {
-  .label || .detail || .body || .title || .artistPlayer => 0.632,
-  .headingCompact ||
-  .heading ||
-  .displaySmall ||
-  .displayEmptyCompact ||
-  .displayCompact ||
-  .displayChoiceList ||
-  .display ||
-  .displayEmpty ||
-  .displayLarge ||
-  .displayPlayer => 0.6,
-};
+double _letterWidth(OsmlType step) => _textSteps.contains(step) ? 0.632 : 0.6;
+
+/// The steps of the typeface for text, every other one is a headline.
+const _textSteps = <OsmlType>{.label, .detail, .body, .title};
 
 /// How wide the letters of a text are in the approved drawing, without the
 /// offset of the second print.

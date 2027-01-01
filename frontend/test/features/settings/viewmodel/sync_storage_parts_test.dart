@@ -15,9 +15,11 @@ import '../sync_storage_harness.dart';
 void main() {
   _unknownTests();
   _historyTests();
+  _failedHistoryTests();
   _conflictTests();
   _signInTests();
   _uploadTests();
+  _failedUploadTests();
   _cleanupTests();
 }
 
@@ -103,13 +105,26 @@ void _historyTests() {
       'Waiting for server history support',
       'This server does not sync listening history yet. This device keeps '
           'every event and uploads them once the server supports history sync.',
-      "The server's history looks restored from an older backup. To recover, "
-          'reset this device with Settings → Disconnect and sign in again; '
-          "history this device hasn't uploaded yet may be lost.",
-      'Restore detection is best effort: writes from other clients can raise '
-          'the server revision past this device’s cursor and hide a restored '
-          'backup.',
+      "The server's history looks restored from an older backup. This device "
+          'sends its listens again. Once none waits to upload, '
+          'reset this device with Settings → Disconnect and sign in again. '
+          'Listens that were not sent by then may be lost.',
     ]);
+  });
+}
+
+void _failedHistoryTests() {
+  test('the history sync says that it failed although events wait, but not '
+      'while the device is offline', () async {
+    for (final (offline, summary) in const [
+      (false, 'Last sync failed'),
+      (true, '3 events waiting to upload'),
+    ]) {
+      final page = await SyncStorageHarness.open(offline: offline);
+      page.history = const HistoryDiagnostics(pending: 3, lastError: 'boom');
+
+      expect(page.part(.history).summary, [summary]);
+    }
   });
 }
 
@@ -224,11 +239,7 @@ void _uploadTests() {
   test('the uploads say what moves and what is ready, but first what needs the '
       'person, and else what waits', () async {
     final page = await SyncStorageHarness.open();
-    for (final (
-          UploadDiagnostics counts,
-          Map<UploadGroup, int>? groups,
-          summary,
-        )
+    for (final (UploadDiagnostics counts, Map<UploadGroup, int> groups, summary)
         in [
           (
             uploads(pending: 2),
@@ -241,22 +252,26 @@ void _uploadTests() {
             ['1,200 ready for review'],
           ),
           (
-            uploads(pending: 2, quarantined: 1),
-            _moving,
-            ['1 upload needs your attention'],
+            uploads(pending: 2),
+            {..._moving, const SameStateUploads(UploadItemState.failed): 1},
+            ['1 file needs your attention'],
           ),
           (
             uploads(pending: 2),
             {const SameStateUploads(UploadItemState.allocated): 2},
-            ['2 uploads waiting to send'],
+            ['2 files waiting to send'],
           ),
           (
             uploads(waitingForFolder: 1, preparing: 2),
             const <UploadGroup, int>{},
             ['1 upload waiting for its folder'],
           ),
-          (uploads(preparing: 2), null, ['2 uploads being prepared']),
-          (uploads(), null, ['Nothing waiting to send']),
+          (
+            uploads(preparing: 2),
+            const <UploadGroup, int>{},
+            ['2 uploads being prepared'],
+          ),
+          (uploads(), const <UploadGroup, int>{}, ['Nothing waiting to send']),
         ]) {
       await page.setUploads(counts, groups);
       expect(page.part(.uploads).summary, summary);
@@ -266,13 +281,8 @@ void _uploadTests() {
   test('the details of the uploads have every count', () async {
     final page = await SyncStorageHarness.open();
     await page.setUploads(
-      uploads(
-        pending: 1203,
-        quarantined: 2,
-        waitingForFolder: 4,
-        preparing: 5,
-        earlierSignIn: 1,
-      ),
+      uploads(pending: 1203, waitingForFolder: 4, preparing: 5),
+      {const SameStateUploads(UploadItemState.failed): 2},
     );
     final details = page.part(.uploads).details!;
     expect(details.lines.map(textOf), [
@@ -280,9 +290,61 @@ void _uploadTests() {
       'Need your attention: 2',
       'Uploads being prepared: 5',
       'Uploads waiting for their folder: 4',
-      'From an earlier sign-in: 1',
     ]);
     expect(details.offersRetry, isFalse);
+  });
+}
+
+void _failedUploadTests() {
+  test('failed uploads and refused reviews are told as needing the person, '
+      'ahead of what moves or waits', () async {
+    final page = await SyncStorageHarness.open();
+    const failed = SameStateUploads(UploadItemState.failed);
+    for (final (counts, groups, summary, attention)
+        in <(UploadDiagnostics, Map<UploadGroup, int>, String, int)>[
+          (uploads(), {failed: 3}, '3 files need your attention', 3),
+          (
+            uploads(),
+            {const RefusedReviewUploads(): 1},
+            '1 file needs your attention',
+            1,
+          ),
+          (
+            uploads(pending: 2),
+            {..._moving, failed: 3, const RefusedReviewUploads(): 1},
+            '4 files need your attention',
+            4,
+          ),
+          (
+            uploads(),
+            {const SameStateUploads(UploadItemState.duplicateConflict): 1},
+            '1 ready for review',
+            0,
+          ),
+          (
+            uploads(quarantined: 1, waitingForFolder: 1),
+            {const WaitingForFolderUploads(): 1},
+            '1 upload waiting for its folder',
+            0,
+          ),
+        ]) {
+      await page.setUploads(counts, groups);
+      final part = page.part(.uploads);
+
+      expect(part.summary, [summary]);
+      expect(
+        part.details!.lines.map(textOf),
+        contains('Need your attention: $attention'),
+      );
+    }
+  });
+
+  test('the uploads are not known, and say nothing of a zero, until the rows '
+      'of the Uploads list are', () async {
+    final page = await SyncStorageHarness.open();
+    await page.setUploads(uploads(pending: 2));
+
+    expect(page.part(.uploads), SyncPartState(SyncPart.uploads));
   });
 }
 

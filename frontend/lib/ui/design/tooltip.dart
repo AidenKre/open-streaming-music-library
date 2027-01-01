@@ -11,6 +11,8 @@ import 'overlay_child_place.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Says in a few words what [child] is, on a slip of paper beside it, while a
 /// mouse is over it or the keyboard focus is shown in it.
 ///

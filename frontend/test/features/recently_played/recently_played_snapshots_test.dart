@@ -131,8 +131,8 @@ void _refreshTests() {
       final before = await h.open(overview);
       h
         ..holdSync()
-        ..commands(overview).pressRefresh()
-        ..commands(overview).pressRefresh();
+        ..pressRefresh(overview)
+        ..pressRefresh(overview);
       await h.playLastOnes();
       expect(h.syncsAsked, 1);
       expect(h.snapshots.asked, hasLength(4));
@@ -147,7 +147,7 @@ void _refreshTests() {
 
       h
         ..holdSync()
-        ..commands(overview).pressRefresh();
+        ..pressRefresh(overview);
       expect(h.syncsAsked, 2);
       h.endSync();
     });
@@ -171,7 +171,7 @@ void _syncLineTests() {
     expect((await h.open(home)).canRefresh, isTrue);
     h.goOffline();
     await h.shows(home, (state) => !state.canRefresh);
-    h.commands(home).pressRefresh();
+    h.pressRefresh(home);
     expect(h.syncsAsked, 0);
   });
 }
@@ -412,7 +412,7 @@ void _sessionTests() {
       ..holdSync()
       ..commands(allTracks).loadMore()
       ..commands(home).takeSnapshot()
-      ..commands(home).pressRefresh();
+      ..pressRefresh(home);
     await h.container.pump();
     states.clear();
 

@@ -1,13 +1,12 @@
 import 'package:frontend/features/search/viewmodel/search_reading.dart';
 import 'package:frontend/features/search/viewmodel/search_state.dart';
 import 'package:frontend/models/app/load_status.dart';
-import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/search_match.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
-import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/library_sync_status.dart';
 
 /// The state of the Search page from what the model says ([reading]). [isBusy]
 /// is whether anything is being started.
@@ -39,7 +38,7 @@ SearchSeeAllState buildSearchSeeAllState(
   SearchSeeAllReading reading, {
   required bool isBusy,
 }) {
-  final (:found, :canPlay, :onlyDownloadsPlay) = reading;
+  final (:found, :play) = reading;
   final MapEntry(key: kind, value: list) = found.lists.entries.single;
   return SearchSeeAllState(
     kind: kind,
@@ -50,12 +49,8 @@ SearchSeeAllState buildSearchSeeAllState(
     rows: _rows(list, found),
     moreStatus: list.rows.moreStatus(failure: libraryRowsFailedMessage),
     alwaysShowsRowMenu: found.alwaysShowsRowMenu,
-    canPlay: canPlay ?? false,
-    playOffReason: playOffReasonOfList(
-      isOffline: found.isOffline,
-      onlyDownloadsPlay: onlyDownloadsPlay,
-      canPlay: canPlay,
-    ),
+    canPlay: play.canPlay,
+    playOffReason: play.offReason,
     isBusy: isBusy,
     syncLine: found.syncLine,
     canRefresh: !found.isOffline,
@@ -66,34 +61,37 @@ SearchSeeAllState buildSearchSeeAllState(
 LoadStatus searchStatus(SearchReading reading) {
   final lists = [for (final list in reading.lists.values) list.rows];
   if (lists.any((rows) => rows.items.isNotEmpty)) return const ReadyStatus();
-  if (lists.any((rows) => rows.failed)) return _failedStatus(reading);
-  if (reading.libraryCount == 0) return _statusWithoutTracks(reading);
+  if (lists.any((rows) => rows.failed)) {
+    return statusOfFailedLibrary(
+      downloadedCount: reading.downloadedCount,
+      offersFilter: !reading.isDownloadedOnly,
+    );
+  }
+  if (reading.hasMusic == false) {
+    return statusOfEmptyLibrary(
+      hasSynced: reading.hasSynced,
+      syncLine: reading.syncLine,
+      actions: const [PageAction.uploadFiles],
+    );
+  }
   if (lists.isEmpty) return _statusWithoutSearch(reading);
-  if (!lists.every((rows) => rows.isSettledEmpty)) return const LoadingStatus();
-  return EmptyStatus(
-    message: noResultsMessage(reading.text),
-    actions: [if (reading.isHiddenByFilter) PageAction.browseServer],
-  );
-}
-
-LoadStatus _statusWithoutTracks(SearchReading reading) =>
-    switch (reading.hasSynced) {
-      true => const EmptyStatus(actions: [PageAction.uploadFiles]),
-      false when reading.syncLine is! SyncingLine => const EmptyStatus(
-        message: libraryNotSyncedMessage,
-      ),
-      _ => const LoadingStatus(),
-    };
-
-LoadStatus _failedStatus(SearchReading reading) {
-  final hasDownloads = (reading.downloadedCount ?? 0) > 0;
-  return ErrorStatus(
-    message: libraryLoadFailedMessage,
-    canRetry: true,
-    actions: [
-      if (hasDownloads && !reading.isDownloadedOnly) PageAction.playOffline,
-      if (hasDownloads) PageAction.shuffleDownloaded,
-    ],
+  final isHidden = reading.isHiddenByFilter;
+  if (isHidden == null || !lists.every((rows) => rows.isSettledEmpty)) {
+    return const LoadingStatus();
+  }
+  final message = noResultsMessage(reading.text);
+  // What the filter hides is in the library, synced or not.
+  if (isHidden) {
+    return EmptyStatus(
+      message: message,
+      actions: const [PageAction.browseServer],
+    );
+  }
+  return statusOfEmptyList(
+    message: message,
+    hasMusic: reading.hasMusic,
+    hasSynced: reading.hasSynced,
+    syncLine: reading.syncLine,
   );
 }
 
@@ -101,7 +99,7 @@ LoadStatus _statusWithoutSearch(SearchReading reading) {
   final isAllHidden =
       reading.isDownloadedOnly &&
       reading.downloadedCount == 0 &&
-      reading.libraryCount != null;
+      reading.hasMusic != null;
   return isAllHidden
       ? const EmptyStatus(actions: [PageAction.browseServer])
       : const ReadyStatus();

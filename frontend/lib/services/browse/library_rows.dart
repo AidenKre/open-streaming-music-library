@@ -4,6 +4,7 @@ import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_names.dart';
+import 'package:frontend/models/ui/album_file_facts.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
@@ -61,6 +62,18 @@ Stream<List<LibraryItem>> _watchRows(
         .map((tracks) => [for (final t in tracks) TrackItem(t)]),
 };
 
+/// Whether the Downloaded filter leaves out rows that [query] has without it.
+/// Null while that is read, and false when it cannot be. Has the caller of
+/// [ref] built again when it changes.
+bool? watchIsHiddenByFilter(Ref ref, ListQuery query) {
+  if (query.filter != LibraryFilter.downloaded) return false;
+  final count = ref.watch(listCountProvider(query.unfiltered.unordered));
+  return switch (count.value) {
+    final value? => value > 0,
+    null => count.hasError ? false : null,
+  };
+}
+
 /// The facts of the artists in [rows], those of the list of [query], by their
 /// id. While those of more artists are read, a provider of this has the ones
 /// from before.
@@ -69,22 +82,43 @@ Stream<Map<int, ArtistFacts>> watchFactsOfArtists(
   ProviderListenable<PagedWindow<LibraryItem>> rows,
   ListQuery query,
 ) {
-  final artistIds = ref.watch(
-    rows.select(
-      // A set: other places in the list need no other facts.
-      (window) => ByContent({
-        for (final item in window.items)
-          if (item case ArtistItem(:final artist)) artist.id,
-      }),
-    ),
+  final artistIds = _watchIds(
+    ref,
+    rows,
+    (item) => item is ArtistItem ? item.artist.id : null,
   );
   return ref
       .watch(browseRepositoryProvider)
       .watchArtistFacts(
-        artistIds.value,
+        artistIds,
         downloadedOnly: query.filter == LibraryFilter.downloaded,
       );
 }
+
+/// What the files of the albums in [rows] have in common, by the id of the
+/// album; see [watchFactsOfArtists].
+Stream<Map<int, AlbumFileFacts>> watchFileFactsOfAlbums(
+  Ref ref,
+  ProviderListenable<PagedWindow<LibraryItem>> rows,
+) => ref
+    .watch(browseRepositoryProvider)
+    .watchAlbumFileFacts(
+      _watchIds(ref, rows, (item) => item is AlbumItem ? item.album.id : null),
+    );
+
+/// The ids that [idOf] gives for the items in [rows]. It is a set: other places
+/// in the list need no other facts.
+Set<int> _watchIds(
+  Ref ref,
+  ProviderListenable<PagedWindow<LibraryItem>> rows,
+  int? Function(LibraryItem item) idOf,
+) => ref
+    .watch(
+      rows.select(
+        (window) => ByContent({for (final item in window.items) ?idOf(item)}),
+      ),
+    )
+    .value;
 
 /// [facts] is null while they are not known, and in a list that shows none.
 LibraryArtistRow libraryArtistRowOf(

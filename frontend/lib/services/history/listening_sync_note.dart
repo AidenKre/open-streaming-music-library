@@ -7,60 +7,35 @@ import 'package:frontend/services/history/history_diagnostics.dart';
 @immutable
 final class ListeningSyncNote {
   const ListeningSyncNote({
-    required this.serverWithoutSync,
-    required this.syncProblem,
     required this.syncFailed,
     this.refusal,
     required this.pendingListens,
-    required this.allUploaded,
   });
 
-  /// From [diagnostics] (null while unknown) and the snapshot's count of
-  /// counted listens still waiting to upload.
+  /// From [diagnostics] (null while unknown) and the count of the listens in
+  /// the snapshot's period still waiting to upload.
   factory ListeningSyncNote.of({
     required HistoryDiagnostics? diagnostics,
     required int pendingListens,
   }) {
-    final serverWithoutSync = diagnostics?.waitingForServerSupport ?? false;
     final syncFailed =
         diagnostics != null &&
-        !serverWithoutSync &&
+        !diagnostics.waitingForServerSupport &&
         (diagnostics.lastError != null || diagnostics.quarantined > 0);
-    final syncProblem =
-        syncFailed ||
-        diagnostics != null &&
-            !serverWithoutSync &&
-            (diagnostics.frozenListens > 0 || diagnostics.listenError != null);
     return ListeningSyncNote(
-      serverWithoutSync: serverWithoutSync,
-      syncProblem: syncProblem,
       syncFailed: syncFailed,
-      refusal: syncProblem ? diagnostics.syncRefusal : null,
+      refusal: syncFailed ? diagnostics.syncRefusal : null,
       pendingListens: pendingListens,
-      allUploaded:
-          diagnostics != null &&
-          !serverWithoutSync &&
-          !syncProblem &&
-          pendingListens == 0,
     );
   }
 
-  /// The server does not sync history: only this device's listens count.
-  final bool serverWithoutSync;
-
-  /// Sync or listen recording is failing: other devices' listens (or some
-  /// of this device's) may be missing.
-  final bool syncProblem;
-
-  /// Sync itself is failing, not only the saving of a listen.
+  /// Sync is failing: other devices' listens (or some of this device's) may be
+  /// missing. Never for a server that does not sync history.
   final bool syncFailed;
 
-  /// The server's own sentence when the sync problem is a final refusal.
+  /// The server's own sentence when the failed sync is a final refusal.
   final String? refusal;
 
-  /// Counted listens in the snapshot not uploaded yet.
+  /// Counted listens in the snapshot's period not uploaded yet.
   final int pendingListens;
-
-  /// Known to be fully uploaded with nothing failing.
-  final bool allUploaded;
 }

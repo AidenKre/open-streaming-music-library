@@ -13,6 +13,8 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/scope_token_route.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/auth/auth.dart';
+import 'package:frontend/models/app_name.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/playback/codec_support.dart';
@@ -39,26 +41,26 @@ import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/settings_rows.dart';
 import 'package:frontend/ui/shell/signed_in_frame.dart';
-import 'package:frontend/ui/startup_gate.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-const _appName = 'Aiden Music';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   addFontLicences();
   final db = AppDatabase(openAppDatabase());
   final capabilities = Capabilities.ofThisDevice();
+  final appFiles = appFilesDirectoryFor(capabilities);
+  await findMovedDownloads(db, appFiles);
   final coverArtDirectory = await LocalCoverArtStore.ensureDirectory(
-    directoryProvider: appFilesDirectoryFor(capabilities),
+    directoryProvider: appFiles,
   );
   // Process-wide disk cache for cover art, shared by every provider scope.
   // Its requests go through the live scope's token client at send time.
   final scopeTokenRoute = ScopeTokenRoute();
   final coverArtDiskCache = CoverDiskCache(
     fileService: HttpFileService(httpClient: scopeTokenRoute.client),
+    fileSystem: CoverFolder(privateTemporaryDirectoryFor(capabilities)),
   );
   final audioHandler = await AudioService.init<AudioServiceBridge>(
     builder: AudioServiceBridge.new,
@@ -95,6 +97,23 @@ Future<void> main() async {
       capabilities: capabilities,
     ),
   );
+}
+
+/// Finds the downloads again when the system has given the app another folder,
+/// as iOS does at an update or a restore. A database that cannot be read does
+/// not stop the start.
+Future<void> findMovedDownloads(
+  AppDatabase db,
+  Future<Directory> Function() appFiles,
+) async {
+  try {
+    await db.updatePathsOfMovedFiles(downloadsFolderIn(await appFiles()));
+  } catch (e) {
+    developer.log(
+      'Could not look for moved downloads: ${e.runtimeType}',
+      name: 'FrontendApp',
+    );
+  }
 }
 
 /// Adds the licence of each typeface the app ships to the ones Flutter's
@@ -147,7 +166,7 @@ class FrontendApp extends StatefulWidget {
 
 class _FrontendAppState extends State<FrontendApp> {
   // One transport for the app's lifetime, shared by every scope's clients.
-  final http.Client _httpClient = http.Client();
+  final http.Client _httpClient = newTransport();
   int _providerGeneration = 0;
   String? _sessionUrl;
   Credentials? _credentials;
@@ -217,7 +236,7 @@ class _FrontendAppState extends State<FrontendApp> {
   Widget build(BuildContext context) {
     if (!_loaded) {
       return const MaterialApp(
-        title: _appName,
+        title: appName,
         home: Scaffold(body: Center(child: CircularProgressIndicator())),
       );
     }
@@ -338,15 +357,15 @@ class _FrontendState extends ConsumerState<Frontend>
     });
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: _appName,
+      title: appName,
       theme: appTheme(),
       home: AppRoot(
-        child: StartupGate(
-          signedIn: SessionHost(
+        child: AuthGate(
+          child: SessionHost(
             pageOf: pageToPush,
             root: SignedInFrame(
-              markLettering: _appName.toLowerCase(),
-              markLabel: _appName,
+              markLettering: appName.toLowerCase(),
+              markLabel: appName,
             ),
           ),
         ),

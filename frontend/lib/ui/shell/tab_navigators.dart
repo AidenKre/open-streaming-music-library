@@ -9,6 +9,7 @@ import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/session/go_back_on_escape.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/page_slide.dart';
 
 /// The shown tab: its root and the pages above it, as [navigationProvider] has
 /// them. Each page is what [destinationSwitchProvider] answers to its
@@ -20,13 +21,16 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// tickers are off.
 ///
 /// The root and each page have a [PageFrameScope] of their own. It starts them
-/// at the scroll offset the navigation has kept, and keeps each new one there.
-/// On a computer their scrollbars show from the start.
+/// at the scroll offset the navigation has kept, and keeps each new one there,
+/// with what the list shows at it. On a computer their scrollbars show from the
+/// start.
 /// Only the top one of the shown tab is in view, also under a menu or a sheet
 /// and as soon as the page above it is closed.
 ///
+/// Pages move as [PageSlide] has it, also those that an old page opens itself.
 /// A page that closes slides out, and [onPageGone] is told when it has. In a
-/// tab that was hidden until now nobody saw the page, so it goes at once.
+/// tab that was hidden until now nobody saw the page, so it goes at once. Nor
+/// does a page slide in that was in front on the tab shown before as well.
 ///
 /// The system's back asks the top route of the shown tab to pop. A page that
 /// refuses stays, and one that goes leaves the navigation too. At a root
@@ -63,10 +67,13 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
   /// The tab that was shown until this build.
   ShellTab? _shownBefore;
 
+  /// The page that was in front until this build, null for a root.
+  Destination? _frontBefore;
+
   /// Does what a press on [tab] in the bar does. Another tab than the shown
-  /// one is shown as it was left. The shown one goes to its root, without
-  /// asking its pages; at its root already, the [PageFrameScope.toTopCount] of
-  /// the root rises.
+  /// one is shown as it was left. The shown one goes to its root by
+  /// [showTabRoot], which only unsaved changes hold back; at its root already,
+  /// the [PageFrameScope.toTopCount] of the root rises.
   void pressTab(ShellTab tab) {
     final commands = ref.read(navigationCommandsProvider);
     final state = ref.read(navigationProvider);
@@ -80,7 +87,7 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
       setState(() => _toTopCounts.update(tab, (count) => count + 1));
       return;
     }
-    commands.popToRoot(tab);
+    if (!showTabRoot(ref, tab)) return;
     // An open menu, and what an old page has pushed itself, is on no stack.
     navigator?.popUntil((route) => route.isFirst);
   }
@@ -106,6 +113,10 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
     );
     final wasShown = shown == _shownBefore;
     _shownBefore = shown;
+    final page = ref.read(navigationProvider).openPagesOf(shown).lastOrNull;
+    final front = page?.destination;
+    final keepsFront = front != null && front == _frontBefore;
+    _frontBefore = front;
     return PopScope<Object?>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -121,22 +132,29 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
           ),
           child: _InView(
             tab: shown,
-            page: ref.read(navigationProvider).openPagesOf(shown).lastOrNull,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                for (final tab in ShellTab.values)
-                  if (tab == shown || widget.mountedTabs.contains(tab))
-                    Visibility(
-                      key: ValueKey(tab),
-                      visible: tab == shown,
-                      maintainState: true,
-                      child: _buildNavigator(
-                        tab,
-                        pagesSlideOut: tab == shown && wasShown,
+            page: page,
+            child: Theme(
+              data: Theme.of(
+                context,
+              ).copyWith(pageTransitionsTheme: const PageSlide()),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  for (final tab in ShellTab.values)
+                    if (tab == shown || widget.mountedTabs.contains(tab))
+                      Visibility(
+                        key: ValueKey(tab),
+                        visible: tab == shown,
+                        maintainState: true,
+                        child: _buildNavigator(
+                          tab,
+                          transitions: tab == shown && wasShown
+                              ? const DefaultTransitionDelegate<void>()
+                              : _FromHiddenTab(slidesIn: !keepsFront),
+                        ),
                       ),
-                    ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -144,14 +162,15 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
     );
   }
 
-  Widget _buildNavigator(ShellTab tab, {required bool pagesSlideOut}) {
+  Widget _buildNavigator(
+    ShellTab tab, {
+    required TransitionDelegate<void> transitions,
+  }) {
     final state = ref.read(navigationProvider);
     final commands = ref.watch(navigationCommandsProvider);
     return Navigator(
       key: _navigators[tab],
-      transitionDelegate: pagesSlideOut
-          ? const DefaultTransitionDelegate<void>()
-          : const _LeavesAtOnce(),
+      transitionDelegate: transitions,
       onDidRemovePage: (removed) {
         // The navigation may have closed the page first.
         if (removed.key case ValueKey<OpenPage>(value: final page)) {
@@ -164,8 +183,15 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
           child: _PageScope(
             tab: tab,
             page: null,
-            startOffset: state.rootOffsetOf(tab),
-            onOffset: (offset) => commands.setRootScrollOffset(tab, offset),
+            start: (
+              offset: state.rootOffsetOf(tab),
+              listValue: state.rootListValueOf(tab),
+            ),
+            onScrolled: (to) => commands.setRootScrollOffset(
+              tab,
+              to.offset,
+              listValue: to.listValue,
+            ),
             toTopCount: _toTopCounts[tab],
             child: widget.rootOf(tab),
           ),
@@ -179,8 +205,15 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
             child: _PageScope(
               tab: tab,
               page: page,
-              startOffset: state.offsetOf(page),
-              onOffset: (offset) => commands.setScrollOffset(page, offset),
+              start: (
+                offset: state.offsetOf(page),
+                listValue: state.listValueOf(page),
+              ),
+              onScrolled: (to) => commands.setScrollOffset(
+                page,
+                to.offset,
+                listValue: to.listValue,
+              ),
               child: _pageFor(page.destination),
             ),
           ),
@@ -208,9 +241,12 @@ class _ClosablePage extends MaterialPage<void> {
   }
 }
 
-/// Takes closed pages away without motion.
-class _LeavesAtOnce extends DefaultTransitionDelegate<void> {
-  const _LeavesAtOnce();
+/// Takes closed pages away without motion, and brings new ones without it
+/// unless [slidesIn].
+class _FromHiddenTab extends DefaultTransitionDelegate<void> {
+  const _FromHiddenTab({required this.slidesIn});
+
+  final bool slidesIn;
 
   @override
   Iterable<RouteTransitionRecord> resolve({
@@ -226,6 +262,9 @@ class _LeavesAtOnce extends DefaultTransitionDelegate<void> {
           leaving.markForComplete(leaving.route.currentResult);
         }
       }
+    }
+    for (final page in newPageRouteHistory) {
+      if (!slidesIn && page.isWaitingForEnteringDecision) page.markForAdd();
     }
     return super.resolve(
       newPageRouteHistory: newPageRouteHistory,
@@ -253,22 +292,22 @@ class _InView extends InheritedWidget {
 }
 
 /// The [PageFrameScope] of [page], or of the root of [tab] where that is null.
-/// The page starts at the first [startOffset]; a later one is where it has
+/// The page starts at the first [start]; a later one is where it has
 /// scrolled itself.
 class _PageScope extends StatefulWidget {
   const _PageScope({
     required this.tab,
     required this.page,
-    required this.startOffset,
-    required this.onOffset,
+    required this.start,
+    required this.onScrolled,
     this.toTopCount,
     required this.child,
   });
 
   final ShellTab tab;
   final OpenPage? page;
-  final double startOffset;
-  final ValueChanged<double> onOffset;
+  final ScrollPlace start;
+  final ValueChanged<ScrollPlace> onScrolled;
   final int? toTopCount;
   final Widget child;
 
@@ -277,7 +316,8 @@ class _PageScope extends StatefulWidget {
 }
 
 class _PageScopeState extends State<_PageScope> {
-  late final double _startOffset = widget.startOffset;
+  late final ScrollPlace _start = widget.start;
+  Object? _listValue;
 
   @override
   Widget build(BuildContext context) => PageFrameScope(
@@ -286,8 +326,11 @@ class _PageScopeState extends State<_PageScope> {
     isInView:
         _InView.isInView(context, widget.tab, widget.page) &&
         ModalRoute.of(context)!.isActive,
-    startOffset: _startOffset,
-    onOffset: widget.onOffset,
+    startOffset: _start.offset,
+    startListValue: _start.listValue,
+    onListValue: (value) => _listValue = value,
+    onOffset: (offset) =>
+        widget.onScrolled((offset: offset, listValue: _listValue)),
     toTopCount: widget.toTopCount,
     child: widget.child,
   );

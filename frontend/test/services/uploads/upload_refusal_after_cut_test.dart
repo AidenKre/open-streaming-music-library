@@ -51,7 +51,7 @@ void _refusalTests() {
           UploadItem.fromJson(itemJson(item, batchUuid: 'u-1', error: _cutOff));
       final first = await h.api.putEntered();
       final interrupted = h.store
-          .watchBatch(h.token, 'u-1')
+          .watchPage(h.token, offset: 0, limit: 10)
           .firstWhere(
             (rows) => rows.single.lastErrorCode == 'upload_interrupted',
           );
@@ -66,7 +66,7 @@ void _refusalTests() {
       final second = await h.api.putEntered(count: 2);
 
       final settled = h.store
-          .watchBatch(h.token, 'u-1')
+          .watchPage(h.token, offset: 0, limit: 10)
           .firstWhere((rows) => rows.single.state == UploadItemState.failed);
       second.fail(apiError(status, code, retryable: false));
       expect((await settled).single.lastErrorCode, code);

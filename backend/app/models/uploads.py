@@ -217,6 +217,8 @@ class CommitRequest(BaseModel):
     edits: StagedEdits
     write_tags: StrictBool
     acknowledged_duplicates: AcknowledgedDuplicates
+    # Import the file's own tags: the tags typed for an earlier, failed commit are left out.
+    use_file_tags: StrictBool = False
 
 
 class CommitOperation(BaseModel):

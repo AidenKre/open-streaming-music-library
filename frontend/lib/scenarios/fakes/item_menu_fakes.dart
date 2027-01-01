@@ -137,6 +137,7 @@ class ScenarioItems {
     downloadManagerProvider.overrideWithValue(ScenarioDownloads()),
     offlineModeProvider.overrideWithBuild((_, _) => isOffline),
     syncLineProvider.overrideWithValue(const NoSyncLine()),
+    libraryCatalogSyncedProvider.overrideWith((_) => true),
     currentTrackProvider.overrideWith((ref) {
       _follow(ref);
       return _playing;
@@ -151,7 +152,7 @@ class ScenarioItems {
     }),
     albumSummaryProvider.overrideWith((ref, album) {
       _follow(ref);
-      return Stream.value(_summaryOf(album));
+      return Stream.value(summaryOf(album));
     }),
     artistSummaryProvider.overrideWith((ref, id) {
       _follow(ref);
@@ -201,9 +202,7 @@ class ScenarioItems {
         queue: QueueSlice(sessionId: 1, currentItemId: currentEntryId),
       ),
     ),
-    libraryActionsProvider.overrideWith(
-      (ref) => ScenarioLibraryActions(ref, this),
-    ),
+    libraryActionsProvider.overrideWith((_) => ScenarioLibraryActions(this)),
   ];
 
   void _follow(Ref ref) {
@@ -219,7 +218,8 @@ class ScenarioItems {
     );
   }
 
-  AlbumSummary? _summaryOf(AlbumScope scope) {
+  /// Null while the library has none of its tracks.
+  AlbumSummary? summaryOf(AlbumScope scope) {
     final tracks = tracksOf(scope);
     if (tracks.isEmpty) return null;
     return AlbumSummary(
@@ -273,7 +273,8 @@ class _ScenarioLibrary implements BrowseRepository {
   }) => _items.watchTracks(album!, limit: limit!);
 
   @override
-  Stream<ArtistUI?> watchArtist(int id) => _items.watchArtist(id);
+  Stream<ArtistUI?> watchArtist(int id, {required bool downloadedArtFirst}) =>
+      _items.watchArtist(id);
 
   @override
   Stream<List<ArtistUI>> watchArtistRows(
@@ -328,11 +329,9 @@ class _ScenarioLibrary implements BrowseRepository {
 }
 
 /// Says that all it is asked to play was accepted, and changes the downloads
-/// and, for a track pressed in a list, the current track of [ScenarioItems]. It
-/// overrides every action: one that it left out would run on the real library
-/// and server.
-class ScenarioLibraryActions extends LibraryActions {
-  ScenarioLibraryActions(super._ref, this._items);
+/// and, for a track pressed in a list, the current track of [ScenarioItems].
+class ScenarioLibraryActions implements LibraryActionControls {
+  ScenarioLibraryActions(this._items);
 
   static const _started = Accepted(1);
 

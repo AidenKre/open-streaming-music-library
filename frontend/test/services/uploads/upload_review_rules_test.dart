@@ -53,6 +53,8 @@ UploadIntentRecord _intent(
   displayName: 'song.flac',
   state: state,
   lastErrorCode: code,
+  // As the server flags a failed file.
+  lastErrorRetryable: true,
   localBindingId: 'bind',
   expectedSha256: sha256,
 );
@@ -636,11 +638,8 @@ void main() {
   // the review page as in the archive's file list.
   test('a lost file of an archive says to add the archive again', () {
     final child = UploadItem.fromJson({
-      ..._item(
-        state: 'failed',
-        error: {'code': 'upload_source_missing'},
-      ).toJson(),
-      'parent_item_uuid': 'zip-1',
+      ...itemJson('i-1', state: 'failed', parentItemUuid: 'zip-1'),
+      'error': {'code': 'upload_source_missing'},
     });
     final v = ReviewItemView.of(item: child, online: true);
     expect(

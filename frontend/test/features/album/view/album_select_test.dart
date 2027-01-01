@@ -19,6 +19,7 @@ void main() {
 
   _barTests();
   _barOffTests();
+  _barSelectionTests();
   _headerTests();
   _rowTests();
   _tickTests();
@@ -71,7 +72,10 @@ void _barTests() {
 void _barOffTests() {
   for (final (what, state) in [
     ('nothing is selected', selectingAlbum({})),
-    ('nothing of the album can play', selectingAlbum({2}, canPlay: false)),
+    (
+      'none of the selected can play',
+      selectingAlbum({2}, playOffReason: 'Nothing here plays offline.'),
+    ),
     ('an action is under way', selectingAlbum({2}, isBusy: true)),
   ]) {
     testWidgets('while $what only Cancel in the bar takes a press', (
@@ -87,6 +91,39 @@ void _barOffTests() {
         await tester.tap(_inBar('Cancel'));
         expect(_sent(commands), ['select']);
       }
+    });
+  }
+}
+
+void _barSelectionTests() {
+  for (final window in [compactWindow, wideWindow]) {
+    testWidgets('the bar counts what is selected, also where no row shows it, '
+        'and says why none of it can play, ${window.width} wide', (
+      tester,
+    ) async {
+      AlbumState withSelection({required bool canPlay}) => albumState(
+        rows: rowsWithSelected({}),
+        isSelecting: true,
+        selection: AlbumSelection(
+          count: 7,
+          canPlay: canPlay,
+          playOffReason: canPlay ? null : 'Nothing here plays offline.',
+        ),
+      );
+      final reason = find.descendant(
+        of: _bar,
+        matching: find.text('Nothing here plays offline.'),
+      );
+
+      await showAlbum(tester, withSelection(canPlay: false), window: window);
+      expect(
+        find.descendant(of: _bar, matching: find.text('7 selected')),
+        findsOneWidget,
+      );
+      expect(reason, findsOneWidget);
+
+      await changeAlbum(tester, withSelection(canPlay: true));
+      expect(reason, findsNothing);
     });
   }
 }

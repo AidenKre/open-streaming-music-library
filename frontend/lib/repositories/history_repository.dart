@@ -267,7 +267,7 @@ class HistoryRepository {
       var full = false;
       for (final row in rows) {
         final event = _payload(row.readTable(history));
-        final bytes = _eventBytes(event);
+        final bytes = _jsonBytes(event.toJson());
         if (_emptyBodyBytes + bytes > byteLimit) {
           await _recordFailureIn(
             event.eventUuid,
@@ -285,10 +285,7 @@ class HistoryRepository {
       }
       if (full || rows.length < eventLimit) break;
     }
-    if (events.isEmpty) return null;
-    final body = _encode(events);
-    assert(body.length == size, 'batch size accounting drifted');
-    return HistoryUploadBatch(events, body);
+    return events.isEmpty ? null : HistoryUploadBatch(events);
   });
 
   /// Clears `pending_upload` only for [submitted] UUIDs the server
@@ -317,11 +314,17 @@ class HistoryRepository {
   /// Applies one downloaded page and advances the `history` cursor in the
   /// same transaction (to the last returned revision; an empty page leaves
   /// it). Validates the page first ([HistoryProtocolException], nothing
-  /// changed); a server whose latestRevision is below [requestedAfter] has
-  /// regressed. Existing events keep their payload and
-  /// pending flag; missing server metadata is filled from the echo. A
-  /// different payload for a known UUID throws [HistoryPayloadConflict].
-  Future<void> applyPage(
+  /// changed); a server that was restored, or whose latestRevision is below
+  /// [requestedAfter], throws [ServerRegressedException]. Existing events keep
+  /// their payload and pending flag; missing server metadata is filled from
+  /// the echo. A different payload for a known UUID throws
+  /// [HistoryPayloadConflict].
+  ///
+  /// After the last page the server holds nothing more, so an acknowledged
+  /// event that still has no server metadata is one it lacks, as after it was
+  /// put back to an older copy: it waits for upload again. Returns whether
+  /// there is one.
+  Future<bool> applyPage(
     String bindingToken, {
     required int requestedAfter,
     required HistoryPage page,
@@ -369,11 +372,50 @@ class HistoryRepository {
       }
     }
     if (page.events.isNotEmpty) {
-      await SyncCursorStore(
-        _db,
-      ).write(SyncStream.history, page.events.last.revision);
+      await SyncCursorStore(_db).write(
+        SyncStream.history,
+        page.events.last.revision,
+        startMark: page.startMark,
+      );
     }
+    if (page.nextCursor != null) return false;
+    final waiting =
+        await (_db.update(_db.historyEvents)..where(
+              (t) => t.pendingUpload.equals(false) & t.serverRevision.isNull(),
+            ))
+            .write(const HistoryEventsCompanion(pendingUpload: Value(true)));
+    return waiting > 0;
   });
+
+  /// For a server that was restored: it may lack any listen of this device, so
+  /// every stored event waits for upload again. The history goes back to its
+  /// beginning and keeps its mark: the server goes on answering that it was
+  /// restored, and this is done once. Returns whether an event has to be sent.
+  Future<bool> sendAllAgain(String bindingToken) =>
+      _binding.runFenced(bindingToken, () async {
+        final cursors = SyncCursorStore(_db);
+        final place = await cursors.place(SyncStream.history);
+        if (place.value == 0) return false;
+        await cursors.write(SyncStream.history, 0, startMark: place.startMark);
+        final events = await _db
+            .update(_db.historyEvents)
+            .write(
+              const HistoryEventsCompanion(
+                pendingUpload: Value(true),
+                // The restored server gives out the same revisions again.
+                serverRevision: Value(null),
+                receivedAt: Value(null),
+              ),
+            );
+        return events > 0;
+      });
+
+  /// Whether the server was restored since this device read its listens
+  /// ([sendAllAgain]).
+  Future<bool> serverWasRestored() async {
+    final place = await SyncCursorStore(_db).place(SyncStream.history);
+    return place.value == 0 && place.startMark != null;
+  }
 
   /// "Keep the server's version": archive the local payload, replace it in
   /// place with [server] (UPDATE, so local_id is kept and history_content
@@ -504,19 +546,12 @@ class HistoryRepository {
             .go();
       });
 
-  static final _emptyBodyBytes = _encode(const []).length;
+  static final _emptyBodyBytes = _jsonBytes(
+    HistoryUploadBatch(const []).toJson(),
+  );
 
-  static int _eventBytes(HistoryEventPayload event) =>
-      utf8.encode(jsonEncode(event.toJson())).length;
-
-  static Uint8List _encode(List<HistoryEventPayload> events) =>
-      Uint8List.fromList(
-        utf8.encode(
-          jsonEncode({
-            'events': [for (final event in events) event.toJson()],
-          }),
-        ),
-      );
+  static int _jsonBytes(Map<String, Object?> json) =>
+      utf8.encode(jsonEncode(json)).length;
 
   static HistoryEventPayload _payload(HistoryEvent row) => HistoryEventPayload(
     eventUuid: row.eventUuid,
@@ -573,7 +608,7 @@ class HistoryRepository {
         (page.events.isEmpty || page.nextCursor != page.events.last.revision)) {
       throw HistoryProtocolException('Invalid history page cursor');
     }
-    if (page.latestRevision < requestedAfter) {
+    if (page.isRestored || page.latestRevision < requestedAfter) {
       throw ServerRegressedException(
         requestedAfter: requestedAfter,
         latestRevision: page.latestRevision,

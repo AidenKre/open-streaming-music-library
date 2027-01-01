@@ -66,7 +66,7 @@ class PageEmpty extends StatelessWidget {
             bottom: 18,
             width: 240,
             height: 240,
-            child: Smudge(place: Offset(300, 600)),
+            child: Smudge(shape: .emptyPageWide),
           ),
           // Beside the column also where a docked queue narrows the page.
           Positioned(
@@ -83,7 +83,7 @@ class PageEmpty extends StatelessWidget {
             bottom: 6,
             width: 180,
             height: 180,
-            child: Smudge(),
+            child: Smudge(shape: .emptyPage),
           ),
         ];
 
@@ -143,7 +143,7 @@ class _SmudgeBesideColumn extends StatelessWidget {
     offset: const Offset(360, 0),
     child: const SizedBox.square(
       dimension: 220,
-      child: Smudge(strokes: .slanted),
+      child: Smudge(shape: .besideEmptyPage),
     ),
   );
 }

@@ -23,9 +23,10 @@ abstract interface class RecentlyPlayedCommands {
   /// section.
   void pressDownloaded();
 
-  /// Syncs the library and, once that has ended, well or not, does what
-  /// [takeSnapshot] does. Does nothing while a sync it started is running.
-  void pressRefresh();
+  /// Syncs the library and the listening history and, once both have ended,
+  /// well or not, does what [takeSnapshot] does. Does nothing while a sync it
+  /// started is running. Completes when the sync has ended.
+  Future<void> pressRefresh();
 
   /// Opens the settings.
   void pressSettings();

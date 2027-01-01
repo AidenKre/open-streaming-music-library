@@ -1012,15 +1012,15 @@ def test_one_row_whose_reading_fails_never_blocks_the_others(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize("row", ["5", "9", "11", "12"])
-def test_settle_lines_name_the_entry_and_the_track_never_a_path(
+def test_settle_lines_name_files_only_below_the_music_folder(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, row: str
 ) -> None:
     kwargs, expect = CONVERT_ROWS[row]
     w = settle(tmp_path, {"intent": "convert", **kwargs}, expect, caplog)
     lines = [r.getMessage() for r in caplog.records if r.name == OPERATOR]
     assert lines and any(w.uuid in line and str(w.entry_id) in line for line in lines)
-    for line in lines:
-        assert str(tmp_path) not in line and "song" not in line and "Art" not in line
+    assert any('("owner/Art/song' in line for line in lines)
+    assert not any(str(tmp_path) in line for line in lines)
 
 
 def test_an_adopted_copy_is_queued_for_re_hashing(tmp_path: Path) -> None:
@@ -1097,7 +1097,9 @@ def test_an_adoption_the_database_refuses_puts_the_staged_copy_back_and_keeps_th
     assert not os.path.lexists(w.paths["N"]) and not w.paths["R"].exists()
     assert len(_rows(w)) == 1 and _db_path(w) == str(w.paths["O"])
     assert [r.getMessage() for r in caplog.records if "kept" in r.getMessage()] == [
-        f"journal entry {w.entry_id} for track {w.uuid} kept: another track's file is at the path"
+        f"journal entry {w.entry_id} for track {w.uuid} kept: another track's file is at the path; "
+        '"owner/Art/song.flac" of user "owner" cannot be edited, converted or deleted until '
+        "its record is settled; every start tries again"
     ]
 
     monkeypatch.undo()

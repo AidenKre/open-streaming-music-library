@@ -15,6 +15,7 @@ import '../../../helpers/osml_app.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/sample_bell.dart';
 import '../../../helpers/test_offline.dart';
+import '../../../helpers/typed_parts.dart' show spokenPart;
 import '../../../ui/common/cover_stage.dart' show CoverScope;
 import '../../artist/view/artist_page_stage.dart' show trackRow;
 import '../../library/view/library_page_stage.dart' show albumRow, artistRow;
@@ -202,10 +203,6 @@ Offset onPlayedRow(WidgetTester tester, MediaKind kind, String id) {
       ? row.topLeft + const Offset(125, 14)
       : row.topCenter + const Offset(0, 35);
 }
-
-/// What a screen reader calls [label], where a press meets it.
-Finder spokenPart(String label) =>
-    find.bySemanticsLabel(label).hitTestable().first;
 
 /// Brings the part called [label] onto the screen and presses it.
 Future<void> pressPart(WidgetTester tester, String label) async {

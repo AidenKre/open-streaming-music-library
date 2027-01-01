@@ -36,6 +36,7 @@ void main() {
   _refusedMoveTests(() => h, () => server);
   _dateTests(() => h, () => server);
   _refusedNameTests(() => h, () => server);
+  _newNameTests(() => h, () => server);
   _takenRenameTests();
   _propertyTests(() => h, () => server);
 }
@@ -126,7 +127,9 @@ void _movedTogetherTests(_App app, _Server server) {
     await h.editAll(theBand, band, {
       'album_artist': 'Solo',
     }, revisions: _revisions);
+    server().http.changesStatus = 403;
     await h.outbox.flush();
+    server().http.changesStatus = 200;
     final id = await h.editAll(theBand, band, {
       'genre': 'Jazz',
     }, revisions: _revisions);
@@ -439,17 +442,121 @@ void _refusedNameTests(_App app, _Server server) {
   });
 }
 
+/// The requests that write, in the order the server got them.
+List<String> _writes(EditServer server) => [
+  for (final request in server.http.requests)
+    if (request.startsWith('PATCH') || request.startsWith('POST')) request,
+];
+
+const _batch = 'POST /tracks/batch-edit';
+
+/// Expects 'q' and [uuid] in one album of the one artist the rename was of.
+void _expectWithQ(EditServer server, String uuid) {
+  expect(server.merges, isEmpty);
+  expect(server.tracks['q']!.artistId, 4);
+  expect(server.tracks[uuid]!.artistId, 4);
+  expect(server.tracks[uuid]!.albumId, server.tracks['q']!.albumId);
+}
+
+void _newNameTests(_App app, _Server server) {
+  const combo = {'artist': 'Combo', 'album_artist': 'Combo', 'album': 'Yard'};
+  for (final (name, titled, writes) in [
+    ('', false, [_batch, 'PATCH /tracks/z']),
+    (
+      ', while its title edit from before goes first',
+      true,
+      ['PATCH /tracks/z', _batch, 'PATCH /tracks/z'],
+    ),
+  ]) {
+    test('a track that gets the new name of an artist whose rename waits '
+        'goes after the rename$name', () async {
+      final h = app()..offline = true;
+      if (titled) {
+        await h.editTrack('z', {'title': 'Mine'}, baseRevision: 3);
+      }
+      await h.rename(_quintet, 'Combo');
+      await h.editTrack('z', combo, baseRevision: 3);
+      h.offline = false;
+
+      await h.outbox.flush();
+
+      expect(_writes(server()), writes);
+      expect(await h.entries(), isEmpty);
+      expect(server().conflicts, 0);
+      expect(server().valuesOf('title')['z'], titled ? 'Mine' : 'Title z');
+      _expectWithQ(server(), 'z');
+    });
+  }
+
+  test('a track that left an artist and gets their new name is not joined to '
+      'the edit that moved it away', () async {
+    final h = app();
+    server().add(placedTrack('p', (4, 'Quintet'), (1, 'Yard')));
+    await h.sync();
+    await h.outbox.sendBatches(); // the sync leaves its own running
+    h.offline = true;
+    await h.editTrack('q', {
+      'artist': 'Other',
+      'album_artist': 'Other',
+    }, baseRevision: 2);
+    await h.rename(_quintet, 'Combo');
+    await h.editTrack('q', {
+      'artist': 'Combo',
+      'album_artist': 'Combo',
+    }, baseRevision: 2);
+    h.offline = false;
+
+    await h.outbox.flush();
+
+    expect(await h.entries(), isEmpty);
+    expect(server().conflicts, 0);
+    _expectWithQ(server(), 'p');
+  });
+
+  test('behind a merge the person agreed to, only an edit that moves a track '
+      'to the new name waits', () async {
+    final h = app();
+    server().add(placedTrack('p', (4, 'Quintet'), (1, 'Yard')));
+    await h.sync();
+    await h.outbox.sendBatches(); // the sync leaves its own running
+    h.offline = true;
+    await h.rename(theBand, 'Quintet');
+    await h.editTrack('z', {
+      'artist': 'Quintet',
+      'album_artist': 'Quintet',
+      'album': 'Morning',
+    }, baseRevision: 3);
+    await h.editTrack('q', {'year': 1999}, baseRevision: 2);
+    // Already by Quintet, but into an album the merge brings along.
+    await h.editTrack('p', {'album': 'Morning'}, baseRevision: 5);
+    h.offline = false;
+    final running = server().acceptOnce();
+
+    await h.outbox.flush();
+    expect(server().http.requestsMatching('PATCH'), ['PATCH /tracks/q']);
+
+    running.save();
+    await h.outbox.sendBatches();
+    await h.outbox.flush();
+    expect(server().http.requestsMatching('PATCH'), [
+      'PATCH /tracks/q',
+      'PATCH /tracks/z',
+      'PATCH /tracks/p',
+    ]);
+    expect(await h.entries(), isEmpty);
+    expect(server().conflicts, 0);
+  });
+}
+
 void _takenRenameTests() {
   test('taking the new name of an artist for sending rebuilds the search '
       'entries of artists and albums once', () async {
-    final rebuilds = CustomStatementCounter(
-      where: (sql) => sql.contains("VALUES('delete-all')"),
-    );
-    final db = testDatabase(interceptor: rebuilds);
+    final log = StatementLog();
+    final db = testDatabase(interceptor: log);
     final h = await EditOutboxHarness.seeded(db);
     final id = await h.rename(theBand, 'Octet');
     await h.editAll(firstAlbum, ['b', 'a'], {'album': 'Dawn'});
-    rebuilds.count = 0;
+    log.statements.clear();
 
     final taken = await db.takeBatchToSend(
       leavingOut: const {},
@@ -458,7 +565,11 @@ void _takenRenameTests() {
     );
 
     expect((taken! as ReadyBatch).batch.batchId, id);
-    expect(rebuilds.count, 2, reason: 'one for artists, one for albums');
+    expect(
+      log.countMatching((sql) => sql.contains("VALUES('delete-all')")),
+      2,
+      reason: 'one for artists, one for albums',
+    );
     expect(await h.foundArtists('Octet'), {7});
     expect(await h.foundAlbums('Dawn'), {3});
   });

@@ -46,15 +46,6 @@ void main() {
     expect(pairs(s), [('b', 2), ('a', 5)]);
   });
 
-  test('an unknown revision stays unknown (null), never 0', () {
-    final s = const TrackSelection.empty().toggled(
-      uuid: 'a',
-      baseRevision: null,
-    );
-    expect(s.contains('a'), isTrue);
-    expect(s.entries.single.baseRevision, isNull);
-  });
-
   test('toggling returns a new value and leaves the original untouched', () {
     const empty = TrackSelection.empty();
     final one = empty.toggled(uuid: 'a', baseRevision: 1);
@@ -86,14 +77,14 @@ void main() {
     );
     expect(
       SelectedTrack(uuid: uuid, baseRevision: 1),
-      isNot(SelectedTrack(uuid: uuid, baseRevision: null)),
+      isNot(SelectedTrack(uuid: uuid, baseRevision: 2)),
     );
   });
 
   group('deselect and explicit refresh', () {
     TrackSelection abc() => const TrackSelection.empty()
         .toggled(uuid: 'a', baseRevision: 1)
-        .toggled(uuid: 'b', baseRevision: null)
+        .toggled(uuid: 'b', baseRevision: 2)
         .toggled(uuid: 'c', baseRevision: 3);
 
     test('without drops one uuid by id alone and keeps the order', () {
@@ -101,22 +92,18 @@ void main() {
     });
 
     test('without an unselected uuid changes nothing', () {
-      expect(pairs(abc().without('zz')), [('a', 1), ('b', null), ('c', 3)]);
+      expect(pairs(abc().without('zz')), [('a', 1), ('b', 2), ('c', 3)]);
     });
 
     test('withRevision replaces one revision in place, keeping position', () {
       expect(pairs(abc().withRevision('b', 9)), [('a', 1), ('b', 9), ('c', 3)]);
-      expect(pairs(abc().withRevision('a', 2)), [
-        ('a', 2),
-        ('b', null),
-        ('c', 3),
-      ]);
+      expect(pairs(abc().withRevision('a', 2)), [('a', 2), ('b', 2), ('c', 3)]);
     });
 
     test('withRevision never selects an unselected uuid', () {
       expect(pairs(abc().withRevision('zz', 4)), [
         ('a', 1),
-        ('b', null),
+        ('b', 2),
         ('c', 3),
       ]);
     });

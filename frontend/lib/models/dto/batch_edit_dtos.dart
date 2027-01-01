@@ -2,6 +2,9 @@
 /// without a needed field is a [FormatException].
 library;
 
+import 'dart:convert';
+
+import 'package:frontend/api/api_exception.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/json_fields.dart';
 
@@ -14,20 +17,31 @@ BatchEditAnswer batchEditAnswerFromJson(
   return isAccepted ? const BatchEditRunning() : _savedFromJson(json);
 }
 
-/// The answer to the question where a batch stands.
-BatchEditAnswer batchEditStatusFromJson(Map<String, dynamic> json) {
-  if (jsonString(json, 'status') == 'saved') {
-    return _savedFromJson(
-      jsonObject(json['result'], 'result'),
-      filesLeft: jsonInt(json, 'files_pending'),
+/// The answer to the question where a batch stands. [servedBy] is the identity
+/// of the server that gave it.
+BatchEditStatus batchEditStatusFromJson(
+  Map<String, dynamic> json, {
+  String? servedBy,
+}) {
+  final status = jsonString(json, 'status');
+  if (status == 'refused') {
+    return BatchEditRefused(
+      ApiException(
+        jsonInt(json, 'status_code'),
+        jsonEncode({'detail': json['detail']}),
+        servedBy: servedBy,
+      ),
     );
+  }
+  if (status == 'saved') {
+    return _savedFromJson(jsonObject(json['result'], 'result'));
   }
   return BatchEditRunning(
     progress: jsonInt(json, 'tracks_prepared') / jsonInt(json, 'track_count'),
   );
 }
 
-BatchEditSaved _savedFromJson(Map<String, dynamic> json, {int? filesLeft}) {
+BatchEditSaved _savedFromJson(Map<String, dynamic> json) {
   final tracks = _objects(json, 'tracks');
   return BatchEditSaved(
     revisions: {
@@ -38,7 +52,7 @@ BatchEditSaved _savedFromJson(Map<String, dynamic> json, {int? filesLeft}) {
       for (final track in tracks)
         if (!jsonBool(track, 'master_written')) jsonString(track, 'uuid_id'),
     },
-    filesLeft: filesLeft,
+    filesLeft: jsonInt(json, 'files_pending'),
   );
 }
 

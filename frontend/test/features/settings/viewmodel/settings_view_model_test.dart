@@ -48,6 +48,7 @@ void main() {
   _pressTests();
   _linkOfAValueTests();
   _manyChangesTest();
+  _serverRowsTests();
 }
 
 void _shownTests() {
@@ -319,6 +320,7 @@ void _refusedTests() {
 
     expect(page.isOn(Setting.rain), isTrue);
     expect(queuedToasts(page.container), [_notSaved]);
+    expect(page.failures.lines, ["Couldn't save this setting. StateError"]);
 
     page.commands.toggle('settings.rain');
     expect(page.settings.writes, hasLength(2));
@@ -484,5 +486,45 @@ void _linkOfAValueTests() {
       page.commands.search(text);
       expect(page.shownTitles, found, reason: text);
     }
+  });
+}
+
+void _serverRowsTests() {
+  test('the rows of Server & account stay as they are while a search finds '
+      'none of them, and follow their feature', () {
+    ActionRow signOut({bool isRunning = false}) => ActionRow(
+      id: 'signOut',
+      title: 'Sign out',
+      isRunning: isRunning,
+      onPressed: () {},
+    );
+    List<SettingsRowState> shown({required bool isRunning}) => [
+      SettingsRowState(
+        id: 'signOut',
+        title: 'Sign out',
+        control: ActionControl(isRunning: isRunning),
+      ),
+    ];
+    final page = SettingsHarness(
+      rows: {
+        SettingsSection.appearance: const [_rain],
+        SettingsSection.serverAndAccount: [signOut()],
+      },
+    );
+    expect(page.state.serverRows, shown(isRunning: false));
+
+    page.commands.search('echo');
+    expect(page.state.sections, isEmpty);
+    expect(page.state.serverRows, shown(isRunning: false));
+
+    page.rows = {
+      SettingsSection.serverAndAccount: [signOut(isRunning: true)],
+    };
+    expect(page.state.serverRows, shown(isRunning: true));
+
+    page.rows = const {
+      SettingsSection.appearance: [_rain],
+    };
+    expect(page.state.serverRows, isEmpty);
   });
 }

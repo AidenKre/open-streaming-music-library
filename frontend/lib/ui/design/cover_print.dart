@@ -8,6 +8,8 @@ import 'ink_marks.dart';
 import 'noise.dart';
 import 'press.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Every character a cover is printed with.
 final coverCharacters = <InkCharacter>{
   for (final (_, screen) in [..._greyScreens, ..._coolScreens, ..._warmScreens])

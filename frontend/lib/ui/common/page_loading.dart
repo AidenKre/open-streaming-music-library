@@ -5,9 +5,8 @@ import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/shimmer.dart';
-import 'package:frontend/ui/design/tape.dart';
 
-import 'crop_marks.dart';
+import 'loading_cover.dart';
 import 'page_state.dart';
 import 'progress_glint.dart';
 
@@ -178,26 +177,7 @@ class _Covers extends StatelessWidget {
           spacing: gap,
           children: [
             for (var i = 0; i < (room + gap) ~/ (size + gap); i++)
-              SizedBox(
-                width: size,
-                child: Column(
-                  children: [
-                    Tape.onLoadingCover(
-                      ink: .borderStrong,
-                      seed: i,
-                      child: CropMarks(
-                        outside: 3,
-                        child: SizedBox.square(
-                          dimension: size,
-                          child: CoverShimmer(seed: i),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 13),
-                    NameShimmer(seed: i),
-                  ],
-                ),
-              ),
+              LoadingCover(size: size, seed: i),
           ],
         ),
       );

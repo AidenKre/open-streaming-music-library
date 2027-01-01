@@ -11,10 +11,14 @@ import 'package:frontend/models/metadata_edit.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 
+import '../helpers/answer_keys.dart';
+import '../helpers/server_binding.dart' show testInstanceId;
+
 void main() {
   _batchEditTests();
   _renameTests();
   _backgroundTests();
+  _refusedStatusTests();
   _slowStatusTests();
 }
 
@@ -34,6 +38,9 @@ BatchEdit _batch(CollectionScope target) => BatchFieldsEdit(
 
 const _result = {
   'batch_id': 'batch-1',
+  'changed_count': 2,
+  'files_pending': 3,
+  'renamed_albums': <Object?>[],
   'tracks': [
     {'uuid_id': 'uuid-1', 'revision': 8, 'master_written': true},
     {'uuid_id': 'uuid-2', 'revision': 9, 'master_written': false},
@@ -43,23 +50,21 @@ const _result = {
 Response _batchAnswer() => Response(jsonEncode(_result), 200);
 
 /// What the app makes of [_result].
-BatchEditSaved _saved({int? filesLeft}) => BatchEditSaved(
+BatchEditSaved _saved() => BatchEditSaved(
   revisions: const {'uuid-1': 8, 'uuid-2': 9},
   unwritten: const {'uuid-2'},
-  filesLeft: filesLeft,
+  filesLeft: 3,
 );
 
 Map<String, Object?> _status(
   String status, {
   required int prepared,
-  int? filesPending,
   Object? result,
 }) => {
   'batch_id': 'batch-1',
   'status': status,
   'track_count': 400,
   'tracks_prepared': prepared,
-  'files_pending': filesPending,
   'result': result,
 };
 
@@ -81,10 +86,7 @@ void _backgroundTests() {
   for (final (status, answer) in [
     (_status('waiting', prepared: 0), const BatchEditRunning(progress: 0)),
     (_status('running', prepared: 100), const BatchEditRunning(progress: 0.25)),
-    (
-      _status('saved', prepared: 400, filesPending: 3, result: _result),
-      _saved(filesLeft: 3),
-    ),
+    (_status('saved', prepared: 400, result: _result), _saved()),
   ]) {
     test('a batch asked about by its id is ${status['status']}', () async {
       final requests = <String>[];
@@ -95,10 +97,40 @@ void _backgroundTests() {
           return Response(jsonEncode(status), 200);
         }),
       );
+      expectAnswerKeys('BatchEditStatus', status);
       expect(await api.batchEditStatus('batch-1'), answer);
       expect(requests, ['GET /tracks/batch-edit/batch-1']);
     });
   }
+}
+
+void _refusedStatusTests() {
+  test('a batch refused in the background is told with the error its request '
+      'would have thrown', () async {
+    final api = _tracksApi(
+      'http://localhost:8000',
+      MockClient(
+        (_) async => Response(
+          jsonEncode({
+            'batch_id': 'batch-1',
+            'status': 'refused',
+            'status_code': 507,
+            'detail': {'error': 'insufficient_storage', 'message': 'Full.'},
+          }),
+          200,
+          headers: {'x-server-instance-id': testInstanceId},
+        ),
+      ),
+    );
+
+    final status = await api.batchEditStatus('batch-1');
+
+    final error = (status as BatchEditRefused).error;
+    expect(
+      (error.statusCode, error.errorCode, error.serverSentence, error.servedBy),
+      (507, 'insufficient_storage', 'Full.', testInstanceId),
+    );
+  });
 }
 
 void _slowStatusTests() {
@@ -120,15 +152,10 @@ void _slowStatusTests() {
 
     final slow = expectLater(
       api.batchEditStatus('batch-1'),
-      completion(_saved(filesLeft: 3)),
+      completion(_saved()),
     );
     await tester.pump(const Duration(minutes: 2));
-    final status = _status(
-      'saved',
-      prepared: 400,
-      filesPending: 3,
-      result: _result,
-    );
+    final status = _status('saved', prepared: 400, result: _result);
     answer.complete(Response(jsonEncode(status), 200));
     await slow;
 
@@ -201,6 +228,7 @@ void _batchEditTests() {
 
         final answer = await api.batchEdit(_batch(target));
 
+        expectAnswerKeys('BatchEditResponse', _result);
         expect(answer, _saved());
         final req = requests.single;
         expect('${req.method} ${req.url.path}', 'POST /tracks/batch-edit');

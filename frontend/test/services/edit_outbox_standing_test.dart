@@ -13,6 +13,7 @@ import '../helpers/test_database.dart';
 
 void main() {
   _standingTests();
+  _batchStandingTests();
   _queuedWriteTests();
 }
 
@@ -23,21 +24,21 @@ void _standingTests() {
     final h = await EditOutboxHarness.onServer(testDatabase(), server);
 
     await h.editTrack('a', {'title': 'One'});
-    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.saved);
+    expect(await h.outbox.sendTrackEdit('a'), EditStanding.saved);
 
     server.patches.loseAnswerOnce(saved: false);
     await h.editTrack('b', {'title': 'Two'});
-    expect(await h.outbox.sendTrackEdit('b'), TrackEditStanding.held);
+    expect(await h.outbox.sendTrackEdit('b'), EditStanding.held);
 
     server.patches
       ..answerOnce((200, {'uuid_id': 'b', 'revision': 9}))
       ..answerOnce((422, {'detail': 'No.'}));
     await h.editTrack('c', {'title': 'Three'});
-    expect(await h.outbox.sendTrackEdit('c'), TrackEditStanding.unresolved);
+    expect(await h.outbox.sendTrackEdit('c'), EditStanding.unresolved);
 
     server.change('s', {'title': 'Theirs'});
     await h.editTrack('s', {'title': 'Four'});
-    expect(await h.outbox.sendTrackEdit('s'), TrackEditStanding.unresolved);
+    expect(await h.outbox.sendTrackEdit('s'), EditStanding.unresolved);
   });
 
   test('of two edits of a track the newer one counts', () async {
@@ -47,9 +48,9 @@ void _standingTests() {
     await h.editTrack('a', {'title': 'Mine'});
     await h.outbox.flush();
     await h.editTrack('a', {'genre': 'Jazz'});
-    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.held);
+    expect(await h.outbox.sendTrackEdit('a'), EditStanding.held);
     h.offline = true;
-    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.waiting);
+    expect(await h.outbox.sendTrackEdit('a'), EditStanding.waiting);
   });
 
   test('an edit is told as saved while the edit of an album is still being '
@@ -59,7 +60,7 @@ void _standingTests() {
     final album = server.holdOnce();
     await h.editAll(otherAlbum, ['c'], {'genre': 'Jazz'});
     await h.editTrack('a', {'title': 'One'});
-    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.saved);
+    expect(await h.outbox.sendTrackEdit('a'), EditStanding.saved);
 
     await album.arrived;
     await h.editTrack('c', {'title': 'Two'});
@@ -67,7 +68,7 @@ void _standingTests() {
     await h.editAll(singles, ['s'], {'genre': 'Jazz'});
     final behind = h.outbox.sendTrackEdit('c');
     album.release();
-    expect(await behind, TrackEditStanding.saved);
+    expect(await behind, EditStanding.saved);
     expect(server.valuesOf('title')['c'], 'Two');
     await nextAlbum.arrived;
     expect(server.saved, hasLength(1));
@@ -93,10 +94,65 @@ void _standingTests() {
       ),
     );
     await h.editTrack('a', {'title': 'One'});
-    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.waiting);
+    expect(await h.outbox.sendTrackEdit('a'), EditStanding.waiting);
     h.offline = true;
-    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.waiting);
+    expect(await h.outbox.sendTrackEdit('a'), EditStanding.waiting);
     expect(server.patched, isEmpty);
+  });
+}
+
+void _batchStandingTests() {
+  test('a batch is saved, is saving once the server took it, or is held when '
+      'the server is busy', () async {
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    final saved = await h.editAll(singles, ['s'], {'genre': 'Jazz'});
+    expect(await h.outbox.sendBatch(saved), EditStanding.saved);
+    server.acceptOnce();
+    final taken = await h.editAll(otherAlbum, ['c'], {'genre': 'Jazz'});
+    expect(await h.outbox.sendBatch(taken), EditStanding.saving);
+    // The pass that sent it is over, so it cannot also send the next one.
+    await h.outbox.sendBatches();
+    server.answerOnce(serverBusy);
+    final held = await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
+    expect(await h.outbox.sendBatch(held), EditStanding.held);
+    h.offline = true;
+    expect(await h.outbox.sendBatch(held), EditStanding.waiting);
+  });
+
+  test('an unresolved batch has the reason of the server, or the first three '
+      'tracks that changed there, until the person has answered', () async {
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    server.answerOnce(nameInUse);
+    final refused = await h.editAll(singles, ['s'], {'genre': 'Jazz'});
+    expect(await h.outbox.sendBatch(refused), EditStanding.unresolved);
+    expect(await h.outbox.unresolvedSentence(refused), 'The name is taken.');
+
+    server.change('c', {'title': 'Theirs'});
+    final one = await h.editAll(otherAlbum, ['c'], {'genre': 'Jazz'});
+    expect(await h.outbox.sendBatch(one), EditStanding.unresolved);
+    expect(
+      await h.outbox.unresolvedSentence(one),
+      'Not saved. This track was changed on the server: Dusk.',
+    );
+    await h.takeBack(one);
+    expect(await h.outbox.unresolvedSentence(one), isNull);
+
+    for (final uuid in ['a', 'b', 's']) {
+      server.change(uuid, {'title': 'Theirs'});
+    }
+    final all = await h.editAll(
+      theBand,
+      ['a', 'b', 'c', 's'],
+      {'genre': 'Jazz'},
+    );
+    expect(await h.outbox.sendBatch(all), EditStanding.unresolved);
+    expect(
+      await h.outbox.unresolvedSentence(all),
+      'Not saved. These tracks were changed on the server: Alone, Dawn, Dusk '
+      'and 1 more.',
+    );
   });
 }
 

@@ -3,7 +3,6 @@ carries a server path. The conversion's log lines carry none either (no path, no
 ffmpeg error text, which names files and tags); the job and the codec say what
 failed."""
 
-import contextlib
 import errno
 import inspect
 import logging
@@ -35,6 +34,7 @@ from app.services.path_sanitize import PathEscapesRoot
 from app.services.recovery_audio import PROBE_OK, AudioReading
 from app.services.transcoder import TranscodeResult, transcode
 from app.services.waiting_work import RoomNeeded, WaitingWork
+from tests.chmod_denial import without_access
 from tests.conftest import AppClient, OpenAppClient, bearer
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
@@ -607,9 +607,9 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_beha
 
     conv._run_submitted(coordinator)
 
-    # A busy database is not a full disk: the error still leaves the settle (it is
-    # logged as a failed job), but the commit already happened, so the job stays
-    # done with its new values, and the journal row is kept for the next start.
+    # A busy database is not a full disk: settle_old_master only logs the busy error
+    # ("journal row kept"), the commit already happened, so the job stays done with
+    # its new values, and the journal row is kept for the next start.
     job = must(db.get_conversion_job(job_id))
     assert job["status"] == "done", job
     assert job["error_text"] is None
@@ -1292,19 +1292,6 @@ REFUSED_FOLDER = {
 }
 
 
-@contextlib.contextmanager
-def _mode_000(path: Path) -> Iterator[None]:
-    """``path`` at mode 000, its mode given back before the test ends."""
-    if os.geteuid() == 0:
-        pytest.skip("root is not stopped by a folder's mode")
-    original = path.stat().st_mode & 0o7777
-    path.chmod(0)
-    try:
-        yield
-    finally:
-        path.chmod(original)
-
-
 @pytest.fixture
 def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fresh record of the paths already named, so a test counts its own lines."""
@@ -1378,7 +1365,10 @@ def _no_jobs(app_client: AppClient) -> bool:
 def test_a_track_file_under_a_folder_at_mode_000_is_refused_with_the_permission_sentence(
     app_client: AppClient, ana: dict[str, Any], caplog: pytest.LogCaptureFixture, fresh_names: None
 ) -> None:
-    with _mode_000(ana["root"] / "Album"), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with (
+        without_access(ana["root"] / "Album"),
+        caplog.at_level(logging.WARNING, logger="uvicorn.error"),
+    ):
         response = _post_job(app_client, ana)
 
     assert response.status_code == 503, response.text
@@ -1457,7 +1447,7 @@ def test_a_queued_job_whose_library_folder_became_mode_000_fails_with_the_permis
     track = conv._add_track(db, source, codec="flac")
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
 
-    with _mode_000(conv._root(tmp_path)):
+    with without_access(conv._root(tmp_path)):
         conv._run_submitted(coordinator)
 
     job = must(db.get_conversion_job(job_id))
@@ -1479,7 +1469,7 @@ def test_a_queued_job_whose_album_folder_became_mode_000_fails_with_the_permissi
     track = conv._add_track(db, source, codec="flac")
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
 
-    with _mode_000(source.parent):
+    with without_access(source.parent):
         conv._run_submitted(coordinator)
 
     job = must(db.get_conversion_job(job_id))
@@ -1521,7 +1511,7 @@ def test_a_track_file_the_server_may_not_open_is_refused_when_the_job_is_asked_f
     started = _no_tool_on(monkeypatch)
     source = ana["root"] / "Album" / "song.flac"
 
-    with _mode_000(source), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with without_access(source), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         response = _post_job(app_client, ana)
 
     assert response.status_code == 503, response.text
@@ -1552,7 +1542,7 @@ def test_a_queued_job_whose_file_the_server_may_no_longer_open_fails_before_any_
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
     started = _no_tool_on(monkeypatch, orch)
 
-    with _mode_000(source), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with without_access(source), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         conv._run_submitted(coordinator)
 
     job = must(db.get_conversion_job(job_id))
@@ -1659,6 +1649,13 @@ def test_a_refused_swap_that_cannot_be_undone_tells_the_operator_once_naming_the
     assert str(tmp_path) not in line
 
 
+_UNSETTLED_SWAP_LINE = (
+    'conversion of "song.flac" of user {}: the swap of its new file for the old '
+    "one reported an error and the change could not be taken back; the track cannot be "
+    "edited or converted until the server is next started, and the start settles it"
+)
+
+
 def test_an_unsettled_swap_line_says_only_that_the_swap_reported_an_error(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1687,11 +1684,7 @@ def test_an_unsettled_swap_line_says_only_that_the_swap_reported_an_error(
     [record] = [
         r for r in caplog.records if r.name == "uvicorn.error" and r.levelno == logging.WARNING
     ]
-    assert record.getMessage() == (
-        f'conversion of "song.flac" of user {db.owner_id}: the swap of its new file for the old '
-        "one reported an error and the change could not be taken back; the track cannot be "
-        "edited or converted until the server is next started, and the start settles it"
-    )
+    assert record.getMessage() == _UNSETTLED_SWAP_LINE.format(db.owner_id)
 
 
 def test_the_unsettled_swap_line_is_written_when_marking_the_job_failed_raises(
@@ -1722,7 +1715,4 @@ def test_the_unsettled_swap_line_is_written_when_marking_the_job_failed_raises(
     [record] = [
         r for r in caplog.records if r.name == "uvicorn.error" and r.levelno == logging.WARNING
     ]
-    assert record.getMessage().endswith(
-        "the track cannot be edited or converted until the server is next started, "
-        "and the start settles it"
-    )
+    assert record.getMessage() == _UNSETTLED_SWAP_LINE.format(db.owner_id)

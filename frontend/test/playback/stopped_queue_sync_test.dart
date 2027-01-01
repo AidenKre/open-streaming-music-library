@@ -2,6 +2,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/playback_wiring.dart';
 
 import '../helpers/running_queue.dart';
@@ -11,6 +12,7 @@ const _place = Duration(seconds: 40);
 void main() {
   _standingTests();
   _pressTests();
+  _repeatOneTests();
   _longQueueTests();
   _waitingPlaceTests();
   _manyStepsTests();
@@ -137,6 +139,33 @@ void _pressTests() {
   }
 }
 
+void _repeatOneTests() {
+  test('with Repeat one, Next before the player has heard of the deletion '
+      'starts the track in the place of the deleted one', () async {
+    final queue = await _stopped(['d', 'c', 'b', 'a'], at: 'c');
+    await queue.player.cycleQueueRepeatMode();
+    await queue.player.cycleQueueRepeatMode();
+    expect(queue.state.queue.repeatMode, QueueRepeatMode.one);
+    final loads = queue.engine.seedCalls.length;
+
+    final changed = await queue.syncDeletes(['c']);
+    await queue.player.skipNext();
+    await queue.settled();
+    expect((queue.shown.$1, queue.shown.$2), ('b', Duration.zero));
+    expect(queue.engine.currentUuid, 'b');
+    expect(queue.engine.wantsPlaying, isTrue);
+    expect(queue.engine.seedCalls, hasLength(loads + 1));
+    expect(await queue.storedPlace(), ('b', 0));
+
+    await queue.playTo(_place);
+    await queue.player.reconcileAfterSyncQueueMutation(changed);
+    await queue.settled();
+    expect(queue.shown, ('b', _place, true));
+    expect(queue.engine.seedCalls, hasLength(loads + 1));
+    await queue.expectLoadedAsStored();
+  });
+}
+
 void _longQueueTests() {
   test('a second sync finds nothing left of what was loaded before the '
       'stop', () async {
@@ -219,7 +248,7 @@ void _manyStepsTests() {
     }
     expect(queue.engine.loadedItemIds, held);
     expect(issues, isEmpty);
-    expect(queue.loggedErrors, isEmpty);
+    expect(queue.failures.errors, isEmpty);
     final stands = queue.shown.$1!;
     expect(stands, isNot('t0'));
     await queue.player.resume();

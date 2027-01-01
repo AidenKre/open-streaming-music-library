@@ -94,7 +94,7 @@ void _folderTests() {
     await h.manager.dismiss(dismissed);
     await _restart(h);
 
-    expect(await h.manager.continueFolderRun(runId, folder.path), isTrue);
+    expect(await h.manager.continueFolderRun(runId, folder.path), isNotNull);
     await h.runs
         .watchForBinding(h.token)
         .firstWhere((runs) => runs.single.state == 'sending');

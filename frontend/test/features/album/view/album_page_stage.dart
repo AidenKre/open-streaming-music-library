@@ -7,6 +7,7 @@ import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
@@ -164,7 +165,9 @@ List<AlbumTrackRow> songs(int count) => [
     albumRow('track $number', number: number, title: 'Song $number'),
 ];
 
-/// The page of [saltAndSignal], as it is approved but for what is given.
+/// The page of [saltAndSignal], as it is approved but for what is given. In
+/// select mode the selected ones of [rows] can play, unless [selection] says
+/// something else of them.
 AlbumState albumState({
   String tabName = 'Library',
   SyncLine syncLine = const NoSyncLine(),
@@ -177,6 +180,7 @@ AlbumState albumState({
   bool canRefresh = true,
   bool isBusy = false,
   bool isSelecting = false,
+  AlbumSelection? selection,
 }) => AlbumState(
   status: const ReadyStatus(),
   tabName: tabName,
@@ -190,23 +194,37 @@ AlbumState albumState({
   offersDeleteDownloads: header.downloadedCount > 0,
   canRefresh: canRefresh,
   isBusy: isBusy,
-  isSelecting: isSelecting,
+  selection: isSelecting
+      ? selection ??
+            AlbumSelection(
+              count: (rows ?? approvedRows)
+                  .where((row) => row.isSelected)
+                  .length,
+              canPlay: true,
+              playOffReason: null,
+            )
+      : null,
 );
 
 /// The page with nothing of the album on the device.
 AlbumState unsavedAlbum() =>
     albumState(header: withSaved(0), rows: unsavedRows);
 
-/// The page in select mode, with the tracks of [numbers] selected.
+/// The page in select mode, with the tracks of [numbers] selected. With
+/// [playOffReason] none of those can play.
 AlbumState selectingAlbum(
   Set<int> numbers, {
-  bool canPlay = true,
+  String? playOffReason,
   bool isBusy = false,
 }) => albumState(
   rows: rowsWithSelected(numbers),
-  canPlay: canPlay,
   isBusy: isBusy,
   isSelecting: true,
+  selection: AlbumSelection(
+    count: numbers.length,
+    canPlay: playOffReason == null,
+    playOffReason: playOffReason,
+  ),
 );
 
 /// The page of an album of which there is nothing to show.
@@ -223,7 +241,7 @@ AlbumState withoutAlbum(LoadStatus status) => AlbumState(
   offersDeleteDownloads: false,
   canRefresh: true,
   isBusy: false,
-  isSelecting: false,
+  selection: null,
 );
 
 final loadingAlbum = withoutAlbum(const LoadingStatus());
@@ -286,10 +304,6 @@ Finder approvedRowOf(int number) => albumRowOf(approvedRows[number - 1].id);
 
 /// The row of the track [id].
 Finder albumRowOf(String id) => find.byKey(AlbumPage.rowKey(id));
-
-/// What a screen reader calls [label], where a press meets it.
-Finder spokenPart(String label) =>
-    find.bySemanticsLabel(label).hitTestable().first;
 
 ScrollPosition albumScroll(WidgetTester tester) => tester
     .state<ScrollableState>(

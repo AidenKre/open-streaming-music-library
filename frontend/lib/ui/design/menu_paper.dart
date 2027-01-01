@@ -6,6 +6,8 @@ import 'paper_grain.dart';
 import 'scrolling_content.dart';
 import 'typed_frame.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The paper of a menu, or of a list that opens like one: with a typed frame, a
 /// [PaperGrain], a soft shadow, and a hatched print in the first ink that shows
 /// 6 pixels past its right and its bottom edge.

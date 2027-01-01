@@ -73,7 +73,7 @@ class RecentlyPlayedPage extends ConsumerWidget {
       exit: .back,
       refresh: RefreshButton(
         enabled: state.canRefresh,
-        onRefresh: () async => commands.pressRefresh(),
+        onRefresh: commands.pressRefresh,
       ),
       actions: [
         DownloadedChip(

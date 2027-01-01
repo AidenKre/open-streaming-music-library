@@ -34,6 +34,11 @@ List<String> spokenLabels(WidgetTester tester) => [
 SemanticsNode spokenNode(String label) =>
     find.semantics.byLabel(label).evaluate().single;
 
+/// What a screen reader calls [label], where a press meets it, the first of
+/// them.
+Finder spokenPart(String label) =>
+    find.bySemanticsLabel(label).hitTestable().first;
+
 /// Every screen shown from here on in this test has its text at [scale].
 void setTextScale(WidgetTester tester, double scale) {
   tester.platformDispatcher.textScaleFactorTestValue = scale;

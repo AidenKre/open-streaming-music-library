@@ -1,10 +1,14 @@
+import 'dart:io' show HttpClient;
+
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
+import 'package:frontend/api/no_redirect_client.dart';
 import 'package:frontend/api/scope_token_route.dart';
 import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The signed-in session's credentials, null when signed out. FrontendApp
@@ -107,11 +111,17 @@ final hasSessionProvider = Provider<bool>(
 /// built; null means no session.
 final sessionUrlProvider = Provider<String?>((ref) => null);
 
+/// A transport to the network that follows no redirect. It gives up a server it
+/// cannot reach after ten seconds, however long an answer may then take.
+http.Client newTransport() => NoRedirectClient(
+  IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 10)),
+);
+
 /// The process-lifetime transport shared by every scope's clients.
 /// FrontendApp overrides it with one client for the app's lifetime, so a
 /// scope's disposal never closes it.
 final httpClientProvider = Provider<http.Client>((ref) {
-  final c = http.Client();
+  final c = newTransport();
   ref.onDispose(c.close);
   return c;
 });

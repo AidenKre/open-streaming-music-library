@@ -31,30 +31,38 @@ from app.services.keyed_locks import LocksBusy
 from app.services.metadata import TagWriteError
 from app.services.storage_ledger import InsufficientStorage
 from app.services.track_edit_errors import (
+    MasterFileRefused,
+    NewFolderRefused,
     TagEditDiskFull,
     TrackEditError,
     album_name_in_use,
+    batch_earlier_change_unfinished,
     batch_edit_disk_full,
     batch_edit_storage_refused,
+    batch_file_never_written,
     batch_file_not_written,
     batch_file_unreadable,
+    batch_folder_not_writable,
     batch_name_in_use,
     batch_path_occupied,
     batch_revision_conflict,
     batch_target_mismatch,
     batch_target_not_found,
+    earlier_change_unfinished,
     empty_edit,
     master_write_failed,
     name_in_use,
+    new_folder_not_writable,
     new_path_occupied,
     revision_conflict,
     tag_edit_disk_full,
     tag_edit_storage_refused,
+    tags_never_written,
     track_not_found,
     unexpected_artist_merge,
 )
 from app.services.track_editor import (
-    MasterFileRefused,
+    EarlierChangeRefused,
     MasterWriteError,
     NameInUse,
     NewPathOccupied,
@@ -73,9 +81,19 @@ def _stopped_by_a_track(stop: TrackStopsBatch) -> HTTPException:
             answer = batch_path_occupied(stop.uuid_id, stop.title)
         case MasterFileRefused():
             answer = batch_file_unreadable(stop.uuid_id, stop.title)
+        case NewFolderRefused():
+            answer = batch_folder_not_writable(stop.uuid_id, stop.title)
+        case EarlierChangeRefused():
+            answer = batch_earlier_change_unfinished(stop.uuid_id, stop.title)
+        case TagWriteError(is_final=True):
+            answer = batch_file_never_written(stop.uuid_id, stop.title)
         case _:
             answer = batch_file_not_written(stop.uuid_id, stop.title, stop.error)
     return answer.to_http()
+
+
+def _tag_write_failed(err: TagWriteError) -> HTTPException:
+    return tags_never_written().to_http() if err.is_final else master_write_failed(err)
 
 
 _EITHER_EDIT: _Answers = {
@@ -92,7 +110,9 @@ _SINGLE_EDIT: _Answers = {
     NameInUse: lambda _: name_in_use().to_http(),
     NewPathOccupied: lambda _: new_path_occupied().to_http(),
     MasterFileRefused: lambda _: permission_refused_error(500, "track_file_unreadable"),
-    TagWriteError: master_write_failed,
+    NewFolderRefused: lambda _: new_folder_not_writable().to_http(),
+    EarlierChangeRefused: lambda _: earlier_change_unfinished().to_http(),
+    TagWriteError: _tag_write_failed,
     MasterWriteError: master_write_failed,
     InsufficientStorage: lambda err: tag_edit_storage_refused(err).to_http(),
     TagEditDiskFull: lambda _: tag_edit_disk_full().to_http(),

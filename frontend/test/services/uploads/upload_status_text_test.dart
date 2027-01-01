@@ -49,7 +49,6 @@ UploadBatch _batch(String id, UploadTally? tally) => UploadBatch(
   updatedAt: 1,
   itemCount: tally?.total ?? 0,
   stateCounts: const {},
-  itemsPath: '/tracks/uploads/$id/items',
   tally: tally,
 );
 
@@ -159,8 +158,8 @@ void main() {
 
   group('status', () {
     test('every state has its own plain status', () {
-      expect(uploadStatusText(.allocating), 'Queued');
-      expect(uploadStatusText(.allocated), 'Queued');
+      expect(uploadStatusText(.allocating), 'Waiting');
+      expect(uploadStatusText(.allocated), 'Waiting');
       expect(uploadStatusText(.transferring), 'Uploading');
       expect(uploadStatusText(.receiving), 'Uploading');
       expect(uploadStatusText(.validating), 'Checking');
@@ -196,7 +195,7 @@ void main() {
         'upload_idle_timeout',
         'upload_incomplete',
       ]) {
-        expect(uploadStatusText(.allocated, errorCode: code), 'Queued');
+        expect(uploadStatusText(.allocated, errorCode: code), 'Waiting');
         expect(
           uploadDetailText(.allocated, errorCode: code),
           'The upload was interrupted. It will start again.',
@@ -474,21 +473,21 @@ void main() {
   // again on its own (paced); it says so, never a bare "Queued".
   group('a transfer waiting for space', () {
     test('status and detail per storage refusal', () {
-      for (final code in ['insufficient_storage', 'free_space_unknown']) {
-        expect(
-          uploadStatusText(.allocated, errorCode: code),
-          'Waiting for space',
-          reason: code,
-        );
-      }
+      expect(
+        uploadStatusText(.allocated, errorCode: 'insufficient_storage'),
+        'Waiting for space',
+      );
       expect(
         uploadDetailText(.allocated, errorCode: 'insufficient_storage'),
         "The server doesn't have enough free space right now. This file "
         'will be sent when space is free.',
       );
       // Unknown is not a shortage.
+      const unknown = 'free_space_unknown';
+      final status = uploadStatusText(.allocated, errorCode: unknown);
+      expect(status, 'Waiting for the server');
       expect(
-        uploadDetailText(.allocated, errorCode: 'free_space_unknown'),
+        uploadDetailText(.allocated, errorCode: unknown),
         "The server can't check its free space right now. This file will "
         'be sent when it can.',
       );
@@ -570,8 +569,8 @@ void main() {
           'i-1',
           state: 'failed',
           lastErrorCode: 'upload_source_missing',
+          lastErrorRetryable: true,
           localBindingId: 'bind-1',
-          expectedLength: 3,
           expectedSha256: 'ab' * 32,
         ),
       ],

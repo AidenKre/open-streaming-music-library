@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'layout.dart';
 import 'osml_theme.dart';
 import 'page_head_line.dart';
 import 'page_spec.dart';
@@ -9,6 +10,8 @@ import 'select_button.dart';
 import 'small_title.dart';
 import 'spaced_capitals.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Draws a [PageSlimHead], with a rule along its lower edge.
 class PageSlimHeadBar extends StatelessWidget {
   const PageSlimHeadBar(
@@ -16,6 +19,7 @@ class PageSlimHeadBar extends StatelessWidget {
     super.key,
     required this.exit,
     required this.onExit,
+    this.isTitleInMiddle = false,
     required this.refresh,
     required this.select,
   });
@@ -23,6 +27,10 @@ class PageSlimHeadBar extends StatelessWidget {
   final PageSlimHead slimHead;
   final PageExit? exit;
   final VoidCallback onExit;
+
+  /// Whether the title stands in the middle of its room, and not right after
+  /// the exit button.
+  final bool isTitleInMiddle;
 
   /// Stands left of [select].
   final RefreshButton? refresh;
@@ -35,7 +43,11 @@ class PageSlimHeadBar extends StatelessWidget {
     crossAxisAlignment: .stretch,
     children: [
       Padding(
-        padding: EdgeInsets.fromLTRB(exit == null ? 18 : 10, 2, 16, 4),
+        padding: switch (exit) {
+          _ when isTitleInMiddle => PageMargins.compactBetweenButtons,
+          null => PageMargins.compact,
+          _ => PageMargins.compactAtExit,
+        }.copyWith(top: 2, bottom: 4),
         child: Row(
           spacing: 8,
           children: [
@@ -47,7 +59,7 @@ class PageSlimHeadBar extends StatelessWidget {
       ),
       if (slimHead.listLine != null || _listButtons.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.only(left: 18, right: 16, bottom: 4),
+          padding: PageMargins.compact.copyWith(bottom: 4),
           child: Row(
             spacing: 8,
             children: [
@@ -62,13 +74,14 @@ class PageSlimHeadBar extends StatelessWidget {
           ),
         ),
       const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 16),
+        padding: PageMargins.compactFrames,
         child: Rule(color: .borderStrong, seed: 10),
       ),
     ],
   );
 
-  /// The title right after the exit button or, with a cover, against that.
+  /// The title right after the exit button, with a cover against that, or in
+  /// the middle.
   Widget _titleAndCover(BuildContext context) {
     final cover = slimHead.cover;
     return Row(
@@ -77,11 +90,17 @@ class PageSlimHeadBar extends StatelessWidget {
         Expanded(
           child: Padding(
             padding: EdgeInsets.only(
-              left: exit != null && cover == null ? 28 : 0,
-              top: 3,
+              left: exit != null && cover == null && !isTitleInMiddle
+                  ? exitToTitle.left
+                  : 0,
+              top: isTitleInMiddle ? 0 : 3,
             ),
             child: Column(
-              crossAxisAlignment: cover == null ? .start : .end,
+              crossAxisAlignment: switch (cover) {
+                _ when isTitleInMiddle => .center,
+                null => .start,
+                _ => .end,
+              },
               children: [
                 if (slimHead.title case final title?)
                   SmallTitle(title, maxLines: 1),

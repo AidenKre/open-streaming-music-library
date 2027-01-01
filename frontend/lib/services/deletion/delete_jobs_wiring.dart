@@ -1,5 +1,5 @@
-// The delete-jobs model in the app's shared lifecycles: recovery,
-// quiesce and the Disconnect loss copy.
+// The delete-jobs model in the app's shared lifecycles: recovery and the
+// Disconnect loss copy.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
@@ -75,22 +75,6 @@ class DeleteJobsRecoverable implements RecoverableService {
   }
 }
 
-/// Quiesces the manager on reset or logout; never builds it.
-class DeleteJobsQuiescable implements Quiescable {
-  DeleteJobsQuiescable(this._ref);
-  final Ref _ref;
-
-  @override
-  String get quiesceName => 'delete-jobs';
-
-  @override
-  Future<void> quiesce() async {
-    if (_ref.exists(deleteJobsManagerProvider)) {
-      await _ref.read(deleteJobsManagerProvider).quiesce();
-    }
-  }
-}
-
 /// Counts the deletions on this device (kept ones of an ended sign-in
 /// included) that the server has not yet answered, for the Disconnect copy.
 class DeleteJobsLossReporter implements LossReporter {
@@ -137,13 +121,23 @@ class DeleteJobsLossReporter implements LossReporter {
   }
 
   @override
-  Future<String?> pendingLossSummary() async {
+  Future<List<String>> pendingLosses() async {
     final count = await pendingCount();
-    if (count == 0) return null;
-    return countText(
-      count,
-      '1 deletion not yet confirmed',
-      'deletions not yet confirmed',
-    );
+    if (count == 0) return const [];
+    return [
+      countText(
+        count,
+        '1 deletion not yet confirmed',
+        'deletions not yet confirmed',
+      ),
+    ];
+  }
+}
+
+/// Stops the jobs of [deleteJobsManagerProvider] if there are any; never
+/// builds it for that.
+Future<void> stopDeleteJobs(Ref ref) async {
+  if (ref.exists(deleteJobsManagerProvider)) {
+    await ref.read(deleteJobsManagerProvider).quiesce();
   }
 }

@@ -19,6 +19,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from unittest.mock import patch
 
+from app.core.publish_facts import FoundOnDisk
 from app.database import ANY_OWNER
 from app.database.browse import TrackChange
 from app.database.database import Database
@@ -26,7 +27,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
 from tests.rows import must
-from tests.sqlite_helpers import count_steps, trace_connections
+from tests.sqlite_helpers import count_steps, sql_exec, sql_rows, trace_connections
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
 _real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
@@ -529,6 +530,28 @@ def test_claiming_the_next_deletion_item_reads_only_pending_items(db: OwnedTestD
     ) in plan, plan
 
 
+def test_looking_for_a_waiting_deletion_reads_only_unfinished_jobs(db: OwnedTestDatabase) -> None:
+    owner = db.owner_id
+    _seed_revisions(db, owner, tracks=[1])
+    _seed_deletion_job(db, owner, "op-old", 1, [(f"done-{n}", n, "deleted") for n in range(300)])
+    sql_exec(db, "UPDATE deletion_jobs SET status = 'completed'")
+    _seed_deletion_job(db, owner, "op-new", 2, [("other", 0, "pending")])
+
+    statements, tracing = _traced(db)
+    with tracing:
+        db.get_deletion_preview_facts([f"t-{owner}-1"], owner_id=owner)
+
+    [look] = [s for s in statements if "FROM deletion_jobs j" in s]
+    conn = _real_connect(db.context.database_path)
+    try:
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + look)]
+    finally:
+        conn.close()
+    assert [line.split(" USING ")[0] for line in plan] == ["SEARCH j", "SEARCH i"], plan
+    assert "idx_deletion_jobs_unfinished (owner_id=?)" in plan[0], plan
+    assert "(owner_id=? AND operation_uuid=? AND uuid_id=?)" in plan[1], plan
+
+
 # ── "is this path taken" is one probe of the unique index ──
 
 
@@ -673,17 +696,50 @@ def test_reading_a_folders_tracks_probes_the_folder_index(db: OwnedTestDatabase)
     try:
         for statement in lookups:
             plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + statement)]
-            # The folder's own rows through its index, with an owner too; each
-            # row's identity and its deletion marker through those tables' keys.
+            # The folder's own rows through its index, with an owner too; each row's
+            # identity, its deletion marker and its waiting deletion through indexes.
             assert plan[0] == (
                 "SEARCH t USING INDEX idx_tracks_file_folder_fold (file_folder_fold=?)"
             ), (statement, plan)
-            assert len(plan) == 3 and plan[1].startswith("SEARCH i USING INDEX"), (statement, plan)
+            assert len(plan) == 6 and plan[1].startswith("SEARCH i USING INDEX"), (statement, plan)
             assert plan[2].startswith(
                 "SEARCH d USING COVERING INDEX sqlite_autoindex_deletion_journal_1"
             ), (statement, plan)
     finally:
         conn.close()
+
+
+def test_a_folders_tracks_that_wait_for_deletion_are_found_through_the_unfinished_jobs(
+    db: OwnedTestDatabase,
+) -> None:
+    album = "/m/owner/Art/Album"
+    _seed_album(db, db.owner_id, album, 3)
+    _seed_deletion_job(db, db.owner_id, "op-waiting", 900, [(f"{album}/1", 0, "pending")])
+
+    def live() -> dict[str, int]:
+        rows = db.track_identities_in_folder(album, owner_id=db.owner_id)
+        return {row["uuid_id"]: row["live"] for row in rows}
+
+    few_steps, few = count_steps(live)
+    ended: list[_Item] = [(f"{album}/{n}", n, "conflict") for n in range(3)]
+    ended += [(f"gone-{n}", n, "deleted") for n in range(3, 20)]
+    _seed_deletion_jobs(db, db.owner_id, [(f"op-{n:03d}", n, ended) for n in range(100)])
+    sql_exec(db, "UPDATE deletion_jobs SET status = 'completed' WHERE created_at < 900")
+    statements, tracing = _traced(db)
+    with tracing:
+        live()
+    many_steps, many = count_steps(live)
+
+    assert few == many == {f"{album}/0": 1, f"{album}/1": 0, f"{album}/2": 1}
+    # 2,000 ended items: a walk of the owner's items or jobs would cost hundreds of steps more.
+    assert many_steps <= few_steps + 5, (few_steps, many_steps)
+    [lookup] = [s for s in statements if "FROM tracks" in s]
+    plan = [row[3] for row in sql_rows(db, "EXPLAIN QUERY PLAN " + lookup)]
+    assert plan[-2:] == [
+        "SEARCH j USING COVERING INDEX idx_deletion_jobs_unfinished (owner_id=?)",
+        "SEARCH p USING INDEX sqlite_autoindex_deletion_job_items_1"
+        " (owner_id=? AND operation_uuid=? AND uuid_id=?)",
+    ], plan
 
 
 # ── the storage totals are indexed sums, whatever the size of the tables ──
@@ -971,9 +1027,8 @@ def _publish_in_a_world(
                 owner_id=owner,
                 operation_uuid=commit["op"],
                 track=track,
-                stat=(1000, 1, 1),
+                found=FoundOnDisk(1000, work_removed=True),
                 fingerprinter_present=True,
-                work_removed=True,
                 now=1_700_000_100,
             )
         )

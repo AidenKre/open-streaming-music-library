@@ -54,18 +54,6 @@ String _idOf(String operationUuid) => 'deletion:$operationUuid';
   DeleteJobPhase.completed => null,
 };
 
-bool _isOutcome(DeleteJobPhase phase) => switch (phase) {
-  DeleteJobPhase.submitting ||
-  DeleteJobPhase.unconfirmed ||
-  DeleteJobPhase.accepted ||
-  DeleteJobPhase.running ||
-  DeleteJobPhase.completed => false,
-  DeleteJobPhase.unknown ||
-  DeleteJobPhase.partial ||
-  DeleteJobPhase.rejected ||
-  DeleteJobPhase.failed => true,
-};
-
 ActivityItem _itemFor(DeleteJob job, ActivitySeverity severity, String title) =>
     ActivityItem(
       id: _idOf(job.operationUuid),
@@ -77,7 +65,7 @@ ActivityItem _itemFor(DeleteJob job, ActivitySeverity severity, String title) =>
       // acknowledged.
       endedTitle: 'Deleted ${_tracks(job)}',
       isWork: true,
-      isOutcome: _isOutcome(job.phase),
+      isOutcome: job.phase.wentWrong,
       progress: _progress(job),
     );
 

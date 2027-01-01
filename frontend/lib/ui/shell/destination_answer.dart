@@ -40,7 +40,8 @@ final class OpensAboveFrame extends DestinationAnswer {
   bool get takesPlaceOfScreen => true;
 }
 
-/// A tab at its root, with no page above it.
+/// A tab at its root. A page of the tab with unsaved changes is shown in its
+/// place.
 final class ShowsTabRoot extends DestinationAnswer {
   const ShowsTabRoot(this.tab);
 
@@ -52,13 +53,12 @@ final class ShowsTabRoot extends DestinationAnswer {
 
 /// Something that is done at once and is no page of a tab.
 final class RunsAction extends DestinationAnswer {
-  const RunsAction(this.run, {required this.takesPlaceOfScreen});
+  const RunsAction(this.run);
 
   /// The context is below the session host and below the frame's
   /// `PageFrameScope`, and the ref outlives what is started with it.
   final void Function(BuildContext context, WidgetRef ref) run;
 
-  /// True for what covers the whole screen, such as the full player.
   @override
-  final bool takesPlaceOfScreen;
+  bool get takesPlaceOfScreen => false;
 }

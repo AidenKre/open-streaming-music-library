@@ -1,12 +1,12 @@
 import 'dart:math';
 
-import 'package:drift/drift.dart'
-    show QueryExecutor, QueryInterceptor, Variable;
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 import '../helpers/library_fixture.dart';
+import '../helpers/query_probes.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
@@ -69,16 +69,8 @@ class _UpdateRecorder extends QueryInterceptor {
 /// How SQLite finds the rows of the queue tables for each recorded update.
 Future<List<String>> _updatePlans() async => [
   for (final update in [..._updates.statements])
-    for (final row
-        in await _db
-            .customSelect(
-              'EXPLAIN QUERY PLAN ${update.sql}',
-              variables: [for (final arg in update.args) Variable(arg)],
-            )
-            .get())
-      if (row.read<String>('detail') case final step
-          when step.contains(' queue_session_'))
-        step,
+    for (final step in await _db.planTextsOf(update))
+      if (step.contains(' queue_session_')) step,
 ];
 
 void main() {
@@ -153,7 +145,7 @@ void _rewriteTests() {
     final sessionId = await _session([
       for (var i = 0; i < 5000; i++) const ['a', 'b', 'c'][i % 3],
     ]);
-    final before = await _repo.getPlayOrderItemIds(sessionId);
+    final before = await _repo.itemIdsInPlayOrder(sessionId);
     final writes = await watchPlaceWrites(_db);
     _updates.statements.clear();
 
@@ -190,7 +182,7 @@ void _rewriteTests() {
     _updates.mostValues = 0;
 
     // Most tracks that a sync deletes are in no queue.
-    final removal = await _repo.removeTrackUuidsFromQueues([
+    final removal = await _repo.removeTracksAsSyncDoes([
       for (var i = 0; i < 1200; i++) 'elsewhere-$i',
       'b',
       'c',
@@ -211,7 +203,7 @@ void _rewriteTests() {
     ]);
     await _repo.appendManualItems(sessionId, ['x', 'y', 'z', 'x', 'y', 'z']);
     final random = Random(11);
-    final order = await _repo.getPlayOrderItemIds(sessionId);
+    final order = await _repo.itemIdsInPlayOrder(sessionId);
     await _repo.replacePlayOrder(sessionId, [...order]..shuffle(random));
     final writes = await watchPlaceWrites(_db);
 

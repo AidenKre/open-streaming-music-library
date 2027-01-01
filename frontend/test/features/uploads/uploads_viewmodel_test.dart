@@ -10,12 +10,15 @@ import 'package:frontend/providers/providers.dart'
     show serverBindingRepositoryProvider;
 import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
+import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 
 import '../../helpers/activity_fakes.dart';
+import '../../helpers/devices.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/seed_intents.dart';
 import '../../helpers/server_binding.dart';
@@ -28,6 +31,7 @@ void main() {
   _rowTests();
   _visibilityTests();
   _signInTests();
+  _runTests();
 }
 
 List<(UploadFilter, int, bool)> _chips(UploadsState state) => [
@@ -73,6 +77,26 @@ void _chipTests() {
         (UploadFilter.all, 3, true),
         (UploadFilter.done, 2, false),
       ]);
+    }),
+  );
+
+  test(
+    'when the last file leaves, the list is that of All again, which shows the '
+    'file added next',
+    withoutShortWaits(() async {
+      final h = await UploadsHarness.create();
+      await h.store('a', 'imported');
+      h.openPage();
+      await h.showsList((s) => s.rowCount == 1);
+      h.commands.chooseFilter(UploadFilter.done);
+
+      await h.remove('a');
+      final empty = await h.showsList((s) => s.status is EmptyStatus);
+      expect(empty.status, const EmptyStatus(message: 'No uploads yet.'));
+      expect(empty.filter, UploadFilter.all);
+
+      await h.store('b', 'failed');
+      expect((await h.showsList((s) => s.rowCount != 0)).rowCount, 1);
     }),
   );
 
@@ -337,6 +361,17 @@ void _visibilityTests() {
     expect(h.isAskingServer, isFalse);
   });
 
+  test('on Android the server is still asked while another app on the screen '
+      'is used', () async {
+    final h = await UploadsHarness.create(device: androidDevice);
+    h.openPage();
+    h.commands.setPageVisible('home', isVisible: true);
+    h.container
+        .read(appLifecycleServiceProvider)
+        .changed(AppLifecycleState.inactive);
+    expect(h.isAskingServer, isTrue);
+  });
+
   test('the page stays visible while the list and the chip change', () async {
     final h = await UploadsHarness.create();
     h.openPage();
@@ -396,4 +431,64 @@ void _signInTests() {
       expect(h.manager.calls.where((c) => c.startsWith('reselect')), isEmpty);
     }),
   );
+}
+
+void _runTests() {
+  test('No uploads yet is not said while an upload, or one of another device, '
+      'has no rows', () async {
+    final h = await UploadsHarness.create();
+    const other = UploadBatchSummary(
+      batchUuid: 'b',
+      title: 'Other upload',
+      tallyLine: '2 files',
+      importFailed: null,
+    );
+    const counts = UploadCounts(
+      total: 0,
+      inProgress: 0,
+      readyForReview: 0,
+      needsAttention: 0,
+      done: 0,
+      cancelled: 0,
+      expired: 0,
+    );
+    h.openPage();
+    await h.showsList((s) => s.status is EmptyStatus);
+
+    for (final overview in [
+      uploadsOverview([uploadRun('r', state: UploadRunState.preparing)]),
+      const UploadsOverview(
+        availability: UploadsAvailability.available,
+        counts: counts,
+        otherBatches: [other],
+      ),
+    ]) {
+      h.overview = overview;
+      final listed = await h.showsList((s) => s.status is ReadyStatus);
+      expect(listed.rowCount, 0);
+      h.overview = uploadsOverview(const []);
+      await h.showsList((s) => s.status is EmptyStatus);
+    }
+  });
+
+  test('expired files are counted and listed under Failed', () async {
+    final h = await UploadsHarness.create();
+    for (var i = 0; i < 12; i++) {
+      await h.store('x$i', 'expired', index: i);
+    }
+    await h.store('done', 'imported', index: 12);
+    h.openPage();
+    await h.showsList((s) => s.rowCount == 13);
+
+    h.commands.chooseFilter(UploadFilter.failed);
+
+    final failed = await h.showsList((s) => s.rowCount == 12);
+    expect(_chips(failed), [
+      (UploadFilter.all, 13, false),
+      (UploadFilter.failed, 12, true),
+      (UploadFilter.done, 1, false),
+    ]);
+    final last = await h.row(11, filter: UploadFilter.failed);
+    expect(last.name, 'x11.flac');
+  });
 }

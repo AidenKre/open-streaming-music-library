@@ -19,6 +19,7 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
@@ -70,11 +71,7 @@ class RecordingAudio extends QueuePlayer {
   /// Show [track] as the (paused) current track, so the mini player and the
   /// full player can open in widget tests.
   void showTrack(TrackUI track) => state = AudioState(
-    playback: PlaybackSlice(
-      currentTrack: track,
-      status: PlayerStatus.paused,
-      catalogDuration: const Duration(minutes: 3),
-    ),
+    playback: PlaybackSlice(currentTrack: track, status: PlayerStatus.paused),
     queue: const QueueSlice(),
   );
 
@@ -87,7 +84,6 @@ class RecordingAudio extends QueuePlayer {
           status: PlayerStatus.playing,
           playWhenReady: true,
           position: const Duration(seconds: 108),
-          catalogDuration: const Duration(seconds: 252),
         ),
         queue: QueueSlice(
           sessionId: 1,
@@ -162,9 +158,14 @@ class BrowseHarness {
   final Directory tempDir;
   final LocalCoverArtStore coverStore;
   final DownloadManager manager;
-  final audio = RecordingAudio();
+
+  /// A wrap in a new scope takes a new one.
+  RecordingAudio audio = RecordingAudio();
   final bool _ownsDirectory;
   late TestOffline offline;
+
+  /// Makes the library sync of what is wrapped from now on.
+  TrackSyncNotifier Function() makeSync = StubTrackSync.new;
 
   /// With [directory] the harness borrows it: [dispose] leaves it in place
   /// and empties it, so the next case starts from an empty directory.
@@ -218,7 +219,7 @@ class BrowseHarness {
   );
 
   /// [repository] replaces the real one (e.g. to make search fail), [covers]
-  /// the cover cache that loads nothing.
+  /// the cover cache that loads nothing. The activity feed has no sources.
   Widget wrap(
     Widget child, {
     bool offline = false,
@@ -237,13 +238,16 @@ class BrowseHarness {
         localCoverArtStoreProvider.overrideWithValue(coverStore),
         downloadManagerProvider.overrideWithValue(manager),
         offlineModeProvider.overrideWith(() => this.offline),
-        trackSyncProvider.overrideWith(StubTrackSync.new),
+        trackSyncProvider.overrideWith(() => makeSync()),
         appInfoProvider.overrideWith((ref) async => appInfo),
         appLifecycleAtStartProvider.overrideWithValue(
           AppLifecycleState.resumed,
         ),
         conversionJobsProvider.overrideWith(EmptyConversionJobs.new),
+        activitySourcesProvider.overrideWithValue(const []),
         queuePlayerProvider.overrideWith(() => audio),
+        // The real one makes an engine.
+        playingSoundProvider.overrideWithBuild((_, _) => null),
         playbackRequestsProvider.overrideWith(
           (ref) => RecordingRequests(ref, audio),
         ),

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.publish_facts import FoundOnDisk
 from app.core.upload_states import CONTENT_FAILURE_CODES
 from app.database.core import DatabaseCore
 from app.database.database import Database
@@ -157,9 +158,8 @@ def _imported(
         owner_id=owner,
         operation_uuid=commit["op"],
         track=track,
-        stat=(len(content), 1, 1),
+        found=FoundOnDisk(len(content), work_removed=True),
         fingerprinter_present=False,
-        work_removed=True,
         now=1_700_000_100,
     )
     assert status == "imported"

@@ -11,8 +11,8 @@ import pytest
 
 from app.core.fast_upload import ExactMatchTags, FastDecision
 from app.core.upload_states import HoldReason
+from app.services.fast_upload import decide_fast_upload
 from app.services.storage_ledger import UPLOAD_RECEIVE, InsufficientStorage, StorageLedger
-from app.services.upload_validation import decide_fast_upload
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql

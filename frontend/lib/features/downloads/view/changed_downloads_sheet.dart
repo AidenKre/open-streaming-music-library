@@ -4,6 +4,7 @@ import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/downloads/view/redownload_row.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/keeps_focus_within.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/rows_with_kept_focus.dart';
@@ -19,41 +20,52 @@ class ChangedDownloadsSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(downloadsStateProvider);
     final commands = ref.watch(downloadsCommandsProvider);
-    if (state.changed.isEmpty) {
-      final osml = context.osml;
-      return Sheet(
-        name: _name,
-        width: .wide,
-        child: Text(
-          'Nothing to review',
-          style: osml.type(.body).copyWith(color: osml.color(.textMuted)),
-        ),
-      );
-    }
-    return Sheet.sliver(
-      name: _name,
-      width: .wide,
-      buttons: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 147),
-          child: Button(
-            label: 'Dismiss all',
-            onTap: commands.pressDismissAllChanged,
-          ),
-        ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 185),
-          child: Button(
-            label: 'Re-download all',
-            kind: .primary,
-            enabled: state.offersRedownloadAllChanged,
-            onTap: commands.pressRedownloadAllChanged,
-          ),
-        ),
-      ],
-      sliver: _list(state.changed, commands),
+    return KeepsFocusWithin(
+      child: state.changed.isEmpty
+          ? _emptySheet(context)
+          : _sheetOf(state, commands),
     );
   }
+
+  static Widget _emptySheet(BuildContext context) {
+    final osml = context.osml;
+    return Sheet(
+      name: _name,
+      width: .wide,
+      child: Text(
+        'Nothing to review',
+        style: osml.type(.body).copyWith(color: osml.color(.textMuted)),
+      ),
+    );
+  }
+
+  static Widget _sheetOf(DownloadsState state, DownloadsCommands commands) =>
+      OsmlLayoutBuilder(
+        builder: (_, layout) => Sheet.sliver(
+          name: _name,
+          width: .wide,
+          buttons: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 147),
+              child: Button(
+                label: 'Dismiss all',
+                onTap: commands.pressDismissAllChanged,
+              ),
+            ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 185),
+              child: Button(
+                label: 'Re-download all',
+                kind: .primary,
+                enabled: state.offersRedownloadAllChanged,
+                onTap: commands.pressRedownloadAllChanged,
+              ),
+            ),
+          ],
+          aboveButtons: layout.responsive(compact: 48, medium: 31),
+          sliver: _list(state.changed, commands, layout),
+        ),
+      );
 
   /// 'on the server' stays on one line.
   static const _name = 'Downloads changed on\u00A0the\u00A0server';
@@ -61,24 +73,20 @@ class ChangedDownloadsSheet extends ConsumerWidget {
   static Widget _list(
     List<ChangedDownloadRow> rows,
     DownloadsCommands commands,
-  ) => OsmlLayoutBuilder(
-    builder: (_, layout) => SliverPadding(
-      padding: EdgeInsets.only(
-        top: layout.responsive(compact: 10, medium: 0),
-        bottom: layout.responsive(compact: 48, medium: 31),
-      ),
-      sliver: rowsWithKeptFocus(
-        rows,
-        keyOf: (row) => ValueKey(row.id),
-        // On a phone the covers begin at the edge of the heading, and a row has
-        // 2 pixels beside its cover.
-        rowOf: (row) => Transform.translate(
-          offset: layout.responsive(
-            compact: const Offset(-2, 0),
-            medium: Offset.zero,
-          ),
-          child: _rowOf(row, commands, isWide: layout.atLeast(.wide)),
+    OsmlLayout layout,
+  ) => SliverPadding(
+    padding: EdgeInsets.only(top: layout.responsive(compact: 10, medium: 0)),
+    sliver: rowsWithKeptFocus(
+      rows,
+      keyOf: (row) => ValueKey(row.id),
+      // On a phone the covers begin at the edge of the heading, and a row has
+      // 2 pixels beside its cover.
+      rowOf: (row) => Transform.translate(
+        offset: layout.responsive(
+          compact: const Offset(-2, 0),
+          medium: Offset.zero,
         ),
+        child: _rowOf(row, commands, isWide: layout.atLeast(.wide)),
       ),
     ),
   );
@@ -95,6 +103,7 @@ class ChangedDownloadsSheet extends ConsumerWidget {
     onRedownload: () => commands.pressRedownloadChanged(row.id),
     other: Button(
       label: 'Dismiss',
+      spokenLabel: 'Dismiss ${row.title}',
       size: .low,
       onTap: () => commands.pressDismissChanged(row.id),
     ),
