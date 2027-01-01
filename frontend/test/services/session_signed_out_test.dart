@@ -312,9 +312,8 @@ void main() {
     });
 
     test('a disposed scope no longer watches the gate', () async {
-      await publish(
-        verifiedBinding,
-      ); // the launch's own wait for a verdict ends
+      // The launch's own wait for a verdict ends.
+      await publish(verifiedBinding);
       c.dispose();
       expect(gate.script.hasListener, isFalse);
     });

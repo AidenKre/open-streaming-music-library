@@ -246,15 +246,8 @@ class _Preview implements PreviewControls {
   Future<void> close() async {}
 }
 
-/// Verifies [gate]'s connection: its probe is answered as soon as it is
-/// asked.
-Future<void> _verified(ControlledGate gate, String instanceId) async {
-  final verifying = gate.gate.states.firstWhere((s) => s is BindingVerifying);
-  final connected = gate.gate.startConnection('http://test');
-  await verifying;
-  gate.respond(instanceId);
-  await connected;
-}
+Future<void> _verified(ControlledGate gate, String instanceId) =>
+    verifyGate(gate, url: 'http://test', instanceId: instanceId);
 
 UploadItem _conflictItem(String uuid) => UploadItem.fromJson({
   ...itemJson(

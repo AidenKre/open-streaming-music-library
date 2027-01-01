@@ -26,9 +26,13 @@ class BindingNoSession extends BindingGateState {
   const BindingNoSession();
 }
 
-/// The identity probe for the current connection is in flight.
+/// The current connection is being checked.
 class BindingVerifying extends BindingGateState {
-  const BindingVerifying();
+  const BindingVerifying({this.verifiedBaseUrl});
+
+  /// The address being checked, when the bound instance was verified there and
+  /// no check has failed since; null otherwise.
+  final String? verifiedBaseUrl;
 }
 
 /// The current connection talks to the bound server; network participants
@@ -129,21 +133,12 @@ class ServerBindingGate implements TokenPermit {
   int _generation = 0;
   Timer? _retryTimer;
 
-  /// The token once the CURRENT connection is verified; null otherwise.
-  String? _verifiedToken;
-
-  /// The base URL this scope verified as the bound instance, with no failed
-  /// check since. Cleared by every failed check (an error, a different
-  /// server, no session), [stop], [closeSignedOut], and a connection to
-  /// another URL.
-  String? _verifiedBaseUrl;
-
   /// Awaiters waiting for the current (or a later) connection to verify.
   Completer<String>? _waiter;
   bool _closed = false;
 
-  /// Set by [closeSignedOut]; only [dispose] (the scope rebuild) clears it.
-  bool _signedOut = false;
+  /// Once signed out, the gate stays so until the scope is rebuilt.
+  bool get _signedOut => _state is BindingSignedOut;
 
   BindingGateState get state => _state;
 
@@ -154,30 +149,21 @@ class ServerBindingGate implements TokenPermit {
   /// [stop] included.
   bool get lastVerdictFailed => _lastVerdict is BindingUnverified;
 
-  /// True from a connection start (or a retry) until its verdict is published.
-  bool _verdictPending = false;
-
   /// The token client's rule: the token may go to [url] only while this
   /// connection is verified, the app is online, and [url] is under the
   /// verified base URL. Synchronous.
   @override
   bool allowsTokenTo(Uri url) {
-    if (_closed ||
-        _signedOut ||
-        _verifiedToken == null ||
-        _state is! BindingVerified) {
-      return false;
-    }
+    final state = _state;
+    if (_closed || state is! BindingVerified) return false;
     try {
       if (_isOffline()) return false;
     } catch (_) {
       return false;
     }
-    final baseUrl = _verifiedBaseUrl;
-    if (baseUrl == null) return false;
     final Uri base;
     try {
-      base = Uri.parse(baseUrl);
+      base = Uri.parse(state.baseUrl);
     } catch (_) {
       return false;
     }
@@ -195,12 +181,12 @@ class ServerBindingGate implements TokenPermit {
         url.path.startsWith('$basePath/');
   }
 
-  /// Completes at once unless a verdict is pending; otherwise after the next
+  /// Completes at once unless a check is running; otherwise after the next
   /// published state that is not [BindingVerifying], the end of the states
   /// stream, or [tokenWaitBound]. Never throws.
   @override
   Future<void> verdictSettled() {
-    if (!_verdictPending || _closed) return Future.value();
+    if (_closed || _state is! BindingVerifying) return Future.value();
     return waitWithinBound((s) => s is! BindingVerifying);
   }
 
@@ -233,16 +219,18 @@ class ServerBindingGate implements TokenPermit {
     return done.future;
   }
 
-  /// The log-out/Disconnect revoke rule only (lenient): this scope verified
-  /// the bound instance at exactly [baseUrl] and nothing failed since. True
-  /// while verified, or while a re-probe of it is in flight. It differs from
-  /// [allowsTokenTo] on purpose: a log-out or Disconnect may still revoke
-  /// during a re-probe of the verified server, while ordinary requests wait
-  /// for a fresh verdict. The offline check is the caller's
-  /// (`LocalResetService`).
-  bool maySendSignOutTo(String baseUrl) =>
-      _verifiedBaseUrl == baseUrl &&
-      (_state is BindingVerified || _state is BindingVerifying);
+  /// Whether a log-out or Disconnect may still tell the server at [baseUrl],
+  /// with the token: it is verified, or a verified server is being checked
+  /// again. Milder than [allowsTokenTo] on purpose: ordinary requests wait for
+  /// the new verdict. The offline check is the caller's (`LocalResetService`).
+  bool maySendSignOutTo(String baseUrl) => _verifiedBaseUrl == baseUrl;
+
+  /// Where the bound instance was verified with no failed check since.
+  String? get _verifiedBaseUrl => switch (_state) {
+    BindingVerified(:final baseUrl) => baseUrl,
+    BindingVerifying(:final verifiedBaseUrl) => verifiedBaseUrl,
+    _ => null,
+  };
 
   /// The bound of [waitWithinBound]: how long a request waits for a verdict
   /// ([verdictSettled], [whenMaySendTokenTo]) and a user's own action for a
@@ -255,7 +243,6 @@ class ServerBindingGate implements TokenPermit {
   /// pending verdict ([verdictSettled]), then answers [allowsTokenTo]. Never
   /// starts a probe, never throws.
   Future<bool> whenMaySendTokenTo(String baseUrl) async {
-    if (_closed || _signedOut) return false;
     await verdictSettled();
     try {
       return allowsTokenTo(Uri.parse(baseUrl));
@@ -273,26 +260,22 @@ class ServerBindingGate implements TokenPermit {
   /// Retries of this connection keep the flag.
   Future<void> startConnection(String baseUrl, {bool reportOffline = true}) {
     if (_closed || _signedOut) return Future.value();
-    _retryTimer?.cancel();
-    _retryTimer = null;
-    _verifiedToken = null;
-    _verdictPending = true;
-    if (_verifiedBaseUrl != baseUrl) _verifiedBaseUrl = null;
+    _invalidate();
     _backoff.reset(); // a new connection: not the last outage's delay
-    return _verify(++_generation, baseUrl, reportOffline);
+    return _verify(_generation, baseUrl, reportOffline);
   }
 
   /// Whether [awaitVerified] would answer at once: the current connection is
-  /// verified now. A new connection clears this immediately, before its
-  /// state is published.
-  bool get isVerifiedNow => !_closed && _verifiedToken != null;
+  /// verified now.
+  bool get isVerifiedNow => !_closed && _state is BindingVerified;
 
   /// Completes with the binding token once the current connection is
   /// verified. Keeps waiting through failures and a different server.
   Future<String> awaitVerified() {
     if (_closed) return Future.error(BindingGateClosedException());
-    final token = _verifiedToken;
-    if (token != null) return Future.value(token);
+    if (_state case BindingVerified(:final bindingToken)) {
+      return Future.value(bindingToken);
+    }
     return (_waiter ??= Completer<String>()).future;
   }
 
@@ -361,25 +344,21 @@ class ServerBindingGate implements TokenPermit {
     }
     if (_unauthorizedPending) return;
     _unauthorizedPending = true;
-    _invalidate();
     _publish(const BindingUnverified());
-    _verdictPending = true;
-    _backoff.reset();
-    unawaited(_verify(_generation, baseUrl, true));
+    unawaited(startConnection(baseUrl));
   }
 
   /// Closes the gate after a 401: no more probes, and awaiters keep waiting
   /// until [dispose] (the scope rebuild) ends the wait.
   void closeSignedOut() {
     if (_closed || _signedOut) return;
-    _signedOut = true;
     _invalidate();
     _publish(const BindingSignedOut());
   }
 
   /// The current connection's id while it is verified, else null. A run
-  /// captures it with its token (the token is per binding, the same for every
-  /// connection) so a later report can name the connection it ran on.
+  /// captures it with the binding token, which is the same for every
+  /// connection, so a later report can name the connection it ran on.
   int? get verifiedConnection => _state is BindingVerified ? _generation : null;
 
   /// A run on [connection] found a page stamped by another
@@ -389,12 +368,7 @@ class ServerBindingGate implements TokenPermit {
     int connection,
     ServerInstanceChangedException changed,
   ) {
-    if (_closed ||
-        _signedOut ||
-        _state is! BindingVerified ||
-        connection != _generation) {
-      return;
-    }
+    if (connection != verifiedConnection) return;
     _invalidate();
     _publish(
       BindingDifferentServer(
@@ -407,24 +381,18 @@ class ServerBindingGate implements TokenPermit {
   void dispose() {
     if (_closed) return;
     _closed = true;
-    _verdictPending = false;
-    _generation++;
-    _retryTimer?.cancel();
-    _retryTimer = null;
+    _invalidate();
     _waiter?.completeError(BindingGateClosedException());
     _waiter = null;
     unawaited(_states.close());
   }
 
-  /// Ends the current verdict: a probe in flight is dropped (by generation),
-  /// a scheduled retry is cancelled, and the verified token and base URL are
-  /// forgotten, so no token is handed out until a new verdict.
+  /// Ends the current check: a probe in flight is dropped (by generation) and
+  /// a scheduled retry is cancelled. The caller publishes what holds next.
   void _invalidate() {
     _generation++;
     _retryTimer?.cancel();
     _retryTimer = null;
-    _verifiedToken = null;
-    _verifiedBaseUrl = null;
   }
 
   bool _isStale(int generation) => _closed || generation != _generation;
@@ -434,30 +402,32 @@ class ServerBindingGate implements TokenPermit {
     String baseUrl,
     bool reportOffline,
   ) async {
+    _publish(
+      BindingVerifying(
+        verifiedBaseUrl: _verifiedBaseUrl == baseUrl ? baseUrl : null,
+      ),
+    );
     try {
       final row = await _repository.current();
       if (_isStale(generation)) return;
       // No credentials, no row or a row for another user: never verify, never
       // probe. Runners keep waiting.
       if (row == null || row.userId != _signedInUserId) {
-        _verifiedBaseUrl = null;
         _publish(const BindingNoSession());
         return;
       }
-      _publish(const BindingVerifying());
       final identity = await _probe(
         baseUrl: baseUrl,
         reportOffline: reportOffline,
       );
       if (_isStale(generation)) return;
 
-      final token = row.localBindingId;
+      final bindingToken = row.localBindingId;
       final current = await _repository.current();
       if (_isStale(generation)) return;
       if (current == null ||
-          current.localBindingId != token ||
+          current.localBindingId != bindingToken ||
           current.userId != _signedInUserId) {
-        _verifiedBaseUrl = null;
         _publish(const BindingNoSession());
         return;
       }
@@ -466,14 +436,12 @@ class ServerBindingGate implements TokenPermit {
       if (server == null) {
         // It can't be told from another server: stay unverified (and keep
         // retrying) rather than guess.
-        throw StateError(
-          'bound to instance $bound but the server reports no instance id',
-        );
+        _failCheck(generation, baseUrl, reportOffline);
+        return;
       }
       // Exact on purpose: this decides a reset, and both ids come from
       // the server's own answers. Only the header stamp is compared leniently.
       if (bound != server) {
-        _verifiedBaseUrl = null;
         _unauthorizedPending = false; // the other server explains a 401
         _publish(
           BindingDifferentServer(
@@ -490,51 +458,46 @@ class ServerBindingGate implements TokenPermit {
         return;
       }
 
-      await _repository.recordVerified(token, baseUrl: baseUrl);
+      await _repository.recordVerified(bindingToken, baseUrl: baseUrl);
       if (_isStale(generation)) return;
       _backoff.reset();
-      _verifiedToken = token;
-      _verifiedBaseUrl = baseUrl;
       _verifiedInstanceId = bound;
       _publish(
         BindingVerified(
-          bindingToken: token,
+          bindingToken: bindingToken,
           instanceId: bound,
           baseUrl: baseUrl,
         ),
       );
-      _waiter?.complete(token);
+      _waiter?.complete(bindingToken);
       _waiter = null;
     } on BindingFencedException {
       // A reset deleted (or a re-bind replaced) the row mid-verification.
       if (!_isStale(generation)) {
-        _verifiedBaseUrl = null;
         _publish(const BindingNoSession());
       }
     } catch (_) {
-      if (_isStale(generation)) return;
-      _verifiedBaseUrl = null;
-      // An identity read that cannot settle a 401's sender drops the 401.
-      _unauthorizedPending = false;
-      _publish(const BindingUnverified());
-      _retryTimer = _timer(_backoff.nextDelay(), () {
-        _retryTimer = null;
-        if (!_isStale(generation)) {
-          _verdictPending = true;
-          unawaited(_verify(generation, baseUrl, reportOffline));
-        }
-      });
+      if (!_isStale(generation)) _failCheck(generation, baseUrl, reportOffline);
     }
+  }
+
+  void _failCheck(int generation, String baseUrl, bool reportOffline) {
+    // An identity read that cannot settle a 401's sender drops the 401.
+    _unauthorizedPending = false;
+    _publish(const BindingUnverified());
+    _retryTimer = _timer(_backoff.nextDelay(), () {
+      _retryTimer = null;
+      if (!_isStale(generation)) {
+        unawaited(_verify(generation, baseUrl, reportOffline));
+      }
+    });
   }
 
   void _publish(BindingGateState state) {
     _state = state;
     if (state is BindingDifferentServer) _differentSinceVerified = true;
     if (state is BindingVerified) _differentSinceVerified = false;
-    if (state is! BindingVerifying) {
-      _verdictPending = false;
-      _lastVerdict = state;
-    }
+    if (state is! BindingVerifying) _lastVerdict = state;
     if (!_states.isClosed) _states.add(state);
   }
 }
