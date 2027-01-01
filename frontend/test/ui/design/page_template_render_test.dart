@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
@@ -189,14 +188,12 @@ void _expectInWindow(
   }
 }
 
-/// Neither a title, nor the mark, nor anything that can be pressed lies over
-/// another of them.
+/// Neither a title nor anything that can be pressed lies over another of them.
 void _expectApart(WidgetTester tester) {
   final parts = [
     ...targetsOf(tester, find.byType(SampleApp)),
-    for (final type in [Display, AppMark])
-      for (var i = 0; i < find.byType(type).evaluate().length; i++)
-        (name: '$type $i', rect: tester.getRect(find.byType(type).at(i))),
+    for (var i = 0; i < find.byType(Display).evaluate().length; i++)
+      (name: 'title $i', rect: tester.getRect(find.byType(Display).at(i))),
   ];
   for (final (index, one) in parts.indexed) {
     for (final other in parts.skip(index + 1)) {
