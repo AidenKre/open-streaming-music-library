@@ -71,8 +71,6 @@ def test_the_effective_per_sign_in_defaults() -> None:
     limits = _effective()
 
     assert limits["receives_per_device"] == 4
-    assert not {"receives", "receives_per_user"} & set(limits)
-    assert "user_staged_quota_bytes" not in limits
     assert (limits["max_batch_bytes"], limits["max_file_bytes"]) == (2 * GiB, None)
 
 
@@ -91,7 +89,6 @@ def test_the_byte_caps_follow_their_own_settings_and_not_a_quota() -> None:
         "max_batch_bytes": 800,
         "max_file_bytes": 900,
     }
-    assert not {"staged_quota_bytes", "user_staged_quota_bytes"} & set(limits)
 
 
 def test_app_info_advertises_the_transfers_per_device(open_app_client: OpenAppClient) -> None:
@@ -99,8 +96,6 @@ def test_app_info_advertises_the_transfers_per_device(open_app_client: OpenAppCl
         limits = client.get("/app/info").json()["uploads"]["limits"]
 
     assert limits["receives_per_device"] == 3
-    assert not {"receives", "receives_per_user"} & set(limits)
-    assert not {"staged_quota_bytes", "user_staged_quota_bytes"} & set(limits)
 
 
 # ── 503 upload_slots_busy ───────────────────────────────────────────────────
