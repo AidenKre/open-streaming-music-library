@@ -28,8 +28,7 @@ void _dismissedTests() {
         'while it is sent', (tester) async {
       final stage = DeletionReviewStage(tester, _sending);
       await stage.open();
-      // A screen reader is not offered to close what cannot be closed.
-      if (name != 'a screen reader') await cancel(tester);
+      await cancel(tester);
       await tester.pumpAndSettle();
       expect(stage.isShown, isTrue);
       expect(stage.commands.calls, isEmpty);

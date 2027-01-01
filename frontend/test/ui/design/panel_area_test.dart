@@ -2,11 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
-
-import '../../helpers/ticking.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -15,7 +12,6 @@ void main() {
   _closeTests();
   _coverTests();
   _scopeTests();
-  _frameTests();
 }
 
 /// Panels of an [area] that note when they are asked to go.
@@ -269,178 +265,5 @@ void _scopeTests() {
       panel.leave();
       expect(area.close(), isTrue);
     }
-  });
-}
-
-/// An app whose frame stands under the root navigator, until the user signs
-/// out.
-class _App {
-  _App(this._tester) {
-    addTearDown(_signedIn.dispose);
-  }
-
-  final WidgetTester _tester;
-  final _signedIn = ValueNotifier(true);
-  final _navigator = GlobalKey<NavigatorState>();
-
-  Future<void> start() => _tester.pumpWidget(
-    WidgetsApp(
-      navigatorKey: _navigator,
-      color: const Color(0xFF000000),
-      pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
-        settings: settings,
-        pageBuilder: (context, _, _) => builder(context),
-      ),
-      home: ValueListenableBuilder(
-        valueListenable: _signedIn,
-        builder: (_, signedIn, _) =>
-            signedIn ? const _Frame() : const Text('sign in'),
-      ),
-    ),
-  );
-
-  /// Opens a panel from the page, as a route above the frame.
-  Future<void> openPanel(String name, {bool mayBeLeft = true}) async {
-    final area = PageFrameScope.panelAreaOf(_tester.element(find.text('page')));
-    final route = RawDialogRoute<void>(
-      pageBuilder: (_, _, _) =>
-          _Panel(name: name, area: area, mayBeLeft: mayBeLeft),
-    );
-    _navigator.currentState!.push(route).ignore();
-    await _tester.pumpAndSettle();
-  }
-
-  void back() => _navigator.currentState!.pop();
-
-  Future<void> signOut() async {
-    _signedIn.value = false;
-    await _tester.pumpAndSettle();
-  }
-
-  int get ticks => _tester.state<_FrameState>(find.byType(_Frame)).ticks;
-}
-
-/// A frame that owns an area. Its page counts the ticks it gets.
-class _Frame extends StatefulWidget {
-  const _Frame();
-
-  @override
-  State<_Frame> createState() => _FrameState();
-}
-
-class _FrameState extends State<_Frame> {
-  final _area = PanelArea();
-  int ticks = 0;
-
-  @override
-  void dispose() {
-    _area.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => PageFrameScope(
-    panelArea: _area,
-    child: CoveredPage(
-      area: _area,
-      child: Ticking(onTick: () => ticks++, child: const Text('page')),
-    ),
-  );
-}
-
-/// A panel as a route shows it: in its [area] for as long as it is in the
-/// tree.
-class _Panel extends StatefulWidget {
-  const _Panel({
-    required this.name,
-    required this.area,
-    required this.mayBeLeft,
-  });
-
-  final String name;
-  final PanelArea area;
-  final bool mayBeLeft;
-
-  @override
-  State<_Panel> createState() => _PanelState();
-}
-
-class _PanelState extends State<_Panel> {
-  late final OpenPanel _entry;
-
-  @override
-  void initState() {
-    super.initState();
-    _entry = widget.area.enter(
-      blursPage: true,
-      coversPlayer: false,
-      cancel: () {
-        if (widget.mayBeLeft) _remove();
-        return widget.mayBeLeft;
-      },
-      remove: _remove,
-    );
-  }
-
-  void _remove() => Navigator.of(context).removeRoute(ModalRoute.of(context)!);
-
-  @override
-  void dispose() {
-    _entry.leave();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Text(widget.name);
-}
-
-void _frameTests() {
-  testWidgets('a panel that enters while its route is built covers the page '
-      'until the route has gone', (tester) async {
-    final app = _App(tester);
-    await app.start();
-    await app.openPanel('dialog');
-    final whileOpen = app.ticks;
-    await tester.pump(const Duration(seconds: 1));
-    expect(app.ticks, whileOpen);
-
-    app.back();
-    await tester.pump();
-    // The route goes, the page runs again, its ticker ticks.
-    for (var frame = 0; frame < 3; frame++) {
-      await tester.pump(const Duration(seconds: 1));
-    }
-    expect(find.text('dialog'), findsNothing);
-    expect(app.ticks, greaterThan(whileOpen));
-  });
-
-  testWidgets('the panels go with the frame, also one that may not be left', (
-    tester,
-  ) async {
-    final app = _App(tester);
-    await app.start();
-    await app.openPanel('sheet');
-    await app.openPanel('delete', mayBeLeft: false);
-    expect(find.text('sheet'), findsOneWidget);
-    expect(find.text('delete'), findsOneWidget);
-
-    await app.signOut();
-
-    expect(find.text('sign in'), findsOneWidget);
-    expect(find.text('sheet'), findsNothing);
-    expect(find.text('delete'), findsNothing);
-  });
-
-  testWidgets('a panel that leaves the tree together with the frame is not '
-      'removed again', (tester) async {
-    final app = _App(tester);
-    await app.start();
-    await app.openPanel('sheet');
-
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump();
-
-    expect(tester.takeException(), isNull);
-    expect(find.text('sheet', skipOffstage: false), findsNothing);
   });
 }

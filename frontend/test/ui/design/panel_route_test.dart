@@ -379,6 +379,24 @@ void _areaTests() {
     expect(stage.shows('lower'), isFalse);
     expect(stage.answers, [null, null]);
   });
+
+  testWidgets('the whole tree can go while panels are open, also one that may '
+      'not be left, and nothing is thrown', (tester) async {
+    final stage = PanelStage(tester);
+    await stage.show();
+    final mayBeLeft = ValueNotifier(false);
+    addTearDown(mayBeLeft.dispose);
+    await stage.open(stage.panelOf(['lower']));
+    await stage.open(
+      _lockable(stage, 'sending', mayBeLeft: mayBeLeft),
+      from: 'lower',
+    );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+  });
 }
 
 void _keyTests() {
