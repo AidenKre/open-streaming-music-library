@@ -1,7 +1,5 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/scenarios/all_scenarios.dart';
-import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/text_field.dart';
 
@@ -23,37 +21,24 @@ Future<List<String>> _shots(
   WidgetTester tester,
   String name, {
   required String pattern,
-}) async {
-  tester.view
-    ..devicePixelRatio = 1
-    ..physicalSize = const Size(390, 844);
-  addTearDown(tester.view.reset);
-  final shots = <String>[];
-  final probe = ScenarioProbe(tester);
-  probe.onLine = (line) {
-    if (!line.startsWith('SCENARIO_SHOT ')) return;
-    shots.add(
-      [
-        ...tester
-            .widgetList<Display>(find.byType(Display))
-            .map((title) => title.text)
-            .where(RegExp(pattern).hasMatch),
-        ...tester
-            .widgetList<Text>(find.byType(Text))
-            .map((text) => text.data ?? '')
-            .where(RegExp(pattern).hasMatch),
-        ...tester
-            .widgetList<TextField>(find.byType(TextField))
-            .map((field) => field.error)
-            .nonNulls,
-      ].join('; '),
-    );
-  };
-  probe.run([name], allScenarios());
-  await probe.pumpToEnd();
-  expect(probe.lines.last, scenarioDoneLine);
-  return shots;
-}
+}) => shotsOfRun(
+  tester,
+  name,
+  () => [
+    ...tester
+        .widgetList<Display>(find.byType(Display))
+        .map((title) => title.text)
+        .where(RegExp(pattern).hasMatch),
+    ...tester
+        .widgetList<Text>(find.byType(Text))
+        .map((text) => text.data ?? '')
+        .where(RegExp(pattern).hasMatch),
+    ...tester
+        .widgetList<TextField>(find.byType(TextField))
+        .map((field) => field.error)
+        .nonNulls,
+  ].join('; '),
+);
 
 void _connectTests() {
   testWidgets('the scripted runs of the connect page show a refused address, '

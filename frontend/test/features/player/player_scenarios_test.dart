@@ -1,14 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player.dart';
-import 'package:frontend/scenarios/all_scenarios.dart';
-import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/ui/design/slider.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../scenarios/scenario_harness.dart';
 import '../../ui/design/buttons.dart' show buttonNamed;
-import '../../ui/design/page_stage.dart' show compactWindow;
 import 'view/player_stage.dart' show playerButton;
 
 void main() {
@@ -39,26 +36,10 @@ bool _isShown(Finder button) => find
     .evaluate()
     .isNotEmpty;
 
-Future<List<String>> _shots(WidgetTester tester, String name) async {
-  tester.view
-    ..devicePixelRatio = 1
-    ..physicalSize = compactWindow;
-  addTearDown(tester.view.reset);
-  final shots = <String>[];
-  final probe = ScenarioProbe(tester);
-  probe.onLine = (line) {
-    if (line.startsWith('SCENARIO_SHOT ')) shots.add(_shown(tester));
-  };
-  probe.run([name], allScenarios());
-  await probe.pumpToEnd();
-  expect(probe.lines.last, scenarioDoneLine);
-  return shots;
-}
-
 void _runTests() {
   testWidgets('the run player_page plays, pauses, skips to an added track and '
       'loads it', (tester) async {
-    expect(await _shots(tester, 'player_page'), [
+    expect(await shotsOfRun(tester, 'player_page', () => _shown(tester)), [
       'Mira Velde  ·  Salt and Signal, FLAC · 44.1 kHz, Pause, menu',
       'Mira Velde  ·  Salt and Signal, FLAC · 44.1 kHz, Play, menu',
       'Halcyon Pier  ·  Glass Harbour, Downloaded copy · 192 kbps, '
@@ -71,8 +52,9 @@ void _runTests() {
   testWidgets('the run player_nothing_playing shows the page without a track', (
     tester,
   ) async {
-    expect(await _shots(tester, 'player_nothing_playing'), [
-      'no position, Play',
-    ]);
+    expect(
+      await shotsOfRun(tester, 'player_nothing_playing', () => _shown(tester)),
+      ['no position, Play'],
+    );
   });
 }

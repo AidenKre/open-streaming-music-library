@@ -1,7 +1,5 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/scenarios/all_scenarios.dart';
-import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/dialog.dart';
 import 'package:frontend/ui/design/sheet.dart';
@@ -20,29 +18,8 @@ void main() {
   _archiveTests();
 }
 
-/// What [look] sees at each picture of the scripted run [name], in a window
-/// that shows every row.
-Future<List<T>> _shotsOf<T>(
-  WidgetTester tester,
-  String name,
-  T Function() look,
-) async {
-  tester.view
-    ..devicePixelRatio = 1
-    ..physicalSize = const Size(390, 3000);
-  addTearDown(tester.view.reset);
-  final seen = <T>[];
-  final probe = ScenarioProbe(tester);
-  probe.onLine = (line) {
-    if (line.startsWith('SCENARIO_SHOT ')) seen.add(look());
-  };
-
-  probe.run([name], allScenarios());
-  await probe.pumpToEnd();
-
-  expect(probe.lines.last, scenarioDoneLine);
-  return seen;
-}
+/// A window that shows every row of the list.
+const _everyRow = Size(390, 3000);
 
 /// The files in the list, from its top.
 List<String> _filesOn(WidgetTester tester) => [
@@ -54,7 +31,7 @@ void _listTests() {
   testWidgets('the scripted run "uploads" shows its files at each step, and to '
       'keep the app open until the last one was sent', (tester) async {
     expect(
-      await _shotsOf(
+      await shotsOfRun(
         tester,
         'uploads',
         () => (
@@ -62,6 +39,7 @@ void _listTests() {
           keepsOpen: linesWith(tester, 'Keep the app open') == 1,
           leftOut: linesWith(tester, '1 file was left out') == 1,
         ),
+        window: _everyRow,
       ),
       const [
         (
@@ -120,7 +98,12 @@ void _sentenceTests() {
     testWidgets('the scripted run "$name" says how its uploads stand', (
       tester,
     ) async {
-      final texts = await _shotsOf(tester, name, () => uploadsText(tester));
+      final texts = await shotsOfRun(
+        tester,
+        name,
+        () => uploadsText(tester),
+        window: _everyRow,
+      );
       expect(texts, [for (final text in shown) contains(text)]);
     });
   }
@@ -139,7 +122,10 @@ void _cancelTests() {
       return int.parse(RegExp(r'\d+').firstMatch(text)![0]!);
     }
 
-    expect(await _shotsOf(tester, 'uploads_cancel', asked), [null, 3, 2, null]);
+    expect(
+      await shotsOfRun(tester, 'uploads_cancel', asked, window: _everyRow),
+      [null, 3, 2, null],
+    );
   });
 }
 
@@ -147,7 +133,7 @@ void _folderTests() {
   testWidgets('the scripted run "uploads_folder" reads a folder, asks about it '
       'and uploads it', (tester) async {
     expect(
-      await _shotsOf(
+      await shotsOfRun(
         tester,
         'uploads_folder',
         () => [
@@ -155,6 +141,7 @@ void _folderTests() {
           find.byType(Sheet).evaluate().length,
           _filesOn(tester),
         ],
+        window: _everyRow,
       ),
       [
         [0, 0, <String>[]],
@@ -173,9 +160,17 @@ void _folderTests() {
 void _archiveTests() {
   testWidgets('the scripted run "uploads_zip" lists the files of an archive '
       'once they can be read', (tester) async {
-    expect(await _shotsOf(tester, 'uploads_zip', () => _filesOn(tester)), [
-      isEmpty,
-      ['Late Rain', 'Low Hour', 'Copper Sky'],
-    ]);
+    expect(
+      await shotsOfRun(
+        tester,
+        'uploads_zip',
+        () => _filesOn(tester),
+        window: _everyRow,
+      ),
+      [
+        isEmpty,
+        ['Late Rain', 'Low Hour', 'Copper Sky'],
+      ],
+    );
   });
 }

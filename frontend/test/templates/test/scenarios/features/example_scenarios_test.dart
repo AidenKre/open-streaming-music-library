@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
-import 'package:frontend/scenarios/log_lines.dart';
 
 import '../../../../helpers/typed_parts.dart';
 import '../../../../scenarios/scenario_harness.dart';
@@ -11,26 +10,25 @@ import '../../../app/scenarios/features/example_scenarios.dart';
 void main() {
   testWidgets('the example scenario runs from an album that could not be read '
       'to one of the sample library', (tester) async {
-    final spoken = <String>[];
-    final offersRetry = <bool>[];
-    final probe = ScenarioProbe(tester)
-      ..onLine = (_) {
-        spoken.add(spokenLabels(tester).join('\n'));
-        offersRetry.add(find.byKey(ExamplePage.retryKey).evaluate().isNotEmpty);
-      };
-    probe.run(['example_retry'], exampleScenarios());
-    await probe.pumpToEnd();
+    final shots = await shotsOfRun(
+      tester,
+      'example_retry',
+      () => (
+        spoken: spokenLabels(tester).join('\n'),
+        offersRetry: find.byKey(ExamplePage.retryKey).evaluate().isNotEmpty,
+      ),
+      scenarios: exampleScenarios(),
+    );
 
-    expect(probe.lines, [...probe.shots, scenarioDoneLine]);
-    expect(spoken.first, contains(exampleLoadFailedMessage));
-    expect(offersRetry.first, isTrue);
-    expect(spoken.last, isNot(contains(exampleLoadFailedMessage)));
-    expect(offersRetry.last, isFalse);
+    expect(shots.first.spoken, contains(exampleLoadFailedMessage));
+    expect(shots.first.offersRetry, isTrue);
+    expect(shots.last.spoken, isNot(contains(exampleLoadFailedMessage)));
+    expect(shots.last.offersRetry, isFalse);
     expect(
       sampleLibrary.albums.where(
         (album) =>
-            spoken.last.contains(album.name!) &&
-            spoken.last.contains(album.artist!),
+            shots.last.spoken.contains(album.name!) &&
+            shots.last.spoken.contains(album.artist!),
       ),
       hasLength(1),
     );

@@ -31,7 +31,7 @@ Future<List<T>> shotsOfRun<T>(
   };
   probe.run([name], scenarios ?? allScenarios());
   await probe.pumpToEnd();
-  expect(probe.lines.last, scenarioDoneLine);
+  expect(probe.lines, [...probe.shots, scenarioDoneLine]);
   return shots;
 }
 

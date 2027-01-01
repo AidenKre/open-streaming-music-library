@@ -3,8 +3,6 @@ import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/features/stats/view/stats_picker.dart';
 import 'package:frontend/models/app/sync_line.dart';
-import 'package:frontend/scenarios/all_scenarios.dart';
-import 'package:frontend/scenarios/log_lines.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../scenarios/scenario_harness.dart';
@@ -25,34 +23,21 @@ Future<List<List<String>>> _shots(
   String name,
   List<String> texts, {
   Finder? page,
-}) async {
-  tester.view
-    ..devicePixelRatio = 1
-    ..physicalSize = compactWindow;
-  addTearDown(tester.view.reset);
-  final shots = <List<String>>[];
-  final probe = ScenarioProbe(tester);
-  probe.onLine = (line) {
-    if (!line.startsWith('SCENARIO_SHOT ')) return;
-    final picker = find.byType(StatsPickerSheet);
-    final words = [
-      if (page == null)
-        ...wordsOnPage(tester)
-      else
-        for (final line in linesOf(tester, page)) line.text,
-      if (picker.evaluate().isNotEmpty)
-        for (final line in linesOf(tester, picker)) line.text,
-    ].join(' ');
-    shots.add([
-      for (final text in texts)
-        if (words.contains(text)) text,
-    ]);
-  };
-  probe.run([name], allScenarios());
-  await probe.pumpToEnd();
-  expect(probe.lines.last, scenarioDoneLine);
-  return shots;
-}
+}) => shotsOfRun(tester, name, () {
+  final picker = find.byType(StatsPickerSheet);
+  final words = [
+    if (page == null)
+      ...wordsOnPage(tester)
+    else
+      for (final line in linesOf(tester, page)) line.text,
+    if (picker.evaluate().isNotEmpty)
+      for (final line in linesOf(tester, picker)) line.text,
+  ].join(' ');
+  return [
+    for (final text in texts)
+      if (words.contains(text)) text,
+  ];
+});
 
 void _runTests() {
   testWidgets('the scripted run goes through the periods of every frame', (
