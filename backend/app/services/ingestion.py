@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
+from app.core.log_text import escape_unprintable
 from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
@@ -422,7 +423,7 @@ class Ingestor:
                     if outcome.belongs_to_file and outcome is not ImportOutcome.ALREADY_IN:
                         _tell_not_imported(
                             "%s of user %s was not imported (%s).",
-                            f"{member.name} in the archive {archive}",
+                            f"{escape_unprintable(member.name)} in the archive {archive}",
                             self._archives.owner_id,
                             outcome,
                         )
@@ -732,12 +733,13 @@ def name_unfollowed_link(link: Path, root: Path) -> None:
 
 
 def _in_folder(path: Path, folder: Path) -> str:
-    """The path relative to the import folder (never absolute in a log line);
+    """``path`` for a log line: relative to the import folder, never absolute;
     outside it, the file name only."""
     try:
-        return path.relative_to(folder).as_posix()
+        name = path.relative_to(folder).as_posix()
     except ValueError:
-        return path.name
+        name = path.name
+    return escape_unprintable(name)
 
 
 def _songs(n: int) -> str:

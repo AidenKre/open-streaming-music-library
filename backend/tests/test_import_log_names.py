@@ -93,6 +93,21 @@ class TestARefusedSongOfAnArchiveIsNamed:
             "content."
         ) in [r.getMessage() for r in caplog.records]
 
+    def test_a_line_break_in_a_name_cannot_start_a_line_of_its_own(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        folder = tmp_path / "import"
+        archive = _zip(folder / "al\nbum.zip", Entry("noise.mp3", b"x"))
+
+        with patch("app.services.ingestion.does_music_pass_quick_check", _passes_check):
+            _ingestor(tmp_path, _by_name).ingest(archive, imported_dir=folder / ".imported")
+
+        lines = _warnings(caplog, tmp_path)
+        assert (
+            f"noise.mp3 in the archive al\\nbum.zip of user {OWNER} was not imported (fails_check)."
+        ) in lines
+        assert "\n" not in "".join(lines)
+
 
 class TestEachArchiveLineNamesItsArchive:
     def test_two_archives_refused_for_different_reasons_are_told_apart(
