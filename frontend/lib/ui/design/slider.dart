@@ -6,7 +6,6 @@ import 'focus_ring.dart';
 import 'line_look.dart';
 import 'osml_theme.dart';
 import 'printed_line.dart';
-import 'tokens.dart';
 import 'touch_target.dart';
 
 const _stepKeys = {
@@ -31,9 +30,8 @@ final _settingDevices = {...PointerDeviceKind.values}
 ///
 /// The line is as wide as the room it is given, in the middle of a
 /// [TouchTarget]. At the ends the handle reaches a few pixels past the box. The
-/// handle is in the text colour, while it is dragged in that of a press. A
-/// disabled slider is printed in the muted text colour. The focus shows as the
-/// ring of a pressable.
+/// handle is in the text colour, while it is dragged in that of a press. The
+/// focus shows as the ring of a pressable.
 ///
 /// With the focus on it, the right and up arrow keys add a [step] and the left
 /// and down ones take one off, on and on while the key is held. The focus stays
@@ -49,7 +47,6 @@ class Slider extends StatefulWidget {
     required this.valueInWords,
     required this.step,
     this.look = LineLook.thin,
-    this.enabled = true,
     required this.onChanging,
     required this.onChanged,
     required this.onCancelled,
@@ -69,10 +66,6 @@ class Slider extends StatefulWidget {
   final double step;
 
   final LineLook look;
-
-  /// Whether it can be moved. One that cannot takes no press and no focus; a
-  /// drag that is going on ends without a report.
-  final bool enabled;
 
   /// Called with each value on the way while it is dragged.
   final ValueChanged<double> onChanging;
@@ -100,14 +93,12 @@ class _SliderState extends State<Slider> {
   /// Where the handle is while it is dragged, and the value from before.
   ({double handle, double before})? _drag;
 
-  /// Whether the finger that is down may move it. One that was down while it
-  /// was disabled may not, also once it is enabled again.
+  /// Whether the finger that is down may move it. One that came down during a
+  /// drag may not, also once that drag is over.
   bool _followsFinger = false;
 
   /// The pointer that drags it, or may begin to.
   int? _dragPointer;
-
-  bool _showsFocus = false;
 
   late final _actions = <Type, Action<Intent>>{
     _StepIntent: CallbackAction<_StepIntent>(
@@ -119,17 +110,7 @@ class _SliderState extends State<Slider> {
   double? get _shown => _drag?.handle ?? widget.value?.clamp(0.0, 1.0);
 
   /// Whether a new press, key or drag may move it.
-  bool get _takesInput =>
-      widget.enabled && widget.value != null && _drag == null;
-
-  @override
-  void didUpdateWidget(Slider oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!widget.enabled) {
-      _drag = null;
-      _followsFinger = false;
-    }
-  }
+  bool get _takesInput => widget.value != null && _drag == null;
 
   @override
   void dispose() {
@@ -202,7 +183,6 @@ class _SliderState extends State<Slider> {
     return Semantics(
       container: true,
       slider: true,
-      enabled: widget.enabled,
       label: widget.label,
       value: inWords(shown),
       increasedValue: canStep ? inWords(_stepped(shown!, 1)) : null,
@@ -210,22 +190,21 @@ class _SliderState extends State<Slider> {
       onIncrease: canStep ? () => _moveBy(1) : null,
       onDecrease: canStep ? () => _moveBy(-1) : null,
       child: FocusableActionDetector(
-        enabled: widget.enabled,
         shortcuts: _stepKeys,
         actions: _actions,
-        mouseCursor: widget.enabled && widget.value != null
+        mouseCursor: widget.value != null
             ? SystemMouseCursors.click
             : SystemMouseCursors.basic,
-        onShowFocusHighlight: (shows) => setState(() => _showsFocus = shows),
         child: Listener(
-          onPointerDown: (_) =>
-              _followsFinger = widget.enabled && _drag == null,
+          onPointerDown: (_) => _followsFinger = _drag == null,
           onPointerCancel: _pointerCancelled,
           child: RawGestureDetector(
             behavior: HitTestBehavior.opaque,
             excludeFromSemantics: true,
             gestures: _gesturesFor(MediaQuery.maybeGestureSettingsOf(context)),
-            child: _buildTarget(context, shown),
+            child: KeyboardFocusRing(
+              builder: (context, _) => _buildTarget(context, shown),
+            ),
           ),
         ),
       ),
@@ -257,22 +236,11 @@ class _SliderState extends State<Slider> {
   };
 
   Widget _buildTarget(BuildContext context, double? shown) {
-    final OsmlColor handle;
-    if (!widget.enabled) {
-      handle = .textMuted;
-    } else {
-      handle = _drag == null ? .text : .tap;
-    }
-
-    return FocusRing(
-      isShown: _showsFocus,
-      child: TouchTarget(
-        child: PrintedLine(
-          value: shown,
-          look: widget.look,
-          handleInk: context.osml.color(handle),
-          isMuted: !widget.enabled,
-        ),
+    return TouchTarget(
+      child: PrintedLine(
+        value: shown,
+        look: widget.look,
+        handleInk: context.osml.color(_drag == null ? .text : .tap),
       ),
     );
   }

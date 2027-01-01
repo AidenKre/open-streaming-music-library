@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/player/view/painted_apart.dart';
+import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/ui/design/line_look.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
@@ -26,12 +27,19 @@ class PlayerTrackLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PaintedApart(
     child: Consumer(
-      builder: (_, ref, _) => ProgressBar(
-        label: 'Position',
-        value: partOfTrack(ref.watch(playerPositionProvider), length),
-        look: look,
-        handleInk: handleInk,
-      ),
+      builder: (_, ref, _) {
+        final position = ref.watch(playerPositionProvider);
+        final length = this.length;
+        return ProgressBar(
+          label: 'Position',
+          value: partOfTrack(position, length),
+          spokenValue: length == null
+              ? null
+              : formatPlaceInTrack(positionWithin(position, length), length),
+          look: look,
+          handleInk: handleInk,
+        );
+      },
     ),
   );
 }

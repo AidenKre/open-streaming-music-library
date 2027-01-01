@@ -39,7 +39,6 @@ class PrintedLine extends StatelessWidget {
     required this.value,
     required this.look,
     this.handleInk,
-    this.isMuted = false,
   });
 
   /// From 0 to 1; null while it is unknown.
@@ -49,9 +48,6 @@ class PrintedLine extends StatelessWidget {
 
   /// The colour of the handle at [value]; null for a line without one.
   final Color? handleInk;
-
-  /// Whether the line is in the muted text colour instead of the inks.
-  final bool isMuted;
 
   @override
   Widget build(BuildContext context) {
@@ -70,9 +66,9 @@ class PrintedLine extends StatelessWidget {
             value: value,
             look: look,
             inks: (
-              signs: color(isMuted ? .textMuted : .firstInk),
-              secondPrint: color(isMuted ? .textMuted : .secondInk),
-              dashes: color(isMuted ? .textMuted : .borderStrong),
+              signs: color(.firstInk),
+              secondPrint: color(.secondInk),
+              dashes: color(.borderStrong),
               handle: handleInk,
             ),
           ),

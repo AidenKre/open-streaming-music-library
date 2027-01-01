@@ -28,7 +28,7 @@ String formatTrackTime(Duration time) =>
 
 /// The [position] in a track of [length] as it is spoken: '1:48 of 4:12'.
 String formatPlaceInTrack(Duration position, Duration length) =>
-    throw UnimplementedError();
+    '${formatTrackTime(position)} of ${formatTrackTime(length)}';
 
 const _belowOneMinute = 'Under 1 min';
 

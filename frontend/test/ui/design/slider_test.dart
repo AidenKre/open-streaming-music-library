@@ -269,7 +269,7 @@ void _focusTests() {
   });
 
   testWidgets('a ring runs along its target of 48 pixels while the keyboard '
-      'is on it, and none after a touch', (tester) async {
+      'is on it', (tester) async {
     final rig = SliderRig(tester);
     final ink = OsmlTokens.dark.color(.firstInk);
     await rig.show();

@@ -82,8 +82,7 @@ class _PlayerSliderState extends ConsumerState<PlayerSlider> {
       value: partOfTrack(ref.watch(playerPositionProvider), length),
       valueInWords: (value) => length == null
           ? ''
-          : '${formatTrackTime(_placeAt(value, length))} of '
-                '${formatTrackTime(length)}',
+          : formatPlaceInTrack(_placeAt(value, length), length),
       step: partOfTrack(_step, length) ?? 0,
       look: widget.look,
       onChanging: _dragTo,

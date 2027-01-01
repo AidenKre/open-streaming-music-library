@@ -19,13 +19,14 @@ typedef WorkProgress = ({double? part});
 /// [LineLook.typed], and the same at every text size. The line runs through
 /// the middle; marks at an end of it reach a few pixels past the box.
 ///
-/// A screen reader hears [label] and a whole percent, or [label] alone while
-/// the progress is unknown.
+/// A screen reader hears [label] and [spokenValue] or else a whole percent, or
+/// [label] alone while the progress is unknown.
 class ProgressBar extends StatelessWidget {
   const ProgressBar({
     super.key,
     required this.label,
     required this.value,
+    this.spokenValue,
     this.look = LineLook.thin,
     this.handleInk,
   });
@@ -36,6 +37,9 @@ class ProgressBar extends StatelessWidget {
   /// The part that is done, from 0 to 1; null while it is unknown. What lies
   /// outside is shown and spoken as the nearer end.
   final double? value;
+
+  /// Spoken for a known [value] in place of the percent: '1:48 of 4:12'.
+  final String? spokenValue;
 
   final LineLook look;
 
@@ -49,7 +53,7 @@ class ProgressBar extends StatelessWidget {
     return Semantics(
       container: true,
       label: label,
-      value: value == null ? null : percentText(value),
+      value: value == null ? null : spokenValue ?? percentText(value),
       child: PrintedLine(value: value, look: look, handleInk: handleInk),
     );
   }
