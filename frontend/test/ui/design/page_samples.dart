@@ -3,11 +3,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
-import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/chip.dart';
-import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
@@ -15,7 +13,6 @@ import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
-import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/select_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/slab.dart';
@@ -65,22 +62,16 @@ class SamplePages {
   final bool isWide;
 
   /// The Albums tab of the library, with [listHead] above its albums where that
-  /// is given. [isSelecting] is its select mode, with a bar. No music matches
-  /// [searchWithoutMatch], which stands in its search field, and the counts are
-  /// those of the matches.
-  PageSpec library({
-    bool isSelecting = false,
-    String? searchWithoutMatch,
-    Widget? listHead,
-  }) => PageSpec(
+  /// is given. No music matches [searchWithoutMatch], which stands in its search
+  /// field, and the counts are those of the matches.
+  PageSpec library({String? searchWithoutMatch, Widget? listHead}) => PageSpec(
     title: PageTitle(
       'Library',
       lineBelow: _libraryCounts(hasMatch: searchWithoutMatch == null),
     ),
     headerButtons: isWide ? const [] : const [_Shuffle(), _SettingsSign()],
     tools: _libraryTools(searchText: searchWithoutMatch ?? ''),
-    select: SelectButton(isSelecting: isSelecting, onTap: _ignore),
-    bottomSlot: isSelecting ? const _SelectBar() : null,
+    select: _select,
     body: [
       if (listHead != null)
         SliverPadding(
@@ -120,41 +111,15 @@ class SamplePages {
         stays: stays,
       );
 
-  /// The compact album, which draws its cover, its title and the line of its
-  /// tracks itself.
-  PageSpec get album => PageSpec(
-    exit: .back,
-    tonerPatch: const TonerPatch(),
-    refresh: _refresh,
-    refreshPlace: .besideSelect,
-    headerEnd: _AlbumHead(cover),
-    slimHead: _slimHeadWith(select: _select),
-    body: _albumTracks,
-  );
+  PageSpec get titleOnly =>
+      PageSpec(title: const PageTitle('Statistics'), body: _albumTracks);
 
-  PageSlimHead _slimHeadWith({SelectButton? select}) => PageSlimHead(
+  PageSlimHead get _slimHead => PageSlimHead(
     title: _albumTitle,
     secondLine: _albumArtist,
     cover: RawImage(image: cover, fit: BoxFit.fill),
     listLine: _trackCount,
-    select: select,
   );
-
-  PageSpec get home => PageSpec(
-    leading: const AppMark(lettering: 'aiden music', label: 'Aiden Music'),
-    headerButtons: const [_SettingsSign()],
-    body: _albumTiles,
-  );
-
-  PageSpec get settings => PageSpec(
-    title: const PageTitle('Settings', isBesideExit: true),
-    exit: .back,
-    tonerPatch: const TonerPatch.corner(Alignment.topRight),
-    body: _albumTracks,
-  );
-
-  PageSpec get titleOnly =>
-      PageSpec(title: const PageTitle('Statistics'), body: _albumTracks);
 
   /// An album with its name in the header, before the toner patch.
   PageSpec largeTitle({Future<void> Function()? onRefresh}) => PageSpec(
@@ -192,7 +157,7 @@ class SamplePages {
     tools: _libraryTools(stays: true),
     select: const SelectButton(isSelecting: true, onTap: _ignore),
     bottomSlot: const _SelectBar(),
-    slimHead: _slimHeadWith(),
+    slimHead: _slimHead,
     body: _albumTracks,
   );
 
@@ -237,53 +202,6 @@ class _Words extends StatelessWidget {
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
     style: context.osml.type(step).copyWith(color: context.osml.color(color)),
-  );
-}
-
-/// What a compact album draws of its header: the cover, its title, its buttons
-/// and the line of its tracks, which is that of its slim head.
-class _AlbumHead extends StatelessWidget {
-  const _AlbumHead(this.cover);
-
-  final ui.Image cover;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(18, 4, 16, 0),
-    child: Column(
-      crossAxisAlignment: .start,
-      children: [
-        SizedBox.square(
-          dimension: 354,
-          child: RawImage(image: cover, fit: BoxFit.fill),
-        ),
-        const SizedBox(height: 26),
-        const Display(_albumTitle, step: .displaySmall),
-        const _Words(_albumArtist),
-        const SizedBox(height: 6),
-        const Row(
-          spacing: 12,
-          children: [
-            Button(label: 'Play', kind: .primary, sign: .play, onTap: _ignore),
-            Button(label: 'Shuffle', sign: .shuffle, onTap: _ignore),
-          ],
-        ),
-        const SizedBox(height: 54),
-        Row(
-          spacing: 8,
-          children: [
-            const Expanded(child: SpacedCapitals(_trackCount, ink: .firstInk)),
-            _refresh,
-            _select,
-          ],
-        ),
-        const SizedBox(height: 4),
-        const Padding(
-          padding: EdgeInsets.only(right: 2),
-          child: Rule(color: .borderStrong, seed: 10),
-        ),
-      ],
-    ),
   );
 }
 

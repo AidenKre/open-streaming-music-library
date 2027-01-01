@@ -59,77 +59,8 @@ _Part _button(Rect at, String sign, String name) => (
   ),
 );
 
-/// The chosen page in the bar, a little turned.
-_Part _chosenTab(
-  Rect at,
-  Widget label, {
-  required int seed,
-  bool fine = false,
-}) => (
-  at: at,
-  build: (_) => SlabTurn(
-    child: Slab(
-      ink: .second,
-      nearSecondPrint: true,
-      fine: fine,
-      seed: seed,
-      child: Center(child: label),
-    ),
-  ),
-);
-
-/// What a list or a menu marks with a slab inside the [at] that is pressed.
-_Part _chosen(Rect at, String label, EdgeInsets inset, Slab slab) => (
-  at: at,
-  build: (_) => Semantics(
-    label: label,
-    onTap: () {},
-    excludeSemantics: true,
-    child: Padding(padding: inset, child: slab),
-  ),
-);
-
-/// The parts on each approved page that has them, where that page has them.
+/// The parts that stand on approved pages, each where its page has it.
 final _pages = <_Page>[
-  (
-    name: 'home',
-    size: _compact,
-    moves: true,
-    parts: [
-      _patch(const Rect.fromLTWH(312, 142, 66, 82), slide: const Size(4, 4)),
-      _plates(
-        const Rect.fromLTWH(26, 146, 136, 136),
-        reach: 0.42,
-        degrees: -1.8,
-      ),
-      _button(const Rect.fromLTWH(20, 350, 150, 44), '||', 'Pause'),
-      _chosenTab(
-        const Rect.fromLTWH(10, 789, 78, 40),
-        const _CompactTab(),
-        seed: 11,
-        fine: true,
-      ),
-    ],
-  ),
-  (
-    name: 'home',
-    size: _wide,
-    moves: true,
-    parts: [
-      _patch(const Rect.fromLTWH(714, 260, 134, 124), slide: const Size(6, 5)),
-      _plates(
-        const Rect.fromLTWH(64, 100, 236, 236),
-        reach: 0.8,
-        degrees: -1.4,
-      ),
-      _button(const Rect.fromLTWH(352, 260, 150, 44), '||', 'Pause'),
-      _chosenTab(
-        const Rect.fromLTWH(167, 19, 56, 27),
-        const _Label('Home', size: 15.03),
-        seed: 9,
-      ),
-    ],
-  ),
   (
     name: 'player',
     size: _compact,
@@ -147,30 +78,6 @@ final _pages = <_Page>[
       _patch(const Rect.fromLTWH(40, 750, 440, 80), slide: const Size(14, 4)),
       _plates(const Rect.fromLTWH(72, 104, 380, 380), reach: 1.1, degrees: -1),
     ],
-  ),
-  (
-    name: 'album',
-    size: _compact,
-    moves: false,
-    parts: [
-      _patch(const Rect.fromLTWH(262, 4, 116, 30), slide: const Size(5, 2)),
-      _button(const Rect.fromLTWH(18, 506, 136, 44), '|>', 'Play'),
-    ],
-  ),
-  (
-    name: 'album',
-    size: _wide,
-    moves: false,
-    parts: [
-      _plates(const Rect.fromLTWH(60, 136, 336, 336), reach: 0.9),
-      _button(const Rect.fromLTWH(470, 216, 132, 44), '|>', 'Play'),
-    ],
-  ),
-  (
-    name: 'album_docked',
-    size: _wide,
-    moves: false,
-    parts: [_plates(const Rect.fromLTWH(60, 136, 236, 236), reach: 0.9)],
   ),
   (
     name: 'edge_empty',
@@ -201,17 +108,6 @@ final _pages = <_Page>[
     ],
   ),
   (
-    name: 'settings',
-    size: _compact,
-    moves: false,
-    parts: [
-      (
-        at: const Rect.fromLTWH(334, 0, 56, 52),
-        build: (phase) => TonerPatch.corner(.topRight, phase: phase),
-      ),
-    ],
-  ),
-  (
     name: 'search_none',
     size: _wide,
     moves: false,
@@ -219,40 +115,6 @@ final _pages = <_Page>[
       (
         at: const Rect.fromLTWH(0, 680, 400, 120),
         build: (phase) => TonerPatch.corner(.bottomLeft, phase: phase),
-      ),
-    ],
-  ),
-  (
-    name: 'albums_sort',
-    size: _compact,
-    moves: false,
-    parts: [
-      _chosen(
-        const Rect.fromLTWH(20, 254, 232, 44),
-        'sort Recently added',
-        const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-        const Slab(
-          nearSecondPrint: true,
-          seed: 67,
-          child: _RowLabel('Recently added'),
-        ),
-      ),
-    ],
-  ),
-  (
-    name: 'albums_select',
-    size: _compact,
-    moves: false,
-    parts: [
-      _chosen(
-        const Rect.fromLTWH(204, 282, 44, 44),
-        'check',
-        const EdgeInsets.all(5),
-        const Slab(
-          ink: .plain,
-          seed: 41,
-          child: Center(child: _Label('√', size: 20)),
-        ),
       ),
     ],
   ),
@@ -298,20 +160,6 @@ class _ButtonLabel extends StatelessWidget {
     children: [
       _Label(sign, size: 14, spacing: -0.45),
       _Label(name.toUpperCase(), spacing: 1.4),
-    ],
-  );
-}
-
-/// The sign of a page over its name, as the compact bar has them.
-class _CompactTab extends StatelessWidget {
-  const _CompactTab();
-
-  @override
-  Widget build(BuildContext context) => const Stack(
-    alignment: .topCenter,
-    children: [
-      Positioned(top: 3, child: _Label(r'/^\', size: 15)),
-      Positioned(top: 21, child: _Label('Home')),
     ],
   );
 }
