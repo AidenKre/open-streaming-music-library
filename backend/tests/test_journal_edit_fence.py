@@ -33,6 +33,7 @@ from app.services.track_editor import (
     reconcile_journal,
 )
 from app.services.track_locks import TrackLocks
+from tests.bare_file_errors import bare_file_errors
 from tests.identity_editor_fixtures import _editor, _world
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
@@ -209,7 +210,7 @@ def test_an_edit_is_refused_while_a_kept_row_cannot_be_finished(tmp_path: Path) 
     db.insert_journal_entry("relocate", track.uuid_id, str(audio), str(other), str(gone_temp))
     original = audio.read_bytes()
 
-    with pytest.raises(MasterWriteError):
+    with pytest.raises(MasterWriteError), bare_file_errors():
         _editor(library).apply_edit(
             _lib(db), track.uuid_id, {"title": "X"}, track.revision, WriteMode.db_and_master
         )
@@ -234,7 +235,7 @@ def test_an_edit_is_refused_while_the_kept_rows_replace_still_fails(
         raise PermissionError("still refused")
 
     monkeypatch.setattr(os, "replace", refused)
-    with pytest.raises(EarlierChangeRefused):
+    with pytest.raises(EarlierChangeRefused), bare_file_errors():
         _editor(library).apply_edit(
             _lib(db), track.uuid_id, {"title": "Newer"}, rev, WriteMode.db_and_master
         )
@@ -267,7 +268,7 @@ def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_pa
     cache.path_for(track.uuid_id, "320").write_bytes(b"encode of the pre-conversion bytes")
     original = audio.read_bytes()
 
-    with pytest.raises(MasterWriteError):
+    with pytest.raises(MasterWriteError), bare_file_errors():
         _editor(library).apply_edit(
             _lib(db), track.uuid_id, {"title": "Edited"}, track.revision, WriteMode.db_and_master
         )
@@ -331,9 +332,10 @@ def test_recovery_while_running_never_deletes_a_master_another_track_is_moving_i
             assert audio.exists()  # B's bytes are at A's old path, uncommitted
             if trigger == "fence":
                 try:
-                    _editor(library).apply_edit(
-                        _lib(db), track.uuid_id, {"title": "X"}, a_rev, WriteMode.db_and_master
-                    )
+                    with bare_file_errors():
+                        _editor(library).apply_edit(
+                            _lib(db), track.uuid_id, {"title": "X"}, a_rev, WriteMode.db_and_master
+                        )
                     outcome["a"] = "edited"
                 except MasterWriteError:
                     outcome["a"] = "refused"

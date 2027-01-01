@@ -35,6 +35,7 @@ from app.services.recovery_audio import PROBE_OK, AudioReading
 from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
 from app.services.track_locks import TrackLocks
+from tests.bare_file_errors import bare_file_errors
 from tests.conversion_fixtures import _FakeCoordinator
 from tests.conversion_stand_ins import install_conversion_tools, install_media_tools, write_master
 from tests.owned_database import OwnedTestDatabase
@@ -817,7 +818,7 @@ def _a_tag_edit(
     monkeypatch.setattr(track_editor, "write_metadata_tags", no_tool_runs)
     editor = track_editor.TrackEditor(tmp_path, tmp_path / ".staging")
     revision = must(db.get_track_by_uuid(track.uuid_id)).revision
-    with pytest.raises(Exception) as raised:
+    with pytest.raises(Exception) as raised, bare_file_errors():
         editor.apply_edit(
             _owner_library(db, tmp_path),
             track.uuid_id,

@@ -333,7 +333,12 @@ def _error(response: httpx.Response) -> object:
         (_unknown_album, 404, "Album not found"),
         (_unknown_artist, 404, "Artist not found"),
         (_being_deleted, 409, "track_pending_deletion"),
-        (_blanked, 422, "Edit would leave the track with no title, artist, album, or album artist"),
+        (
+            _blanked,
+            422,
+            "This edit would leave a track with no title, artist, album or album artist."
+            " Nothing was changed.",
+        ),
     ],
     ids=["outside", "track", "album", "artist", "deleting", "blanked"],
 )

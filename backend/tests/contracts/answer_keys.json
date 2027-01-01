@@ -144,7 +144,8 @@
   "name_in_use": [
     "error",
     "message",
-    "retryable"
+    "retryable",
+    "uuid_id"
   ],
   "server_busy": [
     "error",

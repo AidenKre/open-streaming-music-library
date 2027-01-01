@@ -28,7 +28,7 @@ from app.routers import tracks as tracks_router
 from app.services import track_editor as track_editor_module
 from app.services.storage_ledger import InsufficientStorage
 from app.services.track_edit_errors import TagEditDiskFull
-from app.services.track_editor import NameInUse, TrackEditor
+from app.services.track_editor import NameInUse, TrackEditor, TrackFileStopsEdit
 from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.conftest import AppClient, OpenAppClient
 from tests.manual_clock import ManualClock
@@ -368,14 +368,14 @@ _SOME = "00000000-0000-4000-8000-000000000001"
         (
             InsufficientStorage(
                 "insufficient_storage",
-                "Not enough free disk space on the server: 2.0 KB needed.",
+                "The server doesn't have enough free space.",
                 needed=2048,
                 available=0,
             ),
             507,
         ),
         (TagEditDiskFull(), 507),
-        (NameInUse(), 409),
+        (TrackFileStopsEdit(_SOME, None, NameInUse()), 409),
         (TrackPendingDeletion(_SOME), 409),
         (TrackNotFound(_SOME), 404),
         (RuntimeError("unexpected"), None),

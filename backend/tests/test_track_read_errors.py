@@ -363,12 +363,21 @@ REFUSED_TRACK = {
     "message": PERMISSION_SENTENCE,
     "retryable": False,
 }
-REFUSED_NEW_FOLDER = {
-    "error": "track_folder_not_writable",
-    "message": "The server doesn't have permission to write to the folder where this track's file"
-    " would go. The server's admin needs to fix it. Nothing was changed.",
-    "retryable": False,
-}
+
+
+def _refused_edit(track: Track, error: str, message: str) -> dict[str, object]:
+    return {"error": error, "message": message, "retryable": False, "uuid_id": track.uuid_id}
+
+
+def _unreadable_for_the_edit(track: Track) -> dict[str, object]:
+    return _refused_edit(
+        track,
+        "track_file_unreadable",
+        'The server doesn\'t have permission to read the file of "Song". '
+        "The server's admin needs to fix it. Nothing was changed.",
+    )
+
+
 REFUSED_FOLDER = {
     "error": "library_folder_unusable",
     "message": PERMISSION_SENTENCE,
@@ -447,7 +456,7 @@ def test_a_master_edit_of_a_file_under_a_folder_at_mode_000_is_refused_and_write
         response = _edit(client, track)
 
     assert response.status_code == 500, response.text
-    assert response.json() == {"detail": REFUSED_TRACK}
+    assert response.json() == {"detail": _unreadable_for_the_edit(track)}
     after = world["admin"].get_track_by_uuid(track.uuid_id)
     assert after.revision == track.revision
     assert after.metadata.title == "Song"
@@ -590,7 +599,7 @@ def test_a_master_edit_of_a_file_the_server_may_not_open_is_refused_before_any_t
         response = _edit(client, track)
 
     assert response.status_code == 500, response.text
-    assert response.json() == {"detail": REFUSED_TRACK}
+    assert response.json() == {"detail": _unreadable_for_the_edit(track)}
     assert started == []
     after = world["admin"].get_track_by_uuid(track.uuid_id)
     assert after.revision == track.revision
@@ -795,9 +804,10 @@ def test_a_master_edit_of_a_file_unexaminable_for_another_reason_answers_as_befo
     response = _edit(client, track)
 
     assert response.status_code == 500, response.text
-    assert response.json() == {
-        "detail": "Master file write failed: the server can't read this track's file"
-    }
+    assert response.json()["detail"]["message"] == (
+        "The file of \"Song\" could not be written: the server can't read this track's file."
+        " Nothing was changed."
+    )
     after = world["admin"].get_track_by_uuid(track.uuid_id)
     assert after.revision == track.revision
     assert after.metadata.title == "Song"
@@ -841,7 +851,14 @@ def test_a_master_edit_whose_move_the_system_refuses_names_the_folder(
 
     assert len(refused) == 1
     assert response.status_code == 500, response.text
-    assert response.json() == {"detail": REFUSED_NEW_FOLDER}
+    assert response.json() == {
+        "detail": _refused_edit(
+            track,
+            "track_folder_not_writable",
+            "The server doesn't have permission to write to the folder where the file of "
+            '"Song" would go. The server\'s admin needs to fix it. Nothing was changed.',
+        )
+    }
     lines = _refused_lines(caplog)
     # The line names the album folder's path, never the staged copy.
     shown = refused[0].relative_to(tmp_path / "music").as_posix()

@@ -19,7 +19,6 @@ from typing import Any, NoReturn
 import httpx
 import pytest
 
-from app.core.byte_sizes import format_bytes
 from app.core.disk_full import DISK_FULL_CATEGORY
 from app.database.tracks import TracksPart
 from app.models.track import Track
@@ -38,6 +37,7 @@ from app.services.track_editor import (
     TrackEditor,
     reconcile_journal,
 )
+from tests.bare_file_errors import bare_file_errors
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
@@ -138,7 +138,7 @@ def test_a_master_edit_on_a_disk_below_the_floor_answers_507_and_starts_no_tool(
     needed = len(before) + TAG_WRITE_HEADROOM_BYTES
     assert detail == {
         "error": "insufficient_storage",
-        "message": f"Not enough free disk space on the server: {format_bytes(needed)} needed.",
+        "message": "The server doesn't have enough free space. Nothing was changed.",
         "retryable": True,
         "needed": needed,
     }
@@ -247,7 +247,7 @@ def test_a_failed_staged_write_releases_the_reservation(
 ) -> None:
     db, track, editor, seen = _world(tmp_path, monkeypatch, fail_stage=True)
 
-    with pytest.raises(TagWriteError):
+    with pytest.raises(TagWriteError), bare_file_errors():
         _edit(db, editor, track)
 
     _held(seen, track)
@@ -263,7 +263,7 @@ def test_a_failed_flush_releases_the_reservation(
         raise OSError("simulated flush failure")
 
     monkeypatch.setattr(editor_mod, "fsync_file", no_flush)
-    with pytest.raises(MasterWriteError):
+    with pytest.raises(MasterWriteError), bare_file_errors():
         _edit(db, editor, track)
 
     _held(seen, track)
@@ -406,7 +406,7 @@ def test_a_crash_between_the_commit_and_the_swap_leaves_a_row_start_up_finishes(
 
 # --- a full disk met anyway answers 507 with its fixed text  ---------------------
 
-DISK_FULL_TEXT = "The server's disk is full. The tags were not changed."
+DISK_FULL_TEXT = "The server's disk is full. Nothing was changed."
 
 
 def _stage_by_copy(source: Path, dest: Path, tags: object, **_kwargs: object) -> None:
@@ -516,7 +516,7 @@ def test_another_failure_at_the_same_points_still_answers_500(
     response = _master_patch(app_client, track, EDITS[edit])
 
     assert response.status_code == 500, response.text
-    assert response.json()["detail"].startswith("Master file write failed: ")
+    assert response.json()["detail"]["error"] == "master_write_failed"
     assert _state(app_client, track, tmp_path) == before
 
 
@@ -595,7 +595,7 @@ def test_a_full_disk_at_the_journal_delete_after_the_commit_answers_success(
     response = _master_patch(app_client, track, EDITS[edit])
 
     assert response.status_code == 200, response.text
-    assert "were not changed" not in response.text
+    assert "Nothing was changed" not in response.text
     assert response.json()["revision"] == track.revision + 1
     assert response.json()["master_written"] is True
     row = db.get_track_by_uuid(track.uuid_id, owner_id=owner)
@@ -633,10 +633,10 @@ def test_a_busy_database_at_the_journal_delete_after_the_commit_answers_success(
 
     assert response.status_code == 200, response.text
     assert response.json()["revision"] == track.revision + 1
-    assert "were not changed" not in response.text
+    assert "Nothing was changed" not in response.text
 
 
-# --- only the editor says the tags were not changed --------------------------------
+# --- only the editor says that nothing was changed --------------------------------
 
 
 def _stage_new_bytes(source: Path, dest: Path, tags: object, **_kwargs: object) -> None:
@@ -670,7 +670,7 @@ def test_a_release_that_fails_after_a_complete_edit_answers_success(
         response = _master_patch(app_client, track, EDITS[edit])
 
     assert response.status_code == 200, response.text
-    assert "were not changed" not in response.text
+    assert "Nothing was changed" not in response.text
     assert response.json()["revision"] == track.revision + 1
     row = db.get_track_by_uuid(track.uuid_id, owner_id=owner)
     assert row.revision == track.revision + 1

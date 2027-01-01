@@ -1,6 +1,7 @@
 """API errors of the tag edits (``PATCH /tracks/{uuid}`` and
 ``POST /tracks/batch-edit``). The one home for them; ``/jobs`` shares those of a
-missing track and of a stale revision.
+missing track and of a stale revision. An error about the file of a track reads the
+same for an edit of that track and for a batch.
 
 The typed ones are a ``TrackEditError``. The others carry no ``message`` or
 ``retryable``, so they are the HTTP error itself."""
@@ -33,49 +34,17 @@ class NewFolderRefused(Exception):
 
 
 def tag_edit_storage_refused(exc: InsufficientStorage) -> TrackEditError:
-    return TrackEditError(507, exc.code, exc.message, retryable=True, needed=exc.needed)
+    return TrackEditError(
+        507, exc.code, f"{exc.message} Nothing was changed.", retryable=True, needed=exc.needed
+    )
 
 
 def tag_edit_disk_full() -> TrackEditError:
     return TrackEditError(
         507,
         "insufficient_storage",
-        "The server's disk is full. The tags were not changed.",
+        "The server's disk is full. Nothing was changed.",
         retryable=True,
-    )
-
-
-def batch_edit_disk_full() -> TrackEditError:
-    return TrackEditError(
-        507,
-        "insufficient_storage",
-        "Not enough space. Nothing was changed.",
-        retryable=True,
-    )
-
-
-def batch_edit_storage_refused(exc: InsufficientStorage) -> TrackEditError:
-    if exc.code == "insufficient_storage":
-        return batch_edit_disk_full()
-    return tag_edit_storage_refused(exc)
-
-
-def name_in_use() -> TrackEditError:
-    return TrackEditError(
-        409,
-        "name_in_use",
-        "Another track in your library already has this file name.",
-        retryable=False,
-    )
-
-
-def new_path_occupied() -> TrackEditError:
-    """The code of ``name_in_use``: to a client the new name is taken either way."""
-    return TrackEditError(
-        409,
-        "name_in_use",
-        "A file is already where a track's file would go. Nothing was changed.",
-        retryable=False,
     )
 
 
@@ -83,27 +52,34 @@ def _named(title: str | None) -> str:
     return f'"{title}"' if title else "a track"
 
 
-def batch_name_in_use(uuid_id: str, title: str | None) -> TrackEditError:
+# The way round a clash of file names: an edit that leaves the files alone.
+_WITHOUT_THE_FILE = 'To save it anyway, turn off "Update master file on server".'
+
+
+def name_in_use(uuid_id: str, title: str | None) -> TrackEditError:
     return TrackEditError(
         409,
         "name_in_use",
-        f"Another track already has the file name {_named(title)} would get. Nothing was changed.",
+        f"This edit would move the file of {_named(title)} to a folder that already has a file "
+        f"with that name. Nothing was changed. {_WITHOUT_THE_FILE}",
         retryable=False,
         uuid_id=uuid_id,
     )
 
 
-def batch_path_occupied(uuid_id: str, title: str | None) -> TrackEditError:
+def new_path_occupied(uuid_id: str, title: str | None) -> TrackEditError:
+    """The code of ``name_in_use``: to a client the new name is taken either way."""
     return TrackEditError(
         409,
         "name_in_use",
-        f"A file is already where the file of {_named(title)} would go. Nothing was changed.",
+        f"A file is already where the file of {_named(title)} would go. Nothing was changed. "
+        f"{_WITHOUT_THE_FILE}",
         retryable=False,
         uuid_id=uuid_id,
     )
 
 
-def batch_file_unreadable(uuid_id: str, title: str | None) -> TrackEditError:
+def file_unreadable(uuid_id: str, title: str | None) -> TrackEditError:
     return TrackEditError(
         500,
         "track_file_unreadable",
@@ -114,38 +90,7 @@ def batch_file_unreadable(uuid_id: str, title: str | None) -> TrackEditError:
     )
 
 
-def new_folder_not_writable() -> TrackEditError:
-    return TrackEditError(
-        500,
-        "track_folder_not_writable",
-        "The server doesn't have permission to write to the folder where this track's file "
-        "would go. The server's admin needs to fix it. Nothing was changed.",
-        retryable=False,
-    )
-
-
-def earlier_change_unfinished() -> TrackEditError:
-    """The code of ``new_folder_not_writable``: a right the admin has to give."""
-    return TrackEditError(
-        500,
-        "track_folder_not_writable",
-        "The server doesn't have permission to finish an earlier change to this track's file. "
-        "The server's admin needs to fix it. Nothing was changed.",
-        retryable=False,
-    )
-
-
-def tags_never_written() -> TrackEditError:
-    """A 422, as ``batch_file_never_written``."""
-    return TrackEditError(
-        422,
-        "master_write_failed",
-        "The new tags can't be written to this track's file. Nothing was changed.",
-        retryable=False,
-    )
-
-
-def batch_folder_not_writable(uuid_id: str, title: str | None) -> TrackEditError:
+def folder_not_writable(uuid_id: str, title: str | None) -> TrackEditError:
     return TrackEditError(
         500,
         "track_folder_not_writable",
@@ -156,7 +101,8 @@ def batch_folder_not_writable(uuid_id: str, title: str | None) -> TrackEditError
     )
 
 
-def batch_earlier_change_unfinished(uuid_id: str, title: str | None) -> TrackEditError:
+def earlier_change_unfinished(uuid_id: str, title: str | None) -> TrackEditError:
+    """The code of ``folder_not_writable``: a right the admin has to give."""
     return TrackEditError(
         500,
         "track_folder_not_writable",
@@ -167,7 +113,7 @@ def batch_earlier_change_unfinished(uuid_id: str, title: str | None) -> TrackEdi
     )
 
 
-def batch_file_never_written(uuid_id: str, title: str | None) -> TrackEditError:
+def file_never_written(uuid_id: str, title: str | None) -> TrackEditError:
     """A 422, with which a client gives the edit up: its file never takes the tags."""
     return TrackEditError(
         422,
@@ -178,7 +124,7 @@ def batch_file_never_written(uuid_id: str, title: str | None) -> TrackEditError:
     )
 
 
-def batch_file_not_written(uuid_id: str, title: str | None, reason: Exception) -> TrackEditError:
+def file_not_written(uuid_id: str, title: str | None, reason: Exception) -> TrackEditError:
     return TrackEditError(
         500,
         "master_write_failed",
@@ -248,9 +194,6 @@ def batch_revision_conflict(conflicts: Iterable[tuple[str, int]]) -> HTTPExcepti
 def empty_edit() -> HTTPException:
     return HTTPException(
         status_code=422,
-        detail="Edit would leave the track with no title, artist, album, or album artist",
+        detail="This edit would leave a track with no title, artist, album or album artist."
+        " Nothing was changed.",
     )
-
-
-def master_write_failed(reason: Exception) -> HTTPException:
-    return HTTPException(status_code=500, detail=f"Master file write failed: {reason}")

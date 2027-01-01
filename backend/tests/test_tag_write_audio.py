@@ -12,6 +12,7 @@ from app.services import metadata as metadata_mod
 from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout
 from app.services.metadata import TagWriteError
 from app.services.track_editor import TrackEditor
+from tests.bare_file_errors import bare_file_errors
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db, _lib
@@ -81,7 +82,7 @@ class _Edit:
 
     def refused(self) -> TagWriteError:
         """The edit fails and nothing of it stays."""
-        with pytest.raises(TagWriteError) as failure:
+        with pytest.raises(TagWriteError) as failure, bare_file_errors():
             self.apply()
         assert self.master.read_bytes() == AUDIO
         assert self.title() == "Old"

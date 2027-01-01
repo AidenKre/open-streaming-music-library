@@ -20,7 +20,6 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
-from app.core.byte_sizes import format_bytes
 from app.core.disk_room import Room, room_for
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
@@ -167,7 +166,7 @@ class StorageLedger:
                 )  # nothing raised: the path is a file
                 raise InsufficientStorage(
                     "free_space_unknown",
-                    "Free disk space could not be determined.",
+                    "The server can't check its free space right now.",
                     needed=nbytes,
                     available=None,
                 ) from None
@@ -175,7 +174,7 @@ class StorageLedger:
             if answer.answer is Room.NOT_ENOUGH:
                 raise InsufficientStorage(
                     "insufficient_storage",
-                    f"Not enough free disk space on the server: {format_bytes(nbytes)} needed.",
+                    "The server doesn't have enough free space.",
                     needed=nbytes,
                     available=max(
                         0, not_none(answer.free, "the free space") - totals.reserved - self._floor

@@ -98,6 +98,7 @@ from app.services.track_editor import (
 )
 from app.services.track_locks import TrackLocks
 from app.services.transcoder import TranscodeResult
+from tests.bare_file_errors import bare_file_errors
 from tests.crash import Crash
 from tests.recovery_steps import in_startup_order
 from tests.rows import must
@@ -1075,13 +1076,12 @@ class World:
         """The operation under test, as the server runs it."""
         writer = self.writer
         if writer.kind == "edit":
-            with self.locks.lock(self.uuid):  # the route holds the track's lock
+            with self.locks.lock(self.uuid), bare_file_errors():  # as the route locks it
                 return self.editor.apply_edit(
                     self.library(),
                     self.uuid,
                     dict(writer.fields),
-                    self.revision0,
-                    WriteMode.db_and_master,
+                    *(self.revision0, WriteMode.db_and_master),
                 )
         return self.orchestrator._claim_and_run(object())  # a stand-in slot
 
@@ -1121,7 +1121,7 @@ class World:
         rows first). Returns the new revision, or the error it was refused with."""
         revision = must(self.track())["revision"]
         try:
-            with self.locks.lock(self.uuid):
+            with self.locks.lock(self.uuid), bare_file_errors():
                 return self.editor.apply_edit(
                     self.library(),
                     self.uuid,

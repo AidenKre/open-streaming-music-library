@@ -235,8 +235,8 @@ def test_a_job_the_ledger_refuses_at_start_fails_without_a_path_and_runs_nothing
     job = must(db.get_conversion_job(job_id))
     assert job["status"] == "failed"
     assert str(tmp_path) not in job["error_text"]
-    # the ledger's own message (numbers only) is kept.
-    assert job["error_text"].startswith("Not enough free disk space"), job["error_text"]
+    # the ledger's own message (no path) is kept.
+    assert job["error_text"] == "The server doesn't have enough free space.", job["error_text"]
     assert transcoded == []
     conv._assert_track_untouched(db, track, source, b"fake")
     _assert_never_held(spy, db)
@@ -245,8 +245,8 @@ def test_a_job_the_ledger_refuses_at_start_fails_without_a_path_and_runs_nothing
 def test_a_job_refused_at_start_tells_no_figure_that_moves_with_other_users(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The ``GET /jobs`` text says what is needed, never the free room left after
-    other users' reservations."""
+    """The ``GET /jobs`` text never tells the free room left after other users'
+    reservations."""
     from tests.owned_database import add_test_user
 
     db, _orch, coordinator, spy, _track, _source, job_id = _fake_world(tmp_path)
@@ -260,7 +260,7 @@ def test_a_job_refused_at_start_tells_no_figure_that_moves_with_other_users(
     conv._run_submitted(coordinator)
 
     text = must(db.get_conversion_job(job_id))["error_text"]
-    assert text.startswith("Not enough free disk space"), text
+    assert text == "The server doesn't have enough free space.", text
     assert "available" not in text and str(7 * MIB) not in text and str(10 * MIB) not in text
 
 
@@ -861,7 +861,7 @@ def test_near_the_floor_an_unknown_cover_is_refused_at_enqueue(tmp_path: Path) -
         orch.enqueue(conv._lib(orch), must(track).uuid_id, "aac", 192, must(track).revision)
 
     assert refused.value.code == "insufficient_storage"
-    assert refused.value.message.startswith("Not enough free disk space on the server:")
+    assert refused.value.message == "The server doesn't have enough free space."
     assert db.list_conversion_jobs()[0] == []
 
 

@@ -82,9 +82,9 @@ class NewPathOccupied(Exception):
     it: the edit was not made."""
 
 
-class TrackStopsBatch(Exception):
-    """The file of one track stopped a batch edit: nothing was changed. ``error`` is
-    what the single edit of the track would raise, ``title`` the track's own."""
+class TrackFileStopsEdit(Exception):
+    """The file of one track stopped an edit, of that track or of a batch: nothing was
+    changed. ``error`` says why, ``title`` is the track's own."""
 
     def __init__(self, uuid_id: str, title: str | None, error: Exception) -> None:
         super().__init__(uuid_id)
@@ -175,8 +175,8 @@ class BatchTurns(Protocol):
 
 
 @contextlib.contextmanager
-def _batch_step(uuid_id: str, title: str | None) -> Iterator[None]:
-    """What a batch does with the file of one track: a refusal names the track."""
+def _file_work(uuid_id: str, title: str | None) -> Iterator[None]:
+    """What an edit does with the file of one track: a refusal names the track."""
     try:
         yield
     except (
@@ -188,7 +188,7 @@ def _batch_step(uuid_id: str, title: str | None) -> Iterator[None]:
         EarlierChangeRefused,
         TagWriteError,
     ) as error:
-        raise TrackStopsBatch(uuid_id, title, error) from error
+        raise TrackFileStopsEdit(uuid_id, title, error) from error
 
 
 @contextlib.contextmanager
@@ -282,10 +282,11 @@ class TrackEditor:
         # apply_track_metadata_edit stays the authoritative one.
         if base_revision is None or base_revision != track.revision:
             raise RevisionConflict(uuid_id, base_revision, track.revision)
-        copy = self._plan_copy(library, track, fields)
-        if copy is None:
-            return self._without_master(library, uuid_id, fields, base_revision, slot)
-        return self._apply_with_master(library, copy, fields, base_revision, slot)
+        with _file_work(uuid_id, track.metadata.title):
+            copy = self._plan_copy(library, track, fields)
+            if copy is not None:
+                return self._apply_with_master(library, copy, fields, base_revision, slot)
+        return self._without_master(library, uuid_id, fields, base_revision, slot)
 
     def apply_batch_edit(
         self,
@@ -297,9 +298,9 @@ class TrackEditor:
     ) -> BatchEditResponse:
         """One edit on every track of one album or artist, in one database save
         (``Database.apply_batch_metadata_edit``, whose errors it lets through).
-        ``db_and_master`` prepares the copy of every file first. A file ``apply_edit``
-        would refuse is a ``TrackStopsBatch``, and a failure up to the save changes
-        nothing. A listed track that changed between two of the ``turns`` refuses the
+        ``db_and_master`` prepares the copy of every file first. A file that stops the
+        edit is a ``TrackFileStopsEdit``, as for ``apply_edit``, and a failure up to the
+        save changes nothing. A listed track that changed between two of the ``turns`` refuses the
         batch as the save would: at its own next turn, or when all are looked at again,
         at most ``CHANGE_CHECKS`` times while the files are copied and before the save.
         ``on_prepared`` gets the number of tracks that need nothing more before the
@@ -337,7 +338,7 @@ class TrackEditor:
                             plan.refuse_if_changed()
                         with (
                             turns.copying(copy.uuid_id) as slot,
-                            _batch_step(copy.uuid_id, copy.title),
+                            _file_work(copy.uuid_id, copy.title),
                         ):
                             plan.unchanged_track(copy.uuid_id)
                             _refuse_changed_file(copy)
@@ -364,7 +365,7 @@ class TrackEditor:
         for uuid_id, fields in plan.edits.items():
             with turns.planning(uuid_id):
                 track = plan.unchanged_track(uuid_id)
-                with _batch_step(uuid_id, track.metadata.title):
+                with _file_work(uuid_id, track.metadata.title):
                     copy = self._plan_copy(plan.library, track, fields)
             if copy is not None:
                 copies.append(copy)
@@ -380,15 +381,15 @@ class TrackEditor:
                 with turns.saving():
                     plan.refuse_if_changed()
                     if is_occupied(copy.dest):
-                        raise TrackStopsBatch(copy.uuid_id, copy.title, NewPathOccupied())
+                        raise TrackFileStopsEdit(copy.uuid_id, copy.title, NewPathOccupied())
         return copies
 
     def _stopped_by_a_move(
         self, library: Library, copies: Sequence[PlannedCopy], refused: MoveRefused
-    ) -> TrackStopsBatch:
+    ) -> TrackFileStopsEdit:
         root = not_none(library.root, "the library's root")
         [copy] = [copy for copy in copies if copy.uuid_id == refused.uuid_id]
-        return TrackStopsBatch(
+        return TrackFileStopsEdit(
             copy.uuid_id, copy.title, self._placement_error(library, root, refused)
         )
 
@@ -398,7 +399,7 @@ class TrackEditor:
         kept = {entry["uuid_id"] for entry in library.list_journal_entries()}
         for copy in copies:
             if copy.uuid_id in kept:
-                with _batch_step(copy.uuid_id, copy.title):
+                with _file_work(copy.uuid_id, copy.title):
                     self._finish_kept_rows(library, copy.uuid_id)
 
     def _save_batch(
@@ -417,7 +418,7 @@ class TrackEditor:
         saved_at = 0.0
 
         def prepared(copy: PlannedCopy) -> PreparedCopy:
-            with _batch_step(copy.uuid_id, copy.title):
+            with _file_work(copy.uuid_id, copy.title):
                 _refuse_changed_file(copy)
             now_at = copy.dest if copy.moves else staged[copy.uuid_id]
             return PreparedCopy(

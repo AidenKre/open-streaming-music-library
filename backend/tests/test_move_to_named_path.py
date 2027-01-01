@@ -23,6 +23,7 @@ from app.services import master_replace
 from app.services.conversion import TargetPathTaken
 from app.services.track_editor import NameInUse
 from app.services.transcoder import TranscodeResult
+from tests.bare_file_errors import bare_file_errors
 from tests.replace_matrix_rig import (
     ANY_TEXT,
     OLD,
@@ -65,7 +66,7 @@ def test_a_file_is_never_moved_to_a_path_another_tracks_row_names(
             a_path.parent.rmdir()
 
     if name == "W1":
-        with pytest.raises(NameInUse):
+        with pytest.raises(NameInUse), bare_file_errors():
             world.run_writer()
     else:
         world.run_writer()
@@ -134,7 +135,7 @@ def test_a_row_that_takes_the_path_after_the_check_undoes_the_move(
     monkeypatch.setattr(master_replace, "flush_journal_rows", the_other_writer_commits)
 
     if name == "W1":
-        with pytest.raises(NameInUse):
+        with pytest.raises(NameInUse), bare_file_errors():
             world.run_writer()
     else:
         world.run_writer()

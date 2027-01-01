@@ -48,6 +48,7 @@ from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
 from app.services.transcoder import SourceAudioParams, TranscodeResult, transcode
 from app.services.work_pool import BUSY_RETRY_S, Slot, UserTurns, WorkLevel, WorkPool
+from tests.bare_file_errors import bare_file_errors
 from tests.conversion_fixtures import (
     _a_slot,
     _add_track,
@@ -2945,13 +2946,12 @@ class TestSameFileSwapRefused:
         assert source.read_bytes() == original
         current = must(db.get_track_by_uuid(track.uuid_id))
         # Like any kept row: the track's edits and conversions wait for it.
-        with pytest.raises(MasterWriteError):
+        with pytest.raises(MasterWriteError), bare_file_errors():
             TrackEditor(tmp_path, tmp_path / ".staging").apply_edit(
                 _lib(orch),
                 track.uuid_id,
                 {"title": "Edited"},
-                current.revision,
-                WriteMode.db_and_master,
+                *(current.revision, WriteMode.db_and_master),
             )
         with pytest.raises(conversion_module.PendingRecovery):
             orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, current.revision)

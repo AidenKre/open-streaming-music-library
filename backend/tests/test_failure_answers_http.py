@@ -1,10 +1,9 @@
 """The HTTP answers of failures that are not "the database is busy".
 
 - ``PATCH /tracks/{uuid}`` that writes the file, when the file write fails:
-  500 "Master file write failed: <reason>"; the catalog and the file stay.
-- The same route for a track that a kept journal row blocks: 500 "Master file
-  write failed: an earlier file operation on this track could not be
-  finished".
+  500 ``master_write_failed`` with the reason; the catalog and the file stay.
+- The same route for a track that a kept journal row blocks: the same answer,
+  with "an earlier file operation on this track could not be finished".
 - The history routes when the database fails for a reason that is not "busy":
   the error reaches the client (a plain 500); a busy database answers
   ``database_busy`` (tests/test_database_busy.py).
@@ -46,6 +45,17 @@ def _title_and_bytes(client: AppClient, track: Track) -> tuple[str | None, int, 
     return current.metadata.title, current.revision, track.file_path.read_bytes()
 
 
+def _not_written(track: Track, reason: str) -> dict[str, object]:
+    return {
+        "detail": {
+            "error": "master_write_failed",
+            "message": f'The file of "Airbag" could not be written: {reason}. Nothing was changed.',
+            "retryable": True,
+            "uuid_id": track.uuid_id,
+        }
+    }
+
+
 def test_a_failed_file_write_answers_500_and_changes_nothing(
     app_client: AppClient, track: Track, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -58,7 +68,7 @@ def test_a_failed_file_write_answers_500_and_changes_nothing(
     response = _patch_title(app_client, track)
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "Master file write failed: the tag writer stopped"}
+    assert response.json() == _not_written(track, "the tag writer stopped")
     assert _title_and_bytes(app_client, track) == before
 
 
@@ -84,10 +94,9 @@ def test_an_edit_of_a_track_a_kept_journal_row_blocks_answers_500(
     response = _patch_title(app_client, track)
 
     assert response.status_code == 500
-    assert response.json() == {
-        "detail": "Master file write failed: an earlier file operation on this track "
-        "could not be finished"
-    }
+    assert response.json() == _not_written(
+        track, "an earlier file operation on this track could not be finished"
+    )
     assert _title_and_bytes(app_client, track) == before
     assert library.has_journal_entry_for_uuid(track.uuid_id)
 

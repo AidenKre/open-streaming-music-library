@@ -84,7 +84,9 @@ EditRefusal editRefusalOf(ApiException e, {CollectionScope? collection}) =>
 String _reasonOf(ApiException e) {
   if (e.serverSentence case final sentence?) return sentence;
   if (e.errorCode == 'name_in_use') {
-    return 'Another track in your library already has this file name.';
+    return 'This edit would move a file to a folder that already has a file '
+        'with that name. Nothing was changed. To save it anyway, turn off '
+        '"Update master file on server".';
   }
   final detail = e.hasStringDetail ? e.detailMessage : null;
   return detail ??

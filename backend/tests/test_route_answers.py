@@ -43,6 +43,7 @@ from app.services.track_editor import (
     MasterWriteError,
     NameInUse,
     TrackEditor,
+    TrackFileStopsEdit,
 )
 from tests.conftest import AppClient, OpenAppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
@@ -464,6 +465,18 @@ def test_get_track_ok(client: AppClient) -> None:
 # ── PATCH /tracks/{uuid} ─────────────────────────────────────────────────────
 
 
+def _file_stop(error: str, message: str, *, retryable: bool = False) -> dict[str, object]:
+    """The answer to an edit that the file of the track "Song" stopped."""
+    return {
+        "detail": {
+            "error": error,
+            "message": message,
+            "retryable": retryable,
+            "uuid_id": SOME_UUID,
+        }
+    }
+
+
 @pytest.mark.parametrize(
     ("raised", "status", "body"),
     [
@@ -472,46 +485,57 @@ def test_get_track_ok(client: AppClient) -> None:
         (
             EmptyTrackEdit(),
             422,
-            {"detail": "Edit would leave the track with no title, artist, album, or album artist"},
+            {
+                "detail": "This edit would leave a track with no title, artist, album or album"
+                " artist. Nothing was changed."
+            },
         ),
-        (TagWriteError("tags"), 500, {"detail": "Master file write failed: tags"}),
         (
-            TagWriteError("tags", is_final=True),
+            TrackFileStopsEdit(SOME_UUID, "Song", TagWriteError("tags")),
+            500,
+            _file_stop(
+                "master_write_failed",
+                'The file of "Song" could not be written: tags. Nothing was changed.',
+                retryable=True,
+            ),
+        ),
+        (
+            TrackFileStopsEdit(SOME_UUID, "Song", TagWriteError("tags", is_final=True)),
             422,
-            {
-                "detail": {
-                    "error": "master_write_failed",
-                    "message": "The new tags can't be written to this track's file."
-                    " Nothing was changed.",
-                    "retryable": False,
-                }
-            },
-        ),
-        (MasterWriteError("move"), 500, {"detail": "Master file write failed: move"}),
-        (
-            NewFolderRefused(),
-            500,
-            {
-                "detail": {
-                    "error": "track_folder_not_writable",
-                    "message": "The server doesn't have permission to write to the folder where"
-                    " this track's file would go. The server's admin needs to fix it."
-                    " Nothing was changed.",
-                    "retryable": False,
-                }
-            },
+            _file_stop(
+                "master_write_failed",
+                'The new tags can\'t be written to the file of "Song". Nothing was changed.',
+                retryable=False,
+            ),
         ),
         (
-            EarlierChangeRefused(),
+            TrackFileStopsEdit(SOME_UUID, "Song", MasterWriteError("move")),
             500,
-            {
-                "detail": {
-                    "error": "track_folder_not_writable",
-                    "message": "The server doesn't have permission to finish an earlier change to"
-                    " this track's file. The server's admin needs to fix it. Nothing was changed.",
-                    "retryable": False,
-                }
-            },
+            _file_stop(
+                "master_write_failed",
+                'The file of "Song" could not be written: move. Nothing was changed.',
+                retryable=True,
+            ),
+        ),
+        (
+            TrackFileStopsEdit(SOME_UUID, "Song", NewFolderRefused()),
+            500,
+            _file_stop(
+                "track_folder_not_writable",
+                "The server doesn't have permission to write to the folder where the file"
+                ' of "Song" would go. The server\'s admin needs to fix it. Nothing was changed.',
+                retryable=False,
+            ),
+        ),
+        (
+            TrackFileStopsEdit(SOME_UUID, "Song", EarlierChangeRefused()),
+            500,
+            _file_stop(
+                "track_folder_not_writable",
+                "The server doesn't have permission to finish an earlier change to the file"
+                ' of "Song". The server\'s admin needs to fix it. Nothing was changed.',
+                retryable=False,
+            ),
         ),
         (sqlite_error("database is locked"), 503, BUSY),
     ],
@@ -563,22 +587,22 @@ def test_patch_with_a_pending_master_swap_answers_the_saved_revision(
 def test_patch_name_in_use_answers_409_with_its_own_code(
     client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = _replace(monkeypatch, TrackEditor, "apply_edit", NameInUse())
+    stop = TrackFileStopsEdit(SOME_UUID, "Song", NameInUse())
+    calls = _replace(monkeypatch, TrackEditor, "apply_edit", stop)
 
     r = client.patch(f"/tracks/{SOME_UUID}", json={"base_revision": 1, "title": "T"})
 
     assert len(calls) == 1
     assert r.status_code == 409
-    assert r.json() == {
-        "detail": {
-            "error": "name_in_use",
-            "message": "Another track in your library already has this file name.",
-            "retryable": False,
-        }
-    }
+    assert r.json() == _file_stop(
+        "name_in_use",
+        'This edit would move the file of "Song" to a folder that already has a file with'
+        ' that name. Nothing was changed. To save it anyway, turn off "Update master file'
+        ' on server".',
+    )
     # Not the revision-conflict body the edit outbox reads.
     assert r.content != REVISION_CONFLICT_7
-    assert set(r.json()["detail"]) == {"error", "message", "retryable"}
+    assert set(r.json()["detail"]) == {"error", "message", "retryable", "uuid_id"}
 
 
 def test_patch_unrelated_file_at_the_new_path_is_refused_for_good(
@@ -619,8 +643,10 @@ def test_patch_unrelated_file_at_the_new_path_is_refused_for_good(
     assert r.status_code == 409
     assert r.json()["detail"] == {
         "error": "name_in_use",
-        "message": "A file is already where a track's file would go. Nothing was changed.",
+        "message": 'A file is already where the file of "T" would go. Nothing was changed.'
+        ' To save it anyway, turn off "Update master file on server".',
         "retryable": False,
+        "uuid_id": track.uuid_id,
     }
     assert occupied.read_bytes() == b"someone else's file"
     assert audio.read_bytes() == master_bytes
@@ -719,7 +745,7 @@ def test_patch_real_db_only_edit(client: AppClient) -> None:
         (
             InsufficientDiskSpace(
                 "insufficient_storage",
-                "Not enough free disk space on the server: 1.0 KB needed.",
+                "The server doesn't have enough free space.",
                 needed=1000,
                 available=10,
             ),
@@ -727,7 +753,7 @@ def test_patch_real_db_only_edit(client: AppClient) -> None:
             {
                 "detail": {
                     "error": "insufficient_storage",
-                    "message": "Not enough free disk space on the server: 1.0 KB needed.",
+                    "message": "The server doesn't have enough free space.",
                     "retryable": True,
                     "needed": 1000,
                 }
@@ -736,7 +762,7 @@ def test_patch_real_db_only_edit(client: AppClient) -> None:
         (
             InsufficientDiskSpace(
                 "free_space_unknown",
-                "Free disk space could not be determined.",
+                "The server can't check its free space right now.",
                 needed=1000,
                 available=None,
             ),
@@ -744,7 +770,7 @@ def test_patch_real_db_only_edit(client: AppClient) -> None:
             {
                 "detail": {
                     "error": "free_space_unknown",
-                    "message": "Free disk space could not be determined.",
+                    "message": "The server can't check its free space right now.",
                     "retryable": True,
                     "needed": 1000,
                 }
@@ -783,7 +809,7 @@ def test_post_job_error_answers(
     assert r.json() == body
 
 
-def test_a_conversion_short_of_disk_names_the_size_in_units(
+def test_a_conversion_short_of_disk_says_that_the_server_has_no_room(
     client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ledger = client.app.state.storage_ledger
@@ -794,7 +820,7 @@ def test_a_conversion_short_of_disk_names_the_size_in_units(
     with pytest.raises(InsufficientDiskSpace) as refused:
         ledger.check(owner_id=owner, purpose=CONVERSION, nbytes=734003200)
 
-    assert refused.value.message == "Not enough free disk space on the server: 700.0 MB needed."
+    assert refused.value.message == "The server doesn't have enough free space."
     assert refused.value.needed == 734003200
 
 

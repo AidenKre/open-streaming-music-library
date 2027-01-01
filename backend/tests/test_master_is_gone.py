@@ -13,6 +13,7 @@ from app.services import conversion, track_editor
 from app.services.conversion import TrackFileUnreadable
 from app.services.master_paths import LibraryFolderAway, master_is_gone
 from app.services.track_editor import MasterWriteError, TrackEditor
+from tests.bare_file_errors import bare_file_errors
 from tests.conversion_fixtures import (
     _add_track,
     _assert_track_untouched,
@@ -90,7 +91,7 @@ def test_an_edit_that_writes_the_file_is_refused_while_the_library_folder_is_awa
             _lib(orch), track.uuid_id, {"title": "New"}, track.revision, WriteMode.db_and_master
         )
 
-    with _away(_root(tmp_path)), pytest.raises(MasterWriteError):
+    with _away(_root(tmp_path)), pytest.raises(MasterWriteError), bare_file_errors():
         edit()
     _assert_track_untouched(db, track, source, b"audio")
     assert must(db.get_track_by_uuid(track.uuid_id)).metadata.title == "T"
@@ -115,7 +116,7 @@ def test_an_edit_is_refused_when_the_disk_goes_away_after_the_first_look(
 
     monkeypatch.setattr(track_editor, "read_refusal", disk_goes_away)
 
-    with pytest.raises(MasterWriteError):
+    with pytest.raises(MasterWriteError), bare_file_errors():
         TrackEditor(tmp_path, tmp_path / ".staging").apply_edit(
             _lib(orch), track.uuid_id, {"title": "New"}, track.revision, WriteMode.db_and_master
         )

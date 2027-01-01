@@ -42,6 +42,7 @@ from app.services.track_editor import (
     TrackEditor,
 )
 from app.services.track_locks import TrackLocks
+from tests.bare_file_errors import bare_file_errors
 from tests.conversion_stand_ins import _write_tags, install_conversion_tools, write_master
 from tests.identity_editor_fixtures import SpyWakeup, _settle
 from tests.owned_database import OwnedTestDatabase
@@ -300,7 +301,7 @@ def test_a_file_at_the_old_path_that_is_no_longer_the_same_file_is_never_deleted
     if settle == "finisher":
         finish_kept_journal_rows(db, library, TrackLocks(), pending_old_masters=pending)
     else:
-        with pytest.raises(MasterWriteError):
+        with pytest.raises(MasterWriteError), bare_file_errors():
             _move_edit(editor, db, track, artist="Newer")
 
     assert audio.read_bytes().startswith(b"someone else's file")

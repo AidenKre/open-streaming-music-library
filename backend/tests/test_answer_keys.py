@@ -69,7 +69,7 @@ ANSWER_KEY_BODIES: dict[str, list[str]] = {
     "batch_revision_conflict": ["conflicts", "error"],
     "batch_revision_conflict_track": ["current_revision", "uuid_id"],
     "database_busy": ["error", "message", "retry_after_s", "retryable"],
-    "name_in_use": ["error", "message", "retryable"],
+    "name_in_use": ["error", "message", "retryable", "uuid_id"],
     "server_busy": ["error", "message", "retry_after_s", "retryable"],
     "storage_limit_exceeded": [
         "error",
@@ -160,7 +160,9 @@ def test_the_storage_limit_body_has_the_keys_of_the_error_the_refusal_builds() -
 
 
 def test_the_name_in_use_body_has_the_keys_of_the_error_the_edit_builds() -> None:
-    assert sorted(name_in_use().to_http().detail) == ANSWER_KEY_BODIES["name_in_use"]
+    assert (
+        sorted(name_in_use("uuid-1", "Intro").to_http().detail) == ANSWER_KEY_BODIES["name_in_use"]
+    )
 
 
 def test_the_server_busy_body_has_the_keys_of_the_error_the_edit_builds() -> None:

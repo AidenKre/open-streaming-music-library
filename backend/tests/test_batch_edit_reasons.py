@@ -303,7 +303,7 @@ def test_a_strangers_file_is_still_in_the_way_after_the_wait_for_a_listed_track(
         {
             "error": "name_in_use",
             "message": f'A file is already where the file of "{album[1].metadata.title}" would go.'
-            " Nothing was changed.",
+            ' Nothing was changed. To save it anyway, turn off "Update master file on server".',
             "retryable": False,
             "uuid_id": album[1].uuid_id,
         },

@@ -26,6 +26,7 @@ from app.core import durable_fs
 from app.models.track import Track
 from app.models.write_mode import WriteMode
 from app.services.track_editor import MasterWriteError, reconcile_journal
+from tests.bare_file_errors import bare_file_errors
 from tests.conversion_fixtures import _FakeCoordinator
 from tests.identity_editor_fixtures import _editor, _world
 from tests.owned_database import OwnedTestDatabase
@@ -151,7 +152,7 @@ def test_an_edit_whose_staged_copy_cannot_be_flushed_fails_and_changes_nothing(
     original = audio.read_bytes()
     _spy(monkeypatch, lambda: None, fail=True)
 
-    with pytest.raises(MasterWriteError):
+    with pytest.raises(MasterWriteError), bare_file_errors():
         _editor(library).apply_edit(
             _lib(db), track.uuid_id, fields, track.revision, WriteMode.db_and_master
         )

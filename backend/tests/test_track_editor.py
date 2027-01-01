@@ -19,6 +19,7 @@ from app.services.metadata import TagReadbackError, TagWriteError, is_wav, write
 from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent, sanitize_path_component
 from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, PROBE_UNKNOWN, AudioReading
 from app.services.track_editor import MasterSwapPending, TrackEditor, reconcile_journal
+from tests.bare_file_errors import bare_file_errors
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must, stored_tracks
 from tests.tool_call_capture import tool_call
@@ -1270,7 +1271,7 @@ class TestMasterWriteErrorsCarryNoPaths:
         track = _add_track(db, audio, "T", "Old")
         editor = TrackEditor(library, library / ".staging")
 
-        with pytest.raises(NewPathOccupied) as raised:
+        with pytest.raises(NewPathOccupied) as raised, bare_file_errors():
             editor.apply_edit(
                 _lib(db),
                 track.uuid_id,
@@ -1327,7 +1328,7 @@ class TestRelocationOntoAnotherTracksName:
 
         library, audio, taken, db, track, _ = self._world(tmp_path)
 
-        with pytest.raises(NameInUse):
+        with pytest.raises(NameInUse), bare_file_errors():
             TrackEditor(library, library / ".staging").apply_edit(
                 _lib(db),
                 track.uuid_id,
@@ -1353,7 +1354,7 @@ class TestRelocationOntoAnotherTracksName:
 
         monkeypatch.setattr(db, "apply_track_metadata_edit", _refuse)
 
-        with pytest.raises(NameInUse):
+        with pytest.raises(NameInUse), bare_file_errors():
             TrackEditor(library, library / ".staging").apply_edit(
                 _lib(db),
                 track.uuid_id,
@@ -1389,7 +1390,7 @@ class TestRelocationOntoAnotherTracksName:
                 WriteMode.db_and_master,
             )
 
-        assert raised.value.detail == new_path_occupied().to_http().detail
+        assert raised.value.detail == new_path_occupied(track.uuid_id, "T").to_http().detail
         assert occupied.read_bytes() == b"someone else's file"
         assert db.list_journal_entries() == []
 

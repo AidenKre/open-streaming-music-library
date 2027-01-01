@@ -24,8 +24,8 @@ from app.routers import tracks as tracks_router
 from app.services import track_editor
 from app.services.batch_edit_worker import STOP_LOOK_S, BatchEditWorker, LibraryEditWorker
 from app.services.conversion import LibraryFolderUnusable
-from app.services.track_edit_errors import batch_file_unreadable
-from app.services.track_editor import TrackEditor
+from app.services.track_edit_errors import file_unreadable
+from app.services.track_editor import TAG_WRITE_HEADROOM_BYTES, TrackEditor
 from app.services.upload_publish import SimulatedCrash
 from tests.batch_edit_rig import URL, Body, FileRig
 from tests.conftest import AppClient, OpenAppClient
@@ -305,14 +305,16 @@ def _no_room(jobs: JobRig, album: list[Track]) -> tuple[Body, object]:
     jobs.set_free_space(0)
     return jobs.file_body(album, genre="Rock"), {
         "error": "insufficient_storage",
-        "message": "Not enough space. Nothing was changed.",
+        "message": "The server doesn't have enough free space. Nothing was changed.",
         "retryable": True,
+        # The sizes of all the files and the headroom for their new tags.
+        "needed": sum(Path(t.file_path).stat().st_size for t in album) + TAG_WRITE_HEADROOM_BYTES,
     }
 
 
 def _no_access_to_a_file(jobs: JobRig, album: list[Track]) -> tuple[Body, object]:
     jobs.patch.setattr(track_editor, "read_refusal", lambda _path: PermissionError(errno.EACCES))
-    stopped = batch_file_unreadable(album[0].uuid_id, album[0].metadata.title)
+    stopped = file_unreadable(album[0].uuid_id, album[0].metadata.title)
     return jobs.file_body(album, genre="Rock"), stopped.to_http().detail
 
 

@@ -35,8 +35,11 @@ from tests.sqlite_helpers import sqlite_error, trace_connections
 
 NOT_ENOUGH_SPACE = {
     "error": "insufficient_storage",
-    "message": "Not enough space. Nothing was changed.",
+    "message": "The server's disk is full. Nothing was changed.",
     "retryable": True,
+}
+NO_ROOM = NOT_ENOUGH_SPACE | {
+    "message": "The server doesn't have enough free space. Nothing was changed."
 }
 
 
@@ -57,7 +60,7 @@ def _file_in_the_way(track: Track) -> dict[str, object]:
         track,
         "name_in_use",
         f'A file is already where the file of "{track.metadata.title}" would go.'
-        " Nothing was changed.",
+        ' Nothing was changed. To save it anyway, turn off "Update master file on server".',
     )
 
 
@@ -200,12 +203,19 @@ def _full_at_the_save(rig: FileRig, album: list[Track]) -> None:
 
 @pytest.mark.parametrize("edit", [{"genre": "Rock"}, {"album": "OKNOTOK"}], ids=["stay", "move"])
 @pytest.mark.parametrize(
-    "fill",
-    [_full_at_the_reservation, _full_at_a_copy, _full_at_the_save],
+    ("fill", "refusal"),
+    [
+        (_full_at_the_reservation, NO_ROOM),
+        (_full_at_a_copy, NOT_ENOUGH_SPACE),
+        (_full_at_the_save, NOT_ENOUGH_SPACE),
+    ],
     ids=["reservation", "copy", "save"],
 )
 def test_a_full_disk_changes_nothing_and_says_so(
-    rig: FileRig, fill: Callable[[FileRig, list[Track]], None], edit: dict[str, str]
+    rig: FileRig,
+    fill: Callable[[FileRig, list[Track]], None],
+    refusal: dict[str, object],
+    edit: dict[str, str],
 ) -> None:
     album = _album(rig)
     before = rig.state()
@@ -214,7 +224,9 @@ def test_a_full_disk_changes_nothing_and_says_so(
     response = rig.write(album, **edit)
 
     assert response.status_code == 507, response.text
-    assert response.json()["detail"] == NOT_ENOUGH_SPACE
+    detail = response.json()["detail"]
+    detail.pop("needed", None)  # only a reservation tells how much it asked for
+    assert detail == refusal
     assert rig.state() == before
 
 
@@ -516,8 +528,9 @@ def test_a_path_two_tracks_would_have_refuses_the_batch_before_any_copy(
     assert response.json()["detail"] == _stopped_by(
         tracks[0],
         "name_in_use",
-        f'Another track already has the file name "{tracks[0].metadata.title}" would get.'
-        " Nothing was changed.",
+        f'This edit would move the file of "{tracks[0].metadata.title}" to a folder that already'
+        " has a file with that name. Nothing was changed. To save it anyway, turn off"
+        ' "Update master file on server".',
     )
     assert rig.writer.sources == []
     assert rig.state() == before
