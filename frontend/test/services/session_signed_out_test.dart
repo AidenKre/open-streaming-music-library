@@ -329,6 +329,16 @@ void main() {
       expect(recoveries, [
         RecoveryTrigger.boundServerBack,
       ], reason: 'work parked by the other server resumes');
+
+      recoveries.clear();
+      service().onUnauthorized();
+      await publish(verified);
+      await publish(verified);
+      expect(
+        recoveries,
+        [RecoveryTrigger.boundServerBack],
+        reason: 'work parked by a 401 resumes once, not at every contact',
+      );
     });
   });
 }
