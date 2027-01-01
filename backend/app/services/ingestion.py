@@ -735,10 +735,7 @@ def name_unfollowed_link(link: Path, root: Path) -> None:
 def _in_folder(path: Path, folder: Path) -> str:
     """``path`` for a log line: relative to the import folder, never absolute;
     outside it, the file name only."""
-    try:
-        name = path.relative_to(folder).as_posix()
-    except ValueError:
-        name = path.name
+    name = path.relative_to(folder).as_posix() if path.is_relative_to(folder) else path.name
     return escape_unprintable(name)
 
 
