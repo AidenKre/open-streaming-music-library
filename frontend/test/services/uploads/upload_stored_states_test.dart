@@ -14,7 +14,7 @@ import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_uploads_api.dart' show itemJson;
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
-import '../../helpers/upload_intent_record.dart' show seedUploadRun;
+import '../../helpers/upload_intent_record.dart' show ListedNow, seedUploadRun;
 import '../../helpers/upload_state_chips.dart';
 
 late AppDatabase _db;
@@ -153,7 +153,7 @@ void _serverStateTests() {
   test('a state of the server that is not known is stored under its own '
       'name', () async {
     await _row('failed', item: 'a');
-    await _store.mirrorServerStates(_token, [_item('a', 'teleporting')]);
+    await _store.takeListedNow(_token, [_item('a', 'teleporting')]);
     await _store.adoptListedItems(_token, [_item('b', 'dreaming')]);
     expect(await _storedState('a'), 'teleporting');
     expect(await _storedState('b'), 'dreaming');

@@ -365,6 +365,21 @@ class UploadIntentStore {
     );
   }
 
+  static final followedStates = <UploadItemState>{};
+
+  Future<Map<String, UploadItemState>> statesBeforeRead(
+    String bindingToken,
+    String batchUuid,
+    Set<UploadItemState> states,
+  ) => throw UnimplementedError();
+
+  Future<void> takeListed(
+    String bindingToken,
+    List<UploadItem> listed, {
+    required Map<String, UploadItemState> before,
+    bool sendsAgain = false,
+  }) => throw UnimplementedError();
+
   /// Takes a fresh server read over into the rows it may overwrite. A row
   /// waiting for another device or failed takes any state that does not wait
   /// for bytes. A reviewable row takes only an ended state or `failed` (reads

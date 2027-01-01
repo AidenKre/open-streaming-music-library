@@ -91,7 +91,7 @@ void _failedAgain() {
         ('probe_timeout', true),
       ];
       for (final (code, retryable) in reads) {
-        await rows.store.mirrorServerStates(rows.token, [
+        await rows.store.takeListedNow(rows.token, [
           _item('i-1', 'failed', code: code, retryable: retryable),
         ]);
         expect(await rows.of('i-1'), ('failed', code, retryable));
@@ -104,7 +104,7 @@ void _failedAgain() {
       await rows.put('i-2', 'failed');
       rows.clock.advance(const Duration(seconds: 3));
 
-      await rows.store.mirrorServerStates(rows.token, [
+      await rows.store.takeListedNow(rows.token, [
         _item('i-1', 'failed', code: 'probe_timeout', retryable: true),
         _item('i-2', 'failed'),
       ]);
@@ -127,7 +127,7 @@ void _failedAgain() {
         await rows.put(code, 'failed', code: code, retryable: false);
       }
 
-      await rows.store.mirrorServerStates(rows.token, [
+      await rows.store.takeListedNow(rows.token, [
         for (final code in kept)
           _item(
             code,
@@ -159,7 +159,7 @@ void _cancelledThere() {
       }
       await rows.put('none', 'failed');
 
-      await rows.store.mirrorServerStates(rows.token, [
+      await rows.store.takeListedNow(rows.token, [
         for (final uuid in [...refusals, ...others, 'none'])
           _item(uuid, 'cancelled'),
       ]);

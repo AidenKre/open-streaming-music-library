@@ -36,7 +36,8 @@ import '../../helpers/seed_intents.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/upload_groups.dart';
-import '../../helpers/upload_intent_record.dart' show newIntent, seedUploadRun;
+import '../../helpers/upload_intent_record.dart'
+    show ListedNow, newIntent, seedUploadRun;
 
 Future<List<Map<String, Object?>>> _rows(AppDatabase db) async => [
   for (final r
@@ -1735,8 +1736,8 @@ void main() {
       expect(await store.selfCancelledCounts(token, 'r1'), (all: 1, failed: 1));
     });
 
-    test('mirrorServerStates keeps a row refused by permission failed with '
-        'its code when the server reports it cancelled', () async {
+    test('a read keeps a row refused by permission failed with its code when '
+        'the server reports it cancelled', () async {
       await put(
         'a',
         'b-1',
@@ -1744,7 +1745,7 @@ void main() {
         state: 'failed',
         code: 'permission_refused',
       );
-      await store.mirrorServerStates(token, [
+      await store.takeListedNow(token, [
         UploadItem.fromJson(
           itemJson(
             'a',
@@ -2030,7 +2031,7 @@ void main() {
         'Retry when its batch is listed again', () async {
       await failedRow('i-1', 'upload_archive_children_held', false);
 
-      await store.mirrorServerStates(token, [
+      await store.takeListedNow(token, [
         listedFailed('i-1', 'upload_archive_children_held'),
       ]);
 
@@ -2040,9 +2041,7 @@ void main() {
     test('a failed row with the same code takes the server\'s flag', () async {
       await failedRow('i-2', 'upload_failed', false);
 
-      await store.mirrorServerStates(token, [
-        listedFailed('i-2', 'upload_failed'),
-      ]);
+      await store.takeListedNow(token, [listedFailed('i-2', 'upload_failed')]);
 
       expect((await store.find(token, 'i-2'))?.lastErrorRetryable, isTrue);
     });

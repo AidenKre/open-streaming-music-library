@@ -1476,7 +1476,7 @@ void _archiveChildrenHeldTests() {
         );
         h.api.onGetItem = (_) async => failed;
         // The poll's flag, as the row holds it before the Retry is pressed.
-        await h.store.mirrorServerStates(h.token, [failed]);
+        await h.store.takeListedNow(h.token, [failed]);
         expect(
           (await h.store.find(h.token, 'u-2'))?.lastErrorRetryable,
           isTrue,
@@ -1515,12 +1515,12 @@ void _archiveChildrenHeldTests() {
         ),
       );
       h.api.onGetItem = (_) async => failed;
-      await h.store.mirrorServerStates(h.token, [failed]);
+      await h.store.takeListedNow(h.token, [failed]);
       h.api.onRetry = (_, _) async =>
           throw apiError(409, 'upload_archive_children_held', retryable: false);
       expect(await h.manager.retry('u-2'), RetryOutcome.archiveChildrenHeld);
 
-      await h.store.mirrorServerStates(h.token, [failed]);
+      await h.store.takeListedNow(h.token, [failed]);
 
       final row = await h.store.find(h.token, 'u-2');
       expect(row?.lastErrorRetryable, isFalse);

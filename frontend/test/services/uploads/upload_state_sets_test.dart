@@ -5,6 +5,7 @@
 // are written here by hand, never taken from production code.
 import 'package:drift/drift.dart'
     show QueryExecutor, QueryInterceptor, TransactionExecutor, Value, Variable;
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
@@ -57,6 +58,15 @@ const _ended = {'imported', 'duplicate', 'cancelled', 'expired'};
 
 /// Reviewable: needs a decision in the review.
 const _reviewable = {'review_ready', 'duplicate_conflict'};
+
+/// With the server, which moves the file on by itself.
+const _withServer = {'receiving', 'validating', 'committing'};
+
+/// Rows that take any state of a read that does not wait for the file.
+const _followed = {..._reviewable, ..._withServer, 'failed', 'on_other_device'};
+
+/// The server still waits for the file, or receives it.
+const _waitsForFile = {'allocated', 'transferring', 'receiving'};
 
 /// Cancellable: a row that offers Cancel.
 const _cancellable = {
@@ -192,7 +202,224 @@ Future<UploadHarness> _harness({UploadReviewTransport? review}) async {
   return h;
 }
 
+void _earlierStates() {
+  group('a row takes an answer', () {
+    test('only while it is in its state from before the read', () async {
+      final h = await _Store.create();
+      const follows = {..._followed, 'expanded'};
+      final moved = [
+        for (final was in follows)
+          for (final now in _every)
+            if (now != was) (was: was, now: now),
+      ];
+      await h.write({
+        for (final was in follows) ...{'same-$was': was, 'unread-$was': was},
+        for (final (:was, :now) in moved) '$was-$now': now,
+      });
+
+      await h.store.takeListed(
+        h.token,
+        [
+          for (final was in follows) ...[
+            _item('same-$was', 'expired'),
+            _item('unread-$was', 'expired'),
+          ],
+          for (final (:was, :now) in moved) _item('$was-$now', 'expired'),
+        ],
+        before: {
+          for (final was in follows) 'same-$was': .of(was),
+          for (final (:was, :now) in moved) '$was-$now': .of(was),
+        },
+      );
+
+      final rows = await _rows(h.db);
+      for (final was in follows) {
+        expect(rows['same-$was']!.$1, 'expired', reason: was);
+        expect(rows['unread-$was']!.$1, was, reason: 'unread $was');
+      }
+      for (final (:was, :now) in moved) {
+        expect(rows['$was-$now']!.$1, now, reason: '$was, then $now');
+      }
+    });
+
+    test('that waits for the file again only from the server\'s hands, and '
+        'only when the read says so', () async {
+      final h = await _Store.create();
+      await h.seed();
+      final listed = [for (final s in _every) _item('i-$s', 'allocated')];
+      final before = {for (final s in _every) 'i-$s': UploadItemState.of(s)};
+
+      await h.store.takeListed(h.token, listed, before: before);
+      var rows = await _rows(h.db);
+      for (final s in _every) {
+        expect(rows['i-$s']!.$1, s, reason: s);
+      }
+
+      await h.store.takeListed(
+        h.token,
+        listed,
+        before: before,
+        sendsAgain: true,
+      );
+      rows = await _rows(h.db);
+      for (final s in _every) {
+        final back = _withServer.contains(s);
+        expect(rows['i-$s']!.$1, back ? 'allocated' : s, reason: s);
+      }
+    });
+
+    test('of its own state only for a newer reason, which a row in review '
+        'never takes', () async {
+      final h = await _Store.create();
+      const states = {..._reviewable, 'validating', 'committing'};
+      await h.write({for (final s in states) 'i-$s': s});
+      await h.store.update(h.token, [
+        for (final s in states) 'i-$s',
+      ], lastErrorCode: const Value('tag_write_unsupported'));
+
+      await h.store.takeListedNow(h.token, [
+        for (final s in states) _item('i-$s', s),
+      ]);
+
+      for (final s in states) {
+        expect(
+          (await h.store.find(h.token, 'i-$s'))!.lastErrorCode,
+          _reviewable.contains(s) ? 'tag_write_unsupported' : null,
+          reason: s,
+        );
+      }
+    });
+  });
+}
+
+/// The upload `b-1` with a file in each state that no pass of the manager acts
+/// on, which the server has as imported. It has each review state as the other
+/// one in `to-ready` and `to-conflict`, and as it was before the read in
+/// `changed-here`, which this device sends back to review meanwhile.
+class _ListedUpload {
+  _ListedUpload(this.h);
+  final UploadHarness h;
+
+  static const _resting = {
+    ..._followed,
+    'expanded',
+    'rejected',
+    'source_changed',
+  };
+  static final _here = {
+    for (final s in _resting) s: s,
+    'to-ready': 'duplicate_conflict',
+    'to-conflict': 'review_ready',
+    'changed-here': 'duplicate_conflict',
+  };
+
+  /// Seeds the rows. The server answers [answers] reads of the files.
+  Future<void> seed({required int answers}) async {
+    await _write(h.db, h.token, h.clock, _here);
+    var reads = 0;
+    h.api.onListItems = (_, _) async {
+      if (++reads > answers) throw apiError(503, 'unavailable');
+      await h.store.update(h.token, [
+        'changed-here',
+      ], lastState: const Value('review_ready'));
+      return UploadItemPage(
+        items: [
+          for (final s in _resting) _item(s, 'imported'),
+          _item('to-ready', 'review_ready'),
+          _item('to-conflict', 'duplicate_conflict'),
+          _item('changed-here', 'duplicate_conflict'),
+        ],
+        nextAfter: null,
+      );
+    };
+  }
+
+  void countedAs(Map<String, int> counts) =>
+      h.api.onListBatches = (_) async => UploadBatchPage.fromJson({
+        'batches': [
+          {...batchJson('b-1'), 'state_counts': counts},
+        ],
+        'next_after': null,
+      });
+
+  /// The rows are now what the read makes of those in [takes].
+  Future<void> expectTaken(Set<String> takes) async =>
+      expect(await h.states(), {
+        for (final s in _resting) s: takes.contains(s) ? 'imported' : s,
+        'to-ready': 'review_ready',
+        'to-conflict': 'duplicate_conflict',
+        'changed-here': 'review_ready',
+      });
+}
+
+void _threeReads() {
+  group('of the files that changed on the server, and not here since', () {
+    Future<(_ListedUpload, ValueNotifier<bool>)> hidden() async {
+      final visible = ValueNotifier(false);
+      final h = await UploadHarness.create(visible: visible);
+      addTearDown(() async {
+        await h.dispose();
+        visible.dispose();
+      });
+      await h.verify();
+      return (_ListedUpload(h), visible);
+    }
+
+    test('the review takes all but those being imported', () async {
+      final (upload, _) = await hidden();
+      await upload.seed(answers: 1);
+      final h = upload.h;
+      await UploadReview(
+        api: h.api,
+        intents: h.store,
+        binding: h.binding,
+        manager: h.manager,
+        decisions: UploadDuplicateDecisions(),
+      ).snapshot('b-1');
+      await upload.expectTaken({
+        ..._reviewable,
+        'receiving',
+        'validating',
+        'failed',
+        'on_other_device',
+        'expanded',
+      });
+    });
+
+    test('opening Uploads takes all but those the server works on', () async {
+      final (upload, visible) = await hidden();
+      // The status poll of the same pass gets no answer.
+      await upload.seed(answers: 1);
+      upload.countedAs({'imported': 10});
+      visible.value = true;
+      await upload.h.pump();
+      await upload.expectTaken({
+        ..._reviewable,
+        'failed',
+        'on_other_device',
+        'expanded',
+      });
+    });
+
+    test('the status poll takes all but unpacked archives', () async {
+      final (upload, visible) = await hidden();
+      await upload.seed(answers: 1);
+      // As many as here, so that opening the page reads no file.
+      upload.countedAs({
+        for (final s in _ListedUpload._resting) s: 1,
+        'review_ready': 2,
+        'duplicate_conflict': 3,
+      });
+      visible.value = true;
+      await upload.h.pump();
+      await upload.expectTaken(_followed);
+    });
+  });
+}
+
 void main() {
+  _earlierStates();
+  _threeReads();
   group('"ended" copies', () {
     test(
       'the server listing adopts a top-level item unless it ended',
@@ -208,12 +435,8 @@ void main() {
       },
     );
 
-    // A reviewable row also takes `failed`: reads are not ordered against
-    // each other, and a failed row takes a reviewable read, so between the
-    // two the read that lands last wins and a late read is taken back by the
-    // next read.
-    test('a reviewable row takes the state of a read only when that state '
-        'ended or failed', () async {
+    test('a reviewable row takes every other state of a read, but for one '
+        'that waits for the file', () async {
       final h = await _Store.create();
       await h.write({
         for (final reviewable in _reviewable)
@@ -221,9 +444,7 @@ void main() {
       });
       for (final reviewable in _reviewable) {
         for (final s in _every) {
-          await h.store.mirrorServerStates(h.token, [
-            _item('i-$reviewable-$s', s),
-          ]);
+          await h.store.takeListedNow(h.token, [_item('i-$reviewable-$s', s)]);
         }
       }
       final rows = await _rows(h.db);
@@ -231,7 +452,7 @@ void main() {
         for (final s in _every) {
           expect(
             rows['i-$reviewable-$s']!.$1,
-            _ended.contains(s) || s == 'failed' ? s : reviewable,
+            _waitsForFile.contains(s) ? reviewable : s,
             reason: '$reviewable <- $s',
           );
         }
@@ -244,7 +465,7 @@ void main() {
         for (var i = 0; i < 100; i++) _new('i-$i'),
       ], state: .reviewReady);
       h.counter.begun = 0;
-      await h.store.mirrorServerStates(h.token, [
+      await h.store.takeListedNow(h.token, [
         for (var i = 0; i < 100; i++) _item('i-$i', 'imported'),
       ]);
       expect(h.counter.begun, 1);
@@ -253,16 +474,15 @@ void main() {
       expect(rows.values.every((r) => r.$1 == 'imported'), isTrue);
     });
 
-    test('a late ready read over a failed row is taken back by the next '
-        'read', () async {
+    test('a late ready read leaves a row that failed since, and the next '
+        'read writes it', () async {
       final h = await _Store.create();
       await h.store.insertAll(h.token, [_new('i-1')], state: .failed);
-      // A read that began while the item was still ready lands late.
-      await h.store.mirrorServerStates(h.token, [_item('i-1', 'review_ready')]);
-      expect((await _rows(h.db))['i-1']!.$1, 'review_ready');
-      // The next read says what the server holds now.
-      await h.store.mirrorServerStates(h.token, [_item('i-1', 'failed')]);
+      final ready = [_item('i-1', 'review_ready')];
+      await h.store.takeListed(h.token, ready, before: {'i-1': .validating});
       expect((await _rows(h.db))['i-1']!.$1, 'failed');
+      await h.store.takeListed(h.token, ready, before: {'i-1': .failed});
+      expect((await _rows(h.db))['i-1']!.$1, 'review_ready');
     });
 
     test('Cancel writes nothing to an ended row and writes only a row that '
@@ -380,34 +600,30 @@ void main() {
       }
     });
 
-    // The mirror rule: a failed or unpacked row also follows the server's read
-    // when the page opens.
     test('an ended read replaces a row only while it is reviewable, failed, '
-        'unpacked or waiting for another device', () async {
+        'unpacked, waiting for another device or with the server', () async {
       final h = await _Store.create();
       await h.seed();
-      await h.store.mirrorServerStates(h.token, [
+      await h.store.takeListedNow(h.token, [
         for (final s in _every) _item('i-$s', 'expired'),
       ]);
       final rows = await _rows(h.db);
       for (final s in _every) {
-        final replaced =
-            _reviewable.contains(s) ||
-            const {'on_other_device', 'failed', 'expanded'}.contains(s);
+        final replaced = s == 'expanded' || _followed.contains(s);
         expect(rows['i-$s']!.$1, replaced ? 'expired' : s, reason: s);
       }
     });
 
-    test('a read past the file that has not ended replaces only a failed '
-        'row or one waiting for another device', () async {
+    test('a read past the file that has not ended replaces the same rows, '
+        'but for an unpacked archive', () async {
       final h = await _Store.create();
       await h.seed();
-      await h.store.mirrorServerStates(h.token, [
+      await h.store.takeListedNow(h.token, [
         for (final s in _every) _item('i-$s', 'validating'),
       ]);
       final rows = await _rows(h.db);
       for (final s in _every) {
-        final replaced = const {'on_other_device', 'failed'}.contains(s);
+        final replaced = _followed.contains(s);
         expect(rows['i-$s']!.$1, replaced ? 'validating' : s, reason: s);
       }
     });
@@ -417,7 +633,7 @@ void main() {
       final h = await _Store.create();
       await h.seed();
       for (final waiting in ['allocated', 'receiving', 'transferring']) {
-        await h.store.mirrorServerStates(h.token, [
+        await h.store.takeListedNow(h.token, [
           for (final s in _every) _item('i-$s', waiting),
         ]);
       }

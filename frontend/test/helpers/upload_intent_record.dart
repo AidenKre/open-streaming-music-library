@@ -4,6 +4,7 @@
 // code); a test passes whatever it asserts on.
 import 'package:drift/drift.dart' show Value;
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -76,6 +77,18 @@ NewUploadIntent newIntent(
         mtimeMs: null,
       ),
 );
+
+extension ListedNow on UploadIntentStore {
+  /// Takes [listed] as the answer to a read that began just now.
+  Future<void> takeListedNow(String token, List<UploadItem> listed) async {
+    final before = {
+      for (final item in listed)
+        if (await find(token, item.itemUuid) case final row?)
+          row.itemUuid: row.state,
+    };
+    await takeListed(token, listed, before: before);
+  }
+}
 
 /// Inserts one upload run row for [bindingToken]. A count left out stays
 /// NULL (unknown); a count passed, even 0, is written as given.

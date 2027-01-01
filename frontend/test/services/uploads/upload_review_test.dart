@@ -16,6 +16,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
@@ -24,8 +25,10 @@ import 'package:frontend/models/upload_duplicate_banners.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
+import 'package:frontend/services/uploads/upload_polling.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
+import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/duplicate_check_fixtures.dart';
 import '../../helpers/fake_uploads_api.dart';
@@ -607,38 +610,133 @@ void main() {
     );
   });
 
-  // A read is not ordered against local writes, so it never puts one reviewable
-  // state over the other (a read taken before a Back to review / a local
-  // conflict would undo it). Only an ended state is mirrored over a reviewable
-  // one.
-  group('no reviewable state is mirrored over the other', () {
-    Future<String?> state() async =>
-        (await h.intents()).firstWhere(
-              (r) => r['item_uuid'] == 'u-2',
-            )['last_state']
-            as String?;
+  _reviewStates(() => h, () => review);
+  _sentBackElsewhere();
+}
 
-    test(
-      'a late read of duplicate_conflict does not undo a Back to review',
-      () async {
-        h.api.onGetItem = (item) async =>
-            UploadItem.fromJson(_ready(item, state: 'duplicate_conflict'));
-        await review.item('u-2');
-        pages([_ready('u-2', state: 'duplicate_conflict')]);
-        await review.snapshot('u-1');
-        expect(await state(), 'review_ready');
-      },
-    );
+/// The row `u-2` of [harness], read through [review].
+void _reviewStates(
+  UploadHarness Function() harness,
+  UploadReview Function() review,
+) {
+  /// The row after [read], which the server answers with [there]. The row is
+  /// in [here] from before the read, or comes into it while it is out.
+  Future<String?> stateAfter(
+    Future<void> Function() read, {
+    required String here,
+    required String there,
+    required bool changedHere,
+  }) async {
+    final h = harness();
+    Future<void> set(String state) =>
+        h.store.update(h.token, ['u-2'], lastState: Value(state));
+    Future<Map<String, dynamic>> answer() async {
+      if (changedHere) await set(here);
+      return _ready('u-2', state: there);
+    }
 
-    test('a late read of review_ready does not undo a conflict', () async {
-      await h.store.update(h.token, [
-        'u-2',
-      ], lastState: const Value('duplicate_conflict'));
-      h.api.onGetItem = (item) async => UploadItem.fromJson(_ready(item));
-      await review.item('u-2');
-      pages([_ready('u-2')]);
-      await review.snapshot('u-1');
-      expect(await state(), 'duplicate_conflict');
+    h.api.onGetItem = (_) async => UploadItem.fromJson(await answer());
+    h.api.onListItems = (_, _) async => UploadItemPage.fromJson({
+      'items': [await answer()],
+      'next_after': null,
+    });
+    await set(changedHere ? 'validating' : here);
+    await read();
+    return (await h.states())['u-2'];
+  }
+
+  void takesOver(String name, Future<void> Function() read) =>
+      test('$name takes a file from one review state to the other, unless the '
+          'file came into its state here since', () async {
+        for (final (here, there) in [
+          ('review_ready', 'duplicate_conflict'),
+          ('duplicate_conflict', 'review_ready'),
+        ]) {
+          for (final changedHere in [false, true]) {
+            expect(
+              await stateAfter(
+                read,
+                here: here,
+                there: there,
+                changedHere: changedHere,
+              ),
+              changedHere ? here : there,
+              reason: '$here, changed here: $changedHere',
+            );
+          }
+        }
+      });
+  takesOver('the read of one file', () => review().item('u-2'));
+  takesOver('the read of the upload', () => review().snapshot('u-1'));
+}
+
+/// A file that is a possible duplicate here, and that another device sends
+/// back to review.
+void _sentBackElsewhere() {
+  group('a possible duplicate that another device sends back to review', () {
+    late UploadHarness h;
+    late ValueNotifier<bool> visible;
+
+    setUp(() async {
+      visible = ValueNotifier(false);
+      h = await UploadHarness.create(visible: visible);
+      await h.verify();
+      await h.store.adoptListedItems(h.token, [
+        UploadItem.fromJson(_ready('dup', state: 'duplicate_conflict')),
+      ]);
+    });
+    tearDown(() async {
+      await h.dispose();
+      visible.dispose();
+    });
+
+    void serverHas(String state) {
+      h.api.onListBatches = (_) async => UploadBatchPage.fromJson({
+        'batches': [
+          {
+            ...batchJson('u-1'),
+            'state_counts': {state: 1},
+          },
+        ],
+        'next_after': null,
+      });
+      h.api.onListItems = (_, _) async => UploadItemPage.fromJson({
+        'items': [_ready('dup', state: state)],
+        'next_after': null,
+      });
+    }
+
+    Future<({int possibleDuplicates, int ready})> counted() async {
+      final counts = UploadCounts.fromTopLevelCounts(
+        await h.store.watchTopLevelCounts(h.token).first,
+        online: true,
+        otherDeviceSending: const {},
+      );
+      return (
+        possibleDuplicates: counts.possibleDuplicates,
+        ready: counts.readyForReview,
+      );
+    }
+
+    test('is ready here once Uploads is opened, and no possible duplicate is '
+        'announced', () async {
+      expect(await counted(), (possibleDuplicates: 1, ready: 0));
+      serverHas('review_ready');
+      visible.value = true;
+      await h.pump();
+      expect(await counted(), (possibleDuplicates: 0, ready: 1));
+    });
+
+    test('is followed while the server checks it again', () async {
+      serverHas('validating');
+      visible.value = true;
+      await h.pump();
+      expect((await h.states())['dup'], 'validating');
+
+      serverHas('review_ready');
+      h.timers.fire(UploadPolling.visibleInterval);
+      await h.pump();
+      expect(await counted(), (possibleDuplicates: 0, ready: 1));
     });
   });
 }
