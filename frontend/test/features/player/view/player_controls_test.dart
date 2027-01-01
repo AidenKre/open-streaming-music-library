@@ -23,6 +23,7 @@ void main() {
   _buttonSizeTests();
   _barsTests();
   _lineTests();
+  _spokenPositionTests();
   _timeTests();
   _sliderPlaceTests();
   _nothingPlayingTests();
@@ -175,15 +176,41 @@ SemanticsData _spokenPosition() => spokenNode('Position').getSemanticsData();
 void _lineTests() {
   testWidgets('the line shows how far the track is, and looks unknown without '
       'a length to measure it by', (tester) async {
-    for (final (width, spoken) in [(390.0, '43%'), (1280.0, '1:48 of 4:12')]) {
+    for (final width in [390.0, 1280.0]) {
       await showPlayer(tester, playerWith(), width: width);
-      expect(_spokenPosition().value, spoken);
+      expect(_spokenPosition().value, '1:48 of 4:12');
 
       for (final length in [null, Duration.zero]) {
         await showPlayer(tester, playerWith(length: length), width: width);
         expect(_spokenPosition().value, isEmpty, reason: '$width, $length');
         final line = tester.widget<PrintedLine>(find.byType(PrintedLine));
         expect(line.value, isNull, reason: '$width, $length');
+      }
+    }
+  });
+}
+
+void _spokenPositionTests() {
+  testWidgets('a screen reader hears the position as a time in the mini player '
+      'as in the wide bar, in whole seconds, with hours from one hour on, and '
+      'never past the length', (tester) async {
+    for (final width in [390.0, 1280.0]) {
+      for (final (length, position, spoken) in [
+        (sampleLength, const Duration(milliseconds: 108900), '1:48 of 4:12'),
+        (sampleLength, const Duration(minutes: 5), '4:12 of 4:12'),
+        (
+          const Duration(minutes: 90),
+          const Duration(hours: 1, minutes: 1, seconds: 5),
+          '1:01:05 of 1:30:00',
+        ),
+      ]) {
+        await showPlayer(
+          tester,
+          playerWith(length: length),
+          width: width,
+          position: position,
+        );
+        expect(_spokenPosition().value, spoken, reason: '$width, $position');
       }
     }
   });

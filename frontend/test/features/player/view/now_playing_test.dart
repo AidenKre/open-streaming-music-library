@@ -213,7 +213,7 @@ void _progressTests() {
       await showNowPlaying(tester, playerWith(), size: size);
       expect(_line(tester).value, closeTo(108 / 252, 1e-9));
       expect(_line(tester).handleInk, isNotNull);
-      expect(spokenNode('Position').getSemanticsData().value, '43%');
+      expect(spokenNode('Position').getSemanticsData().value, '1:48 of 4:12');
       final lines = nowPlayingLines(tester);
       final buttons = _buttons(tester);
 

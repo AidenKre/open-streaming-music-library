@@ -26,6 +26,10 @@ String formatTrackDuration(double seconds) {
 String formatTrackTime(Duration time) =>
     formatTrackDuration(time.inSeconds.toDouble());
 
+/// The [position] in a track of [length] as it is spoken: '1:48 of 4:12'.
+String formatPlaceInTrack(Duration position, Duration length) =>
+    throw UnimplementedError();
+
 const _belowOneMinute = 'Under 1 min';
 
 /// [seconds] as hours and minutes, rounded down: '41 min', '1 h 5 min'.

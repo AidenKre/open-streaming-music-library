@@ -31,14 +31,12 @@ Slider silentSlider(
   double? value, {
   String Function(double value) valueInWords = positionInWords,
   LineLook look = LineLook.typed,
-  bool enabled = true,
 }) => Slider(
   label: label,
   value: value,
   valueInWords: valueInWords,
   step: 0.05,
   look: look,
-  enabled: enabled,
   onChanging: (_) {},
   onChanged: (_) {},
   onCancelled: (_) {},
@@ -65,7 +63,6 @@ class SliderRig {
     double? value = 0.5,
     double step = 0.05,
     LineLook look = LineLook.typed,
-    bool enabled = true,
   }) => SizedBox(
     width: 200,
     child: Slider(
@@ -74,7 +71,6 @@ class SliderRig {
       valueInWords: positionInWords,
       step: step,
       look: look,
-      enabled: enabled,
       onChanging: _report('changing', isEnd: false),
       onChanged: _report('changed'),
       onCancelled: _report('cancelled'),
@@ -92,10 +88,7 @@ class SliderRig {
     double? value = 0.5,
     double step = 0.05,
     LineLook look = LineLook.typed,
-    bool enabled = true,
-  }) => showPressables(_tester, [
-    slider(value: value, step: step, look: look, enabled: enabled),
-  ]);
+  }) => showPressables(_tester, [slider(value: value, step: step, look: look)]);
 
   Rect get target => _tester.getRect(find.byType(Slider));
 

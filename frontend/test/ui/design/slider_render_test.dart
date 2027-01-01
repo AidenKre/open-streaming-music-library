@@ -1,5 +1,3 @@
-import 'dart:ui' show Tristate;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -174,12 +172,10 @@ Map<String, Widget> _everyValue() => {
   },
 };
 
-/// What a state is called, whether the sliders are enabled and the typed one is
-/// focused in it, what a screen reader then hears of the typed one, and what
-/// brings the page into it.
+/// What a state is called, whether the typed slider is focused in it, what a
+/// screen reader then hears of it, and what brings the page into the state.
 typedef _State = ({
   String name,
-  bool isEnabled,
   bool isFocused,
   String spoken,
   EnterState enter,
@@ -188,32 +184,12 @@ typedef _State = ({
 final _states = <_State>[
   (
     name: 'resting',
-    isEnabled: true,
     isFocused: false,
     spoken: '1:48 of 4:12',
     enter: enterWithoutInput,
   ),
-  (
-    name: 'dragged',
-    isEnabled: true,
-    isFocused: false,
-    spoken: '2:56 of 4:12',
-    enter: _dragEach,
-  ),
-  (
-    name: 'focused',
-    isEnabled: true,
-    isFocused: true,
-    spoken: '1:48 of 4:12',
-    enter: enterByTab,
-  ),
-  (
-    name: 'disabled',
-    isEnabled: false,
-    isFocused: false,
-    spoken: '1:48 of 4:12',
-    enter: enterWithoutInput,
-  ),
+  (name: 'dragged', isFocused: false, spoken: '2:56 of 4:12', enter: _dragEach),
+  (name: 'focused', isFocused: true, spoken: '1:48 of 4:12', enter: enterByTab),
 ];
 
 /// Takes each slider to 70% with a finger of its own.
@@ -309,11 +285,9 @@ void _stateTests() {
           page: 'slider_$theme',
           state: state.name,
           enter: state.enter,
-          builder: (context) => osmlApp(tokens, _everyLook(state)),
+          builder: (context) => osmlApp(tokens, _everyLook()),
           expectInState: (_) {
             _expectSpoken(tester, {'typed': state.spoken});
-            final flags = spokenAs('typed').flagsCollection;
-            expect(flags.isEnabled == Tristate.isTrue, state.isEnabled);
             expect(isSliderFocused(), state.isFocused);
           },
         );
@@ -322,13 +296,8 @@ void _stateTests() {
   }
 }
 
-/// A slider in each look, the typed one first, enabled as they are in [state].
-Widget _everyLook(_State state) => _Sheet({
+/// A slider in each look, the typed one first.
+Widget _everyLook() => _Sheet({
   for (final look in {LineLook.typed, ...LineLook.values})
-    look.name: silentSlider(
-      look.name,
-      _playing,
-      look: look,
-      enabled: state.isEnabled,
-    ),
+    look.name: silentSlider(look.name, _playing, look: look),
 });

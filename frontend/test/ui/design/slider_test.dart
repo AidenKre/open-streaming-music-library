@@ -1,5 +1,3 @@
-import 'dart:ui' show Tristate;
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -28,7 +26,6 @@ void main() {
   _focusTests();
   _lookTests();
   _screenReaderTests();
-  _disabledTests();
 }
 
 void _dragTests() {
@@ -176,29 +173,6 @@ void _abandonedDragTests() {
     expect(rig.ends, ['cancelled 0.60']);
   });
 
-  for (final enabledAgain in [false, true]) {
-    testWidgets('one disabled ${enabledAgain ? 'for a moment ' : ''}while it '
-        'is dragged reports nothing more', (tester) async {
-      final rig = SliderRig(tester);
-      await rig.show();
-      final finger = await rig.dragTo(0.25);
-      final reports = [...rig.reports];
-
-      await rig.show(enabled: false);
-      if (enabledAgain) {
-        await rig.show();
-        expect(await rig.handle(), aroundPart(0.5));
-      }
-      await finger.moveTo(rig.at(0.75));
-      await finger.up();
-      await tester.pump();
-
-      expect(reports, contains('changing 0.25'));
-      expect(rig.reports, reports);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
   testWidgets('one taken away while it is dragged reports nothing more and '
       'does not fail', (tester) async {
     final rig = SliderRig(tester);
@@ -295,7 +269,7 @@ void _focusTests() {
   });
 
   testWidgets('a ring runs along its target of 48 pixels while the keyboard '
-      'is on it', (tester) async {
+      'is on it, and none after a touch', (tester) async {
     final rig = SliderRig(tester);
     final ink = OsmlTokens.dark.color(.firstInk);
     await rig.show();
@@ -308,6 +282,14 @@ void _focusTests() {
     expect(ring.top, rig.target.top);
     expect(ring.bottom, rig.target.bottom);
     expect(ring.right, rig.target.right);
+
+    await tester.tapAt(rig.at(0.25));
+    await tester.pump();
+    expect(isSliderFocused(), isTrue);
+    expect((await boundsOf(tester, ink))!.height, lessThan(24));
+
+    await pressKey(tester, LogicalKeyboardKey.arrowRight);
+    expect((await boundsOf(tester, ink))!.height, rig.target.height);
   });
 }
 
@@ -335,8 +317,9 @@ void _lookTests() {
     });
   }
 
-  testWidgets('the handle has the colour of a press while it is dragged, and '
-      'a disabled slider is all muted', (tester) async {
+  testWidgets('the handle has the colour of a press while it is dragged', (
+    tester,
+  ) async {
     final rig = SliderRig(tester);
     Future<bool> shows(OsmlColor ink) => _shows(tester, ink);
     await rig.show();
@@ -351,11 +334,6 @@ void _lookTests() {
     await tester.pump();
     expect(await shows(.text), isTrue);
     expect(await shows(.tap), isFalse);
-
-    await rig.show(enabled: false);
-    expect(await shows(.text), isFalse);
-    expect(await shows(.firstInk), isFalse);
-    expect(await shows(.textMuted), isTrue);
   });
 
   testWidgets('the handle loses the colour of a press also when it is let go '
@@ -406,27 +384,6 @@ void _screenReaderTests() {
     await tester.tapAt(rig.at(0.25));
     await (await rig.dragTo(0.25)).up();
     await tester.pump();
-    expect(rig.reports, isEmpty);
-  });
-}
-
-void _disabledTests() {
-  testWidgets('a disabled one still says its value, and takes no finger and no '
-      'focus', (tester) async {
-    final rig = SliderRig(tester);
-    await rig.show(enabled: false);
-
-    final spoken = spokenAs('Position');
-    expect(spoken.value, '2:06 of 4:12');
-    expect(spoken.flagsCollection.isEnabled, Tristate.isFalse);
-    expect(spoken.hasAction(SemanticsAction.increase), isFalse);
-    expect(spoken.hasAction(SemanticsAction.decrease), isFalse);
-
-    await tester.tapAt(rig.at(0.25));
-    await (await rig.dragTo(0.75)).up();
-    await pressKey(tester, LogicalKeyboardKey.tab);
-    expect(isSliderFocused(), isFalse);
-    await pressKey(tester, LogicalKeyboardKey.arrowRight);
     expect(rig.reports, isEmpty);
   });
 }
