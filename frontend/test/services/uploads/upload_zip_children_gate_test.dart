@@ -8,12 +8,11 @@
 //    sends nothing;
 //  * a check that does not pass within the bound (also: offline after a
 //    re-check has failed): the read fails at the bound.
-// The page then shows its failure view instead of a spinner. Every other
-// caller of `listItems` waits without a limit (uploads_api_test,
-// "listItems sends nothing while the gate is unverified, then goes").
+// The page then shows its failure view instead of a spinner. The upload
+// manager's adoption and status poll read the item pages without a limit.
 //
-// The real API over a real gate and the real token client; an in-memory
-// transport.
+// The real API over a real gate and an in-memory transport; the archive
+// list's group sends through the real token client too.
 import 'dart:async';
 import 'dart:convert';
 
@@ -421,8 +420,8 @@ void main() {
       expect(wire.requests, isEmpty);
     });
 
-    test('the bounded read asked directly (the review page\'s form), offline: '
-        'fails at once, nothing sent', () async {
+    test('a bounded page read asked of the API directly, offline: fails at '
+        'once, nothing sent', () async {
       await verify();
       offline = true;
 
@@ -604,26 +603,34 @@ void _reviewPageRead() {
       );
     });
 
+    /// A server check in flight on a resume: its probe is held, and the
+    /// page's read waits for it within the bound, with nothing sent.
+    Future<({Future<void> attempt, ProbeTicket probe, _Read read})>
+    readDuringCheck() async {
+      await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
+      final after = g.probeSequence;
+      final attempt = g.gate.startConnection('http://test');
+      final probe = await g.nextProbe(after: after, url: 'http://test');
+
+      final waitBegan = gateTimers.bounds.next();
+      final read = _Read(review.snapshot(_batch));
+      reads.add(read);
+      await Future.any<Object?>([waitBegan, read.outcome]);
+      expect(read.done, isFalse, reason: 'it waits for the check');
+      expect(gateTimers.activeBounds, 1);
+      expect(reviewWire.requests, isEmpty, reason: 'nothing is sent meanwhile');
+      return (attempt: attempt, probe: probe, read: read);
+    }
+
     test(
       'a server check in flight that passes: it waits, then loads',
       () async {
-        await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
-        final after = g.probeSequence;
-        final attempt = g.gate.startConnection('http://test'); // a resume
-        final probe = await g.nextProbe(after: after, url: 'http://test');
+        final c = await readDuringCheck();
 
-        final waitBegan = gateTimers.bounds.next();
-        final read = _Read(review.snapshot(_batch));
-        reads.add(read);
-        await Future.any<Object?>([waitBegan, read.outcome]);
-        expect(read.done, isFalse, reason: 'it waits for the check');
-        expect(gateTimers.activeBounds, 1);
-        expect(reviewWire.requests, isEmpty);
-
-        probe.respond(h.instanceId);
-        await attempt;
-        expect(await read.outcome, isNull);
-        expect(read.done, isTrue);
+        c.probe.respond(h.instanceId);
+        await c.attempt;
+        expect(await c.read.outcome, isNull);
+        expect(c.read.done, isTrue);
         expect(reviewWire.requests, hasLength(1));
         expect(
           reviewWire.requests.single.url.path,
@@ -634,19 +641,10 @@ void _reviewPageRead() {
 
     test('a check that does not pass within the bound: it fails when the '
         'bound passes, nothing sent', () async {
-      await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
-      final after = g.probeSequence;
-      unawaited(g.gate.startConnection('http://test'));
-      await g.nextProbe(after: after, url: 'http://test'); // never answered
-
-      final waitBegan = gateTimers.bounds.next();
-      final read = _Read(review.snapshot(_batch));
-      reads.add(read);
-      await Future.any<Object?>([waitBegan, read.outcome]);
-      expect(read.done, isFalse, reason: 'it waits for the check');
+      final c = await readDuringCheck();
 
       gateTimers.timers.fire(ServerBindingGate.tokenWaitBound);
-      expect(await read.outcome, refused(BindingRefusal.notYet));
+      expect(await c.read.outcome, refused(BindingRefusal.notYet));
       expect(reviewWire.requests, isEmpty);
     });
 
