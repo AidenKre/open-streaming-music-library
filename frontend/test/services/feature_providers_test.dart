@@ -148,26 +148,29 @@ void _provenanceTests() {
 
       expect(uploads!.fromCache, isTrue);
       expect(uploads.block.limits.maxFilesPerBatch, 100);
+      final integrations = await readTestProvider(
+        c,
+        integrationsFeatureProvider,
+      );
+      expect(integrations!.block.lastfm!.available, isTrue);
+      expect(featureForNetwork(integrations), isNull);
       expect((await readTestProvider(c, appInfoProvider)).fromCache, isTrue);
     });
 
-    test(
-      'an overridden app info (tests, older code paths) is not a cache read',
-      () async {
-        final c = testContainer(
-          overrides: [
-            appInfoProvider.overrideWith(
-              (ref) async => AppInfo.fromJson({
-                'history': {'version': 1},
-              }),
-            ),
-          ],
-        );
+    test('an app info handed to the scope is not a cache read', () async {
+      final c = testContainer(
+        overrides: [
+          appInfoProvider.overrideWith(
+            (ref) async => AppInfo.fromJson({
+              'history': {'version': 1},
+            }),
+          ),
+        ],
+      );
 
-        final history = await readTestProvider(c, historyFeatureProvider);
-        expect(history!.fromCache, isFalse);
-      },
-    );
+      final history = await readTestProvider(c, historyFeatureProvider);
+      expect(history!.fromCache, isFalse);
+    });
   });
 }
 
