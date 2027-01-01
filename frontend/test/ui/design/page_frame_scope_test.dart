@@ -1,12 +1,10 @@
-import 'dart:math';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 
 void main() {
   _placeTests();
-  _turnTests();
+  _swapTests();
   _moveTests();
   _inViewTests();
   _rebuildTests();
@@ -66,10 +64,14 @@ class _Frame {
   ];
 }
 
-Widget _page(String name, {required String? slot}) => PageBottomSlot(
+Widget _page(
+  String name, {
+  required String? slot,
+  Widget child = const SizedBox(),
+}) => PageBottomSlot(
   key: ValueKey(name),
   slot: slot == null ? null : Text(slot),
-  child: const SizedBox(),
+  child: child,
 );
 
 /// Shows the label it was first given.
@@ -105,6 +107,11 @@ void _placeTests() {
 
     await frame.show([_page('album', slot: null)]);
     expect(frame.bar, ['mini player']);
+
+    await frame.show([
+      _page('player', slot: 'none', child: _page('body', slot: null)),
+    ]);
+    expect(frame.bar, ['none'], reason: 'a part of it that gives nothing');
   });
 
   testWidgets('what a page gave is gone in the frame in which it leaves', (
@@ -117,6 +124,10 @@ void _placeTests() {
 
     await frame.show([]);
     expect(frame.bar, ['mini player']);
+
+    await frame.show([_page('album', slot: 'select bar')]);
+    await frame.show([_page('artist', slot: 'artist bar')]);
+    expect(frame.bar, ['artist bar'], reason: 'the other page came first');
   });
 
   testWidgets('a bar that comes back shows what is given by then', (
@@ -173,78 +184,33 @@ void _placeTests() {
   });
 }
 
-void _turnTests() {
-  testWidgets('the upper page has the bar until it leaves, then the lower', (
-    tester,
-  ) async {
-    final frame = _Frame(tester);
-    await frame.open();
-    final upper = _page('upper', slot: 'upper bar');
-
-    await frame.show([_page('lower', slot: 'lower bar'), upper]);
-    expect(frame.bar, ['upper bar']);
-
-    await frame.show([_page('lower', slot: 'changed below'), upper]);
-    expect(frame.bar, ['upper bar']);
-
-    await frame.show([_page('lower', slot: 'changed below')]);
-    expect(frame.bar, ['changed below']);
-  });
-
+void _swapTests() {
   testWidgets('the widgets of two pages share no state', (tester) async {
     final frame = _Frame(tester);
     await frame.open();
-    Widget page(String name, String label) => PageBottomSlot(
-      key: ValueKey(name),
-      slot: _FirstLabel(label),
-      child: const SizedBox(),
-    );
-    final lower = page('lower', 'lower bar');
+    List<Widget> pages(String inView, {required String label}) => [
+      for (final name in ['first', 'second'])
+        PageFrameScope(
+          key: ValueKey(name),
+          isInView: name == inView,
+          child: PageBottomSlot(
+            slot: _FirstLabel('$name $label'),
+            child: const SizedBox(),
+          ),
+        ),
+    ];
 
-    await frame.show([lower]);
-    await frame.show([lower, page('upper', 'upper bar')]);
-    expect(frame.bar, ['upper bar']);
+    await frame.show(pages('first', label: 'bar'));
+    expect(frame.bar, ['first bar']);
 
-    await frame.show([lower, page('upper', 'changed')]);
-    expect(frame.bar, ['upper bar'], reason: 'one page keeps its state');
+    await frame.show(pages('second', label: 'new'));
+    expect(frame.bar, ['second new']);
 
-    await frame.show([lower]);
-    expect(frame.bar, ['lower bar']);
-  });
+    await frame.show(pages('second', label: 'changed'));
+    expect(frame.bar, ['second new'], reason: 'one page keeps its state');
 
-  testWidgets('over many steps the bar is that of the last page that gave '
-      'one and is still there', (tester) async {
-    final random = Random(7);
-    final frame = _Frame(tester);
-    await frame.open();
-    final open = <String>[];
-    // In the order in which they were given; a new text keeps its turn.
-    final given = <String, String>{};
-
-    for (var step = 0; step < 200; step++) {
-      final action = open.isEmpty ? 0 : random.nextInt(5);
-      if (action <= 1 && open.length < 6) {
-        open.insert(random.nextInt(open.length + 1), 'page $step');
-        given['page $step'] = 'opened at $step';
-      } else {
-        final page = open[random.nextInt(open.length)];
-        switch (action) {
-          case 2:
-            given[page] = 'changed at $step';
-          case 3:
-            given.remove(page);
-          default:
-            open.remove(page);
-            given.remove(page);
-        }
-      }
-      await frame.show([
-        for (final page in open) _page(page, slot: given[page]),
-      ]);
-      expect(frame.bar, [
-        given.values.lastOrNull ?? 'mini player',
-      ], reason: 'step $step');
-    }
+    await frame.show(pages('first', label: 'last'));
+    expect(frame.bar, ['first last']);
   });
 }
 
@@ -290,10 +256,10 @@ void _moveTests() {
   ) async {
     final frame = _Frame(tester);
     await frame.open();
-    final lower = PageBottomSlot(
+    final lower = PageFrameScope(
       key: GlobalKey(),
-      slot: const Text('lower bar'),
-      child: const SizedBox(),
+      isInView: false,
+      child: _page('lower', slot: 'lower bar'),
     );
     final upper = _page('upper', slot: 'upper bar');
 
@@ -302,7 +268,7 @@ void _moveTests() {
     expect(frame.bar, ['upper bar']);
 
     await frame.show([Center(child: lower)]);
-    expect(frame.bar, ['lower bar']);
+    expect(frame.bar, ['mini player']);
   });
 }
 
