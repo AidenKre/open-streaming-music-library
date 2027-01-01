@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/deletion_history_text.dart';
@@ -182,15 +183,35 @@ void _unreadableTests() => group(
           h.state.row('old').details!.status,
           const ErrorStatus(message: needsConnectionText, canRetry: true),
         );
-        await h.deletions.settlePass();
         h.goOnline();
-        h.deletions.manager.request('networkRecovered', bypassBackoff: true);
 
         await h.shows(
           (state) => state.row('old').details?.status == const ReadyStatus(),
         );
       },
     );
+
+    test('a receipt that a different server refuses to give says which server '
+        'answers', () async {
+      final h = await _oneReceipt();
+      h.api.onGetJob = (_) async =>
+          throw const LibraryToolsNotConnected(BindingRefusal.differentServer);
+
+      h.commands.openReceipt('old');
+      final state = await h.shows(
+        (state) => state.row('old').details?.status is ErrorStatus,
+      );
+
+      expect(
+        state.row('old').details!.status,
+        const ErrorStatus(
+          message:
+              'Deletion history is not available: a different server answers '
+              'at this address.',
+          canRetry: true,
+        ),
+      );
+    });
 
     test('a receipt opened after the sign-in ended says why and offers no Try '
         'again', () async {

@@ -90,8 +90,9 @@ bool isForWantOfConnection(Object error) =>
     error is TimeoutException;
 
 /// The receipt [id] with its tracks, asked of the server once while the page is
-/// open, also when that failed. One that failed for want of a connection is
-/// asked for again once the app is online again or the server is verified.
+/// open, also when that failed, unless it is invalidated. One that failed for
+/// want of a connection is asked for again once the app is online again or the
+/// server is verified.
 final receiptJobProvider = FutureProvider.autoDispose.family<DeleteJob, String>(
   (ref, id) async {
     keepWhileOpen(ref, const OpenDeletionJobs());
@@ -110,7 +111,7 @@ final receiptJobProvider = FutureProvider.autoDispose.family<DeleteJob, String>(
         ref.listen(offlineModeProvider, (_, isOffline) {
           if (!isOffline) ref.invalidateSelf();
         });
-        // While it is verified, that wait would end at once.
+        // While the server is verified, that wait would end at once.
         if (!ref.read(serverBindingGateProvider).isVerifiedNow) {
           ReloadWhenVerified(
             whenVerified: api.whenVerified,
