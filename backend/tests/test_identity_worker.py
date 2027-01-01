@@ -114,7 +114,7 @@ def test_a_pending_exact_layer_is_computed_and_written_current(
     # touched.
     assert (row["match_state"], row["fp_state"]) == ("pending", "unavailable")
     [call] = compute.calls
-    assert (call["path"], call["codec_hint"], call["low_priority"]) == (str(path), "flac", True)
+    assert (call["path"], call["codec_hint"], call["at_low_priority"]) == (str(path), "flac", True)
     assert call["registry"] is worker.registry and call["job_id"] is not None
 
 

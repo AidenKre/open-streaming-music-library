@@ -1112,7 +1112,7 @@ class TestToolsRunUnderTheirSlotOrLane:
         assert result is not None and result.transcoded
         assert [o.held for o in probed] == [ToolLane.PLAYBACK]
         assert [o.held for _, o in transcoded] == [ToolLane.PLAYBACK]
-        assert not probed[0].low_priority and not transcoded[0][1].low_priority
+        assert not probed[0].at_low_priority and not transcoded[0][1].at_low_priority
 
     def test_a_prefetch_passes_the_playback_lane_and_never_asks_the_pool_for_a_slot(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1128,7 +1128,7 @@ class TestToolsRunUnderTheirSlotOrLane:
 
         assert [o.held for o in probed] == [ToolLane.PLAYBACK]
         assert [o.held for _, o in transcoded] == [ToolLane.PLAYBACK]
-        assert not probed[0].low_priority and not transcoded[0][1].low_priority
+        assert not probed[0].at_low_priority and not transcoded[0][1].at_low_priority
 
     def test_a_stream_at_budget_zero_still_gets_its_audio(self, tmp_path: Path) -> None:
         transcoded = []
@@ -1203,9 +1203,9 @@ class TestWarmUpThroughThePool:
             assert isinstance(options.held, Slot)
             assert options.held.level is WorkLevel.MAINTENANCE
             assert options.held.source == "warmup" and options.held.count == 1
-            assert options.low_priority
+            assert options.at_low_priority
         assert [o.held for o in probed] == [o.held for _, o in transcoded]
-        assert all(o.low_priority for o in probed)
+        assert all(o.at_low_priority for o in probed)
 
     def test_a_stale_generation_does_nothing(self, tmp_path: Path) -> None:
         transcoded = []

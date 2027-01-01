@@ -590,7 +590,7 @@ class FileWatcher(FileSystemEventHandler):
             if slot is None:
                 outcome = self.handle_new_file(path)
             else:
-                with tool_options(ToolOptions(held=slot, low_priority=True)):
+                with tool_options(ToolOptions(held=slot)):
                     outcome = self.handle_new_file(path)
         # Reason: Any ingest error is logged and the file may be tried again later.
         except Exception as exc:  # noqa: BLE001

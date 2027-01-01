@@ -8,9 +8,7 @@ pipe, session and signal behavior is the operating system's, not a fake's.
 from __future__ import annotations
 
 import errno
-import logging
 import os
-import shlex
 import shutil
 import signal
 import subprocess
@@ -34,11 +32,10 @@ from app.services.ffmpeg_runner import (
     run_capture,
     run_ffmpeg,
 )
-from tests.process_state import pid_alive, process_state
+from tests.process_state import ReadinessClock, pid_alive, process_state
 
 PY = sys.executable
 _real_popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen
-_real_run: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run
 
 
 def py(code: str) -> list[str]:
@@ -106,32 +103,11 @@ def test_a_zombie_counts_as_gone_though_signal_zero_still_reaches_it() -> None:
     assert pid_alive(proc.pid) is False
 
 
-class _ReadinessClock:
-    """Stands in for ``ffmpeg_runner.time``: ``monotonic`` stands still until
-    ``ready`` exists, then moves an hour ahead on every read. A timeout
-    therefore fires only after the child has written its pid file, however
-    slowly the machine starts it, and the next read is past any deadline,
-    even one the parent took after the child was ready; nothing waits on
-    wall-clock time."""
-
-    def __init__(self, ready: Path) -> None:
-        self._ready = ready
-        self._now = time.monotonic()
-
-    def monotonic(self) -> float:
-        if self._ready.exists():
-            self._now += 3600.0
-        return self._now
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(time, name)
-
-
 def test_the_readiness_clock_passes_a_deadline_taken_after_readiness(tmp_path: Path) -> None:
     """A parent stalled past the child's start-up takes its deadline from the
     already-advanced clock; the next read must still be past that deadline."""
     ready = tmp_path / "ready"
-    clock = _ReadinessClock(ready)
+    clock = ReadinessClock(ready)
     early_deadline = clock.monotonic() + 1.0
     ready.write_text("1")
 
@@ -281,7 +257,7 @@ class TestTimeout:
     ) -> None:
         pid_file = tmp_path / "grandchild.pid"
         code = _spawn_grandchild_then(pid_file, "time.sleep(60)")
-        monkeypatch.setattr(ffmpeg_runner, "time", _ReadinessClock(pid_file))
+        monkeypatch.setattr(ffmpeg_runner, "time", ReadinessClock(pid_file))
         started = time.monotonic()
         with pytest.raises(CaptureTimeout):
             run_capture(py(code), timeout_s=1.0, max_stdout_bytes=64)
@@ -477,8 +453,6 @@ def ionice_home(tmp_path_factory: pytest.TempPathFactory) -> Path:
         '  echo "ionice: ioprio_set failed: Operation not permitted" >&2\n'
         "  exit 1\n"
         "fi\n"
-        f'if [ "$mode" = answer-check ] && [ "$2" = {shlex.quote(sys.executable)} '
-        "]; then exit 0; fi\n"
         "shift\n"
         'exec "$@"\n'
     )
@@ -486,6 +460,7 @@ def ionice_home(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return home
 
 
+@pytest.mark.usefixtures("fresh_low_priority")
 class TestLowPriority:
     """Low priority is a command prefix (``nice -n 10``, plus
     ``ionice -c3`` on Linux), never ``preexec_fn``."""
@@ -509,7 +484,7 @@ class TestLowPriority:
         monkeypatch.setattr(ffmpeg_runner.shutil, "which", self._which("ffmpeg", *present))
         # These tests build the prefix only: an ionice that is present can set
         # the priority here (whether it can is checked once, tested below).
-        monkeypatch.setattr(ffmpeg_runner, "_ionice_usable", lambda path: True, raising=False)
+        monkeypatch.setattr(ffmpeg_runner, "_ionice_usable", lambda path: True)
 
         # The spy starts the real process, so the fake /usr/bin/ionice path
         # must not be executed: stop at the Popen call.
@@ -554,6 +529,7 @@ class TestLowPriority:
     ) -> None:
         argv = self._argv(monkeypatch, popen_spy, platform="linux", present=("ionice",))
         assert argv == ["/usr/bin/ionice", "-c3", "ffmpeg", "-version"]
+        ffmpeg_runner._low_priority_prefix.cache_clear()
         argv = self._argv(monkeypatch, popen_spy, platform="darwin", present=())
         assert argv == ["ffmpeg", "-version"]
 
@@ -579,9 +555,7 @@ class TestLowPriority:
         monkeypatch.setattr(ffmpeg_runner.sys, "platform", "linux")
         monkeypatch.setattr(ffmpeg_runner.shutil, "which", self._which("ffmpeg", "nice", "ionice"))
         usable = {"answer": True}
-        monkeypatch.setattr(
-            ffmpeg_runner, "_ionice_usable", lambda path: usable["answer"], raising=False
-        )
+        monkeypatch.setattr(ffmpeg_runner, "_ionice_usable", lambda path: usable["answer"])
 
         def refuse(cmd: Sequence[str], **kwargs: object) -> NoReturn:
             popen_spy.append({"cmd": list(cmd), "kwargs": kwargs})
@@ -602,6 +576,7 @@ class TestLowPriority:
             "a",
         ]
         usable["answer"] = False
+        ffmpeg_runner._low_priority_prefix.cache_clear()
         with pytest.raises(FfmpegError):
             run_ffmpeg(["ffmpeg", "-i", "a"], tmp_path / "out.mp3", 5, options=options)
         assert popen_spy[-1]["cmd"] == ["/usr/bin/nice", "-n", "10", "ffmpeg", "-i", "a"]
@@ -625,16 +600,13 @@ class TestLowPriority:
         assert popen_spy == []
 
     @staticmethod
-    def _fake_ionice(home: Path, *, refuse: bool, real_check: bool = True) -> tuple[Path, Path]:
+    def _fake_ionice(home: Path, *, refuse: bool) -> tuple[Path, Path]:
         """An ionice that records each call. Refusing, it answers like util-linux
         where the system refuses ioprio_set (some containers): a message and
-        exit 1, without starting the command. Otherwise it starts the command;
-        with ``real_check=False`` it answers the server's check (the do-nothing
-        Python) with exit 0 instead of starting an interpreter for it. The
+        exit 1, without starting the command. Otherwise it starts the command. The
         script is the module's one ``ionice_home`` script; this sets its mode
         and empties its record."""
-        mode = "refuse" if refuse else ("run" if real_check else "answer-check")
-        (home / "mode").write_text(mode + "\n")
+        (home / "mode").write_text("refuse\n" if refuse else "run\n")
         calls = home / "calls"
         calls.unlink(missing_ok=True)
         return home / "ionice", calls
@@ -648,9 +620,6 @@ class TestLowPriority:
             "which",
             lambda name: str(ionice) if name == "ionice" else real_which(name),
         )
-        monkeypatch.setattr(ffmpeg_runner, "_IONICE_USABLE", {}, raising=False)  # nothing known yet
-        # Nor a wait left by another test's unanswered check (the path is shared).
-        monkeypatch.setattr(ffmpeg_runner, "_IONICE_RECHECK_AT", {}, raising=False)
 
     # A tiny real program: what is under test is the argv and how often the
     # check runs, not the tool, so no interpreter is started for it.
@@ -697,92 +666,37 @@ class TestLowPriority:
         assert len(lines) == 3  # one check, then both runs
         assert all(line.startswith("-c3 ") and self._ran_the_tool(line) for line in lines[1:])
 
-    # The check's own start is ``subprocess.run``; the tool's is ``Popen``. Each
-    # case makes the first check end one way, lets later checks start the fake
-    # ionice for real (which answers the check without starting an
-    # interpreter), and counts the checks.
-    _FIRST_CHECK: ClassVar = {
-        "timed-out": subprocess.TimeoutExpired(["ionice"], 10),
-        "EAGAIN": OSError(errno.EAGAIN, "Resource temporarily unavailable"),
-        "EMFILE": OSError(errno.EMFILE, "Too many open files"),
-        "ENOENT": FileNotFoundError(errno.ENOENT, "No such file or directory"),
-        "EACCES": PermissionError(errno.EACCES, "Permission denied"),
-    }
-
-    def _runs_after_a_first_check(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        ionice_home: Path,
-        caplog: pytest.LogCaptureFixture,
-        case: str,
-        at: list[float],
-    ) -> tuple[list[CaptureResult], list[float], int, list[logging.LogRecord]]:
-        """One low-priority run at each monotonic time in ``at``; the first check
-        ends as ``case``, later checks start the working fake, which answers them."""
-        ionice, calls = self._fake_ionice(ionice_home, refuse=False, real_check=False)
-        self._on_linux_with(monkeypatch, ionice)
-        caplog.set_level("INFO", logger=ffmpeg_runner.__name__)
-        now = [0.0]
-        monkeypatch.setattr(ffmpeg_runner, "_ionice_clock", lambda: now[0], raising=False)
-        monkeypatch.setattr(ffmpeg_runner, "_IONICE_RECHECK_AT", {}, raising=False)
-        checks: list[float] = []
-
-        def run(
-            cmd: Sequence[str], *args: object, **kwargs: object
-        ) -> subprocess.CompletedProcess[bytes]:
-            checks.append(now[0])
-            if len(checks) == 1:
-                raise self._FIRST_CHECK[case]
-            return _real_run(cmd, *args, **kwargs)
-
-        monkeypatch.setattr(ffmpeg_runner.subprocess, "run", run)
-        results = []
-        for t in at:
-            now[0] = t
-            results.append(self._low_priority_run())
-        through_ionice = (
-            [line for line in calls.read_text().splitlines() if self._ran_the_tool(line)]
-            if calls.exists()
-            else []
-        )
-        warnings = [r for r in caplog.records if r.name == ffmpeg_runner.__name__]
-        return results, checks, len(through_ionice), warnings
-
-    @pytest.mark.parametrize("case", ["timed-out", "EAGAIN", "EMFILE"])
-    def test_a_check_that_gave_no_answer_waits_a_minute_before_the_next(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        ionice_home: Path,
-        caplog: pytest.LogCaptureFixture,
-        case: str,
-    ) -> None:
-        # 0 s: the check gives no answer, the tool runs without ionice. 30 s and
-        # 59.9 s: inside the minute, no check, no ionice. 60 s: checked again, it
-        # works. 61 s and an hour later: that definite answer is remembered.
-        results, checks, through_ionice, warnings = self._runs_after_a_first_check(
-            monkeypatch, ionice_home, caplog, case, at=[0.0, 30.0, 59.9, 60.0, 61.0, 3600.0]
-        )
-
-        assert [(r.returncode, r.stdout) for r in results] == [(0, b"ran\n")] * 6
-        assert checks == [0.0, 60.0]
-        assert through_ionice == 3
-        assert warnings == []
-
-    @pytest.mark.parametrize("case", ["ENOENT", "EACCES"])
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            FileNotFoundError(errno.ENOENT, "No such file or directory"),
+            PermissionError(errno.EACCES, "Permission denied"),
+        ],
+        ids=["ENOENT", "EACCES"],
+    )
     def test_an_ionice_that_cannot_be_executed_is_remembered(
         self,
         monkeypatch: pytest.MonkeyPatch,
         ionice_home: Path,
         caplog: pytest.LogCaptureFixture,
-        case: str,
+        failure: OSError,
     ) -> None:
-        results, checks, through_ionice, warnings = self._runs_after_a_first_check(
-            monkeypatch, ionice_home, caplog, case, at=[0.0, 30.0, 61.0, 3600.0]
-        )
+        ionice, calls = self._fake_ionice(ionice_home, refuse=False)
+        self._on_linux_with(monkeypatch, ionice)
+        caplog.set_level("INFO", logger=ffmpeg_runner.__name__)
+        checks: list[Sequence[str]] = []
+
+        # The check's own start is ``subprocess.run``; the tool's is ``Popen``.
+        def run(cmd: Sequence[str], **kwargs: object) -> NoReturn:
+            checks.append(cmd)
+            raise failure
+
+        monkeypatch.setattr(ffmpeg_runner.subprocess, "run", run)
+        results = [self._low_priority_run() for _ in range(4)]
 
         assert [(r.returncode, r.stdout) for r in results] == [(0, b"ran\n")] * 4
-        assert (checks, through_ionice) == ([0.0], 0)
-        [record] = warnings
+        assert len(checks) == 1 and not calls.exists()
+        [record] = [r for r in caplog.records if r.name == ffmpeg_runner.__name__]
         assert "ionice" in record.getMessage() and str(ionice_home) not in record.getMessage()
 
     @pytest.mark.skipif(shutil.which("nice") is None, reason="nice not available")
@@ -812,7 +726,7 @@ class TestReviewFindings:
         # (the grandchild) must still be killed although the child is reaped.
         pid_file = tmp_path / "grandchild.pid"
         code = _spawn_grandchild_then(pid_file, "pass")
-        monkeypatch.setattr(ffmpeg_runner, "time", _ReadinessClock(pid_file))
+        monkeypatch.setattr(ffmpeg_runner, "time", ReadinessClock(pid_file))
         with pytest.raises(CaptureTimeout):
             run_capture(py(code), timeout_s=1.0, max_stdout_bytes=64)
         assert _wait_gone(int(pid_file.read_text())), "grandchild outlived the timeout"

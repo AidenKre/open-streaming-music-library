@@ -36,6 +36,7 @@ from app.services import (
     transcoder,
     upload_validation,
 )
+from app.services.work_pool import Slot
 from tests.rows import must
 
 R = TypeVar("R")
@@ -46,7 +47,7 @@ class ToolOptionFields(TypedDict, total=False):
     job_id: object
     low_priority: bool
     input_format: str | None
-    held: object
+    held: Slot | ffmpeg_runner.ToolLane | None
 
 
 class BindsTo(Protocol):
@@ -58,9 +59,10 @@ Answer = Callable[[str, list[str], dict[str, Any]], object]
 
 def option_fields(options: object) -> dict[str, Any]:
     """A ``ToolOptions`` value's fields by name (every field, also those added
-    later), for a fake's call record."""
+    later) and whether it is ``at_low_priority``, for a fake's call record."""
     assert isinstance(options, ffmpeg_runner.ToolOptions), options
-    return {field.name: getattr(options, field.name) for field in dataclasses.fields(options)}
+    fields = {field.name: getattr(options, field.name) for field in dataclasses.fields(options)}
+    return fields | {"at_low_priority": options.at_low_priority}
 
 
 def tool_call(function: Callable[..., object], *args: object, **kwargs: object) -> dict[str, Any]:
@@ -147,7 +149,7 @@ class ToolCalls:
         return "<object>"
 
     def _options(self, call: dict) -> tuple:
-        return self._label(call["registry"]), self._job(call["job_id"]), call["low_priority"]
+        return self._label(call["registry"]), self._job(call["job_id"]), call["at_low_priority"]
 
     def _capture_spy(self, site: str) -> Callable[..., object]:
         real = ffmpeg_runner.run_capture

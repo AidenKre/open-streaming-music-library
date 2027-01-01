@@ -107,7 +107,8 @@ def test_the_worker_fingerprints_with_the_apps_fingerprinter_and_the_library_con
     assert state.fingerprinter is found
     assert sorted(found.paths()) == sorted(str(p) for p in paths)
     assert all(
-        call["registry"] is state.identity_registry and call["low_priority"] for call in found.calls
+        call["registry"] is state.identity_registry and call["at_low_priority"]
+        for call in found.calls
     )
     [pair] = sql(
         db, "SELECT owner_id, uuid_a, uuid_b, kind, status FROM track_duplicate_candidates"

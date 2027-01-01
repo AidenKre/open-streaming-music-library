@@ -6,13 +6,15 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import NoReturn
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from app.services import ffmpeg_runner
 from app.services.ffmpeg_runner import (
     FfmpegError,
     FfmpegProcessRegistry,
@@ -26,75 +28,36 @@ from app.services.ffmpeg_runner import (
     run_ffmpeg,
     scaled_timeout,
 )
+from app.services.work_pool import Slot
 from tests import conftest as _conftest
-from tests.process_state import pid_alive
-
-
-def _fake_popen_factory(
-    *,
-    returncode: int = 0,
-    stderr: bytes = b"",
-    write_output: Path | None = None,
-    write_bytes: bytes = b"encoded-bytes",
-    communicate_effect: BaseException | None = None,
-    pid: int = 4242,
-) -> type:
-    """Builds a fake Popen class mirroring the real one's shape (returncode,
-    communicate(), kill(), pid) closely enough for run_ffmpeg's own logic."""
-
-    class FakePopen:
-        def __init__(self, cmd: list[str], **kwargs: object) -> None:
-            self.pid = pid
-            self.returncode = returncode
-            self.killed = False
-            self._communicate_effect = communicate_effect
-
-        def communicate(self, timeout: float | None = None) -> tuple[bytes, bytes]:
-            if self._communicate_effect is not None:
-                effect = self._communicate_effect
-                self._communicate_effect = None
-                raise effect
-            if write_output is not None:
-                write_output.write_bytes(write_bytes)
-            return (b"", stderr)
-
-        def kill(self) -> None:
-            self.killed = True
-
-    return FakePopen
+from tests.conversion_fixtures import _a_slot
+from tests.process_state import ReadinessClock, ScriptedTools, pid_alive
 
 
 class TestRunFfmpeg:
-    def test_run_ffmpeg_starts_with_devnull_stdin(self, tmp_path: Path) -> None:
+    def test_run_ffmpeg_starts_with_devnull_stdin(
+        self, tmp_path: Path, scripted_tools: ScriptedTools
+    ) -> None:
         # A server started from a terminal: a typed key must not reach ffmpeg,
         # whose "q" ends the encode.
-        output = tmp_path / "out.m4a"
-        starts = []
+        output = scripted_tools.output = tmp_path / "out.m4a"
+        run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
+        [kwargs] = scripted_tools.popen_options
+        assert kwargs.get("stdin") is subprocess.DEVNULL
 
-        class RecordingPopen(_fake_popen_factory(write_output=output)):
-            def __init__(self, cmd: list[str], **kwargs: object) -> None:
-                starts.append(kwargs)
-                super().__init__(cmd, **kwargs)
-
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", RecordingPopen):
-            run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
-        assert len(starts) == 1
-        assert starts[0].get("stdin") is subprocess.DEVNULL
-
-    def test_run_ffmpeg__success__writes_output_no_error(self, tmp_path: Path) -> None:
-        output = tmp_path / "out.m4a"
-        fake = _fake_popen_factory(write_output=output)
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", fake):
-            run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
+    def test_run_ffmpeg__success__writes_output_no_error(
+        self, tmp_path: Path, scripted_tools: ScriptedTools
+    ) -> None:
+        output = scripted_tools.output = tmp_path / "out.m4a"
+        run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
         assert output.exists()
 
-    def test_run_ffmpeg__nonzero_exit__raises_and_cleans_up_output(self, tmp_path: Path) -> None:
-        output = tmp_path / "out.m4a"
-        fake = _fake_popen_factory(returncode=1, stderr=b"boom", write_output=output)
-        with (
-            patch("app.services.ffmpeg_runner.subprocess.Popen", fake),
-            pytest.raises(FfmpegError) as exc_info,
-        ):
+    def test_run_ffmpeg__nonzero_exit__raises_and_cleans_up_output(
+        self, tmp_path: Path, scripted_tools: ScriptedTools
+    ) -> None:
+        output = scripted_tools.output = tmp_path / "out.m4a"
+        scripted_tools.returncode, scripted_tools.errors = 1, b"boom"
+        with pytest.raises(FfmpegError) as exc_info:
             run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
         assert "boom" in exc_info.value.stderr
         assert not output.exists()
@@ -107,90 +70,69 @@ class TestRunFfmpeg:
         ):
             run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
 
-    def test_run_ffmpeg__empty_output__raises_ffmpeg_error(self, tmp_path: Path) -> None:
-        output = tmp_path / "out.m4a"
+    def test_run_ffmpeg__empty_output__raises_ffmpeg_error(
+        self, tmp_path: Path, scripted_tools: ScriptedTools
+    ) -> None:
         # returncode 0 but nothing was actually written to output.
-        fake = _fake_popen_factory(returncode=0)
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", fake), pytest.raises(FfmpegError):
-            run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
+        with pytest.raises(FfmpegError):
+            run_ffmpeg(["ffmpeg", "-i", "src"], tmp_path / "out.m4a", timeout=5)
+        assert len(scripted_tools.children) == 1
 
     def test_run_ffmpeg__timeout__kills_process_group_reaps_and_raises(
-        self, tmp_path: Path
+        self, tmp_path: Path, expired_capture: SimpleNamespace
     ) -> None:
         # The whole group (pgid == pid) is killed, not the leader only.
         output = tmp_path / "out.m4a"
         output.write_bytes(b"partial")  # simulate a partial write mid-encode
-        fake = _fake_popen_factory(
-            communicate_effect=subprocess.TimeoutExpired(cmd="ffmpeg", timeout=5)
-        )
-        reaped = {}
-
-        class ReapTrackingFakePopen(fake):
-            def communicate(self, timeout: float | None = None) -> tuple[bytes, bytes]:
-                result = super().communicate(timeout=timeout)
-                reaped["after_kill"] = killpg.call_count == 1
-                return result
-
-        with (
-            patch("app.services.ffmpeg_runner.os.killpg") as killpg,
-            patch("app.services.ffmpeg_runner.subprocess.Popen", ReapTrackingFakePopen),
-            pytest.raises(FfmpegError),
-        ):
+        with pytest.raises(FfmpegError):
             run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
-        killpg.assert_called_once_with(4242, signal.SIGKILL)
-        assert reaped["after_kill"] is True
+        (child,) = expired_capture.children
+        assert expired_capture.killed == [(child.pid, signal.SIGKILL)]
+        assert child.waits == [None]  # reaped, and only after the kill
         assert not output.exists()
 
     def test_run_ffmpeg__registry_and_job_id__registered_during_run_discarded_after(
-        self, tmp_path: Path
+        self, tmp_path: Path, scripted_tools: ScriptedTools, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        output = tmp_path / "out.m4a"
+        output = scripted_tools.output = tmp_path / "out.m4a"
         registry = FfmpegProcessRegistry()
-        seen_during_run = {}
+        at_the_end = []
+        discard = registry.discard
 
-        fake = _fake_popen_factory(write_output=output)
+        def recording(job_id: Hashable) -> None:
+            at_the_end.append((registry._procs.get(job_id), scripted_tools.all_ended()))
+            discard(job_id)
 
-        class TrackingFakePopen(fake):
-            def communicate(self, timeout: float | None = None) -> tuple[bytes, bytes]:
-                # At this point run_ffmpeg must have already registered us.
-                seen_during_run["registered"] = registry._procs.get("job-1") is self
-                return super().communicate(timeout=timeout)
+        monkeypatch.setattr(registry, "discard", recording)
+        run_ffmpeg(
+            ["ffmpeg", "-i", "src"],
+            output,
+            timeout=5,
+            options=ToolOptions(registry=registry, job_id="job-1"),
+        )
 
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", TrackingFakePopen):
-            run_ffmpeg(
-                ["ffmpeg", "-i", "src"],
-                output,
-                timeout=5,
-                options=ToolOptions(registry=registry, job_id="job-1"),
-            )
-
-        assert seen_during_run["registered"] is True
+        # Still registered when the process had ended.
+        assert at_the_end == [(scripted_tools.children[0], True)]
         assert "job-1" not in registry._procs
 
-    def test_run_ffmpeg__low_priority__is_honoured_not_refused(self, tmp_path: Path) -> None:
-        out = tmp_path / "out"
-        popen = _fake_popen_factory(write_output=out)
-        calls = []
-
-        def recording(cmd: list[str], **kwargs: object) -> object:
-            calls.append(list(cmd))
-            return popen(cmd, **kwargs)
-
+    def test_run_ffmpeg__low_priority__is_honoured_not_refused(
+        self, tmp_path: Path, scripted_tools: ScriptedTools
+    ) -> None:
+        out = scripted_tools.output = tmp_path / "out"
         with (
-            patch("app.services.ffmpeg_runner.subprocess.Popen", recording),
             patch(
                 "app.services.ffmpeg_runner._low_priority_prefix", return_value=["nice", "-n", "10"]
             ),
             patch("app.services.ffmpeg_runner.shutil.which", return_value="/usr/bin/ffmpeg"),
         ):
             run_ffmpeg(["ffmpeg"], out, timeout=5, options=ToolOptions(low_priority=True))
-        assert calls == [["nice", "-n", "10", "ffmpeg"]]
+        assert scripted_tools.commands == [["nice", "-n", "10", "ffmpeg"]]
 
-    def test_run_ffmpeg__no_registry_or_job_id__behaves_as_before(self, tmp_path: Path) -> None:
-        output = tmp_path / "out.m4a"
-        fake = _fake_popen_factory(write_output=output)
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", fake):
-            run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
+    def test_run_ffmpeg__no_registry_or_job_id__behaves_as_before(
+        self, tmp_path: Path, scripted_tools: ScriptedTools
+    ) -> None:
+        output = scripted_tools.output = tmp_path / "out.m4a"
+        run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
         assert output.exists()
 
 
@@ -293,6 +235,20 @@ def _wait_for(predicate: Callable[[], bool], timeout: float = 5.0) -> bool:
 
 
 _SLEEP = ["sleep", "30"]
+_real_popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen
+
+
+def _record_starts(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[bytes]]:
+    """The processes the runner starts from now on, each a real one."""
+    spawned: list[subprocess.Popen[bytes]] = []
+
+    def popen(argv: list[str], **kwargs: object) -> subprocess.Popen[bytes]:
+        proc = _real_popen(argv, **kwargs)
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(ffmpeg_runner.subprocess, "Popen", popen)
+    return spawned
 
 
 @pytest.mark.integration
@@ -365,34 +321,17 @@ class TestFfmpegProcessRegistryRealProcesses:
         assert output.read_bytes() == b"data"
 
     @pytest.mark.parametrize("exc_type", [RuntimeError, KeyboardInterrupt])
-    def test_non_timeout_exception_in_communicate__child_killed_and_reaped(
-        self, tmp_path: Path, exc_type: type[BaseException]
+    def test_non_timeout_exception_while_reading__child_killed_and_reaped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exc_type: type[BaseException]
     ) -> None:
         registry = FfmpegProcessRegistry()
         output = tmp_path / "out.bin"
         output.write_bytes(b"partial")
-        spawned = []
+        spawned = _record_starts(monkeypatch)
+        clock = ReadinessClock(tmp_path, exc_type("interrupted while reading"))  # ready at once
+        monkeypatch.setattr(ffmpeg_runner, "time", clock)
 
-        class RaisingPopen(subprocess.Popen):
-            raised = False
-
-            # Reason: forwards run_ffmpeg's arguments into Popen's own overloaded signature
-            def __init__(self, *args, **kwargs) -> None:  # noqa: ANN002, ANN003
-                super().__init__(*args, **kwargs)
-                spawned.append(self)
-
-            def communicate(
-                self, input: bytes | None = None, timeout: float | None = None
-            ) -> tuple[bytes, bytes]:
-                if not RaisingPopen.raised:
-                    RaisingPopen.raised = True
-                    raise exc_type("interrupted mid-communicate")
-                return super().communicate(input, timeout)
-
-        with (
-            patch("app.services.ffmpeg_runner.subprocess.Popen", RaisingPopen),
-            pytest.raises(exc_type),
-        ):
+        with pytest.raises(exc_type):
             run_ffmpeg(
                 _SLEEP,
                 output,
@@ -419,15 +358,17 @@ def _wait_gone(pid: int, deadline_s: float = 5.0) -> bool:
 
 class _ToolWithChild:
     """A fake tool: ``sh`` starts a child (``sleep``) in its own process group,
-    writes the child's pid to a file, then sleeps itself. ``child_keeps_stderr``
-    leaves the child holding the stderr pipe run_ffmpeg reads."""
+    writes the child's pid to a file, says so on stderr (which wakes the runner),
+    then sleeps itself. ``child_keeps_stderr`` leaves the child holding the stderr
+    pipe run_ffmpeg reads."""
 
     def __init__(self, tmp_path: Path, *, child_keeps_stderr: bool = False) -> None:
         self.pid_file = tmp_path / "child.pid"
         redirect = "</dev/null >/dev/null" + ("" if child_keeps_stderr else " 2>/dev/null")
         script = tmp_path / "tool.sh"
         script.write_text(
-            f'sleep 300 {redirect} &\necho $! > "$1.part" && mv "$1.part" "$1"\nexec sleep 300\n'
+            f'sleep 300 {redirect} &\necho $! > "$1.part" && mv "$1.part" "$1"\n'
+            "echo ready >&2\nexec sleep 300\n"
         )
         self.cmd = ["sh", str(script), str(self.pid_file)]
 
@@ -444,49 +385,22 @@ class _ToolWithChild:
                 os.kill(self.child_pid(), signal.SIGKILL)
 
 
-def _popen_failing_once_ready(
-    tool: _ToolWithChild, error: BaseException, spawned: list[subprocess.Popen[bytes]]
-) -> type[subprocess.Popen[bytes]]:
-    """A real Popen whose first bounded ``communicate`` raises ``error`` once
-    the tool's child exists: a time-out (or another failure while reading the
-    output) at a known moment, without waiting on the clock."""
-
-    class FailingOnce(subprocess.Popen):
-        failed = False
-
-        # Reason: forwards run_ffmpeg's arguments into Popen's own overloaded signature
-        def __init__(self, *args, **kwargs) -> None:  # noqa: ANN002, ANN003
-            super().__init__(*args, **kwargs)
-            spawned.append(self)
-
-        def communicate(
-            self, input: bytes | None = None, timeout: float | None = None
-        ) -> tuple[bytes, bytes]:
-            if not FailingOnce.failed:
-                FailingOnce.failed = True
-                assert _wait_for(tool.ready), "the fake tool never started its child"
-                raise error
-            return super().communicate(input, timeout)
-
-    return FailingOnce
-
-
 @pytest.mark.integration
 class TestRunFfmpegEndsTheWholeGroup:
     def _run(
-        self, tmp_path: Path, tool: _ToolWithChild, error: BaseException
+        self, tmp_path: Path, tool: _ToolWithChild, error: BaseException | None = None
     ) -> tuple[object, list[int | None], bool, bool]:
-        spawned: list[subprocess.Popen[bytes]] = []
+        """One run that passes its time limit, or fails with ``error`` while the
+        output is read, once the tool's child exists."""
         output = tmp_path / "out.bin"
         outcome = {}
+        patches = pytest.MonkeyPatch()
+        spawned = _record_starts(patches)
+        patches.setattr(ffmpeg_runner, "time", ReadinessClock(tool.pid_file, error))
 
         def run() -> None:
             try:
-                with patch(
-                    "app.services.ffmpeg_runner.subprocess.Popen",
-                    _popen_failing_once_ready(tool, error, spawned),
-                ):
-                    run_ffmpeg(tool.cmd, output, timeout=60)
+                run_ffmpeg(tool.cmd, output, timeout=60)
                 outcome["result"] = "returned"
             except BaseException as e:  # noqa: BLE001 - recorded for the assert
                 outcome["result"] = e
@@ -508,14 +422,13 @@ class TestRunFfmpegEndsTheWholeGroup:
                     proc.kill()
                     proc.wait(5)
             worker.join(timeout=10)
+            patches.undo()
         return outcome.get("result"), exit_codes, returned, child_gone
 
     def test_a_time_out_kills_the_tool_and_the_child_it_started(self, tmp_path: Path) -> None:
         tool = _ToolWithChild(tmp_path)
 
-        result, [exit_code], returned, child_gone = self._run(
-            tmp_path, tool, subprocess.TimeoutExpired(cmd="tool", timeout=60)
-        )
+        result, [exit_code], returned, child_gone = self._run(tmp_path, tool)
 
         assert returned
         assert isinstance(result, FfmpegError)
@@ -527,9 +440,7 @@ class TestRunFfmpegEndsTheWholeGroup:
     ) -> None:
         tool = _ToolWithChild(tmp_path, child_keeps_stderr=True)
 
-        result, [_exit_code], returned, child_gone = self._run(
-            tmp_path, tool, subprocess.TimeoutExpired(cmd="tool", timeout=60)
-        )
+        result, [_exit_code], returned, child_gone = self._run(tmp_path, tool)
 
         assert returned, "run_ffmpeg waited on the child after the time-out"
         assert isinstance(result, FfmpegError)
@@ -769,9 +680,10 @@ class TestKillOrphanedFfmpegMatching:
         assert killed == [800002, 800003]
 
 
-class _Slot:
-    def __init__(self, released: bool = False) -> None:
-        self.released = released
+def _given_back() -> Slot:
+    slot = _a_slot()
+    slot.released = True
+    return slot
 
 
 class TestToolsRefuseAStartWithoutASlotOrLane:
@@ -801,11 +713,11 @@ class TestToolsRefuseAStartWithoutASlotOrLane:
 
     @pytest.mark.parametrize(
         "held",
-        [None, _Slot(released=True), ToolLane.STARTUP],
+        [None, _given_back(), ToolLane.STARTUP],
         ids=["no held", "released slot", "closed startup lane"],
     )
     def test_both_runners__switch_on_and_no_live_hold__refuse_before_any_process(
-        self, tmp_path: Path, held: _Slot | ToolLane | None
+        self, tmp_path: Path, held: Slot | ToolLane | None
     ) -> None:
         require_held(True)
         close_startup_lane()
@@ -820,14 +732,14 @@ class TestToolsRefuseAStartWithoutASlotOrLane:
     ) -> None:
         require_held(True)
         close_startup_lane()
-        for held in (_Slot(), ToolLane.PLAYBACK):
+        for held in (_a_slot(), ToolLane.PLAYBACK):
             starts, outcomes = self._calls(tmp_path, ToolOptions(held=held))
             assert len(starts) == 2
             assert not any(isinstance(o, ToolNotHeld) for o in outcomes)
 
     def test_both_runners__switch_off__start_as_before(self, tmp_path: Path) -> None:
         close_startup_lane()
-        for held in (None, _Slot(released=True), ToolLane.STARTUP):
+        for held in (None, _given_back(), ToolLane.STARTUP):
             starts, outcomes = self._calls(tmp_path, ToolOptions(held=held))
             assert len(starts) == 2
             assert not any(isinstance(o, ToolNotHeld) for o in outcomes)
@@ -860,8 +772,6 @@ class TestStartupToolCalls:
     def test_the_process_listing_runs_ps_through_run_capture_under_the_startup_lane(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.services import ffmpeg_runner
-
         monkeypatch.setattr(ffmpeg_runner, "_PROC_ROOT", tmp_path / "no-proc")
         calls = []
 
@@ -894,8 +804,6 @@ class TestStartupToolCalls:
     def test_a_process_listing_that_fails_answers_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: Exception
     ) -> None:
-        from app.services import ffmpeg_runner
-
         monkeypatch.setattr(ffmpeg_runner, "_PROC_ROOT", tmp_path / "no-proc")
 
         def failing(cmd: list[str], **kwargs: object) -> NoReturn:
@@ -908,8 +816,6 @@ class TestStartupToolCalls:
     def test_a_process_listing_the_rule_refuses_is_not_hidden(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.services import ffmpeg_runner
-
         monkeypatch.setattr(ffmpeg_runner, "_PROC_ROOT", tmp_path / "no-proc")
         require_held(True)
         close_startup_lane()

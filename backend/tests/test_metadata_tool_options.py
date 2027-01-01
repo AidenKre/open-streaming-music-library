@@ -8,10 +8,7 @@ import pytest
 
 from app.services import metadata
 from app.services.ffmpeg_runner import NO_OPTIONS, FfmpegProcessRegistry, ToolLane, ToolOptions
-
-
-class _Slot:
-    released = False
+from tests.conversion_fixtures import _a_slot
 
 
 def _seen() -> ToolOptions:
@@ -25,7 +22,7 @@ class TestToolOptions:
             assert options is NO_OPTIONS
 
     def test_a_registry_inside_a_held_value__the_probe_sees_both(self) -> None:
-        slot, registry = _Slot(), FfmpegProcessRegistry()
+        slot, registry = _a_slot(), FfmpegProcessRegistry()
         with (
             metadata.tool_options(ToolOptions(held=slot)),
             metadata.tool_options(ToolOptions(registry=registry)),
@@ -36,7 +33,7 @@ class TestToolOptions:
         assert seen.job_id is not None
 
     def test_each_field_left_at_its_default_inside__keeps_the_outer_value(self) -> None:
-        slot, registry = _Slot(), FfmpegProcessRegistry()
+        slot, registry = _a_slot(), FfmpegProcessRegistry()
         outer = ToolOptions(registry=registry, low_priority=True, input_format="mp3", held=slot)
         with metadata.tool_options(outer), metadata.tool_options(ToolOptions()):
             seen = _seen()
@@ -46,7 +43,7 @@ class TestToolOptions:
         assert seen.input_format == "mp3"
 
     def test_a_field_given_inside__replaces_the_outer_one_and_the_rest_stay(self) -> None:
-        slot, registry = _Slot(), FfmpegProcessRegistry()
+        slot, registry = _a_slot(), FfmpegProcessRegistry()
         outer = ToolOptions(registry=registry, held=slot, input_format="mp3")
         with metadata.tool_options(outer):
             with metadata.tool_options(ToolOptions(held=ToolLane.PLAYBACK, input_format="flac")):
@@ -95,7 +92,7 @@ class TestTagWriteReprobe:
     def test_the_re_probe_of_a_written_file__runs_under_the_same_held_value(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        slot = _Slot()
+        slot = _a_slot()
         seen: list[ToolOptions] = []
 
         def fake_run_ffmpeg(

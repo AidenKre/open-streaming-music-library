@@ -2434,7 +2434,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
 
         def record(what: str) -> None:
             with metadata.probe_registration() as options:
-                seen.append((what, options.held, options.low_priority))
+                seen.append((what, options.held, options.at_low_priority))
 
         self.monkeypatch.setattr(
             ingestion, "does_music_pass_quick_check", lambda path: record("quick check") or True

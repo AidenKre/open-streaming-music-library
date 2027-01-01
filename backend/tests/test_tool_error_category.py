@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 import signal
-import subprocess
 import threading
 import time
 import types
@@ -51,7 +50,7 @@ def _no_exec(tmp_path: Path) -> str:
 
 def test_run_ffmpeg_tool_not_found(tmp_path: Path) -> None:
     with pytest.raises(FfmpegError) as caught:
-        run_ffmpeg([str(tmp_path / "missing-tool")], tmp_path / "out", timeout=10)
+        run_ffmpeg([str(tmp_path / "missing" / "ffmpeg")], tmp_path / "out", timeout=10)
     assert (str(caught.value), _category(caught.value)) == ("ffmpeg not found", "not found")
 
 
@@ -76,19 +75,12 @@ def test_run_ffmpeg_exit_zero_without_output(tmp_path: Path) -> None:
     assert _category(caught.value) == "no output"
 
 
-def test_run_ffmpeg_time_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    class TimingOut(subprocess.Popen):
-        def communicate(
-            self, input: bytes | None = None, timeout: float | None = None
-        ) -> tuple[object, object]:
-            if timeout is not None:
-                raise subprocess.TimeoutExpired(self.args, timeout)
-            return super().communicate(input, timeout)
-
-    monkeypatch.setattr("app.services.ffmpeg_runner.subprocess.Popen", TimingOut)
+def test_run_ffmpeg_time_out(tmp_path: Path, expired_capture: SimpleNamespace) -> None:
     with pytest.raises(FfmpegError) as caught:
         run_ffmpeg(["sleep", "30"], tmp_path / "out", timeout=10)
     assert _category(caught.value) == "timed out"
+    (child,) = expired_capture.children
+    assert expired_capture.killed == [(child.pid, signal.SIGKILL)]
 
 
 def test_run_ffmpeg_killed_by_a_stop(tmp_path: Path) -> None:

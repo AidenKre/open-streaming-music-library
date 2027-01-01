@@ -532,8 +532,8 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         return self._tool_versions(self._tool_options(None))
 
     def _tool_options(self, job_id: Hashable | None) -> ToolOptions:
-        """Every identity tool run: killable through this worker's registry, low priority."""
-        return ToolOptions(registry=self.registry, job_id=job_id, low_priority=True, held=self.slot)
+        """Every identity tool run: killable through this worker's registry, under its slot."""
+        return ToolOptions(registry=self.registry, job_id=job_id, held=self.slot)
 
     def _exact_values(
         self, subject: dict, exact: Exact, stat1: _Stat | None, now: int

@@ -251,7 +251,7 @@ def _import_job(c: AppClient) -> Iterator[None]:
     assert slot is not None
     _job.warms = []
     try:
-        with slot, tool_options(ToolOptions(held=slot, low_priority=True)):
+        with slot, tool_options(ToolOptions(held=slot)):
             yield
     finally:
         warms, _job.warms = _job.warms, None

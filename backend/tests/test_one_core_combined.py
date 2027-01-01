@@ -16,7 +16,7 @@ import zipfile
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, TypedDict, Unpack
+from typing import Any, TypedDict, Unpack, cast
 from unittest.mock import MagicMock
 from uuid import UUID
 
@@ -1069,8 +1069,8 @@ def test_library_warm_up_advances_at_maintenance_and_never_keeps_an_interactive_
     ) -> bool:
         if options.held is ToolLane.PLAYBACK:
             return playback_transcode(source, dest, bitrate_kbps, options=options)
-        held = options.held
-        warmed.append((held.level, held.source, held.count, options.low_priority))
+        held = cast("Slot", options.held)
+        warmed.append((held.level, held.source, held.count, options.at_low_priority))
         warm_go.wait(WAIT_S)
         Path(dest).parent.mkdir(parents=True, exist_ok=True)
         Path(dest).write_bytes(b"WARMED" * 10)
@@ -1352,7 +1352,7 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
     ) -> bool:
         if options.held is ToolLane.PLAYBACK:
             return playback_transcode(source, dest, bitrate_kbps, options=options)
-        warmed.append(options.held)
+        warmed.append(cast("Slot", options.held))
         Path(dest).parent.mkdir(parents=True, exist_ok=True)
         Path(dest).write_bytes(b"WARMED" * 10)
         return True

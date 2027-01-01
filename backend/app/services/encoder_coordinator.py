@@ -52,7 +52,7 @@ from app.services.transcoder import (
     transcode_to_aac_m4a,
 )
 from app.services.warm_up_room import WarmUpRoom
-from app.services.work_pool import Slot, WorkLevel, WorkPool, WorkSource, submit_for
+from app.services.work_pool import Slot, WorkPool, WorkSource, submit_for
 
 
 class EncodeCause(enum.Enum):
@@ -477,8 +477,7 @@ class EncoderCoordinator:
         write tier (:meth:`_write_cache`).
 
         ``held`` is what the encoder's tools run under: the ``playback`` lane for
-        a stream and a prefetch, a pool slot for a warm-up. A slot at bulk or
-        maintenance level runs its tools at low priority; the lane never does.
+        a stream and a prefetch, a pool slot for a warm-up.
 
         ORIGINAL_QUALITY always returns the source file directly.
         """
@@ -586,15 +585,8 @@ class EncoderCoordinator:
         return SourceAudio(None, None) if stored is None else stored
 
     def _tool_options(self, held: Slot | ToolLane) -> ToolOptions:
-        """One encode's tool options: registered for the stop, at low priority
-        under a slot at bulk or maintenance level."""
-        return ToolOptions(
-            registry=self._registry,
-            job_id=uuid_lib.uuid4().hex,
-            held=held,
-            low_priority=isinstance(held, Slot)
-            and held.level in (WorkLevel.BULK, WorkLevel.MAINTENANCE),
-        )
+        """One encode's tool options: registered for the stop."""
+        return ToolOptions(registry=self._registry, job_id=uuid_lib.uuid4().hex, held=held)
 
     def _transcode_counted(
         self,

@@ -112,7 +112,7 @@ def test_a_pending_fingerprint_is_computed_stored_and_re_queues_matching(
         "data": VARIED_BLOB,
     }
     [call] = fp.calls
-    assert (call["path"], call["low_priority"], call["registry"]) == (
+    assert (call["path"], call["at_low_priority"], call["registry"]) == (
         str(path),
         True,
         worker.registry,

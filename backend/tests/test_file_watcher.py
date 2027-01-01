@@ -868,9 +868,9 @@ class TestALooseFileTakesOneBulkSlot:
         assert seen["running"] == 1
         slot = seen["probe"].held
         assert slot is not None and slot.level is WorkLevel.BULK and slot.source == "import_folder"
-        assert seen["probe"].low_priority is True
+        assert seen["probe"].at_low_priority is True
         assert seen["hash"].held is slot
-        assert seen["hash"].low_priority is True
+        assert seen["hash"].at_low_priority is True
         assert slot.released
         assert pool.running == 0
 

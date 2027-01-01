@@ -54,37 +54,32 @@ def test_a_tool_in_a_background_place_runs_at_low_priority_and_any_other_does_no
     scripted_tools: ScriptedTools, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _prefix_is_nice(monkeypatch)
-    conversion = _slot(WorkSource.CONVERSION)
-    low = {
-        "an edit of many tags": ToolOptions(held=_slot(WorkSource.BATCH_EDIT)),
-        "a check of stored files": ToolOptions(held=_slot(WorkSource.SETTLE_CHECK)),
-        "the cover pass": ToolOptions(held=_slot(WorkSource.COVER_ART)),
-        "an import the server decided": ToolOptions(
-            held=_slot(WorkSource.UPLOAD_IMPORT, WorkLevel.BULK)
-        ),
-        "asked for in an interactive place": ToolOptions(held=conversion, low_priority=True),
-    }
-    normal = {
-        "a stream": ToolOptions(held=ToolLane.PLAYBACK),
-        "the start of the server": ToolOptions(held=ToolLane.STARTUP),
-        "a person's own upload": ToolOptions(
-            held=_slot(WorkSource.UPLOAD_IMPORT, WorkLevel.INTERACTIVE)
-        ),
-        "the cover of an upload": ToolOptions(held=_slot(WorkSource.UPLOAD_COVER)),
-        "a conversion": ToolOptions(held=conversion),
-    }
 
-    started: dict[str, list[list[str]]] = {}
-    for name, options in (low | normal).items():
+    def through_both(options: ToolOptions) -> list[list[str]]:
         scripted_tools.commands.clear()
         _capture(options)
         run_ffmpeg(PLAIN, _half_written(tmp_path), 5, options=options)
-        started[name] = list(scripted_tools.commands)
+        return list(scripted_tools.commands)
 
-    assert started == {
-        **{name: [NICE + PLAIN] * 2 for name in low},
-        **{name: [PLAIN] * 2 for name in normal},
-    }
+    def under_a_slot(kind: WorkSource, level: WorkLevel | None = None) -> list[list[str]]:
+        with _slot(kind, level) as slot:
+            return through_both(ToolOptions(held=slot))
+
+    low = [NICE + PLAIN] * 2
+    assert under_a_slot(WorkSource.BATCH_EDIT) == low
+    assert under_a_slot(WorkSource.SETTLE_CHECK) == low
+    assert under_a_slot(WorkSource.COVER_ART) == low
+    assert under_a_slot(WorkSource.UPLOAD_IMPORT, WorkLevel.BULK) == low
+
+    normal = [PLAIN] * 2
+    assert through_both(ToolOptions(held=ToolLane.PLAYBACK)) == normal  # a stream
+    assert through_both(ToolOptions(held=ToolLane.STARTUP)) == normal
+    assert under_a_slot(WorkSource.UPLOAD_IMPORT, WorkLevel.INTERACTIVE) == normal
+    assert under_a_slot(WorkSource.UPLOAD_COVER) == normal
+
+    with _slot(WorkSource.CONVERSION) as slot:
+        assert through_both(ToolOptions(held=slot)) == normal
+        assert through_both(ToolOptions(held=slot, low_priority=True)) == low
 
 
 def test_a_place_that_was_given_back_or_is_no_place_of_the_pool_starts_nothing(

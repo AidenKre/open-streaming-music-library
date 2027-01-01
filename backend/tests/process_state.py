@@ -17,6 +17,7 @@ import selectors
 import signal
 import subprocess
 import sys
+import time
 import types
 from collections.abc import Hashable, Iterator
 from pathlib import Path
@@ -57,6 +58,33 @@ def pid_alive(pid: int) -> bool:
         pass  # it exists, owned by someone else
     state = process_state(pid)
     return state is not None and not state.startswith("Z")
+
+
+class ReadinessClock:
+    """Stands in for ``ffmpeg_runner.time``: ``monotonic`` stands still until
+    ``ready`` exists, then moves an hour ahead on every read. A timeout
+    therefore fires only after the child has written its pid file, however
+    slowly the machine starts it, and the next read is past any deadline,
+    even one the parent took after the child was ready; nothing waits on
+    wall-clock time. With an ``error`` a read after ``ready`` raises it
+    instead; the first read, which takes the deadline, never does."""
+
+    def __init__(self, ready: Path, error: BaseException | None = None) -> None:
+        self._ready = ready
+        self._error = error
+        self._reads = 0
+        self._now = time.monotonic()
+
+    def monotonic(self) -> float:
+        self._reads += 1
+        if self._ready.exists():
+            if self._error is not None and self._reads > 1:
+                raise self._error
+            self._now += 3600.0
+        return self._now
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(time, name)
 
 
 class _ScriptedPipe:
@@ -199,23 +227,29 @@ class _ToolChild:
 
 
 class ScriptedTools:
-    """The tools a test starts: each writes ``errors`` and ends with ``returncode``
-    (None: it runs until it is killed), or fails to start with ``cannot_start``."""
+    """The tools a test starts: each writes ``errors``, and the file ``output`` when
+    one is given, and ends with ``returncode`` (None: it runs until it is killed),
+    or fails to start with ``cannot_start``."""
 
     def __init__(self, folder: Path) -> None:
         self.errors = b""
         self.returncode: int | None = 0
         self.cannot_start: OSError | None = None
+        self.output: Path | None = None
         self.commands: list[list[str]] = []
+        self.popen_options: list[dict[str, object]] = []
         self.children: list[_ToolChild] = []
         self._wrote = (folder / "tool.stdout", folder / "tool.stderr")
 
     def popen(self, argv: list[str], **kwargs: object) -> _ToolChild:
         self.commands.append(list(argv))
+        self.popen_options.append(kwargs)
         if self.cannot_start is not None:
             raise self.cannot_start
         for path, content in zip(self._wrote, (b"", self.errors), strict=True):
             path.write_bytes(content)
+        if self.output is not None:
+            self.output.write_bytes(b"encoded-bytes")
         child = _ToolChild(5000 + len(self.children), self._wrote, self.returncode)
         self.children.append(child)
         return child

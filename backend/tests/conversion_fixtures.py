@@ -98,21 +98,17 @@ def _a_slot() -> Slot:
     return Slot(WorkPool(hard_maximum=1, base_budget=1), WorkLevel.BULK, "stand-in", 1)
 
 
-class _FakeSlot:
-    """Stands in for the work pool's one slot a granted conversion call runs under."""
-
-
 class _FakeCoordinator:
     """Records submit_conversion calls instead of running them, so tests can
     drive the worker function themselves (synchronously, deterministically,
     with real or faked internals as each test needs). Each call names no job
-    and is recorded with the fake slot it is run with."""
+    and is recorded with the slot it is run with."""
 
     def __init__(self) -> None:
         self.submitted = []
 
     def submit_conversion(self, fn: Callable[[Slot], None]) -> None:
-        self.submitted.append((fn, (_FakeSlot(),), {}))
+        self.submitted.append((fn, (_a_slot(),), {}))
 
 
 def _make_orchestrator(

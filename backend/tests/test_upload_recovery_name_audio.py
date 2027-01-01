@@ -132,6 +132,7 @@ def test_a_final_whose_audio_matches_finishes_the_import(
             "registry": None,
             "job_id": None,
             "low_priority": True,
+            "at_low_priority": True,
             "input_format": "flac",
             "held": ToolLane.STARTUP,
         }

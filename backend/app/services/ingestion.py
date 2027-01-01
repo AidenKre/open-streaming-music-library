@@ -387,7 +387,7 @@ class Ingestor:
         with ExitStack() as members:
             if slot is not None:
                 # The members' probes and hashes run under the job's slot.
-                members.enter_context(tool_options(ToolOptions(held=slot, low_priority=True)))
+                members.enter_context(tool_options(ToolOptions(held=slot)))
             members.callback(importing_archive_members.reset, importing_archive_members.set(True))
             for member in unpacked.files:
                 if self.ctx.should_stop():
