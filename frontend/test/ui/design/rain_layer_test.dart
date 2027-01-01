@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/rain_layer.dart';
 
 import '../../helpers/app_fonts.dart';
-import '../../helpers/new_images.dart';
+import '../../helpers/image_ledger.dart';
 import 'print_piece.dart';
 import 'rain_stage.dart';
 
@@ -124,7 +124,7 @@ void _frameTests() {
     await stage.show();
     await tester.pump(const Duration(seconds: 1));
     final paints = page.paints;
-    final imagesMade = countNewImages();
+    final images = ImageLedger();
 
     final frames = await stage.framesIn(
       const Duration(seconds: 1),
@@ -133,7 +133,7 @@ void _frameTests() {
 
     expect(frames, inInclusiveRange(9, 11));
     expect(page.paints, paints);
-    expect(imagesMade(), 0);
+    expect(images.made, 0);
   });
 }
 

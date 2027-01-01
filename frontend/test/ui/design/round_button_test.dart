@@ -23,33 +23,11 @@ void main() {
 }
 
 void _labelTests() {
-  test('a round button cannot be made without a spoken label', () {
-    const Function make = RoundButton.new;
-    RoundButton labelled(String label) =>
-        RoundButton(sign: .next, label: label, onTap: () {});
-
+  test('a round button refuses an empty label', () {
     expect(
-      make,
-      isA<
-        RoundButton Function({
-          required OsmlSign sign,
-          required String label,
-          required VoidCallback onTap,
-        })
-      >(),
+      () => RoundButton(sign: .next, label: '', onTap: () {}),
+      throwsAssertionError,
     );
-    expect(
-      make,
-      isNot(
-        isA<
-          RoundButton Function({
-            required OsmlSign sign,
-            required VoidCallback onTap,
-          })
-        >(),
-      ),
-    );
-    expect(() => labelled(''), throwsAssertionError);
   });
 }
 

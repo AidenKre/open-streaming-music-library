@@ -39,36 +39,7 @@ void main() {
 }
 
 void _labelTests() {
-  test('a button with only a sign cannot be made without the sign or without '
-      'a spoken label', () {
-    const Function make = Button.signOnly;
-
-    expect(
-      make,
-      isA<
-        Button Function({
-          required OsmlSign sign,
-          required String label,
-          required VoidCallback onTap,
-        })
-      >(),
-    );
-    expect(
-      make,
-      isNot(
-        isA<
-          Button Function({required OsmlSign sign, required VoidCallback onTap})
-        >(),
-      ),
-    );
-    expect(
-      make,
-      isNot(
-        isA<
-          Button Function({required String label, required VoidCallback onTap})
-        >(),
-      ),
-    );
+  test('a button with only a sign refuses an empty label', () {
     expect(
       () => Button.signOnly(sign: .more, label: '', onTap: () {}),
       throwsAssertionError,

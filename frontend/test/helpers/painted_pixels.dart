@@ -60,6 +60,15 @@ class PaintedPixels {
     return bytes.takeBytes();
   }
 
+  /// The colour of the pixel that holds [place], which is on the picture.
+  Color colourAt(Offset place) {
+    final x = (place.dx * _ratio).floor();
+    final y = (place.dy * _ratio).floor();
+    RangeError.checkValueInInterval(x, 0, _width - 1, 'x');
+    RangeError.checkValueInInterval(y, 0, _height - 1, 'y');
+    return Color(_argbAt(x, y));
+  }
+
   /// Every pixel in [area]: its middle and its colour.
   Iterable<({Offset at, Color color})> pixelsIn(Rect area) sync* {
     final (:left, :top, :right, :bottom) = _within(area);

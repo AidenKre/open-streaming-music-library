@@ -8,7 +8,7 @@ import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
-import '../../helpers/new_images.dart';
+import '../../helpers/image_ledger.dart';
 import '../../helpers/run_async_until.dart';
 import '../design/print_stage.dart';
 import 'cover_stage.dart';
@@ -250,7 +250,7 @@ void _countTests() {
       reason: 'every print to be stored',
     );
 
-    final made = countNewImages();
+    final images = ImageLedger();
     final position = Scrollable.of(tester.element(coverOf(1))).position;
     Future<void> scroll({required double by}) async {
       for (var frame = 0; frame < 10; frame++) {
@@ -260,11 +260,11 @@ void _countTests() {
     }
 
     await scroll(by: 12);
-    expect(made(), 3);
+    expect(images.made, 3);
     await scroll(by: -12);
     await scroll(by: 12);
     await scroll(by: -12);
-    expect(made(), 3);
+    expect(images.made, 3);
 
     await stage.show([grid], size: 340, tokens: OsmlTokens.light);
     expect(await _pastedIn(tester, count: 3, size: 100), [0, 1, 2]);

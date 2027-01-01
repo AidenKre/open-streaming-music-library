@@ -5,7 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 
-import '../../helpers/new_images.dart';
+import '../../helpers/image_ledger.dart';
+import '../../helpers/painted_pixels.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/ticking.dart';
 
@@ -112,34 +113,14 @@ class _Stage {
   /// How often each half of the page was drawn.
   (int, int) get drawn => (_page.drawn, _pageInLayer.drawn);
 
-  /// The colour of the pixel at each of [places], in a picture of the window
-  /// with [pixelRatio] pixels to a logical one.
-  Future<List<Color>> coloursAt(
-    List<Offset> places, {
-    double pixelRatio = 1,
-  }) async {
-    final boundary = _tester.renderObject<RenderRepaintBoundary>(
+  /// The colour of the window at each of [places].
+  Future<List<Color>> coloursAt(List<Offset> places) async {
+    final pixels = await PaintedPixels.of(
+      _tester,
       find.byType(RepaintBoundary).first,
     );
-    final (bytes, width) = (await _tester.runAsync(() async {
-      final image = await boundary.toImage(pixelRatio: pixelRatio);
-      final data = await image.toByteData();
-      final width = image.width;
-      image.dispose();
-      return (data!.buffer.asUint8List(), width);
-    }))!;
-    return [for (final at in places) _colourIn(bytes, width, at * pixelRatio)];
+    return places.map(pixels.colourAt).toList();
   }
-}
-
-Color _colourIn(Uint8List bytes, int width, Offset at) {
-  final start = (at.dy.floor() * width + at.dx.floor()) * 4;
-  return Color.fromARGB(
-    bytes[start + 3],
-    bytes[start],
-    bytes[start + 1],
-    bytes[start + 2],
-  );
 }
 
 void _pictureTests() {
@@ -230,8 +211,8 @@ void _blurTests() {
       Offset(199, 50),
       Offset(150, 101),
     ]);
-    // A normal curve with a deviation of 3 leaves 12% of the white at 3.5
-    // pixels from the edge, one of 1.5 only 1% and one of 6 as much as 28%.
+    // A normal curve with a deviation of 3 leaves 11% of the white at 3.75
+    // pixels from the edge, one of 1.5 only 1% and one of 6 as much as 27%.
     expect(near.r, closeTo(0.12, 0.05));
     expect(far, _black);
     expect(atEdge.r, greaterThan(0.95));
@@ -254,28 +235,28 @@ void _blurTests() {
     final lastFullRow = (page.height * ratio).floor() - 1;
     // Not at 50, where the two halves of the page meet inside a pixel.
     final onLastFullRow = Offset(20, (lastFullRow + 0.5) / ratio);
-    expect(await stage.coloursAt([onLastFullRow], pixelRatio: ratio), [_white]);
+    expect(await stage.coloursAt([onLastFullRow]), [_white]);
   });
 
   testWidgets('the picture is blurred once, however often it is painted, and '
       'once more after a resize', (tester) async {
     final stage = _Stage(tester);
     await stage.show(const Size(200, 100));
-    final imagesMade = countNewImages();
+    final images = ImageLedger();
 
     await stage.open(blursPage: true);
     const pictureAndBlurred = 2;
-    expect(imagesMade(), pictureAndBlurred);
+    expect(images.made, pictureAndBlurred);
     for (final color in const [_red, _green, _blue]) {
       await stage.changeTo(color);
     }
-    expect(imagesMade(), pictureAndBlurred);
+    expect(images.made, pictureAndBlurred);
 
     final (drawn, _) = stage.drawn;
     await stage.show(const Size(160, 120));
     await stage.changeTo(_red);
     expect(stage.drawn.$1, drawn + 1);
-    expect(imagesMade(), 2 * pictureAndBlurred);
+    expect(images.made, 2 * pictureAndBlurred);
   });
 
   testWidgets('after a resize the blurred picture is that of the page as it '

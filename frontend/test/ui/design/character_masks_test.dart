@@ -3,7 +3,7 @@ import 'package:frontend/ui/design/character_masks.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/changed_fonts.dart';
-import '../../helpers/new_images.dart';
+import '../../helpers/image_ledger.dart';
 
 final _characters = <InkCharacter>{('.', 300), ('@', 800), ('|', 600)};
 
@@ -24,20 +24,20 @@ void _keptTests() {
   test('the masks of a type size are drawn once, also when they are wanted '
       'again before they are there, and anew after the fonts change', () async {
     final kept = _kept();
-    final made = countNewImages();
+    final images = ImageLedger();
 
     final both = await Future.wait([kept.of(12), kept.of(12)]);
     expect(both.last, same(both.first));
     expect(await kept.of(12), same(both.first));
-    expect(made(), 1);
+    expect(images.made, 1);
 
     final larger = await kept.of(20);
-    expect(made(), 2);
+    expect(images.made, 2);
     expect(larger.height, greaterThan(both.first.height));
 
     await reportChangedFonts();
     expect(await kept.of(12), isNot(same(both.first)));
-    expect(made(), 3);
+    expect(images.made, 3);
   });
 }
 

@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/app_fonts.dart';
-import '../../helpers/new_images.dart';
+import '../../helpers/image_ledger.dart';
 import 'app_frame_stage.dart';
 
 const _keyboard = 336.0;
@@ -59,7 +59,7 @@ void _risingTests() {
     final stage = await _showFrame(tester);
     await stage.showPanelAt(.centred);
     expect(stage.placeOf('done').bottom, 399);
-    final imagesMade = countNewImages();
+    final images = ImageLedger();
 
     for (final (height, sheetBottom) in const [
       (1.0, 399.0),
@@ -72,7 +72,7 @@ void _risingTests() {
       expect(stage.placeOf('done').bottom, sheetBottom, reason: '$height');
       expect(stage.placeOf('page'), _pageAtRest, reason: '$height');
     }
-    expect(imagesMade(), 0);
+    expect(images.made, 0);
   });
 }
 
@@ -119,7 +119,7 @@ void _fallingTests() {
     await stage.showPanelAt(.bottom);
     expect(stage.placeOf('done').bottom, 508);
     expect(stage.placeOf('page'), _pageAtRest);
-    final imagesMade = countNewImages();
+    final images = ImageLedger();
 
     for (final (height, sheetBottom) in const [
       (200.0, 644.0),
@@ -131,7 +131,7 @@ void _fallingTests() {
       expect(stage.placeOf('done').bottom, sheetBottom, reason: '$height');
       expect(stage.placeOf('page'), _pageAtRest, reason: '$height');
     }
-    expect(imagesMade(), 0);
+    expect(images.made, 0);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

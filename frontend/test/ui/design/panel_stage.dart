@@ -254,13 +254,8 @@ class PanelStage {
   }
 
   /// The colour of the window at each of [places].
-  Future<List<Color>> coloursAt(List<Offset> places) async {
-    final pixels = await picture();
-    return [
-      for (final place in places)
-        pixels.pixelsIn(place & const Size.square(1)).single.color,
-    ];
-  }
+  Future<List<Color>> coloursAt(List<Offset> places) async =>
+      places.map((await picture()).colourAt).toList();
 
   Future<PaintedPixels> picture() =>
       PaintedPixels.of(_tester, find.byType(RepaintBoundary).first);

@@ -235,12 +235,12 @@ Future<_Letters> _lettersOf(WidgetTester tester, Widget label) async {
   return (cores: cores, rim: within(2), round: within(5), wide: within(6));
 }
 
-/// The part of [places] in [colours] that [matches] picks.
+/// The part of [places] whose colour in [pixels] [matches] picks.
 double _share(
   Set<Offset> places,
-  Map<Offset, Color> colours,
+  PaintedPixels pixels,
   bool Function(Color color) matches,
-) => places.where((at) => matches(colours[at]!)).length / places.length;
+) => places.where((at) => matches(pixels.colourAt(at))).length / places.length;
 
 /// Expects [label] on a slab in [ink] to be inverse text with flat paper round
 /// its [letters], and nothing near them that makes it hard to read.
@@ -257,30 +257,26 @@ Future<void> _expectReadable(
     Slab(ink: ink, child: label),
     tokens: tokens,
   );
-  final place = tester.getRect(find.byWidget(label));
-  final colours = {
-    for (final (:at, :color) in pixels.pixelsIn(place)) at: color,
-  };
   final paper = tokens.color(.text);
   final inverse = tokens.color(.textInverse);
 
   final inInverse = _share(
     letters.cores,
-    colours,
+    pixels,
     (color) => colourDistance(color, inverse) < 0.03,
   );
   expect(inInverse, greaterThan(0.95), reason: 'the letters, $reason');
 
   final flat = _share(
     letters.rim,
-    colours,
+    pixels,
     (color) => colourDistance(color, paper) < 0.04,
   );
   expect(flat, greaterThan(0.95), reason: 'the rim, $reason');
 
   final readable = _share(
     letters.round,
-    colours,
+    pixels,
     (color) => contrastRatio(inverse, color) >= 4.5,
   );
   expect(readable, 1, reason: 'round the letters, $reason');
@@ -356,10 +352,11 @@ void _rimTests() {
         tester,
         Slab(child: framed(SlabLabel('Pause', style: style))),
       );
-      final slab = tester.getRect(find.byType(Slab));
-      return _share(letters.wide, {
-        for (final (:at, :color) in pixels.pixelsIn(slab)) at: color,
-      }, (color) => colourDistance(color, paper) < 0.04);
+      return _share(
+        letters.wide,
+        pixels,
+        (color) => colourDistance(color, paper) < 0.04,
+      );
     }
 
     expect(await flatAt(size: 1, scale: 1), lessThan(0.9));

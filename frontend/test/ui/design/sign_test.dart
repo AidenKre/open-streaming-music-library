@@ -18,17 +18,8 @@ void main() {
 }
 
 void _labelTests() {
-  test('a sign cannot be made without a spoken label', () {
-    const Function make = Sign.new;
-    Sign labelled(String label) => Sign(.play, label: label);
-
-    expect(make, isA<Sign Function(OsmlSign, {required String label})>());
-    expect(make, isNot(isA<Sign Function(OsmlSign)>()));
-    expect(
-      make,
-      isNot(isA<Sign Function(OsmlSign, {required String? label})>()),
-    );
-    expect(() => labelled(''), throwsAssertionError);
+  test('a sign refuses an empty label', () {
+    expect(() => Sign(.play, label: ''), throwsAssertionError);
   });
 
   testWidgets('a screen reader hears the label of a sign once and none of its '

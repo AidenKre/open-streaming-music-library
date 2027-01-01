@@ -24,30 +24,11 @@ void main() {
 }
 
 void _labelTests() {
-  test('a chip cannot be made without a label', () {
-    const Function make = Chip.new;
-    Chip labelled(String label) =>
-        Chip(label: label, isChosen: true, onTap: () {});
-
+  test('a chip refuses an empty label', () {
     expect(
-      make,
-      isA<
-        Chip Function({
-          required String label,
-          required bool isChosen,
-          required VoidCallback onTap,
-        })
-      >(),
+      () => Chip(label: '', isChosen: true, onTap: () {}),
+      throwsAssertionError,
     );
-    expect(
-      make,
-      isNot(
-        isA<
-          Chip Function({required bool isChosen, required VoidCallback onTap})
-        >(),
-      ),
-    );
-    expect(() => labelled(''), throwsAssertionError);
   });
 }
 

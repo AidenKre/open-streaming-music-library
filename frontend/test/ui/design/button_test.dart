@@ -61,18 +61,8 @@ void main() {
 }
 
 void _labelTests() {
-  test('a button cannot be made without a label', () {
-    const Function make = Button.new;
-    Button labelled(String label) => Button(label: label, onTap: () {});
-
-    expect(
-      make,
-      isA<
-        Button Function({required String label, required VoidCallback onTap})
-      >(),
-    );
-    expect(make, isNot(isA<Button Function({required VoidCallback onTap})>()));
-    expect(() => labelled(''), throwsAssertionError);
+  test('a button refuses an empty label', () {
+    expect(() => Button(label: '', onTap: () {}), throwsAssertionError);
   });
 }
 

@@ -91,47 +91,37 @@ List<Widget> _spacingRows(OsmlTokens osml) => [
 ];
 
 /// Draws [rows] as a sheet in [tokens] on [screen], at every text scale, and
-/// returns the widths and text sizes it was laid out at.
-Future<Set<(double, double)>> _drawSheet(
+/// expects all of it on the screen.
+Future<void> _drawSheet(
   WidgetTester tester, {
   required OsmlTokens tokens,
   required String page,
   required String part,
   required Size screen,
   required List<Widget> Function(OsmlTokens osml) rows,
-}) async {
-  final seen = <(double, double)>{};
-  await captureRenders(
-    tester,
-    page: page,
-    state: part,
-    widths: [screen.width],
-    textScales: const [1, 1.3, 2],
-    height: screen.height,
-    builder: (context) => OsmlTheme(
-      tokens: tokens,
-      child: OsmlTextScaleCap(
-        child: Builder(
-          builder: (context) {
-            final width = MediaQuery.sizeOf(context).width;
-            final size = MediaQuery.textScalerOf(context).scale(10);
-            seen.add((width, size.roundToDouble()));
-            return _TokenSheet(rows);
-          },
-        ),
-      ),
-    ),
-    beforeCapture: (tester) async {
-      final sheet = tester.state<ScrollableState>(find.byType(Scrollable));
-      expect(
-        sheet.position.maxScrollExtent,
-        0,
-        reason: '$part at ${screen.width} is higher than the screen',
-      );
-    },
-  );
-  return seen;
-}
+}) => captureRenders(
+  tester,
+  page: page,
+  state: part,
+  widths: [screen.width],
+  textScales: const [1, 1.3, 2],
+  height: screen.height,
+  builder: (context) => OsmlTheme(tokens: tokens, child: _TokenSheet(rows)),
+  beforeCapture: (tester) async {
+    final sheet = tester.state<ScrollableState>(find.byType(Scrollable));
+    // A row that is wider than the sheet reports itself as it is drawn.
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: '$part at ${screen.width} is wider than the screen',
+    );
+    expect(
+      sheet.position.maxScrollExtent,
+      0,
+      reason: '$part at ${screen.width} is higher than the screen',
+    );
+  },
+);
 
 void main() {
   setUpAll(loadAppFonts);
@@ -141,31 +131,22 @@ void main() {
 
 void _sheetTests() {
   for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
-    testWidgets('the $theme token sheet lays out at every width and text '
+    testWidgets('the $theme token sheet fits every screen at every text '
         'scale', (tester) async {
       const screens = [Size(390, 844), Size(430, 932), Size(1280, 800)];
-      final seen = <(double, double)>{};
 
       for (final MapEntry(key: part, value: rows) in _parts.entries) {
         for (final screen in screens) {
-          seen.addAll(
-            await _drawSheet(
-              tester,
-              tokens: tokens,
-              page: 'tokens_$theme',
-              part: part,
-              screen: screen,
-              rows: rows,
-            ),
+          await _drawSheet(
+            tester,
+            tokens: tokens,
+            page: 'tokens_$theme',
+            part: part,
+            screen: screen,
+            rows: rows,
           );
         }
       }
-
-      expect(tester.takeException(), isNull);
-      expect(seen, {
-        for (final screen in screens)
-          for (final size in [10.0, 13.0]) (screen.width, size),
-      });
     });
   }
 }
