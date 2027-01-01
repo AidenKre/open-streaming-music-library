@@ -107,9 +107,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     );
     _appliedKinds
       ..clear()
-      ..addAll({
-        if (currentSourceKind != null) currentItemId: currentSourceKind,
-      });
+      ..addAll({currentItemId: ?currentSourceKind});
     // Like production's structural mutation: commit identity silently.
     if (autoPlay) {
       playCalls++;

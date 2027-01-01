@@ -17,7 +17,6 @@ import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
 import '../../helpers/frame_parts.dart';
@@ -662,23 +661,26 @@ void _modalTests() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('$input closes the full player over a tab detail, then the '
-        'detail', (tester) async {
-      await _stage.show(tester);
-      await tester.tap(find.text('Albums'));
-      await tester.pumpAndSettle();
-      await _stage.play(tester);
-      await tester.tap(find.byType(MiniPlayerSection));
-      await tester.pumpAndSettle();
-      expect(find.byType(FullPlayer), findsOneWidget);
+    testWidgets(
+      '$input closes the page of the player over a tab detail, then the '
+      'detail',
+      (tester) async {
+        await _stage.show(tester);
+        await tester.tap(find.text('Albums'));
+        await tester.pumpAndSettle();
+        await _stage.play(tester);
+        await tester.tap(find.byType(MiniPlayerSection));
+        await drawMotion(tester);
+        expect(find.byType(PlayerPage), findsOneWidget);
 
-      await goBack(tester);
-      expect(find.byType(FullPlayer), findsNothing);
-      expect(find.byType(AlbumsBrowsePage), findsOneWidget);
-      await goBack(tester);
-      expect(find.byType(AlbumsBrowsePage), findsNothing);
-      await teardownTree(tester);
-    });
+        await goBack(tester);
+        expect(find.byType(PlayerPage), findsNothing);
+        expect(find.byType(AlbumsBrowsePage), findsOneWidget);
+        await goBack(tester);
+        expect(find.byType(AlbumsBrowsePage), findsNothing);
+        await teardownTree(tester);
+      },
+    );
 
     testWidgets('$input closes a card menu sheet on the Search root only', (
       tester,

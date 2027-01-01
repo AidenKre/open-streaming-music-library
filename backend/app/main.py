@@ -35,7 +35,7 @@ from app.database import (
     DatabaseRefused,
     server_database,
 )
-from app.library import Library, library_root
+from app.library import Library
 from app.library_folders import FolderChoice
 from app.routers.all_routers import ALL_ROUTERS
 from app.routers.tracks import TagEditCounts
@@ -127,11 +127,7 @@ from app.services.track_source import (
 from app.services.transcoder import resolve_default_quality
 from app.services.transfer_count import TransferCount
 from app.services.upload_receipt import ReceiptRuntime
-from app.services.user_delete import (
-    RECORDED_ROOT_KEYS,
-    DeletePaths,
-    resume_user_deletes,
-)
+from app.services.user_delete import start_user_deletes
 from app.services.waiting_work import WaitingWork
 from app.services.warm_up_room import WarmUpRoom
 from app.services.work_budget import base_budget, hard_maximum
@@ -336,8 +332,6 @@ def startup_event() -> None:
     app.state.admin_user_id = None
     app.state.admin_library = None
     app.state.cover_art_manager = None
-    app.state.organizer = None
-    app.state.ingestor = None
     app.state.file_watcher = None
     app.state.user_file_watcher = None
     app.state.encoded_cache = None
@@ -487,10 +481,7 @@ def _open_database() -> Database:
     app.state.music_disk_there = prepare_music_folder(database, settings)
     app.state.server_instance_id = database.get_server_instance_id()
     app.state.admin_user_id = bootstrap_master_admin(database, settings, env_file=Path(ENV_FILE))
-    for key in RECORDED_ROOT_KEYS:
-        database.set_setting(key, str(Path(getattr(settings, key)).resolve()))
-    if app.state.music_disk_there:
-        resume_user_deletes(database, DeletePaths.from_settings(settings))
+    start_user_deletes(database, settings)
     # Build the dummy hash now so the first unknown-user login is not slower.
     prepare_dummy_hash(settings)
     if settings.osml_insecure_fast_password_hashing:
@@ -501,11 +492,7 @@ def _open_database() -> Database:
             "server; each password is then hashed again with the normal settings "
             "at its user's next sign-in."
         )
-    app.state.admin_library = Library(
-        database,
-        app.state.admin_user_id,
-        root=library_root(settings.music_library_dir, database.get_user(app.state.admin_user_id)),
-    )
+    app.state.admin_library = Library(database, app.state.admin_user_id)
     app.state.database = database
     # One idle connection for the life of the process, so no call's close is the
     # last one (each would checkpoint the write-ahead log). Opened only once
@@ -730,7 +717,6 @@ def _start_conversions(database: Database, staging_dir: Path) -> None:
 
 def _prepare_user_import_folders(database: Database) -> list[dict]:
     """Answers the users whose import folder could not be made for want of room."""
-    settings.user_import_dir.mkdir(parents=True, exist_ok=True)
     folders_waiting_for_room = ensure_user_import_folders(
         settings.user_import_dir, database.list_user_folders()
     )
@@ -835,15 +821,12 @@ def _start_import_watchers(
     # The dispatcher is the single place per-owner pipelines are built
     # and cached; IMPORT_DIR feeds the master admin's.
     admin = not_none(database.get_user(app.state.admin_user_id), "the master admin's row")
-    organizer, ingestor = dispatcher.pipeline_for(admin)
-
-    app.state.organizer = organizer
-    app.state.ingestor = ingestor
 
     file_watcher = FileWatcher(
         import_dir=settings.import_dir,
         on_file=functools.partial(
-            app.state.ingestor.ingest,
+            dispatcher.ingest_for,
+            admin,
             imported_dir=settings.import_dir / IMPORTED_DIR_NAME,
         ),
         stop_event=import_stop,

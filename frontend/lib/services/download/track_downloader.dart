@@ -209,23 +209,8 @@ class TrackDownloader {
         registerCanceller: registerCanceller,
         unregisterCanceller: unregisterCanceller,
       );
-    } on ApiException catch (e) {
-      if (e.statusCode == 401) return DownloadOutcome.authRequired;
-      return DownloadOutcome.refused(e);
-    } on NetworkException {
-      // ApiClient already fired its onNetworkFailure hook for the exhausted
-      // handshake; report defensively too in case it wasn't wired.
-      _onNetworkFailure?.call();
-      return DownloadOutcome.networkFailure;
-    } on TokenWithheldException {
-      return DownloadOutcome.notVerified;
-    } on http.RequestAbortedException {
-      return DownloadOutcome.cancelled;
     } catch (e) {
-      // Defensive fallback for unexpected exceptions that escape ApiClient's
-      // typed exceptions — without this, the worker pool never marks the job
-      // failed and it stays stuck in `active`.
-      return DownloadOutcome.otherFailure(e.toString());
+      return _outcomeWithoutAnswer(e);
     }
     if (!live()) {
       closeAnswer(response);
@@ -350,6 +335,21 @@ class TrackDownloader {
       }
       return DownloadOutcome.otherFailure(e.toString());
     }
+  }
+
+  /// The outcome of a request that ended with [error] instead of an answer.
+  DownloadOutcome _outcomeWithoutAnswer(Object error) {
+    // Reported here too in case ApiClient's own hook was not wired.
+    if (error is NetworkException) _onNetworkFailure?.call();
+    return switch (error) {
+      ApiException(statusCode: 401) => DownloadOutcome.authRequired,
+      ApiException() => DownloadOutcome.refused(error),
+      NetworkException() => DownloadOutcome.networkFailure,
+      TokenWithheldException() => DownloadOutcome.notVerified,
+      http.RequestAbortedException() => DownloadOutcome.cancelled,
+      // Any other must end the job too, or it stays stuck in `active`.
+      _ => DownloadOutcome.otherFailure(error.toString()),
+    };
   }
 
   /// Performs the partial→destination rename and the DB row update under a

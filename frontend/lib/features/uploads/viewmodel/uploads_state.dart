@@ -2,6 +2,7 @@ import 'package:frontend/features/uploads/viewmodel/upload_storage_state.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_item_state.dart';
 
 /// The list of the Uploads page, but for its rows: each is read by its place
 /// in the list.
@@ -11,9 +12,12 @@ class UploadsState extends ValueEqual {
     required this.filter,
     List<UploadChip> chips = const [],
     this.rowCount,
+    this.isUploading = false,
+    List<String> checkLines = const [],
     this.offReason,
     this.storage,
-  }) : chips = List.unmodifiable(chips);
+  }) : chips = List.unmodifiable(chips),
+       checkLines = List.unmodifiable(checkLines);
 
   /// Of the rows under [filter].
   final LoadStatus status;
@@ -27,6 +31,14 @@ class UploadsState extends ValueEqual {
   /// How many rows are under [filter]; null until they are counted.
   final int? rowCount;
 
+  /// Whether files of this device are being uploaded or wait for it, which
+  /// goes on only while the app is open.
+  final bool isUploading;
+
+  /// How many files the server has still to check, and whether it is too busy
+  /// to do that soon; empty while there is nothing to say.
+  final List<String> checkLines;
+
   /// Why what needs the server is off now; null when it is on.
   final String? offReason;
 
@@ -39,6 +51,8 @@ class UploadsState extends ValueEqual {
     filter,
     chips,
     rowCount,
+    isUploading,
+    checkLines,
     offReason,
     storage,
   ];
@@ -82,6 +96,7 @@ final class UploadRowReady extends UploadRowSlot {
   UploadRowReady({
     required this.id,
     required this.name,
+    required this.state,
     required this.statusText,
     required this.detailText,
     required this.sizeText,
@@ -92,6 +107,7 @@ final class UploadRowReady extends UploadRowSlot {
 
   final String id;
   final String name;
+  final UploadItemState state;
   final String statusText;
 
   /// What went wrong or what to do; null when there is nothing to say.
@@ -110,6 +126,7 @@ final class UploadRowReady extends UploadRowSlot {
   List<Object?> get fields => [
     id,
     name,
+    state,
     statusText,
     detailText,
     sizeText,

@@ -6,14 +6,13 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/search_match.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
-import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/collection_marks.dart';
-import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_shuffle.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/search_text.dart';
@@ -65,8 +64,9 @@ typedef SearchReading = ({
   /// that is not known.
   bool? hasSynced,
 
-  /// Whether the lists are empty only because of the filter.
-  bool isHiddenByFilter,
+  /// Whether the lists are empty only because of the filter. Null while that
+  /// is not known.
+  bool? isHiddenByFilter,
   bool isOffline,
 
   /// Whether people use touch here, where nothing can hover over a row.
@@ -122,10 +122,7 @@ SearchReading watchSearchReading(
     hasMusic: ref.watch(libraryHasMusicProvider),
     downloadedCount: ref.watch(downloadedTrackCountProvider).value,
     hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
-    isHiddenByFilter:
-        filter != LibraryFilter.all &&
-        lists.values.every((list) => list.rows.loadedEmpty) &&
-        lists.keys.any((kind) => _hasMatch(ref, kind, text)),
+    isHiddenByFilter: _watchAreHiddenByFilter(ref, lists.values),
     isOffline: ref.watch(offlineModeProvider),
     alwaysShowsRowMenu: ref
         .watch(capabilitiesProvider)
@@ -149,21 +146,19 @@ SearchListReading _readList(Ref ref, SearchListKey key) {
     artistFacts: query.kind == MediaKind.artists
         ? ref.watch(_artistFactsProvider(key)).value ?? const {}
         : const {},
-    count: ref.watch(listCountProvider(_counted(query))).value,
+    count: ref.watch(listCountProvider(query.unordered)).value,
   );
 }
 
-/// The order does not matter to a number, nor to whether anything plays.
-ListQuery _counted(ListQuery query) => ListQuery(
-  kind: query.kind,
-  searchText: query.searchText,
-  filter: query.filter,
-);
-
-/// Whether anything in the whole library matches [text].
-bool _hasMatch(Ref ref, MediaKind kind, String text) {
-  final everywhere = ListQuery(kind: kind, searchText: text);
-  return (ref.watch(listCountProvider(everywhere)).value ?? 0) > 0;
+/// [watchIsHiddenByFilter] of all [lists] together, once none has a row. One
+/// that hides rows settles it, whatever is not known of the others.
+bool? _watchAreHiddenByFilter(Ref ref, Iterable<SearchListReading> lists) {
+  if (!lists.every((list) => list.rows.isSettledEmpty)) return false;
+  final hidden = [
+    for (final list in lists) watchIsHiddenByFilter(ref, list.key.query),
+  ];
+  if (hidden.contains(true)) return true;
+  return hidden.contains(null) ? null : false;
 }
 
 ProviderListenable<PagedWindow<LibraryItem>> searchRowsOf(SearchListKey key) =>
@@ -194,11 +189,8 @@ typedef SearchSeeAllList = ({
 typedef SearchSeeAllReading = ({
   SearchReading found,
 
-  /// Whether anything in the list can play. Null while that is not known.
-  bool? canPlay,
-
-  /// Offline, or the server gives this device nothing.
-  bool onlyDownloadsPlay,
+  /// Of the whole list.
+  ListPlay play,
 });
 
 /// The view model of a See all page watches this and [searchOfflineProvider]
@@ -213,12 +205,8 @@ final searchSeeAllReadingProvider = Provider.autoDispose
         kinds: [list.kind],
         hasOnlyFirstRows: false,
       );
-      final played = _counted(found.lists.values.single.key.query);
-      return (
-        found: found,
-        canPlay: ref.watch(canPlayListProvider(QueryList(played))),
-        onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
-      );
+      final played = found.lists.values.single.key.query.unordered;
+      return (found: found, play: watchPlayOfList(ref, QueryList(played)));
     });
 
 final searchOfflineProvider = Provider.autoDispose<bool>(

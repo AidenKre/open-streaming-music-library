@@ -77,9 +77,7 @@ class UploadReviewHarness {
   UploadReviewHarness({
     List<UploadItem> files = const [],
     OpenUploadReview? opened,
-    bool offline = false,
-  }) : opened = opened ?? OpenUploadReview(batchUuid: 'b-1'),
-       offline = TestOffline(offline) {
+  }) : opened = opened ?? OpenUploadReview(batchUuid: 'b-1') {
     review.snap = files;
     for (final file in files) {
       review.server[file.itemUuid] = file;
@@ -90,7 +88,7 @@ class UploadReviewHarness {
 
   /// The page that the state, the commands and the waits are of.
   OpenUploadReview opened;
-  final TestOffline offline;
+  final offline = TestOffline(false);
   final review = FakeUploadReview();
   final sync = RecordingTrackSync();
   final player = RecordedPreview();

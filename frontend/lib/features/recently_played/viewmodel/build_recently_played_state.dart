@@ -99,7 +99,7 @@ PlayedRow _rowOf(
       final plays = played.plays ?? 0;
       return PlayedRow(
         libraryArtistRowOf(artist, pages.collections[id]!, facts: null),
-        detail: plays == 0 ? null : countText(plays, '1 play', 'plays'),
+        detail: playCountText(plays),
       );
     case AlbumItem(:final id, :final album):
       return PlayedRow(
