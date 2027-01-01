@@ -82,8 +82,8 @@ class MarqueeLine {
   /// the step.
   final OsmlType step;
 
-  /// A colour or a weight over that of [step]. Without a colour the line has
-  /// that of the [DefaultTextStyle].
+  /// A colour, a weight or a size over that of [step]. Without a colour the
+  /// line has the text colour.
   final TextStyle? style;
 
   /// Draws the line in place of plain letters: gets the whole [text], or its
@@ -181,9 +181,9 @@ class _Letters {
     return _Letters(
       line.text,
       step: line.step,
-      style: TextStyle(
-        color: osml.color(.text),
-      ).merge(DefaultTextStyle.of(context).style).merge(step).merge(line.style),
+      style: DefaultTextStyle.of(
+        context,
+      ).style.merge(step).copyWith(color: osml.color(.text)).merge(line.style),
       horizontalScale: osml.horizontalScale(line.step),
       pace: max(1, step.fontSize! / osml.type(.body).fontSize!),
       textScaler: MediaQuery.textScalerOf(context),

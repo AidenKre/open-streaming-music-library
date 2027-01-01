@@ -47,15 +47,7 @@ class TrackRowTitle extends StatelessWidget {
     child: OsmlMotion(
       allowed: scrolls && OsmlMotion.allowedOf(context),
       child: Marquee(
-        lines: [
-          MarqueeLine(
-            row.title,
-            style: TextStyle(
-              color: context.osml.color(.text),
-              fontWeight: _weight,
-            ),
-          ),
-        ],
+        lines: [MarqueeLine(row.title, style: TextStyle(fontWeight: _weight))],
       ),
     ),
   );

@@ -92,10 +92,7 @@ class QueueCurrentTrack extends StatelessWidget {
                     row.title,
                     style: osml
                         .type(.body)
-                        .copyWith(
-                          color: osml.color(.text),
-                          fontWeight: FontWeight.w600,
-                        ),
+                        .copyWith(fontWeight: FontWeight.w600),
                   ),
                 ],
               ),
