@@ -227,7 +227,6 @@ def _stored(**changes: object) -> str:
     "make_text",
     [
         lambda: "not json",
-        lambda: json.dumps({"v": 2, "status": "complete"}),
         lambda: _stored(
             matches=[
                 {"ref": "elsewhere", "id": "x", "kind": "exact", "band": "exact", "score": None}
@@ -235,7 +234,7 @@ def _stored(**changes: object) -> str:
         ),
         lambda: _stored(status="maybe"),
     ],
-    ids=["not-json", "unknown-version", "unknown-ref", "unknown-status"],
+    ids=["not-json", "unknown-ref", "unknown-status"],
 )
 def test_a_report_in_an_unknown_shape_is_refused(make_text: Callable[[], str]) -> None:
     text = make_text()

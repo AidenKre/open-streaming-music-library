@@ -2,6 +2,7 @@
 
 import contextlib
 import itertools
+import os
 import stat
 import struct
 import warnings
@@ -17,13 +18,14 @@ import pytest
 import app.database.core as database_core
 from app.core.job_runtime import CancelTokens
 from app.database.database import Database
+from app.services import import_archive
 from app.services.audio_identity import AudioIdentity
 from app.services.ffmpeg_runner import FfmpegProcessRegistry
 from app.services.fingerprinter import Fingerprinter
 from app.services.storage_ledger import StorageLedger
 from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_validation import UploadValidationWorker
-from app.services.upload_zip import ArchiveLimits, ZipExpander
+from app.services.upload_zip import ArchiveLimits, ArchivePlan, ZipExpander
 from tests.crash import Crash
 from tests.identity_worker_fixtures import sql
 from tests.upload_validation_fixtures import (
@@ -76,6 +78,20 @@ def _central_records(raw: bytes, zf: zipfile.ZipFile) -> Iterator[int]:
         yield pos
         n, m, k = struct.unpack_from("<HHH", raw, pos + 28)
         pos += 46 + n + m + k
+
+
+def inspect_then(write: Callable[[], object]) -> Callable[..., ArchivePlan]:
+    """The archive inspection of now, followed by ``write`` once the plan is made."""
+    real: Callable[..., ArchivePlan] = import_archive.inspect
+
+    def inspect(
+        source: str | os.PathLike[str] | BinaryIO, limits: ArchiveLimits, **kw: object
+    ) -> ArchivePlan:
+        plan = real(source, limits, **kw)
+        write()
+        return plan
+
+    return inspect
 
 
 def build_zip(path: Path | str, entries: Sequence[Entry]) -> Path:

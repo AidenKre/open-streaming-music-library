@@ -157,11 +157,7 @@ def test_guards_refuse_a_user_folder_that_holds_a_configured_folder(bare_user: B
 def test_guards_refuse_a_cover_art_folder_that_is_a_link_to_nothing(
     bare_user: BareUser, tmp_path: Path
 ) -> None:
-    cover = bare_user.paths.cover_art_dir
-    if cover.exists():
-        cover.rmdir()
-    cover.parent.mkdir(parents=True, exist_ok=True)
-    cover.symlink_to(tmp_path / "gone", target_is_directory=True)
+    bare_user.paths.cover_art_dir.symlink_to(tmp_path / "gone", target_is_directory=True)
 
     with pytest.raises(DeleteRefused):
         check_delete_guards(_bare_sam(bare_user), bare_user.paths)

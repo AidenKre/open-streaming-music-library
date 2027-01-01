@@ -11,7 +11,7 @@ import zipfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, BinaryIO, ClassVar, Self
+from typing import TYPE_CHECKING, ClassVar, Self
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -26,7 +26,6 @@ from app.services.import_outcome import AttemptNote, ImportOutcome, attempt_note
 from app.services.ingestion import Ingestor
 from app.services.organizer import Organizer
 from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent
-from app.services.upload_zip import ArchiveLimits, ArchivePlan
 from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.archive_builders import Members
 from tests.archive_builders import rar4 as _rar4
@@ -38,7 +37,7 @@ from tests.rows import must, stored_tracks
 from tests.sqlite_helpers import sqlite_error
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 from tests.tool_stand_ins import CaptureRunner
-from tests.upload_zip_fixtures import tiny_limits
+from tests.upload_zip_fixtures import inspect_then, tiny_limits
 
 if TYPE_CHECKING:
     from _typeshed import StrOrBytesPath
@@ -1028,24 +1027,17 @@ class TestAnArchiveThatChangesIsNotSetAside:
         archive.write_bytes(data[:boundary])
         workspace = tmp_path / "ws"
         organize = MagicMock(return_value=ImportOutcome.IMPORTED)
-        real_inspect: Callable[..., ArchivePlan] = import_archive.inspect
 
-        def inspect_while_the_copy_goes_on(
-            source: str | os.PathLike[str] | BinaryIO, limits: ArchiveLimits, **kw: object
-        ) -> ArchivePlan:
-            plan = real_inspect(source, limits, **kw)
+        def append_the_rest() -> None:
             with open(archive, "ab") as f:  # the writer appends the rest
                 f.write(data[boundary:])
-            return plan
 
         # The cut tar lacks its end marker; this test is about the
         # re-check after extraction, so the completeness check is passed.
         with (
             patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
             patch("app.services.ingestion.archive_is_complete", return_value=True),
-            patch(
-                "app.services.import_archive.inspect", side_effect=inspect_while_the_copy_goes_on
-            ),
+            patch("app.services.import_archive.inspect", inspect_then(append_the_rest)),
         ):
             outcome = self._ingestor(workspace, organize).ingest(
                 archive, imported_dir=folder / ".imported"

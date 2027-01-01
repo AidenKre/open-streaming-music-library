@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.database.core import DatabaseCore
@@ -32,6 +33,32 @@ def sqlite_error(sentence: str, *, code: int | None = None) -> sqlite3.Operation
     error = sqlite3.OperationalError(sentence)
     error.sqlite_errorcode = _CODES.get(sentence, sqlite3.SQLITE_ERROR) if code is None else code
     return error
+
+
+def script_writes(
+    db: object, monkeypatch: pytest.MonkeyPatch, **scripts: list[str | bool | None]
+) -> None:
+    """Each named database write follows its script, one entry per call:
+    ``"full"`` or ``"busy"`` raises SQLite's answer, ``False`` answers that
+    nothing was written, ``None`` (or an empty script) is the real write."""
+    errors = {"full": "database or disk is full", "busy": "database is locked"}
+    for name, script in scripts.items():
+        real = getattr(db, name)
+
+        def scripted(
+            *args: object,
+            _real: Callable[..., object] = real,
+            _script: list[str | bool | None] = script,
+            **kwargs: object,
+        ) -> object:
+            step = _script.pop(0) if _script else None
+            if step in errors:
+                raise sqlite_error(errors[step])
+            if step is False:
+                return False
+            return _real(*args, **kwargs)
+
+        monkeypatch.setattr(db, name, scripted)
 
 
 type DatabaseTarget = TestClient | DatabaseCore | str | PathLike[str]

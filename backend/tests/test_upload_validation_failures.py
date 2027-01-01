@@ -22,7 +22,7 @@ from app.services.upload_validation import ValidationFailed, ValidationInterrupt
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.rows import must
-from tests.sqlite_helpers import sqlite_error
+from tests.sqlite_helpers import script_writes, sqlite_error
 from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     FakeCompute,
@@ -76,13 +76,7 @@ def test_a_failed_check_the_busy_database_refused_is_tried_again(
     db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     staged = stage_item(db, root)
-    real = db.fail_upload_validation
-
-    def busy_once(**kwargs: object) -> object:
-        monkeypatch.setattr(db, "fail_upload_validation", real)
-        raise sqlite_error("database is locked")
-
-    monkeypatch.setattr(db, "fail_upload_validation", busy_once)
+    script_writes(db, monkeypatch, fail_upload_validation=["busy"])
     worker = make_worker(db, root, probe=FakeProbe(ValidationFailed(probe_timeout())))
 
     assert worker.process_one() == "busy"

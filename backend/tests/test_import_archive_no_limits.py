@@ -16,10 +16,9 @@ import struct
 import tarfile
 import zipfile
 import zlib
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
-from typing import BinaryIO
 from unittest.mock import MagicMock
 
 import pytest
@@ -50,7 +49,7 @@ from tests.identity_worker_fixtures import sql
 from tests.import_startup_fixtures import WATCH, _drain_imports
 from tests.owned_database import add_test_user
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
-from tests.upload_zip_fixtures import Entry, build_zip, patch_eocd_count
+from tests.upload_zip_fixtures import Entry, build_zip, inspect_then, patch_eocd_count
 
 OPERATOR = "uvicorn.error"
 MiB, GiB = 1024**2, 1024**3
@@ -326,17 +325,10 @@ def test_a_zip_that_changes_while_it_is_unpacked_imports_nothing_until_looked_at
     archive = build_zip(folder / "album.zip", [Entry("a.mp3", b"a")])
     organize = MagicMock(return_value=ImportOutcome.IMPORTED)
     ingestor = _ingestor(db, tmp_path, owner, free=10**12, floor=0, organize=organize)
-    real_inspect: Callable[..., ArchivePlan] = import_archive.inspect
-
-    def inspect_while_the_file_is_written(
-        source: str | os.PathLike[str] | BinaryIO, limits: ArchiveLimits, **kw: object
-    ) -> ArchivePlan:
-        plan = real_inspect(source, limits, **kw)
-        os.utime(archive, ns=(1, 1))
-        return plan
 
     with monkeypatch.context() as written:
-        written.setattr(import_archive, "inspect", inspect_while_the_file_is_written)
+        rewrite = inspect_then(lambda: os.utime(archive, ns=(1, 1)))
+        written.setattr(import_archive, "inspect", rewrite)
         outcome = ingestor.ingest(archive, imported_dir=folder / ".imported")
 
     assert outcome is ImportOutcome.CHANGED

@@ -39,7 +39,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import no_room_question
 from tests.rows import must
-from tests.sqlite_helpers import sqlite_error
+from tests.sqlite_helpers import script_writes, sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.upload_commit_fixtures import (
     FakeArt,
@@ -106,7 +106,7 @@ def test_an_import_given_back_to_a_busy_database_frees_the_room_it_reserved(
 ) -> None:
     commit = accept(db, _ready(db, music))
     worker = make_commit_worker(db, music)
-    _scripted(db, monkeypatch, prepare_upload_commit=["busy"])
+    script_writes(db, monkeypatch, prepare_upload_commit=["busy"])
 
     assert worker.process_one() == "busy"
 
@@ -714,32 +714,6 @@ def test_full_database_defers_prepare_failure_without_rebuilding_work(
     assert worker.process_one() == "idle"  # recorded once: nothing waits any more
 
 
-def _scripted(
-    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, **scripts: list[str | bool | None]
-) -> None:
-    """Each named database write follows its script, one entry per call:
-    ``"full"`` or ``"busy"`` raises SQLite's answer, ``False`` answers that
-    nothing was written, ``None`` (or an empty script) is the real write."""
-    errors = {"full": "database or disk is full", "busy": "database is locked"}
-    for name, script in scripts.items():
-        real = getattr(db, name)
-
-        def scripted(
-            *args: object,
-            _real: Callable[..., object] = real,
-            _script: list[str | bool | None] = script,
-            **kwargs: object,
-        ) -> object:
-            step = _script.pop(0) if _script else None
-            if step in errors:
-                raise sqlite_error(errors[step])
-            if step is False:
-                return False
-            return _real(*args, **kwargs)
-
-        monkeypatch.setattr(db, name, scripted)
-
-
 def _waiting_failure(
     db: OwnedTestDatabase,
     music: Path,
@@ -756,7 +730,7 @@ def _waiting_failure(
     worker = make_commit_worker(db, music, tag_writer=writer, waiting_work=waiting)
     scripts.setdefault("fail_upload_commit", [])
     scripts["fail_upload_commit"].insert(0, "full")
-    _scripted(db, monkeypatch, **scripts)
+    script_writes(db, monkeypatch, **scripts)
     assert worker.process_one() == "error"
 
     def look() -> None:
