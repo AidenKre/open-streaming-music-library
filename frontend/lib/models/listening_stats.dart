@@ -300,7 +300,6 @@ final class ListeningStats {
     required this.window,
     required this.boundaryLocalId,
     required this.totals,
-    required this.futureTimestampCount,
     required List<ListeningBucket> buckets,
     required List<RankedEntry<TrackUI>> topTracks,
     required List<RankedEntry<ArtistUI>> topArtists,
@@ -314,10 +313,6 @@ final class ListeningStats {
   final StatsWindow window;
   final int boundaryLocalId;
   final ListeningTotals totals;
-
-  /// Play rows dated at or after the captured now, whatever the range:
-  /// excluded from every total until their time (a diagnostic).
-  final int futureTimestampCount;
 
   final List<ListeningBucket> buckets;
 

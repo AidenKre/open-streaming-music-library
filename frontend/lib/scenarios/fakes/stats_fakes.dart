@@ -132,7 +132,6 @@ class ScenarioStats {
         },
         firstListenUtcMs: _first,
       ),
-      futureTimestampCount: 0,
       buckets: buckets,
       topTracks: _ranked([
         for (final title in const ['Salt Line', 'Night Drive', 'Velvet Notes'])

@@ -1,6 +1,6 @@
 {
  "about": "Writes workbook.json, the independent fixture workbook for listening stats.",
- "definitions": "Definitions applied:\n- a counted listen: kind 'play', entity_type 'track', seconds positive and\n  finite, local_id <= the case boundary, start inside the half-open range and\n  strictly before capturedNow;\n- qualified: seconds >= min(30, length / 2) when length is positive and\n  finite, else seconds >= 30 (unknown, zero or negative length);\n- resolvable: the track has both a tracks row and a trackmetadata row;\n  anything else is unavailable (counted in totals, absent from rankings);\n- artist group: the track's current artist_id when that artist row exists;\n  album group: the track's current album_id when the album row and its album\n  artist row exist (the display projections' joins);\n- ranks: seconds DESC, qualified DESC, id ASC; top 3;\n- future: a would-be counted listen (kind, type, seconds, boundary) whose\n  start is >= capturedNow, counted whatever the range;\n- ranges are calendar periods read in a zone at offset zero: a week, a month,\n  a year, or all time (everything before capturedNow);\n- buckets: days for a week or month, months for a year, covering the whole\n  period, ahead of now too; years for all time, from the year of the earliest\n  counted listen to the year of now.",
+ "definitions": "Definitions applied:\n- a counted listen: kind 'play', entity_type 'track', seconds positive and\n  finite, local_id <= the case boundary, start inside the half-open range and\n  strictly before capturedNow;\n- qualified: seconds >= min(30, length / 2) when length is positive and\n  finite, else seconds >= 30 (unknown, zero or negative length);\n- resolvable: the track has both a tracks row and a trackmetadata row;\n  anything else is unavailable (counted in totals, absent from rankings);\n- artist group: the track's current artist_id when that artist row exists;\n  album group: the track's current album_id when the album row and its album\n  artist row exist (the display projections' joins);\n- ranks: seconds DESC, qualified DESC, id ASC; top 3;\n- a listen that starts at capturedNow or later is not counted;\n- ranges are calendar periods read in a zone at offset zero: a week, a month,\n  a year, or all time (everything before capturedNow);\n- buckets: days for a week or month, months for a year, covering the whole\n  period, ahead of now too; years for all time, from the year of the earliest\n  counted listen to the year of now.",
  "catalog": {
   "artists": [
    {
@@ -934,7 +934,7 @@
    "length": 200.0,
    "pendingUpload": false,
    "serverRevision": null,
-   "note": "not a play: not in the future diagnostic",
+   "note": "not a play",
    "localId": 39,
    "atMs": 1769904000000,
    "expect": {
@@ -1341,7 +1341,6 @@
     "qualifiedPlays": 23,
     "uniqueTracks": 11,
     "activeDays": 7,
-    "futureTimestampCount": 2,
     "bucketUnit": "day",
     "buckets": [
      {
@@ -1441,7 +1440,6 @@
     "qualifiedPlays": 21,
     "uniqueTracks": 11,
     "activeDays": 6,
-    "futureTimestampCount": 2,
     "bucketUnit": "day",
     "buckets": [
      {
@@ -1636,7 +1634,6 @@
     "qualifiedPlays": 4,
     "uniqueTracks": 3,
     "activeDays": 3,
-    "futureTimestampCount": 2,
     "bucketUnit": "month",
     "buckets": [
      {
@@ -1750,7 +1747,6 @@
     "qualifiedPlays": 34,
     "uniqueTracks": 22,
     "activeDays": 19,
-    "futureTimestampCount": 2,
     "bucketUnit": "month",
     "buckets": [
      {
@@ -1869,7 +1865,6 @@
     "qualifiedPlays": 2,
     "uniqueTracks": 2,
     "activeDays": 2,
-    "futureTimestampCount": 2,
     "bucketUnit": "month",
     "buckets": [
      {
@@ -1973,7 +1968,6 @@
     "qualifiedPlays": 0,
     "uniqueTracks": 0,
     "activeDays": 0,
-    "futureTimestampCount": 2,
     "bucketUnit": "month",
     "buckets": [
      {
@@ -2043,7 +2037,6 @@
     "qualifiedPlays": 41,
     "uniqueTracks": 22,
     "activeDays": 25,
-    "futureTimestampCount": 2,
     "bucketUnit": "year",
     "buckets": [
      {
@@ -2131,7 +2124,6 @@
     "qualifiedPlays": 21,
     "uniqueTracks": 11,
     "activeDays": 5,
-    "futureTimestampCount": 4,
     "bucketUnit": "day",
     "buckets": [
      {
@@ -2229,7 +2221,6 @@
     "qualifiedPlays": 39,
     "uniqueTracks": 22,
     "activeDays": 25,
-    "futureTimestampCount": 2,
     "bucketUnit": "year",
     "buckets": [
      {
@@ -2317,7 +2308,6 @@
     "qualifiedPlays": 21,
     "uniqueTracks": 11,
     "activeDays": 7,
-    "futureTimestampCount": 2,
     "bucketUnit": "day",
     "buckets": [
      {

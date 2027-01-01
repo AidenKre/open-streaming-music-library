@@ -137,7 +137,6 @@ class WorkbookCase {
   int get qualifiedPlays => expected['qualifiedPlays']! as int;
   int get uniqueTracks => expected['uniqueTracks']! as int;
   int get activeDays => expected['activeDays']! as int;
-  int get futureTimestampCount => expected['futureTimestampCount']! as int;
   String get bucketUnit => expected['bucketUnit']! as String;
 
   /// `(label, seconds)`; label `YYYY-MM-DD` or `YYYY-MM` of the bucket start.

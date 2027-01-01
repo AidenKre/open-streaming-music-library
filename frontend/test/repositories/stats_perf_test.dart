@@ -10,7 +10,6 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_rank_pagers.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
@@ -19,7 +18,7 @@ import '../helpers/fake_clock.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/query_probes.dart';
 import '../helpers/test_database.dart';
-import '../helpers/test_zones.dart';
+import '../helpers/utc_stats.dart';
 import 'stats_perf_fixture.dart';
 
 /// The shared fixture every case reads: a fifth of the full fixture's events
@@ -51,11 +50,7 @@ void main() {
       db,
       clock: FakeClock(startUtcMs: perfNowMs),
     );
-    stats = ListeningStatsRepository(
-      db,
-      BrowseRepository(db),
-      offsetAt: fixedZone(Duration.zero),
-    );
+    stats = utcStatsRepository(db);
     tracks = TopTracksPager(snapshots, stats);
     artists = TopArtistsPager(snapshots, stats);
     albums = TopAlbumsPager(snapshots, stats);
@@ -97,7 +92,6 @@ void main() {
       expect(s.totals.qualifiedPlays, want.qualifiedPlays);
       expect(s.totals.uniqueTracks, want.uniqueTracks);
       expect(s.totals.activeDays, want.activeDays);
-      expect(s.futureTimestampCount, want.futureCount);
       expect(
         [for (final e in s.topTracks) (e.entity.uuidId, e.qualifiedPlays)],
         [for (final t in want.tracks.take(3)) (t.$1, t.$3)],
@@ -196,11 +190,7 @@ void main() {
       tieDb,
       clock: FakeClock(startUtcMs: perfNowMs),
     );
-    final tieStats = ListeningStatsRepository(
-      tieDb,
-      BrowseRepository(tieDb),
-      offsetAt: fixedZone(Duration.zero),
-    );
+    final tieStats = utcStatsRepository(tieDb);
     final token = await tieSnapshots.capture(
       LocalWeekRange(DateTime.utc(2026, 11, 12), firstWeekday: DateTime.monday),
       attribution: true,

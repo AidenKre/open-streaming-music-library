@@ -499,16 +499,6 @@ class HistoryRepository {
   Stream<HistorySyncCounts> watchCounts() =>
       _countsQuery().watchSingle().map(_countsFrom);
 
-  /// Live count of the listens still waiting to upload, whatever their date.
-  Stream<int> watchPendingListenCount() => _db
-      .customSelect(
-        'SELECT COUNT(*) AS n FROM history_events '
-        'WHERE pending_upload = 1 AND $listenPredicate',
-        readsFrom: {_db.historyEvents},
-      )
-      .watchSingle()
-      .map((row) => row.read<int>('n'));
-
   /// Live count of frozen listen drafts (failed finalizations kept for a
   /// retry).
   Stream<int> watchFrozenListenCount() {

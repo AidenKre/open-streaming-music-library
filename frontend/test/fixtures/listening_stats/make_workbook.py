@@ -18,8 +18,7 @@ Definitions applied:
   album group: the track's current album_id when the album row and its album
   artist row exist (the display projections' joins);
 - ranks: seconds DESC, qualified DESC, id ASC; top 3;
-- future: a would-be counted listen (kind, type, seconds, boundary) whose
-  start is >= capturedNow, counted whatever the range;
+- a listen that starts at capturedNow or later is not counted;
 - ranges are calendar periods read in a zone at offset zero: a week, a month,
   a year, or all time (everything before capturedNow);
 - buckets: days for a week or month, months for a year, covering the whole
@@ -158,7 +157,7 @@ ev("e-week-edge-out", "2025-12-27T23:59:59.999Z", 34.0, 200.0, "t-none")
 ev("e-at-now", "2026-01-03T12:00:00.000Z", 80.0, 200.0, "t-a")
 ev("e-future", "2026-02-01T00:00:00.000Z", 90.0, 200.0, "t-a")
 ev("e-future-click", "2026-02-01T00:00:00.000Z", 90.0, 200.0, "t-a",
-   kind="clicked", note="not a play: not in the future diagnostic")
+   kind="clicked", note="not a play")
 
 # --- Earlier history ---------------------------------------------------------
 ev("e-month-edge-in", "2025-12-01T00:00:00.000Z", 41.0, 200.0, "t-oalb")
@@ -271,7 +270,6 @@ def expect(case):
     start, end, unit = window(case["range"], now)
     eff_end = min(end, now)
     base = [e for e in E if is_metric(e) and e["localId"] <= boundary]
-    future = [e for e in base if e["atMs"] >= now]
     inr = [e for e in base
            if (start is None or e["atMs"] >= start) and e["atMs"] < eff_end]
     secs = sum(e["seconds"] for e in inr)
@@ -316,7 +314,6 @@ def expect(case):
         "qualifiedPlays": len(qual),
         "uniqueTracks": len({e["ref"] for e in qual}),
         "activeDays": len({day(e["atMs"]) for e in inr}),
-        "futureTimestampCount": len(future),
         "bucketUnit": unit,
         "buckets": [{"label": b, "seconds": bsum[b]} for b in buckets],
         "topTracks": ranked(tracks),

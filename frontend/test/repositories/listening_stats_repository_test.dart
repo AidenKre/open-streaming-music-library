@@ -8,25 +8,18 @@ import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/query_probes.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
-import '../helpers/test_zones.dart';
+import '../helpers/utc_stats.dart';
 import 'catalog_seed.dart';
 import 'history_snapshot_fixtures.dart';
 import 'listening_stats_workbook.dart';
 
 const _eps = 1e-6;
-
-/// The week of 2026-01-03.
-final _thisWeek = LocalWeekRange(
-  DateTime.utc(2026, 1, 3),
-  firstWeekday: DateTime.monday,
-);
 
 /// Rounds to the workbook's comparison precision (1 µs).
 Object _close(double v) => (v * 1e6).round();
@@ -44,12 +37,6 @@ String _label(int ms, StatsBucketUnit unit) {
     StatsBucketUnit.hour || StatsBucketUnit.day => iso.substring(0, 10),
   };
 }
-
-ListeningStatsRepository _utcRepo(AppDatabase db) => ListeningStatsRepository(
-  db,
-  BrowseRepository(db),
-  offsetAt: fixedZone(Duration.zero),
-);
 
 void _expectChart(ListeningStats s, WorkbookCase c) {
   expect(s.bucketUnit.name, c.bucketUnit, reason: c.name);
@@ -136,10 +123,10 @@ void main() {
     setUp(() async {
       db = testDatabase();
       await workbook.seed(db);
-      repo = _utcRepo(db);
+      repo = utcStatsRepository(db);
     });
 
-    test('every case: totals, the future count, the zero-filled chart and the '
+    test('every case: totals, the zero-filled chart and the '
         'leading tracks, artists and albums', () async {
       for (final c in workbook.cases) {
         final boundary = c.boundary ?? workbook.maxLocalId;
@@ -155,7 +142,6 @@ void main() {
         expect(s.totals.qualifiedPlays, c.qualifiedPlays, reason: c.name);
         expect(s.totals.uniqueTracks, c.uniqueTracks, reason: c.name);
         expect(s.totals.activeDays, c.activeDays, reason: c.name);
-        expect(s.futureTimestampCount, c.futureTimestampCount);
         _expectChart(s, c);
         _expectTopLists(s, c, workbook);
       }
@@ -170,7 +156,7 @@ void main() {
 
     setUp(() async {
       db = testDatabase();
-      repo = _utcRepo(db);
+      repo = utcStatsRepository(db);
       final seed = CatalogSeed(db);
       await seed.artist(1, 'One');
       await seed.artist(2, 'Two');
@@ -203,7 +189,7 @@ void main() {
     test(
       'equal microsecond totals tie, whatever the summation order',
       () async {
-        final s = await repo.load(_thisWeek, 1 << 40, now);
+        final s = await repo.load(weekOfThirdJanuary, 1 << 40, now);
         expect([for (final e in s.topTracks) e.entity.uuidId], ['t-a', 't-x']);
         expect([for (final e in s.topArtists) e.entity.id], [1, 2]);
         expect([for (final e in s.topAlbums) e.entity.id], [1, 2]);
@@ -225,7 +211,7 @@ void main() {
       db = testDatabase(interceptor: gate);
       addTearDown(gate.release);
       await workbook.seed(db);
-      repo = _utcRepo(db);
+      repo = utcStatsRepository(db);
     });
 
     // Pause load before each of its later SELECTs in turn, so a split
@@ -330,7 +316,7 @@ void main() {
     setUp(() async {
       db = testDatabase();
       await workbook.seed(db);
-      repo = _utcRepo(db);
+      repo = utcStatsRepository(db);
     });
 
     Future<_Attributed> load() async {
@@ -432,8 +418,8 @@ void main() {
       );
     });
 
-    test('a tombstoned track leaves the rankings and joins the unavailable '
-        'subtotal; never dropped, never zero', () async {
+    test('a tombstoned track leaves the rankings; its time stays in the '
+        'total', () async {
       final before = await load();
       final tC = before.tracks.firstWhere((e) => e.entity.uuidId == 't-c');
       await db.customUpdate(
@@ -469,7 +455,7 @@ void main() {
     late ListeningStatsRepository repo;
     late String token;
 
-    // 2026-01-03T12:00Z; every event below is safely inside 7 days.
+    // 2026-01-03T12:00Z; every event below is safely inside that week.
     const now = 1767441600000;
     const at = now - 3600000;
 
@@ -477,11 +463,11 @@ void main() {
       db = testDatabase();
       token = await seedTestBinding(db);
       history = HistoryRepository(db);
-      repo = _utcRepo(db);
+      repo = utcStatsRepository(db);
     });
 
     Future<ListeningTotals> totals() async =>
-        (await repo.load(_thisWeek, 1 << 40, now)).totals;
+        (await repo.load(weekOfThirdJanuary, 1 << 40, now)).totals;
 
     test('a pending local listen counts once; its ACK and its pulled echo '
         'add nothing', () async {
@@ -572,7 +558,6 @@ void main() {
       expect(s.totals.qualifiedPlays, 0);
       expect(s.totals.uniqueTracks, 0);
       expect(s.totals.activeDays, 0);
-      expect(s.futureTimestampCount, 0);
     });
   });
 }

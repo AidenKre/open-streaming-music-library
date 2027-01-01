@@ -28,7 +28,7 @@ import 'package:frontend/services/listening_stats_service.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/test_database.dart';
-import '../helpers/test_zones.dart';
+import '../helpers/utc_stats.dart';
 import '../repositories/listening_stats_workbook.dart';
 
 const _eps = 1e-6;
@@ -148,11 +148,7 @@ void main() {
     db = AppDatabase(memoryExecutor().interceptWith(interceptor));
     await workbook.seed(db);
     clock = FakeClock(startUtcMs: week.capturedNowMs);
-    repo = ListeningStatsRepository(
-      db,
-      BrowseRepository(db),
-      offsetAt: fixedZone(Duration.zero),
-    );
+    repo = utcStatsRepository(db);
     snapshots = HistorySnapshotService(db, clock: clock);
     writing = null;
   });

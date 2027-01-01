@@ -251,7 +251,6 @@ class PerfFixture {
     var q = 0;
     final uniq = <String>{};
     final days = <int>{};
-    var future = 0;
     final trackRank = <String, List<int>>{};
     final artistRank = <int, List<int>>{};
     final albumRank = <int, List<int>>{};
@@ -262,7 +261,6 @@ class PerfFixture {
       final inWindow =
           (startMs == null || e.at >= startMs) && e.at < countedEnd;
       if (s > _oracleMaxSeconds) continue;
-      if (e.at >= perfNowMs) future++;
       if (!inWindow) continue;
       final len = e.length;
       final threshold = len != null && len > 0 && len.isFinite
@@ -296,7 +294,6 @@ class PerfFixture {
       qualifiedPlays: q,
       uniqueTracks: uniq.length,
       activeDays: days.length,
-      futureCount: future,
       tracks: _rank(trackRank),
       artists: _rank(artistRank),
       albums: _rank(albumRank),
@@ -324,7 +321,6 @@ class PerfExpect {
     required this.qualifiedPlays,
     required this.uniqueTracks,
     required this.activeDays,
-    required this.futureCount,
     required this.tracks,
     required this.artists,
     required this.albums,
@@ -333,7 +329,6 @@ class PerfExpect {
   final int qualifiedPlays;
   final int uniqueTracks;
   final int activeDays;
-  final int futureCount;
 
   /// Full rankings: (key, micros, qualified), rank order.
   final List<(String, int, int)> tracks;

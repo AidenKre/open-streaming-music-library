@@ -8,17 +8,10 @@ import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/test_database.dart';
-import '../helpers/test_zones.dart';
-
-ListeningStatsRepository _utcRepo(AppDatabase db) => ListeningStatsRepository(
-  db,
-  BrowseRepository(db),
-  offsetAt: fixedZone(Duration.zero),
-);
+import '../helpers/utc_stats.dart';
 
 const _all = LocalAllTimeRange();
 
@@ -35,7 +28,7 @@ void main() {
 
   setUp(() {
     db = testDatabase();
-    repo = _utcRepo(db);
+    repo = utcStatsRepository(db);
     n = 0;
   });
 

@@ -4,12 +4,11 @@ import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/query_probes.dart';
 import '../helpers/test_database.dart';
-import '../helpers/test_zones.dart';
+import '../helpers/utc_stats.dart';
 import 'listening_stats_workbook.dart';
 
 /// Records every SELECT reaching SQLite with its arguments and row count.
@@ -31,12 +30,6 @@ class _Recorder extends QueryInterceptor {
 
 final _december = LocalMonthRange(2025, 12);
 
-ListeningStatsRepository _utcRepo(AppDatabase db) => ListeningStatsRepository(
-  db,
-  BrowseRepository(db),
-  offsetAt: fixedZone(Duration.zero),
-);
-
 void main() {
   final workbook = Workbook.load();
   late AppDatabase db;
@@ -48,7 +41,7 @@ void main() {
     recorder = _Recorder();
     db = AppDatabase(memoryExecutor().interceptWith(recorder));
     await workbook.seed(db);
-    repo = _utcRepo(db);
+    repo = utcStatsRepository(db);
   });
 
   tearDown(() => db.close());

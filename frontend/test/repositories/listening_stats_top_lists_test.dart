@@ -2,12 +2,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
-import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/query_probes.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_zones.dart';
+import '../helpers/utc_stats.dart';
 import 'catalog_seed.dart';
 
 final _now = utcMs(2026, 6, 1);
@@ -15,11 +14,8 @@ final _now = utcMs(2026, 6, 1);
 late AppDatabase _db;
 late SelectRecorder _recorder;
 
-Future<ListeningStats> _load() => ListeningStatsRepository(
-  _db,
-  BrowseRepository(_db),
-  offsetAt: fixedZone(Duration.zero),
-).load(const LocalAllTimeRange(), 1 << 40, _now);
+Future<ListeningStats> _load() =>
+    utcStatsRepository(_db).load(const LocalAllTimeRange(), 1 << 40, _now);
 
 /// Four tracks, each with an artist and an album of its own. The names run
 /// against the ids; 2 and 3 tie, and the fourth of the ranking is 1.

@@ -60,12 +60,7 @@ class ListeningStatsRepository {
         .customSelect(
           'SELECT COUNT(*) AS n FROM history_events '
           'WHERE $_baseFilter AND pending_upload = 1 AND $_inRange',
-          // ?1..?3 of the shared fragments (?4 is not referenced here).
-          variables: _vars(
-            range,
-            boundaryLocalId,
-            capturedNowUtcMs,
-          ).sublist(0, 3),
+          variables: _vars(range, boundaryLocalId, capturedNowUtcMs),
           readsFrom: {_db.historyEvents},
         )
         .getSingle();
@@ -145,7 +140,6 @@ class ListeningStatsRepository {
         activeDays: _localDayCount(points),
         firstListenUtcMs: firstListenUtcMs,
       ),
-      futureTimestampCount: totals.read<int>('future'),
       buckets: _bucketsOf(spans, points),
       topTracks: _entries(
         _ranked<TrackUI, String>(trackRows, tracks, (t) => t.uuidId),
@@ -159,7 +153,7 @@ class ListeningStatsRepository {
     );
   }
 
-  /// The positional variables ?1..?4 of the shared fragments.
+  /// The positional variables ?1..?3 of the shared fragments.
   List<Variable> _vars(
     StatsRange range,
     int boundaryLocalId,
@@ -170,7 +164,6 @@ class ListeningStatsRepository {
       Variable.withInt(boundaryLocalId),
       Variable.withInt(window.countedEndUtcMs),
       Variable.withInt(window.startUtcMs ?? _minUtcMs),
-      Variable.withInt(capturedNowUtcMs),
     ];
   }
 
@@ -187,7 +180,7 @@ class ListeningStatsRepository {
           'FROM history_events '
           'WHERE $_baseFilter AND $_inRange '
           'GROUP BY occurred_at / $_quarterHourMs ORDER BY instant',
-          variables: vars.sublist(0, 3),
+          variables: vars,
           readsFrom: {_db.historyEvents},
         )
         .get();
@@ -227,18 +220,14 @@ class ListeningStatsRepository {
     for (final p in points) localDateOf(p.instant, offsetAt: _offsetAt),
   }.length;
 
-  /// One row of totals, the future count and the earliest counted listen.
+  /// One row of totals and the earliest counted listen.
   Future<QueryRow> _totals(List<Variable> vars) => _db
       .customSelect(
-        'SELECT '
-        'COALESCE(SUM(CASE WHEN $_inRange THEN seconds_played END), 0.0) '
-        'AS secs, '
-        'COUNT(CASE WHEN $_inRange AND $_qualified THEN 1 END) AS q, '
-        'COUNT(DISTINCT CASE WHEN $_inRange AND $_qualified '
-        'THEN entity_ref END) AS uniq, '
-        'COUNT(CASE WHEN occurred_at >= ?4 THEN 1 END) AS future, '
-        'MIN(CASE WHEN $_inRange THEN occurred_at END) AS earliest '
-        'FROM history_events WHERE $_baseFilter',
+        'SELECT COALESCE(SUM(seconds_played), 0.0) AS secs, '
+        'COUNT(CASE WHEN $_qualified THEN 1 END) AS q, '
+        'COUNT(DISTINCT CASE WHEN $_qualified THEN entity_ref END) AS uniq, '
+        'MIN(occurred_at) AS earliest '
+        'FROM history_events WHERE $_baseFilter AND $_inRange',
         variables: vars,
         readsFrom: {_db.historyEvents},
       )
@@ -278,9 +267,9 @@ class ListeningStatsRepository {
           'FROM history_events WHERE $_baseFilter AND $_inRange '
           'GROUP BY entity_ref) LIMIT -1) '
           'WHERE k IS NOT NULL GROUP BY k '
-          '${after == null ? '' : 'HAVING micros < ?6 OR (micros = ?6 AND '
-                    '(q < ?7 OR (q = ?7 AND k > ?8))) '}'
-          'ORDER BY micros DESC, q DESC, k ASC LIMIT ?5',
+          '${after == null ? '' : 'HAVING micros < ?5 OR (micros = ?5 AND '
+                    '(q < ?6 OR (q = ?6 AND k > ?7))) '}'
+          'ORDER BY micros DESC, q DESC, k ASC LIMIT ?4',
           variables: [
             ...vars,
             // SQLite reads a negative LIMIT as "no limit".
@@ -503,7 +492,7 @@ const _albumKey =
     'JOIN artists aa ON aa.id = al.artist_id WHERE t.uuid_id = entity_ref)';
 
 // SQL fragments shared by the aggregates. Positional variables: ?1 boundary
-// local_id, ?2 counted end, ?3 start (all time binds _minUtcMs), ?4 now.
+// local_id, ?2 counted end, ?3 start (all time binds _minUtcMs).
 
 /// Listens within the insertion boundary, whatever their seconds.
 const _playRows = '$listenPredicate AND local_id <= ?1';
