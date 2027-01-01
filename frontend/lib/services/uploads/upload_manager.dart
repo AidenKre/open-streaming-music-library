@@ -2241,12 +2241,13 @@ class UploadManager {
       );
       // A row that left the server's hands may have ended after the batch list
       // was read: the list is read once more.
-      if (items.any(
-        (item) =>
-            withServer.states.contains(before[item.itemUuid]) &&
-            !withServer.contains(item.state),
-      )) {
-        _polling.listAgain();
+      for (final item in items) {
+        final was = before[item.itemUuid];
+        if (was != null &&
+            withServer.contains(was) &&
+            !withServer.contains(item.state)) {
+          _polling.listAgain();
+        }
       }
     }
   }
