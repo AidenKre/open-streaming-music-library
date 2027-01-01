@@ -213,7 +213,7 @@ void _blurTests() {
     ]);
     // A normal curve with a deviation of 3 leaves 11% of the white at 3.75
     // pixels from the edge, one of 1.5 only 1% and one of 6 as much as 27%.
-    expect(near.r, closeTo(0.12, 0.05));
+    expect(near.r, closeTo(0.11, 0.05));
     expect(far, _black);
     expect(atEdge.r, greaterThan(0.95));
     expect(outside, _blue);
