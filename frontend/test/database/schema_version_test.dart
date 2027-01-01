@@ -25,19 +25,15 @@ Future<List<Map<String, Object?>>> _rows(
   String sql,
 ) async => [for (final r in await db.customSelect(sql).get()) r.data];
 
-/// Runs one read-only query on a live database and gives its rows.
-typedef _LiveReader = Future<List<Map<String, Object?>>> Function(String sql);
-
 Future<int> _version(GeneratedDatabase db) async =>
     (await _rows(db, 'PRAGMA user_version')).single.values.single! as int;
 
 /// Every schema object, SQL whitespace-normalised, ordered by type and name.
-/// With [read], the query goes through it instead of straight to [db].
 Future<List<(String, String, String, String?)>> _schema(
-  GeneratedDatabase db, {
-  _LiveReader? read,
-}) async => [
-  for (final r in await (read ?? (sql) => _rows(db, sql))(
+  GeneratedDatabase db,
+) async => [
+  for (final r in await _rows(
+    db,
     'SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name',
   ))
     (
@@ -410,23 +406,9 @@ Future<void> _insertCleanup(
   [path, rootKind, 'bind-1'],
 );
 
-// ── The version-1 snapshot guard ─────────────────────────────────────────
-//
-// drift_schema_v1.json holds two descriptions of the schema, and the guard
-// compares both with the live database:
-//  * `fixed_sql`: the CREATE statement drift generated for every table and
-//    index. drift_dev reads only these when the file has them (they are the
-//    version 1 that `make-migrations` will upgrade from), so they are
-//    compared in full, text against sqlite_master;
-//  * `entities`: drift's element model, compared field by field against the
-//    PRAGMAs (columns, types, nullability, order, defaults, column and
-//    table constraints, primary key, rowid, generated columns; each index's
-//    table, uniqueness, columns and SQL).
-// What only Dart sees (getter names, client-side defaults, the Dart text of
-// a generated or CHECK expression) is not schema and is not compared; the
-// SQL it produces is, through `fixed_sql`. Triggers, views and the search
-// tables are created by hand-written SQL and are not in the snapshot; the
-// test "has every table, index, trigger and search table" names them.
+// The stored file records the CREATE statement of every table and index. It
+// holds no trigger, view or search table: those are hand-written SQL, named by
+// the test "has every table, index, trigger and search table".
 
 const _snapshotPath = 'drift_schemas/default/drift_schema_v1.json';
 
@@ -444,514 +426,113 @@ String _normalSql(String sql) => sql
       (m) => 'CREATE ${m[1]} ',
     );
 
-/// The index just past the bracket that closes the one at [open], skipping
-/// quoted text.
-int _pastClosing(String s, int open) {
-  var depth = 0;
-  String? quote;
-  for (var i = open; i < s.length; i++) {
-    final c = s[i];
-    if (quote != null) {
-      if (c == quote) quote = null;
-    } else if (c == "'" || c == '"') {
-      quote = c;
-    } else if (c == '(') {
-      depth++;
-    } else if (c == ')' && --depth == 0) {
-      return i + 1;
-    }
-  }
-  return s.length;
-}
+/// The CREATE statements of [snapshot] (the decoded stored file), by name.
+Map<String, String> _storedObjects(Map<String, Object?> snapshot) => {
+  for (final e
+      in (snapshot['fixed_sql']! as List).cast<Map<dynamic, dynamic>>())
+    for (final s in (e['sql']! as List).cast<Map<dynamic, dynamic>>())
+      if (s['dialect'] == 'sqlite')
+        e['name']! as String: _normalSql(s['sql']! as String),
+};
 
-/// The start of every top-level match of [at] in [s] (outside brackets and
-/// quotes) for which [at] answers true.
-List<int> _topLevel(String s, bool Function(int i) at) {
-  final found = <int>[];
-  var depth = 0;
-  String? quote;
-  for (var i = 0; i < s.length; i++) {
-    final c = s[i];
-    if (quote != null) {
-      if (c == quote) quote = null;
-    } else if (c == "'" || c == '"') {
-      quote = c;
-    } else if (c == '(') {
-      depth++;
-    } else if (c == ')') {
-      depth--;
-    } else if (depth == 0 && at(i)) {
-      found.add(i);
-    }
-  }
-  return found;
-}
-
-/// A CREATE TABLE statement split into its column definitions (by column
-/// name, in order), its table constraints and what follows the bracket.
-({Map<String, String> columns, List<String> constraints, String options})
-_tableParts(String sql) {
-  final open = sql.indexOf('(');
-  final close = _pastClosing(sql, open);
-  final body = sql.substring(open + 1, close - 1);
-  final cuts = [-1, ..._topLevel(body, (i) => body[i] == ','), body.length];
-  final columns = <String, String>{};
-  final constraints = <String>[];
-  for (var k = 0; k + 1 < cuts.length; k++) {
-    final part = body.substring(cuts[k] + 1, cuts[k + 1]).trim();
-    if (RegExp(
-      r'^(PRIMARY KEY|UNIQUE|CHECK|FOREIGN KEY|CONSTRAINT)\b',
-      caseSensitive: false,
-    ).hasMatch(part)) {
-      constraints.add(part);
-    } else {
-      final name = RegExp(r'^"([^"]+)"|^(\S+)').firstMatch(part)!;
-      columns[name[1] ?? name[2]!] = part;
-    }
-  }
-  return (
-    columns: columns,
-    constraints: constraints,
-    options: sql.substring(close).trim(),
-  );
-}
-
-const _columnKeywords = [
-  'NOT NULL',
-  'NULL',
-  'DEFAULT',
-  'CHECK',
-  'REFERENCES',
-  'UNIQUE',
-  'PRIMARY KEY',
-  'GENERATED ALWAYS AS',
-  'COLLATE',
-];
-
-/// A column definition split by property: its declared type, then one entry
-/// per constraint keyword (`NOT NULL`/`NULL` under "nullability").
-Map<String, String> _columnClauses(String definition) {
-  final name = RegExp(r'^"[^"]+"|^\S+').firstMatch(definition)!;
-  final rest = definition.substring(name.end).trim();
-  String? keywordAt(int i) {
-    if (i > 0 && rest[i - 1] != ' ') return null;
-    return _columnKeywords
-        .where(
-          (k) =>
-              rest.startsWith(k, i) &&
-              (i + k.length == rest.length ||
-                  ' ('.contains(rest[i + k.length])),
-        )
-        .firstOrNull;
-  }
-
-  final starts = <int>[];
-  for (final i in _topLevel(rest, (i) => keywordAt(i) != null)) {
-    // `NULL` inside `NOT NULL` is not a clause of its own.
-    if (starts.isEmpty || i >= starts.last + keywordAt(starts.last)!.length) {
-      starts.add(i);
-    }
-  }
-  final clauses = <String, String>{
-    'type': rest
-        .substring(0, starts.isEmpty ? rest.length : starts.first)
-        .trim(),
-  };
-  for (var k = 0; k < starts.length; k++) {
-    final text = rest
-        .substring(
-          starts[k],
-          k + 1 < starts.length ? starts[k + 1] : rest.length,
-        )
-        .trim();
-    final keyword = _columnKeywords.firstWhere(text.startsWith);
-    final key = keyword.endsWith('NULL') ? 'nullability' : keyword;
-    clauses[key] = [?clauses[key], text].join(' ');
-  }
-  return clauses;
-}
-
-/// A CREATE INDEX statement by property, or null when it does not parse.
-Map<String, String>? _indexParts(String sql) {
-  final head = RegExp(
-    r'^CREATE (UNIQUE )?INDEX "?([^"\s]+)"? ON "?([^"\s(]+)"? ?',
-  ).firstMatch(sql);
-  if (head == null || head.end >= sql.length || sql[head.end] != '(') {
-    return null;
-  }
-  final close = _pastClosing(sql, head.end);
-  final rest = sql.substring(close).trim();
-  return {
-    'unique': head[1] == null ? 'no' : 'yes',
-    'table': head[3]!,
-    'columns': sql.substring(head.end + 1, close - 1),
-    'WHERE': rest.isEmpty ? 'none' : rest.replaceFirst(RegExp(r'^WHERE '), ''),
-  };
-}
-
-String _shown(Object? v) => v == null ? 'none' : '`$v`';
-
-/// Where two CREATE TABLE statements differ, by column and property.
-List<String> _tableSqlDifferences(String table, String snap, String live) {
-  final a = _tableParts(snap);
-  final b = _tableParts(live);
-  final out = <String>[];
-  for (final c in {...a.columns.keys, ...b.columns.keys}) {
-    final x = a.columns[c];
-    final y = b.columns[c];
-    if (y == null) {
-      out.add(
-        'table $table, column $c: in the snapshot, not in the live database',
-      );
-    } else if (x == null) {
-      out.add(
-        'table $table, column $c: in the live database, not in the snapshot',
-      );
-    } else if (x != y) {
-      final px = _columnClauses(x);
-      final py = _columnClauses(y);
-      final props = [
-        for (final k in {...px.keys, ...py.keys})
-          if (px[k] != py[k])
-            'table $table, column $c, $k: snapshot ${_shown(px[k])}, '
-                'live ${_shown(py[k])}',
-      ];
-      out.addAll(
-        props.isNotEmpty
-            ? props
-            : ['table $table, column $c: definition: snapshot `$x`, live `$y`'],
-      );
-    }
-  }
-  final orderA = a.columns.keys.join(', ');
-  final orderB = b.columns.keys.join(', ');
-  if (out.isEmpty && orderA != orderB) {
-    out.add('table $table, column order: snapshot $orderA; live $orderB');
-  }
-  for (final k in a.constraints) {
-    if (!b.constraints.contains(k)) {
-      out.add(
-        'table $table, table constraint `$k`: in the snapshot, '
-        'not in the live database',
-      );
-    }
-  }
-  for (final k in b.constraints) {
-    if (!a.constraints.contains(k)) {
-      out.add(
-        'table $table, table constraint `$k`: in the live database, '
-        'not in the snapshot',
-      );
-    }
-  }
-  if (a.options != b.options) {
-    out.add(
-      'table $table, table options: snapshot ${_shown(a.options)}, '
-      'live ${_shown(b.options)}',
-    );
-  }
-  return out.isNotEmpty
-      ? out
-      : ['table $table: CREATE statement: snapshot `$snap`, live `$live`'];
-}
-
-/// Where two CREATE INDEX statements differ, by property.
-List<String> _indexSqlDifferences(String index, String snap, String live) {
-  final a = _indexParts(snap);
-  final b = _indexParts(live);
-  final out = [
-    if (a != null && b != null)
-      for (final k in a.keys)
-        if (a[k] != b[k])
-          'index $index, $k: snapshot `${a[k]}`, live `${b[k]}`',
-  ];
-  return out.isNotEmpty
-      ? out
-      : ['index $index: CREATE statement: snapshot `$snap`, live `$live`'];
-}
-
-/// The live tables and indexes drift creates from the table classes, by
-/// name: (type, table, SQL). The search tables and their shadow tables are
-/// created by hand-written SQL and are not in the snapshot; SQLite's own
-/// objects are not either. With [read], the query goes through it.
-Future<Map<String, (String, String, String)>> _liveObjects(
-  GeneratedDatabase db, {
-  _LiveReader? read,
-}) async {
+/// The CREATE statements of the tables and indexes of [db], by name, without
+/// SQLite's own objects and the search tables with their shadow tables.
+Future<Map<String, String>> _liveObjects(GeneratedDatabase db) async {
   bool search(String name) =>
       _searchTables.any((s) => name == s || name.startsWith('${s}_'));
   return {
-    for (final o in await _schema(db, read: read))
-      if ((o.$1 == 'table' || o.$1 == 'index') &&
-          !o.$2.startsWith('sqlite_') &&
-          !search(o.$3))
-        o.$2: (o.$1, o.$3, o.$4!),
+    for (final (type, name, table, sql) in await _schema(db))
+      if ((type == 'table' || type == 'index') &&
+          !name.startsWith('sqlite_') &&
+          !search(table))
+        name: sql!,
   };
 }
 
-/// The value inside drift's `const CustomExpression('…')`, the form the
-/// snapshot records a column default in; null for any other form.
-String? _defaultSql(String dart) {
-  final m = RegExp(r"^const CustomExpression\('(.*)'\)$").firstMatch(dart);
-  return m?[1]!.replaceAll(r"\'", "'").replaceAll(r'\\', r'\');
+void _expectStored(Map<String, String> live, Map<String, String> stored) {
+  expect(stored, isNotEmpty, reason: '$_snapshotPath records no statement');
+  expect(
+    live,
+    stored,
+    reason:
+        'The app database no longer matches $_snapshotPath, the record of '
+        'schema version 1 that the first upgrade step will be generated '
+        'against. If you changed lib/database/tables.dart (or database.dart) '
+        'on purpose and version 1 has not been released, re-export the file '
+        'from frontend/: dart run drift_dev schema dump '
+        'lib/database/database.dart drift_schemas/default/ (once version 1 '
+        'has shipped, a change needs version 2 and an upgrade step instead).',
+  );
 }
 
-/// Every way the live schema of [db] differs from [snapshot] (the decoded
-/// drift_schema_v1.json), each naming the table, column or index and the
-/// property; empty when they match. With [read], every query of the live
-/// schema (the object list and the PRAGMAs) goes through it instead of
-/// straight to [db].
-Future<List<String>> _snapshotDifferences(
-  GeneratedDatabase db,
-  Map<String, Object?> snapshot, {
-  _LiveReader? read,
-}) async {
-  final query = read ?? (String sql) => _rows(db, sql);
-  final live = await _liveObjects(db, read: query);
-  final diffs = <String>[];
+void _storedSchemaDifferenceTests() {
+  group('a difference from the stored schema file fails', () {
+    /// Replaces [from] by [to] in the stored statement of [name].
+    void change(
+      Map<String, String> stored,
+      String name,
+      String from,
+      String to,
+    ) {
+      expect(stored[name], contains(from), reason: 'fixture: $name');
+      stored[name] = stored[name]!.replaceFirst(from, to);
+    }
 
-  // 1. The CREATE statements drift generated (`fixed_sql`).
-  final fixed = <String, String>{
-    for (final e
-        in (snapshot['fixed_sql'] as List? ?? const [])
-            .cast<Map<dynamic, dynamic>>())
-      for (final s in (e['sql']! as List).cast<Map<dynamic, dynamic>>())
-        if (s['dialect'] == 'sqlite')
-          e['name']! as String: _normalSql(s['sql']! as String),
-  };
-  if (fixed.isEmpty) {
-    diffs.add('CREATE statements: the snapshot has none (no `fixed_sql`)');
-  }
-  for (final name in ({...fixed.keys, ...live.keys}.toList()..sort())) {
-    final snap = fixed[name];
-    final now = live[name];
-    if (now == null) {
-      final kind = snap!.startsWith('CREATE TABLE') ? 'table' : 'index';
-      diffs.add(
-        'CREATE statements: $kind $name: in the snapshot, '
-        'not in the live database',
+    final cases = <(String, void Function(Map<String, String>), String)>[
+      (
+        'a changed column',
+        (s) => change(s, 'queue_sessions', "DEFAULT 'off'", "DEFAULT 'all'"),
+        "at location ['queue_sessions']",
+      ),
+      (
+        'a changed index',
+        (s) => change(s, 'idx_genre_nocase', ' COLLATE NOCASE', ''),
+        "at location ['idx_genre_nocase']",
+      ),
+      (
+        'a trigger only the file has',
+        (s) => s['ghost_trigger'] =
+            'CREATE TRIGGER ghost_trigger AFTER DELETE ON tracks '
+            'BEGIN SELECT 1; END',
+        "is missing map key 'ghost_trigger'",
+      ),
+      (
+        'an index only the database has',
+        (s) => s.remove('idx_genre_nocase'),
+        "has extra map key 'idx_genre_nocase'",
+      ),
+    ];
+
+    for (final (what, edit, named) in cases) {
+      test('$what is named, with how to write the file again', () async {
+        final live = await _liveObjects(testDatabase());
+        final stored = _storedObjects(_readSnapshot());
+        edit(stored);
+        expect(
+          () => _expectStored(live, stored),
+          throwsA(
+            isA<TestFailure>().having(
+              (f) => f.message,
+              'message',
+              allOf(contains(named), contains('drift_dev schema dump')),
+            ),
+          ),
+        );
+      });
+    }
+
+    test('a stored file without statements, even beside no tables', () {
+      expect(
+        () => _expectStored({}, _storedObjects({'fixed_sql': <Object?>[]})),
+        throwsA(isA<TestFailure>()),
       );
-    } else if (snap == null) {
-      diffs.add(
-        'CREATE statements: ${now.$1} $name: in the live database, '
-        'not in the snapshot',
-      );
-    } else if (snap != now.$3) {
-      diffs.addAll([
-        for (final d
-            in now.$1 == 'table'
-                ? _tableSqlDifferences(name, snap, now.$3)
-                : _indexSqlDifferences(name, snap, now.$3))
-          'CREATE statements: $d',
-      ]);
-    }
-  }
-
-  // 2. The element model (`entities`).
-  final asText =
-      (snapshot['options'] as Map?)?['store_date_time_values_as_text'] == true;
-  final sqlType = {
-    'string': 'TEXT',
-    'int': 'INTEGER',
-    'bigInt': 'INTEGER',
-    'bool': 'INTEGER',
-    'dateTime': asText ? 'TEXT' : 'INTEGER',
-    'double': 'REAL',
-    'blob': 'BLOB',
-  };
-  final entities = [
-    for (final e in snapshot['entities']! as List) e as Map<String, Object?>,
-  ];
-  final nameOf = {
-    for (final e in entities) e['id']: (e['data']! as Map)['name'] as String,
-  };
-  void entity(String what) => diffs.add('entities: $what');
-
-  for (final name in live.keys.toSet().difference(nameOf.values.toSet())) {
-    entity(
-      '${live[name]!.$1} $name: in the live database, not in the snapshot',
-    );
-  }
-  for (final e in entities) {
-    final data = e['data']! as Map<String, Object?>;
-    final name = data['name']! as String;
-    final type = e['type']! as String;
-    final now = live[name];
-    if (now == null || now.$1 != type) {
-      entity('$type $name: in the snapshot, not in the live database');
-      continue;
-    }
-    final columns = (data['columns']! as List).cast<Map<String, Object?>>();
-    if (type == 'table') {
-      final parts = _tableParts(now.$3);
-      final xinfo = {
-        for (final c in await query('PRAGMA table_xinfo("$name")'))
-          c['name']! as String: c,
-      };
-      final snapOrder = [for (final c in columns) c['name']! as String];
-      for (final c in snapOrder.toSet().difference(xinfo.keys.toSet())) {
-        entity(
-          'table $name, column $c: in the snapshot, not in the live database',
-        );
-      }
-      for (final c in xinfo.keys.toSet().difference(snapOrder.toSet())) {
-        entity(
-          'table $name, column $c: in the live database, not in the snapshot',
-        );
-      }
-      final common = [
-        for (final c in snapOrder)
-          if (xinfo.containsKey(c)) c,
-      ];
-      final liveOrder = [
-        for (final c in xinfo.keys)
-          if (snapOrder.contains(c)) c,
-      ];
-      if (common.join(', ') != liveOrder.join(', ')) {
-        entity(
-          'table $name, column order: snapshot ${common.join(', ')}; '
-          'live ${liveOrder.join(', ')}',
-        );
-      }
-      for (final c in columns) {
-        final col = c['name']! as String;
-        final x = xinfo[col];
-        if (x == null) continue;
-        void prop(String p, Object? snap, Object? liveValue) {
-          if (snap != liveValue) {
-            entity(
-              'table $name, column $col, $p: snapshot ${_shown(snap)}, '
-              'live ${_shown(liveValue)}',
-            );
-          }
-        }
-
-        prop('type', sqlType[c['moor_type']] ?? c['moor_type'], x['type']);
-        prop('nullable', c['nullable'], x['notnull'] == 0);
-        final dart = c['default_dart'] as String?;
-        if (dart != null && _defaultSql(dart) == null) {
-          entity(
-            'table $name, column $col, default: the snapshot records '
-            '`$dart`, a form this guard does not read (compare it by hand '
-            'and extend _defaultSql)',
-          );
-        } else {
-          prop(
-            'default',
-            dart == null ? null : _defaultSql(dart),
-            x['dflt_value'],
-          );
-        }
-        final generated = (c['dsl_features'] as List? ?? const [])
-            .whereType<Map<dynamic, dynamic>>()
-            .map((f) => f['generated_as'])
-            .whereType<Map<dynamic, dynamic>>()
-            .firstOrNull;
-        prop(
-          'generated',
-          generated == null
-              ? 'no'
-              : (generated['stored'] == true ? 'stored' : 'virtual'),
-          switch (x['hidden']) {
-            2 => 'virtual',
-            3 => 'stored',
-            _ => 'no',
-          },
-        );
-        final definition = parts.columns[col] ?? '';
-        for (final key in ['defaultConstraints', 'customConstraints']) {
-          final text = c[key] as String?;
-          if (text != null && !definition.contains(_normalSql(text))) {
-            entity(
-              'table $name, column $col, constraint `$text` ($key): '
-              'not in the live definition `$definition`',
-            );
-          }
-        }
-      }
-      final pk = data['explicit_pk'] as List?;
-      if (pk != null) {
-        final livePk = [
-          for (final c
-              in (xinfo.values.where((c) => (c['pk']! as int) > 0).toList()
-                ..sort((a, b) => (a['pk']! as int).compareTo(b['pk']! as int))))
-            c['name'],
-        ];
-        if (pk.join(', ') != livePk.join(', ')) {
-          entity(
-            'table $name, primary key: snapshot (${pk.join(', ')}), '
-            'live (${livePk.join(', ')})',
-          );
-        }
-      }
-      for (final k
-          in (data['constraints'] as List? ?? const []).cast<String>()) {
-        if (!now.$3.contains(_normalSql(k))) {
-          entity(
-            'table $name, table constraint `$k`: in the snapshot, '
-            'not in the live database',
-          );
-        }
-      }
-      if ((data['without_rowid'] == true) !=
-          parts.options.contains('WITHOUT ROWID')) {
-        entity(
-          'table $name, without rowid: snapshot ${data['without_rowid']}, '
-          'live ${parts.options.contains('WITHOUT ROWID')}',
-        );
-      }
-      if ((data['is_virtual'] == true) != now.$3.startsWith('CREATE VIRTUAL')) {
-        entity(
-          'table $name, virtual: snapshot ${data['is_virtual']}, live '
-          '${now.$3.startsWith('CREATE VIRTUAL')}',
-        );
-      }
-    } else {
-      final on = nameOf[data['on']];
-      if (on != now.$2) {
-        entity('index $name, table: snapshot `$on`, live `${now.$2}`');
-      }
-      final unique =
-          (await query(
-            "SELECT \"unique\" FROM pragma_index_list('${now.$2}') "
-            "WHERE name = '$name'",
-          )).single['unique'] ==
-          1;
-      if ((data['unique'] == true) != unique) {
-        entity(
-          'index $name, unique: snapshot '
-          '${data['unique'] == true ? 'yes' : 'no'}, '
-          'live ${unique ? 'yes' : 'no'}',
-        );
-      }
-      final sql = data['sql'] as String?;
-      if (sql != null && _normalSql(sql) != now.$3) {
-        for (final d in _indexSqlDifferences(name, _normalSql(sql), now.$3)) {
-          entity(d);
-        }
-      }
-      if (columns.isNotEmpty) {
-        String key(Map<String, Object?> c) =>
-            '${c['column']}'
-            '${'${c['order_by']}'.toLowerCase() == 'desc' ? ' DESC' : ''}';
-        final snapKeys = [for (final c in columns) key(c)];
-        final liveKeys = [
-          for (final c in await query('PRAGMA index_xinfo("$name")'))
-            if (c['key'] == 1) '${c['name']}${c['desc'] == 1 ? ' DESC' : ''}',
-        ];
-        if (snapKeys.join(', ') != liveKeys.join(', ')) {
-          entity(
-            'index $name, columns: snapshot `${snapKeys.join(', ')}`, '
-            'live `${liveKeys.join(', ')}`',
-          );
-        }
-      }
-    }
-  }
-  return diffs;
+    });
+  });
 }
 
 void main() {
+  _storedSchemaDifferenceTests();
+
   /// A new empty folder for this case only. Its deletion is registered here,
   /// before the case opens a database in it, so it runs after every close
   /// the case registers later (teardowns run in reverse order).
@@ -1143,11 +724,9 @@ void main() {
       }
     }
 
-    // What a recovered file is compared with, the same for every case: the
-    // schema of an independent fresh install and the unedited snapshot. Each
-    // is made once; the recovered file itself is read anew in every case.
+    // The schema of an independent fresh install, made once for every case; a
+    // recovered file is read anew in each.
     Future<List<(String, String, String, String?)>>? referenceSchema;
-    Map<String, Object?>? expectedSnapshot;
 
     /// The next launch opens [file] at version 1 with exactly a fresh
     /// install's schema.
@@ -1155,10 +734,7 @@ void main() {
       final app = AppDatabase(fileExecutor(file));
       addTearDown(app.close);
       expect(await _version(app), 1);
-      expect(
-        await _snapshotDifferences(app, expectedSnapshot ??= _readSnapshot()),
-        isEmpty,
-      );
+      _expectStored(await _liveObjects(app), _storedObjects(_readSnapshot()));
       expect(await _schema(app), await (referenceSchema ??= freshSchema()));
     }
 
@@ -1286,26 +862,10 @@ void main() {
       expect(named('view'), isEmpty);
     });
 
-    // The tracked snapshot is the baseline the first upgrade step will be
-    // generated against: while version 1 is edited directly, it must still
-    // describe today's tables. Every property the file records is compared (see
-    // _snapshotDifferences; the group below proves each kind is reported).
+    // While version 1 is edited directly, the stored file must still describe
+    // today's tables: the first upgrade step will be generated against it.
     test('matches the tracked version-1 schema snapshot', () async {
-      final diffs = await _snapshotDifferences(db, _readSnapshot());
-      expect(
-        diffs,
-        isEmpty,
-        reason:
-            'The app database no longer matches $_snapshotPath, the '
-            'record of schema version 1 that the first upgrade step will be '
-            'generated against:\n  ${diffs.join('\n  ')}\n'
-            'If you changed lib/database/tables.dart (or database.dart) on '
-            'purpose and version 1 has not been released, re-export the '
-            'snapshot from frontend/: dart run drift_dev schema dump '
-            'lib/database/database.dart drift_schemas/default/ (once version '
-            '1 has shipped, a change needs version 2 and an upgrade step '
-            'instead).',
-      );
+      _expectStored(await _liveObjects(db), _storedObjects(_readSnapshot()));
     });
 
     test(
@@ -1522,416 +1082,6 @@ void main() {
         );
       },
     );
-  });
-
-  // The guard above must fail for every kind of
-  // drift between the tables and the snapshot. A table edit needs code
-  // generation to reach the live database, so each case edits a copy of the
-  // snapshot instead (the same difference, seen from the other side) and
-  // expects the guard to name the table, column or index and the property.
-  group('the snapshot guard names each kind of difference', () {
-    late AppDatabase db;
-    late String snapshotText;
-    setUpAll(() {
-      db = testDatabase(closeAtEnd: false);
-      snapshotText = File(_snapshotPath).readAsStringSync();
-    });
-    tearDownAll(() => db.close());
-
-    // This database is never changed, so what it answers to each query of
-    // the live schema is read once and given to every case. Each case edits
-    // its own snapshot, decoded anew from the unedited text.
-    final answers = <String, Future<List<Map<String, Object?>>>>{};
-    Future<List<Map<String, Object?>>> unchangedLive(String sql) =>
-        answers.putIfAbsent(sql, () => _rows(db, sql));
-
-    Map<String, Object?> data(Map<String, Object?> snap, String name) => [
-      for (final e in snap['entities']! as List)
-        (e as Map)['data'] as Map<String, Object?>,
-    ].singleWhere((d) => d['name'] == name);
-
-    Map<String, Object?> column(
-      Map<String, Object?> snap,
-      String table,
-      String name,
-    ) => (data(snap, table)['columns']! as List)
-        .cast<Map<String, Object?>>()
-        .singleWhere((c) => c['name'] == name);
-
-    /// Replaces [from] by [to] in the CREATE statement of [name].
-    void sql(Map<String, Object?> snap, String name, String from, String to) {
-      final entry = (snap['fixed_sql']! as List)
-          .cast<Map<dynamic, dynamic>>()
-          .singleWhere((e) => e['name'] == name);
-      final statement = ((entry['sql']! as List).single as Map);
-      final before = statement['sql']! as String;
-      expect(before, contains(from), reason: 'fixture: $name has `$from`');
-      statement['sql'] = before.replaceFirst(from, to);
-    }
-
-    final cases = <(String, void Function(Map<String, Object?>), String)>[
-      // CREATE statements (what drift_dev reads as version 1).
-      (
-        'a column default',
-        (s) => sql(s, 'queue_sessions', "DEFAULT 'off'", "DEFAULT 'all'"),
-        "CREATE statements: table queue_sessions, column repeat_mode, DEFAULT: "
-            "snapshot `DEFAULT 'all'`, live `DEFAULT 'off'`",
-      ),
-      (
-        'a removed CHECK',
-        (s) => sql(
-          s,
-          'owned_file_cleanup',
-          " CHECK (root_kind IN ('downloads'))",
-          '',
-        ),
-        'CREATE statements: table owned_file_cleanup, column root_kind, CHECK: '
-            "snapshot none, live `CHECK (root_kind IN ('downloads'))`",
-      ),
-      (
-        'a changed CHECK',
-        (s) => sql(s, 'server_binding', 'CHECK("id" = 1)', 'CHECK("id" = 2)'),
-        'CREATE statements: table server_binding, column id, CHECK: '
-            'snapshot `CHECK("id" = 2)`, live `CHECK("id" = 1)`',
-      ),
-      (
-        'a changed table UNIQUE',
-        (s) => sql(
-          s,
-          'queue_session_items',
-          'UNIQUE(session_id, queue_type, position)',
-          'UNIQUE(session_id, position)',
-        ),
-        'CREATE statements: table queue_session_items, table constraint '
-            '`UNIQUE(session_id, queue_type, position)`: in the live database, '
-            'not in the snapshot',
-      ),
-      (
-        'a changed table PRIMARY KEY',
-        (s) => sql(
-          s,
-          'durable_submissions',
-          'PRIMARY KEY(operation_uuid)',
-          'PRIMARY KEY(operation_uuid, kind)',
-        ),
-        'CREATE statements: table durable_submissions, table constraint '
-            '`PRIMARY KEY(operation_uuid, kind)`: in the snapshot, not in the '
-            'live database',
-      ),
-      (
-        'a column made nullable',
-        (s) => sql(
-          s,
-          'queue_sessions',
-          '"repeat_mode" TEXT NOT NULL',
-          '"repeat_mode" TEXT NULL',
-        ),
-        'CREATE statements: table queue_sessions, column repeat_mode, '
-            'nullability: snapshot `NULL`, live `NOT NULL`',
-      ),
-      (
-        'a column added to the tables',
-        (s) => sql(s, 'tracks', ', "damaged_file_path" TEXT NULL', ''),
-        'CREATE statements: table tracks, column damaged_file_path: '
-            'in the live '
-            'database, not in the snapshot',
-      ),
-      (
-        'an index made unique',
-        (s) => sql(
-          s,
-          'idx_albums_name_lower',
-          'CREATE INDEX',
-          'CREATE UNIQUE INDEX',
-        ),
-        'CREATE statements: index idx_albums_name_lower, unique: '
-            'snapshot `yes`, '
-            'live `no`',
-      ),
-      (
-        'an index made non-unique',
-        (s) => sql(
-          s,
-          'idx_active_listens_accumulating',
-          'CREATE UNIQUE INDEX',
-          'CREATE INDEX',
-        ),
-        'CREATE statements: index idx_active_listens_accumulating, unique: '
-            'snapshot `no`, live `yes`',
-      ),
-      (
-        "a SQL-declared index's WHERE",
-        (s) => sql(
-          s,
-          'idx_albums_regular',
-          'WHERE is_single_grouping = 0',
-          'WHERE is_single_grouping = 1',
-        ),
-        'CREATE statements: index idx_albums_regular, WHERE: snapshot '
-            '`is_single_grouping = 1`, live `is_single_grouping = 0`',
-      ),
-      (
-        "a SQL-declared index's columns",
-        (s) => sql(s, 'idx_genre_nocase', 'genre COLLATE NOCASE', 'genre'),
-        'CREATE statements: index idx_genre_nocase, columns: snapshot '
-            '`genre`, live `genre COLLATE NOCASE`',
-      ),
-      (
-        'an index added to the tables',
-        (s) => (s['fixed_sql']! as List).removeWhere(
-          (e) => (e as Map)['name'] == 'idx_genre_nocase',
-        ),
-        'CREATE statements: index idx_genre_nocase: in the live database, not '
-            'in the snapshot',
-      ),
-      (
-        'a table removed from the tables',
-        (s) => (s['fixed_sql']! as List).add({
-          'name': 'ghost_table',
-          'sql': [
-            {
-              'dialect': 'sqlite',
-              'sql':
-                  'CREATE TABLE IF NOT EXISTS "ghost_table" '
-                  '("id" INTEGER NOT NULL);',
-            },
-          ],
-        }),
-        'CREATE statements: table ghost_table: in the snapshot, not in the '
-            'live database',
-      ),
-      (
-        'an index removed from the tables',
-        (s) => (s['fixed_sql']! as List).add({
-          'name': 'idx_ghost',
-          'sql': [
-            {
-              'dialect': 'sqlite',
-              'sql': 'CREATE INDEX idx_ghost ON albums (year);',
-            },
-          ],
-        }),
-        'CREATE statements: index idx_ghost: in the snapshot, not in the live '
-            'database',
-      ),
-      (
-        'a column removed from the tables',
-        (s) => sql(
-          s,
-          'tracks',
-          '"damaged_file_path" TEXT NULL',
-          '"damaged_file_path" TEXT NULL, "ghost_column" TEXT NULL',
-        ),
-        'CREATE statements: table tracks, column ghost_column: '
-            'in the snapshot, '
-            'not in the live database',
-      ),
-      (
-        'a column type',
-        (s) => sql(
-          s,
-          'tracks',
-          '"revision" INTEGER NOT NULL',
-          '"revision" TEXT NOT NULL',
-        ),
-        'CREATE statements: table tracks, column revision, type: snapshot '
-            '`TEXT`, live `INTEGER`',
-      ),
-      (
-        'the column order',
-        (s) => sql(
-          s,
-          'sync_cursors',
-          '"stream" TEXT NOT NULL, "value" INTEGER NOT NULL',
-          '"value" INTEGER NOT NULL, "stream" TEXT NOT NULL',
-        ),
-        'CREATE statements: table sync_cursors, column order: snapshot value, '
-            'stream, start_mark; live stream, value, start_mark',
-      ),
-      (
-        'the table options',
-        (s) => sql(
-          s,
-          'sync_cursors',
-          'PRIMARY KEY ("stream"));',
-          'PRIMARY KEY ("stream")) WITHOUT ROWID;',
-        ),
-        'CREATE statements: table sync_cursors, table options: snapshot '
-            '`WITHOUT ROWID`, live ``',
-      ),
-      (
-        'a snapshot without CREATE statements',
-        (s) => s.remove('fixed_sql'),
-        'CREATE statements: the snapshot has none (no `fixed_sql`)',
-      ),
-      // The element model.
-      (
-        'an entity column default',
-        (s) => column(s, 'queue_sessions', 'repeat_mode')['default_dart'] =
-            r"const CustomExpression('\'all\'')",
-        "entities: table queue_sessions, column repeat_mode, default: snapshot "
-            "`'all'`, live `'off'`",
-      ),
-      (
-        'an entity custom constraint (CHECK)',
-        (s) =>
-            column(s, 'owned_file_cleanup', 'root_kind')['customConstraints'] =
-                "NOT NULL CHECK (root_kind IN ('downloads', 'covers'))",
-        'entities: table owned_file_cleanup, column root_kind, constraint '
-            "`NOT NULL CHECK (root_kind IN ('downloads', 'covers'))` "
-            '(customConstraints): not in the live definition',
-      ),
-      (
-        'an entity column constraint',
-        (s) =>
-            column(
-                  s,
-                  'queue_session_items',
-                  'session_id',
-                )['defaultConstraints'] =
-                'REFERENCES queue_sessions (id) ON DELETE RESTRICT',
-        'entities: table queue_session_items, column session_id, constraint '
-            '`REFERENCES queue_sessions (id) ON DELETE RESTRICT` '
-            '(defaultConstraints): not in the live definition',
-      ),
-      (
-        'an entity table constraint',
-        (s) => data(s, 'queue_session_play_order')['constraints'] = [
-          'UNIQUE(session_id, play_position, item_id)',
-        ],
-        'entities: table queue_session_play_order, table constraint '
-            '`UNIQUE(session_id, play_position, item_id)`: in the snapshot, '
-            'not '
-            'in the live database',
-      ),
-      (
-        'an entity primary key',
-        (s) =>
-            data(s, 'queue_session_play_order')['explicit_pk'] = ['session_id'],
-        'entities: table queue_session_play_order, primary key: snapshot '
-            '(session_id), live (session_id, play_position)',
-      ),
-      (
-        'an entity column type',
-        (s) => column(s, 'tracks', 'revision')['moor_type'] = 'string',
-        'entities: table tracks, column revision, type: snapshot `TEXT`, live '
-            '`INTEGER`',
-      ),
-      (
-        'an entity column nullability',
-        (s) => column(s, 'tracks', 'created_at')['nullable'] = true,
-        'entities: table tracks, column created_at, nullable: snapshot `true`, '
-            'live `false`',
-      ),
-      (
-        'an entity generated column',
-        (s) => column(s, 'albums', 'name_lower')['dsl_features'] = [],
-        'entities: table albums, column name_lower, generated: snapshot `no`, '
-            'live `stored`',
-      ),
-      (
-        'an entity rowid option',
-        (s) => data(s, 'sync_cursors')['without_rowid'] = true,
-        'entities: table sync_cursors, without rowid: snapshot true, '
-            'live false',
-      ),
-      (
-        'an entity index uniqueness',
-        (s) => data(s, 'idx_albums_artist_id')['unique'] = true,
-        'entities: index idx_albums_artist_id, unique: snapshot yes, live no',
-      ),
-      (
-        'an entity index SQL',
-        (s) => data(s, 'idx_active_listens_accumulating')['sql'] =
-            'CREATE UNIQUE INDEX idx_active_listens_accumulating ON '
-            "active_listens (state) WHERE state = 'finalizing'",
-        'entities: index idx_active_listens_accumulating, WHERE: snapshot '
-            "`state = 'finalizing'`, live `state = 'accumulating'`",
-      ),
-      (
-        'entity index columns',
-        (s) => (data(s, 'idx_upload_intents_batch')['columns']! as List)
-            .removeAt(0),
-        'entities: index idx_upload_intents_batch, columns: snapshot '
-            '`batch_uuid, selection_index`, live `'
-            'local_binding_id, batch_uuid, '
-            'selection_index`',
-      ),
-      (
-        'a missing entity',
-        (s) => (s['entities']! as List).removeWhere(
-          (e) => ((e as Map)['data'] as Map)['name'] == 'idx_genre_nocase',
-        ),
-        'entities: index idx_genre_nocase: in the live database, not in the '
-            'snapshot',
-      ),
-      (
-        'an entity table missing from the live database',
-        (s) => (s['entities']! as List).add({
-          'id': 100000,
-          'references': <dynamic>[],
-          'type': 'table',
-          'data': {'name': 'ghost_table', 'columns': <dynamic>[]},
-        }),
-        'entities: table ghost_table: in the snapshot, not in the '
-            'live database',
-      ),
-      (
-        'an entity column missing from the live database',
-        (s) => (data(s, 'sync_cursors')['columns']! as List).add({
-          'name': 'ghost_column',
-          'moor_type': 'string',
-          'nullable': true,
-          'dsl_features': <dynamic>[],
-        }),
-        'entities: table sync_cursors, column ghost_column: '
-            'in the snapshot, not '
-            'in the live database',
-      ),
-      (
-        'an entity column missing from the snapshot',
-        (s) => (data(s, 'sync_cursors')['columns']! as List).removeWhere(
-          (c) => (c as Map)['name'] == 'value',
-        ),
-        'entities: table sync_cursors, column value: in the live database, not '
-            'in the snapshot',
-      ),
-      (
-        'the entity column order',
-        (s) {
-          final columns = data(s, 'sync_cursors')['columns']! as List;
-          columns.add(columns.removeAt(0));
-        },
-        'entities: table sync_cursors, column order: snapshot value, '
-            'start_mark, stream; live stream, value, start_mark',
-      ),
-      (
-        'an entity virtual table',
-        (s) => data(s, 'sync_cursors')['is_virtual'] = true,
-        'entities: table sync_cursors, virtual: snapshot true, live false',
-      ),
-    ];
-    for (final (what, edit, expected) in cases) {
-      test(what, () async {
-        final snap = jsonDecode(snapshotText) as Map<String, Object?>;
-        edit(snap);
-        expect(
-          await _snapshotDifferences(db, snap, read: unchangedLive),
-          contains(startsWith(expected)),
-        );
-      });
-    }
-
-    // Its own database, read straight (no shared answers): this one changes.
-    test('an index added to the live database', () async {
-      final grown = testDatabase();
-      await grown.customStatement('CREATE INDEX idx_extra ON albums (year)');
-      expect(await _snapshotDifferences(grown, _readSnapshot()), [
-        'CREATE statements: index idx_extra: in the live database, not in the '
-            'snapshot',
-        'entities: index idx_extra: in the live database, not in the snapshot',
-      ]);
-    });
   });
 
   test('a second open of an installed file changes nothing', () async {

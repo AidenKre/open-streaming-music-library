@@ -854,12 +854,7 @@
  },
  "frontend/test/database/schema_version_test.dart": {
   "<file>": {
-   "file-lines": 2186
-  },
-  "_snapshotDifferences": {
-   "cyclomatic-complexity": 51,
-   "maximum-nesting-level": 6,
-   "source-lines-of-code": 237
+   "file-lines": 1336
   }
  },
  "frontend/test/database/search_index_mismatch_test.dart": {
