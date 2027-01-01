@@ -1,11 +1,10 @@
-// How a request waits for the check of the server: the rules of
-// `sendWhenVerified`, each tested here once, and a table with one line for
-// each call of the three APIs that send through it.
+// How a request waits for the check of the server: the waiting rules of
+// `sendWhenVerified`, and a table with one line for each call of the three
+// APIs that send through it.
 //
 // Tests of the bound run on fake time; the gate's own retry timers never fire.
 // No real network: an in-memory transport that records what reaches it.
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -17,10 +16,10 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/server_binding_gate.dart';
-import 'package:http/http.dart' as http;
 
 import '../helpers/memory_upload_source.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/spy_inner_client.dart';
 import '../helpers/stamped_server.dart';
 import '../helpers/test_database.dart';
 
@@ -32,6 +31,7 @@ void main() {
   _boundTests();
   _failFastTests();
   _pendingVerdictTests();
+  _refusedActionTests();
   _untilVerifiedTests();
   _offlineTests();
   _tableTests();
@@ -336,6 +336,12 @@ void _pendingVerdictTests() {
       expect(out.error, isNull);
       expect(rig.sent, 1);
     });
+  });
+}
+
+void _refusedActionTests() {
+  group('a user\'s own action', () {
+    const wait = BindingWait.forPendingVerdict;
 
     test('is refused as soon as a different server answers', () async {
       final rig = await _rig();
@@ -359,6 +365,18 @@ void _pendingVerdictTests() {
 
       await rig.answer(check, boundInstance);
       await pumpEventQueue();
+      expect(rig.sent, 0);
+    });
+
+    test('is refused as soon as the check finds no session for the '
+        'binding', () async {
+      final rig = await _rig(signedInUserId: null);
+      final out = rig.send(wait, url: _url);
+      await pumpEventQueue();
+      expect(out.done, isFalse);
+
+      await rig.gate.startConnection('http://s');
+      await _expectRefusedNow(out, BindingRefusal.noSession);
       expect(rig.sent, 0);
     });
 
@@ -615,29 +633,16 @@ final Map<String, (_Way, _Call)> _uploadsCalls = {
   ),
 };
 
-/// Counts the requests that reach it. The answer is the bound server's own
-/// and empty: what a call makes of it is not asked here.
-class _Server extends http.BaseClient {
-  int requests = 0;
-
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    await request.finalize().drain<void>();
-    requests++;
-    return http.StreamedResponse(
-      Stream.value(utf8.encode('{}')),
-      200,
-      headers: {
-        'content-type': 'application/json',
-        'x-server-instance-id': boundInstance,
-      },
-    );
-  }
-}
-
-Future<(_Rig, _Server, _Apis)> _apiRig() async {
+/// The answer is the bound server's own and empty: what a call makes of it is
+/// not asked here.
+Future<(_Rig, SpyInnerClient, _Apis)> _apiRig() async {
   final rig = await _rig();
-  final server = _Server();
+  final server = SpyInnerClient(
+    headers: {
+      'content-type': 'application/json',
+      'x-server-instance-id': boundInstance,
+    },
+  );
   final api = testApiClient(
     'http://s',
     server,
@@ -668,7 +673,7 @@ Future<void> _expectWaits(_Way way, _Call call) async {
     case _Way.ownAction || _Way.untilVerified:
       expect(out.done, isFalse, reason: 'it waits for the check');
   }
-  expect(server.requests, 0);
+  expect(server.requests, isEmpty);
 
   await rig.answer(check, otherInstance);
   await pumpEventQueue();
@@ -679,12 +684,12 @@ Future<void> _expectWaits(_Way way, _Call call) async {
       expect(out.done, isFalse, reason: 'it waits for the bound server');
     case _Way.atOnce || _Way.dropped:
   }
-  expect(server.requests, 0);
+  expect(server.requests, isEmpty);
 
   await rig.verify();
   if (way == _Way.untilVerified) await out.ended;
   await pumpEventQueue();
-  expect(server.requests, way == _Way.untilVerified ? 1 : 0);
+  expect(server.requests.length, way == _Way.untilVerified ? 1 : 0);
 }
 
 /// A verified server while offline, then the same server online again.
@@ -697,17 +702,17 @@ Future<void> _expectOffline(_Way way, _Call call) async {
     case _Way.atOnce || _Way.ownAction:
       await pumpEventQueue();
       expect(out.error, _refused(BindingRefusal.notYet));
-      expect(server.requests, 0);
+      expect(server.requests, isEmpty);
     case _Way.dropped || _Way.untilVerified:
       // No address rule: the token client decides at the send.
       await out.ended;
-      expect(server.requests, 1);
+      expect(server.requests.length, 1);
   }
 
   rig.offline = false;
-  final before = server.requests;
+  final before = server.requests.length;
   await _Outcome(call(apis, null)).ended;
-  expect(server.requests, before + 1);
+  expect(server.requests.length, before + 1);
 }
 
 Future<void> _expectAbortEndsWait(Matcher aborted, _Call call) async {
@@ -722,13 +727,18 @@ Future<void> _expectAbortEndsWait(Matcher aborted, _Call call) async {
   expect(out.error, aborted);
   await rig.verify();
   await pumpEventQueue();
-  expect(server.requests, 0);
+  expect(server.requests, isEmpty);
 }
 
 void _tableTests() {
   group('how each call waits', () {
-    final all = {..._lastfmCalls, ..._toolsCalls, ..._uploadsCalls};
-    for (final MapEntry(key: name, value: (way, call)) in all.entries) {
+    // Entries, not one merged map: two APIs may use the same name.
+    final all = [
+      ..._lastfmCalls.entries,
+      ..._toolsCalls.entries,
+      ..._uploadsCalls.entries,
+    ];
+    for (final MapEntry(key: name, value: (way, call)) in all) {
       test('$name: while the check runs and after its verdicts', () {
         return _expectWaits(way, call);
       });
