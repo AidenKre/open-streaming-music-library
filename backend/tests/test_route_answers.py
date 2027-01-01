@@ -1,6 +1,6 @@
 """The exact answers of the routes tested here.
 
-Characterization tests: each one asserts the exact status and the exact JSON
+Characterization tests: each one asserts the exact status and the exact
 body (or header) a route answers. A failure arm is reached by replacing a
 method on an object or class (the app's Database instance, ``TrackEditor``,
 ``ConversionOrchestrator``); every such test also asserts the replacement was
