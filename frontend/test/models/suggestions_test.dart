@@ -70,7 +70,62 @@ ArtistPool _artist(
   candidates: [for (final u in uuids) _cand(u, id)],
 );
 
+void _titleOrderTests() {
+  group('More from your artists', () {
+    test('titles are ordered as in the lists: accents and case do not '
+        'count, "The" does, an unknown title is last', () {
+      final pools = _pools(
+        artists: [
+          for (final (id, titles) in [
+            (1, {'u1': 'Zebra', 'u2': 'Écoute'}),
+            (2, {'u3': 'Yes', 'u4': 'The Zoo'}),
+            (3, {'u6': 'ecoute', 'u5': 'écoute'}),
+            (4, {'a7': null, 'u8': 'Ünder'}),
+          ])
+            ArtistPool(
+              artistId: id,
+              recentMicros: 100 - id,
+              recentQualifiedPlays: 1,
+              candidates: [
+                for (final MapEntry(:key, :value) in titles.entries)
+                  _cand(key, id, title: value),
+              ],
+            ),
+        ],
+      );
+      expect(_uuids(selectSuggestions(pools, filter: _all).moreFromArtists), [
+        'u2', 'u4', 'u5', 'u8', //
+        'u1', 'u3', 'u6', 'a7',
+      ]);
+    });
+
+    test('an unknown title sorts after every known title', () {
+      final pools = _pools(
+        artists: [
+          ArtistPool(
+            artistId: 7,
+            recentMicros: 10,
+            recentQualifiedPlays: 1,
+            candidates: [
+              _cand('a-untitled', 7, title: null),
+              _cand('z-titled', 7, title: 'zzz'),
+              _cand('b-untitled', 7, title: null),
+            ],
+          ),
+        ],
+      );
+      final s = selectSuggestions(pools, currentUuid: 'z-titled', filter: _all);
+      expect(_uuids(s.moreFromArtists), ['a-untitled', 'b-untitled']);
+      expect(_uuids(selectSuggestions(pools, filter: _all).moreFromArtists), [
+        'z-titled',
+        'a-untitled',
+      ]);
+    });
+  });
+}
+
 void main() {
+  _titleOrderTests();
   group('Rediscover', () {
     test('ranks all-time seconds DESC, last qualified play ASC, uuid ASC', () {
       final pools = _pools(
@@ -242,29 +297,6 @@ void main() {
       expect(_uuids(selectSuggestions(pools, filter: _all).moreFromArtists), [
         'u2',
         'u3',
-      ]);
-    });
-
-    test('an unknown title sorts after every known title', () {
-      final pools = _pools(
-        artists: [
-          ArtistPool(
-            artistId: 7,
-            recentMicros: 10,
-            recentQualifiedPlays: 1,
-            candidates: [
-              _cand('a-untitled', 7, title: null),
-              _cand('z-titled', 7, title: 'zzz'),
-              _cand('b-untitled', 7, title: null),
-            ],
-          ),
-        ],
-      );
-      final s = selectSuggestions(pools, currentUuid: 'z-titled', filter: _all);
-      expect(_uuids(s.moreFromArtists), ['a-untitled', 'b-untitled']);
-      expect(_uuids(selectSuggestions(pools, filter: _all).moreFromArtists), [
-        'z-titled',
-        'a-untitled',
       ]);
     });
 
