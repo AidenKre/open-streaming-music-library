@@ -7,8 +7,7 @@
 //    server is still verified: the read fails at once, with the reason, and
 //    sends nothing;
 //  * a check that does not pass within the bound (also: offline after a
-//    re-check has failed): the read fails at the bound
-//    (upload_page_reads_bound_test, fake time).
+//    re-check has failed): the read fails at the bound.
 // The page then shows its failure view instead of a spinner. Every other
 // caller of `listItems` waits without a limit (uploads_api_test,
 // "listItems sends nothing while the gate is unverified, then goes").
@@ -167,10 +166,10 @@ Future<Object?> _refusedAtOnce(
   return read.outcome;
 }
 
-void main() {
-  Matcher refused(BindingRefusal why) =>
-      isA<BindingNotVerified>().having((e) => e.reason, 'reason', why);
+Matcher refused(BindingRefusal why) =>
+    isA<BindingNotVerified>().having((e) => e.reason, 'reason', why);
 
+void main() {
   group('the archive list', () {
     late AppDatabase db;
     late ServerBindingGate gate;
@@ -298,6 +297,15 @@ void main() {
       expect(await c.read.outcome, isNull);
       expect(wire.requests, hasLength(1));
       expect(gateTimers.bounds.count, 1, reason: 'one bound for the read');
+    });
+
+    test('a check that does not pass within the bound: the list fails when '
+        'the bound passes, nothing sent', () async {
+      final c = await readDuringCheck();
+
+      gateTimers.timers.fire(ServerBindingGate.tokenWaitBound);
+      expect(await c.read.outcome, refused(BindingRefusal.notYet));
+      expect(wire.requests, isEmpty);
     });
 
     test('a check in flight that ends at a different server: the list fails '
@@ -462,97 +470,7 @@ void main() {
     );
   });
 
-  group("the review page's read of a batch", () {
-    late UploadHarness h;
-    late _GateTimers gateTimers;
-    late ControlledGate g;
-    late List<_Read> reads;
-    late _Wire reviewWire;
-    late UploadReview review;
-
-    setUp(() async {
-      h = await UploadHarness.create();
-      addTearDown(() => h.dispose());
-      gateTimers = _GateTimers();
-      reads = [];
-      // The API's own gate over the harness's database; disposed, with its
-      // held probes released and the reads joined, before the harness.
-      g = ControlledGate(h.db, timer: gateTimers.call);
-      addTearDown(() async {
-        g.dispose();
-        await Future.wait([for (final r in reads) r.outcome]);
-      });
-      reviewWire = _Wire();
-      review = UploadReview(
-        api: UploadsApi(
-          api: testApiClient('http://test', reviewWire),
-          gate: g.gate,
-        ),
-        intents: h.store,
-        binding: h.binding,
-        manager: h.manager,
-        decisions: _NoDecisions(),
-      );
-    });
-
-    test(
-      'a server check in flight that passes: it waits, then loads',
-      () async {
-        await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
-        final after = g.probeSequence;
-        final attempt = g.gate.startConnection('http://test'); // a resume
-        final probe = await g.nextProbe(after: after, url: 'http://test');
-
-        final waitBegan = gateTimers.bounds.next();
-        final read = _Read(review.snapshot(_batch));
-        reads.add(read);
-        await Future.any<Object?>([waitBegan, read.outcome]);
-        expect(read.done, isFalse, reason: 'it waits for the check');
-        expect(gateTimers.activeBounds, 1);
-        expect(reviewWire.requests, isEmpty);
-
-        probe.respond(h.instanceId);
-        await attempt;
-        expect(await read.outcome, isNull);
-        expect(read.done, isTrue);
-        expect(reviewWire.requests, hasLength(1));
-        expect(
-          reviewWire.requests.single.url.path,
-          '/tracks/uploads/$_batch/items',
-        );
-      },
-    );
-
-    test('a different server answers: fails at once and says so, nothing '
-        'sent', () async {
-      await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
-      final after = g.probeSequence;
-      final attempt = g.gate.startConnection('http://test');
-      (await g.nextProbe(
-        after: after,
-        url: 'http://test',
-      )).respond(otherInstance);
-      await attempt;
-      expect(g.gate.state, isA<BindingDifferentServer>());
-
-      expect(
-        await _refusedAtOnce(gateTimers, reads, () => review.snapshot(_batch)),
-        refused(BindingRefusal.differentServer),
-      );
-      expect(reviewWire.requests, isEmpty);
-    });
-
-    test('signed out: fails at once and says so, nothing sent', () async {
-      await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
-      g.gate.closeSignedOut();
-
-      expect(
-        await _refusedAtOnce(gateTimers, reads, () => review.snapshot(_batch)),
-        refused(BindingRefusal.noSession),
-      );
-      expect(reviewWire.requests, isEmpty);
-    });
-  });
+  _reviewPageRead();
 
   group('who asks how', () {
     test(
@@ -649,5 +567,117 @@ void main() {
         expect(h.api.listItemsWaits, [BindingWait.untilVerified]);
       },
     );
+  });
+}
+
+void _reviewPageRead() {
+  group("the review page's read of a batch", () {
+    late UploadHarness h;
+    late _GateTimers gateTimers;
+    late ControlledGate g;
+    late List<_Read> reads;
+    late _Wire reviewWire;
+    late UploadReview review;
+
+    setUp(() async {
+      h = await UploadHarness.create();
+      addTearDown(() => h.dispose());
+      gateTimers = _GateTimers();
+      reads = [];
+      // The API's own gate over the harness's database; disposed, with its
+      // held probes released and the reads joined, before the harness.
+      g = ControlledGate(h.db, timer: gateTimers.call);
+      addTearDown(() async {
+        g.dispose();
+        await Future.wait([for (final r in reads) r.outcome]);
+      });
+      reviewWire = _Wire();
+      review = UploadReview(
+        api: UploadsApi(
+          api: testApiClient('http://test', reviewWire),
+          gate: g.gate,
+        ),
+        intents: h.store,
+        binding: h.binding,
+        manager: h.manager,
+        decisions: _NoDecisions(),
+      );
+    });
+
+    test(
+      'a server check in flight that passes: it waits, then loads',
+      () async {
+        await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
+        final after = g.probeSequence;
+        final attempt = g.gate.startConnection('http://test'); // a resume
+        final probe = await g.nextProbe(after: after, url: 'http://test');
+
+        final waitBegan = gateTimers.bounds.next();
+        final read = _Read(review.snapshot(_batch));
+        reads.add(read);
+        await Future.any<Object?>([waitBegan, read.outcome]);
+        expect(read.done, isFalse, reason: 'it waits for the check');
+        expect(gateTimers.activeBounds, 1);
+        expect(reviewWire.requests, isEmpty);
+
+        probe.respond(h.instanceId);
+        await attempt;
+        expect(await read.outcome, isNull);
+        expect(read.done, isTrue);
+        expect(reviewWire.requests, hasLength(1));
+        expect(
+          reviewWire.requests.single.url.path,
+          '/tracks/uploads/$_batch/items',
+        );
+      },
+    );
+
+    test('a check that does not pass within the bound: it fails when the '
+        'bound passes, nothing sent', () async {
+      await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
+      final after = g.probeSequence;
+      unawaited(g.gate.startConnection('http://test'));
+      await g.nextProbe(after: after, url: 'http://test'); // never answered
+
+      final waitBegan = gateTimers.bounds.next();
+      final read = _Read(review.snapshot(_batch));
+      reads.add(read);
+      await Future.any<Object?>([waitBegan, read.outcome]);
+      expect(read.done, isFalse, reason: 'it waits for the check');
+
+      gateTimers.timers.fire(ServerBindingGate.tokenWaitBound);
+      expect(await read.outcome, refused(BindingRefusal.notYet));
+      expect(reviewWire.requests, isEmpty);
+    });
+
+    test('a different server answers: fails at once and says so, nothing '
+        'sent', () async {
+      await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
+      final after = g.probeSequence;
+      final attempt = g.gate.startConnection('http://test');
+      (await g.nextProbe(
+        after: after,
+        url: 'http://test',
+      )).respond(otherInstance);
+      await attempt;
+      expect(g.gate.state, isA<BindingDifferentServer>());
+
+      expect(
+        await _refusedAtOnce(gateTimers, reads, () => review.snapshot(_batch)),
+        refused(BindingRefusal.differentServer),
+      );
+      expect(reviewWire.requests, isEmpty);
+    });
+
+    test('signed out: fails at once and says so, nothing sent', () async {
+      await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
+      g.gate.closeSignedOut();
+
+      expect(
+        await _refusedAtOnce(gateTimers, reads, () => review.snapshot(_batch)),
+        refused(BindingRefusal.noSession),
+      );
+      expect(reviewWire.requests, isEmpty);
+    });
   });
 }
