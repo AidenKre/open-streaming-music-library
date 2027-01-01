@@ -398,9 +398,6 @@ void main() {
       ('failed', '13'): 'Last.fm refused it.',
       ('failed', '6'): 'Last.fm refused it.',
       ('failed', null): 'Last.fm refused it.',
-      // Refused by the server itself, never sent.
-      ('failed', 'invalid_row'):
-          "Not sent: OSML couldn't send this listen to Last.fm.",
       ('dropped', 'too_old'):
           'Not sent: it was more than 14 days old before it could be sent.',
       ('dropped', 'too_many_tries'):

@@ -67,7 +67,6 @@ class ScrobbleAnswer:
 
 
 _TIMEOUT_S = 20.0
-_ROW_FIELDS = frozenset({"artist", "track", "timestamp", "album", "albumArtist", "duration"})
 _NOW_PLAYING_FIELDS = frozenset({"artist", "track", "album", "albumArtist", "duration"})
 _MAX_ROWS = 50
 _DEADLINE_S = 20.0
@@ -119,25 +118,6 @@ def _is_text(value: str) -> bool:
     except UnicodeEncodeError:
         return False
     return True
-
-
-class RowRefused(ValueError):
-    """A scrobble row this client will not send."""
-
-
-def check_scrobble_row(row: Mapping[str, str | int]) -> None:
-    """Raises RowRefused for a row with an unknown field, no timestamp, a text field that
-    is not a str of valid UTF-8, or a timestamp or duration that is not an int (a bool is not)."""
-    if not set(row) <= _ROW_FIELDS:
-        raise RowRefused("a scrobble row has an unknown field")
-    if "timestamp" not in row:
-        raise RowRefused("a scrobble row has no timestamp")
-    for name, value in row.items():
-        if name in ("timestamp", "duration"):
-            if type(value) is not int:
-                raise RowRefused("a scrobble row number is not an integer")
-        elif not isinstance(value, str) or not _is_text(value):
-            raise RowRefused("a scrobble row value is not valid text")
 
 
 def _local(tag: object) -> str:
@@ -380,7 +360,6 @@ class LastfmClient:
             raise ValueError("a scrobble batch holds 1 to 50 rows")
         params = {"method": "track.scrobble", "sk": session_key}
         for i, row in enumerate(rows):
-            check_scrobble_row(row)
             for name, value in row.items():
                 params[f"{name}[{i}]"] = str(value)
         answer, outcomes = self._call(params, lambda root: _row_outcomes(root, rows))

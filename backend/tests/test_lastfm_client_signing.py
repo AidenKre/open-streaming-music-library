@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from app.services.lastfm_client import LastfmClient, RowRefused, sign
+from app.services.lastfm_client import LastfmClient, sign
 from tests import lastfm_secrets as planted
 from tests.lastfm_fake import (
     FakeLastfm,
@@ -194,26 +194,6 @@ def test_fifty_rows_are_one_request() -> None:
 
 
 @pytest.mark.parametrize(
-    "row",
-    [
-        {"artist": "A", "track": "T", "timestamp": 1, "api_key": "x"},
-        {"artist": "A", "track": "T", "timestamp": 1, "sk": "x"},
-        {"artist": "A", "track": "T", "timestamp": 1, "chosenByUser": "1"},
-        {"artist": "A", "track": "T"},
-    ],
-    ids=["api_key", "sk", "chosenByUser", "no timestamp"],
-)
-def test_a_row_with_an_unknown_field_or_no_timestamp_is_refused(row: dict[str, str | int]) -> None:
-    fake = FakeLastfm()
-
-    with pytest.raises(ValueError) as caught:
-        _client(fake).scrobble(planted.SESSION_KEY, [row])
-
-    assert fake.requests == []
-    planted.assert_no_secret(str(caught.value), "the error message")
-
-
-@pytest.mark.parametrize(
     "track",
     [
         {"artist": "A", "track": "T", "timestamp": 1},
@@ -234,37 +214,23 @@ def test_now_playing_refuses_fields_it_does_not_send(track: dict[str, str | int]
 
 
 @pytest.mark.parametrize(
-    "call, expected",
+    "call",
     [
-        (
-            lambda c: c.scrobble(
-                planted.SESSION_KEY, [{"artist": "A\ud800", "track": "T", "timestamp": 1}]
-            ),
-            RowRefused,
+        lambda c: c.scrobble(
+            planted.SESSION_KEY, [{"artist": "A\ud800", "track": "T", "timestamp": 1}]
         ),
-        (
-            lambda c: c.scrobble(
-                planted.SESSION_KEY,
-                [{"artist": "A", "track": "T", "album": "\udcff", "timestamp": 1}],
-            ),
-            RowRefused,
+        lambda c: c.scrobble(
+            planted.SESSION_KEY,
+            [{"artist": "A", "track": "T", "album": "\udcff", "timestamp": 1}],
         ),
-        (
-            lambda c: c.update_now_playing(
-                planted.SESSION_KEY, {"artist": "A", "track": "T\ud83d"}
-            ),
-            ValueError,
-        ),
-        (
-            lambda c: c.scrobble("sk\ud800", [{"artist": "A", "track": "T", "timestamp": 1}]),
-            ValueError,
-        ),
-        (lambda c: c.get_session("tok\udcff"), ValueError),
+        lambda c: c.update_now_playing(planted.SESSION_KEY, {"artist": "A", "track": "T\ud83d"}),
+        lambda c: c.scrobble("sk\ud800", [{"artist": "A", "track": "T", "timestamp": 1}]),
+        lambda c: c.get_session("tok\udcff"),
     ],
     ids=["artist", "album", "now playing", "session key", "token"],
 )
 def test_a_value_that_is_not_valid_text_is_refused_without_a_request(
-    call: Callable[[LastfmClient], object], expected: type[ValueError]
+    call: Callable[[LastfmClient], object],
 ) -> None:
     fake = FakeLastfm()
 
@@ -272,9 +238,8 @@ def test_a_value_that_is_not_valid_text_is_refused_without_a_request(
         call(_client(fake))
 
     assert fake.requests == []
-    # never a UnicodeError carrying the value; a scrobble row is refused as RowRefused,
-    # every other value as a plain ValueError
-    assert type(caught.value) is expected
+    # never a UnicodeError carrying the value
+    assert type(caught.value) is ValueError
     assert "\ud800" not in str(caught.value) and "\udcff" not in str(caught.value)
     assert caught.value.__context__ is None and caught.value.__cause__ is None
     planted.assert_no_secret(str(caught.value), "the error message")

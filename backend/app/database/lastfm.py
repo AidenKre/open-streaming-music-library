@@ -31,28 +31,6 @@ class LastfmPurgeIncomplete(Exception):
     """The Last.fm rows were deleted, but the files could not be compacted."""
 
 
-def _problem_fields(raw: bytes) -> tuple[str | None, str | None]:
-    """(artist, track) of a stored scrobble payload; None for anything unreadable or
-    not valid UTF-8 text (unknown, never "" or replacement text)."""
-    try:
-        payload = json.loads(raw.decode("utf-8", errors="surrogateescape"))
-    except (ValueError, RecursionError):  # deep nesting recurses
-        return None, None
-    if not isinstance(payload, dict):
-        return None, None
-
-    def text(value: object) -> str | None:
-        if not isinstance(value, str):
-            return None
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError:
-            return None
-        return value
-
-    return text(payload.get("artist")), text(payload.get("track"))
-
-
 class LastfmPart(DatabaseCore):
     """The ``lastfm_connections`` and ``scrobble_outbox`` rows: the settings
     routes' reads and writes, the sender's reads and answers, the operator purge."""
@@ -287,7 +265,7 @@ class LastfmPart(DatabaseCore):
             if connection is None:
                 return None
             rows = conn.execute(
-                "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox"
+                "SELECT event_uuid, payload FROM scrobble_outbox"
                 " WHERE owner_id = ?"
                 " AND status = 'pending' AND alone = 1 AND listened_at_s <= ?"
                 " AND listened_at_s >= ?"
@@ -296,7 +274,7 @@ class LastfmPart(DatabaseCore):
             ).fetchall()
             if not rows:
                 rows = conn.execute(
-                    "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox"
+                    "SELECT event_uuid, payload FROM scrobble_outbox"
                     " WHERE owner_id = ?"
                     " AND status = 'pending' AND alone = 0 AND listened_at_s <= ?"
                     " AND listened_at_s >= ?"
@@ -308,7 +286,7 @@ class LastfmPart(DatabaseCore):
             return {
                 "connection_id": connection["connection_id"],
                 "session_key_enc": connection["session_key_enc"],
-                "rows": [(r["event_uuid"], r["payload"]) for r in rows],
+                "rows": [(r["event_uuid"], json.loads(r["payload"])) for r in rows],
             }
 
     def read_lastfm_now_playing(self, *, owner_id: int, track_uuid: str) -> dict | None:
@@ -472,17 +450,16 @@ class LastfmPart(DatabaseCore):
                 counts[status] = n  # noqa: PERF403
             problems = []
             for row in conn.execute(
-                "SELECT CAST(payload AS BLOB) AS payload, listened_at_s, status, result_code"
-                " FROM scrobble_outbox"
+                "SELECT payload, listened_at_s, status, result_code FROM scrobble_outbox"
                 " WHERE owner_id = ? AND status IN ('ignored','failed','dropped')"
                 " AND done_at >= ? ORDER BY done_at DESC, listened_at_s DESC, event_uuid LIMIT ?",
                 (owner, done_since, problem_limit),
             ):
-                artist, track = _problem_fields(row["payload"])
+                payload = json.loads(row["payload"])
                 problems.append(
                     {
-                        "artist": artist,
-                        "track": track,
+                        "artist": payload["artist"],
+                        "track": payload["track"],
                         "listened_at_s": row["listened_at_s"],
                         "status": row["status"],
                         "code": row["result_code"],

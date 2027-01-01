@@ -99,7 +99,7 @@ def _seed(db: OwnedTestDatabase) -> list[int]:
                     status, code, done_at = [
                         ("pending", None, None),
                         ("sent", None, NOW_MS - 1_000 * n),
-                        ("failed", "invalid_row", NOW_MS - 1_000 * n),
+                        ("failed", "13", NOW_MS - 1_000 * n),
                     ][n % 3]
                     rows.append(
                         (

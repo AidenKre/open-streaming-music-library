@@ -355,8 +355,7 @@ def test_r1_one_users_failure_neither_ends_the_pass_nor_starves_the_others(
     queue_row(rig, ana, listened_at_s=NOW_S - 200)
     queue_row(rig, ben, listened_at_s=NOW_S - 100)
     rig.fake.queue(ok_all([NOW_S - 100]))
-    # An unexpected failure while serving ana. (A row the client refuses is not
-    # one: it is settled failed/invalid_row, see test_lastfm_sender_settle.py.)
+    # An unexpected failure while serving ana.
     real_read = rig.db.read_lastfm_batch
 
     def read(**kwargs: int) -> dict | None:

@@ -98,11 +98,7 @@ String lastfmProblemReason(LastfmProblemRow row) => switch (row.status) {
           'scrobble limit.',
     _ => 'Last.fm ignored it.',
   },
-  // invalid_row: the server refused the row itself; it was never sent.
-  'failed' =>
-    row.code == 'invalid_row'
-        ? "Not sent: OSML couldn't send this listen to Last.fm."
-        : 'Last.fm refused it.',
+  'failed' => 'Last.fm refused it.',
   'dropped' => switch (row.code) {
     'too_old' =>
       'Not sent: it was more than 14 days old before it could be sent.',

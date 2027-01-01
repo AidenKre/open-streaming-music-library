@@ -2,20 +2,12 @@
 shared worker base that sends each due user's pending outbox rows through the
 gate and applies Last.fm's answers to the rows that are still pending."""
 
-import json
 from collections.abc import Callable, Sequence
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.database.database import Database
-from app.models.lastfm import RESULT_INVALID_ROW
-from app.services.lastfm_client import (
-    AnswerKind,
-    LastfmClient,
-    RowOutcome,
-    RowRefused,
-    check_scrobble_row,
-)
+from app.services.lastfm_client import AnswerKind, LastfmClient, RowOutcome
 from app.services.lastfm_crypto import CredentialUndecryptable, decrypt
 from app.services.lastfm_gate import GateBusy, GateCancelled, GateStopped, LastfmGate
 from app.services.lastfm_now_playing import Notice, NowPlayingNotices, now_playing_track
@@ -241,22 +233,8 @@ class ScrobbleSender(WorkerThread):
             key = self._session_key(batch, owner)
             if key is None:
                 return False
-            uuids, rows, refused = [], [], []
-            for event_uuid, payload in batch["rows"]:
-                try:
-                    row = json.loads(payload)
-                    if not isinstance(row, dict):
-                        raise RowRefused("a scrobble row is not an object")
-                    check_scrobble_row(row)
-                except (ValueError, RecursionError):  # RowRefused, JSON decode errors, deep nesting
-                    refused.append((event_uuid, "failed", RESULT_INVALID_ROW))
-                    continue
-                uuids.append(event_uuid)
-                rows.append(row)
-            if refused:
-                self._record(owner, self._settle_write(owner, refused))
-            if not rows:
-                return False
+            uuids = [event_uuid for event_uuid, _ in batch["rows"]]
+            rows = [row for _, row in batch["rows"]]
             result = self._client.scrobble(key, rows)
             slot.record(result.answer)
             if result.answer.kind is AnswerKind.OK:

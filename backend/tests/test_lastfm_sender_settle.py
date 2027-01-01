@@ -1,7 +1,5 @@
 """The sender never loses an answered outcome and never resends rows whose
-answer it knows; a row the client refuses locally is settled ``failed``
-instead of blocking the queue; a row that turned 14 days old while the sender
-waited is not sent.
+answer it knows; a row that turned 14 days old while the sender waited is not sent.
 
 A write that cannot get SQLite's write lock (another writer holding it longer
 than the busy timeout) is modelled by making the database method raise the
@@ -18,7 +16,6 @@ from tests.lastfm_sender_rig import (
     WALL_MS,
     SenderRig,
     connect_user,
-    execute,
     queue_row,
     row,
     sent,
@@ -153,64 +150,6 @@ def test_other_users_are_still_served_while_one_users_outcome_waits(
     assert _status(rig, [ana_row]) == [("sent", None)]
 
 
-# ── a row the client refuses locally is failed, the rest is sent ────────────
-
-
-def test_a_row_the_client_refuses_is_failed_and_the_rest_of_the_batch_is_sent(
-    rig: SenderRig, ana: int
-) -> None:
-    first = queue_row(rig, ana, listened_at_s=T1)
-    refused = queue_row(rig, ana, listened_at_s=T2, extra={"mbid": "not-a-scrobble-field"})
-    last = queue_row(rig, ana, listened_at_s=T3)
-    rig.fake.queue(ok_scrobbles(2, 0, [scrobble_result(T1), scrobble_result(T3)]))
-
-    rig.sender.run_pass()
-
-    assert [s.timestamps for s in sent(rig)] == [[T1, T3]]
-    assert _status(rig, [first, refused, last]) == [
-        ("sent", None),
-        ("failed", "invalid_row"),
-        ("sent", None),
-    ]
-    assert must(row(rig, refused))["done_at"] == WALL_MS
-
-
-def test_a_row_that_is_not_valid_text_is_failed_and_does_not_block_the_queue(
-    rig: SenderRig, ana: int
-) -> None:
-    refused = "a0000000-0000-4000-8000-000000000001"
-    execute(
-        rig,
-        "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, created_at)"
-        " VALUES (?, ?, ?, ?, ?)",
-        (
-            refused,
-            ana,
-            f'{{"artist": "A", "track": "\\ud800", "timestamp": {T1}}}',
-            T1,
-            WALL_MS - 61_000,
-        ),
-    )
-    good = queue_row(rig, ana, listened_at_s=T2)
-    rig.fake.queue(ok_scrobbles(1, 0, [scrobble_result(T2)]))
-
-    rig.sender.run_pass()
-
-    assert [s.timestamps for s in sent(rig)] == [[T2]]
-    assert _status(rig, [refused, good]) == [("failed", "invalid_row"), ("sent", None)]
-
-
-def test_a_refused_row_alone_sends_nothing_and_is_not_a_rejection(rig: SenderRig, ana: int) -> None:
-    refused = queue_row(rig, ana, listened_at_s=T1, alone=True, extra={"mbid": "x"})
-
-    rig.sender.run_pass()
-
-    assert rig.fake.requests == []
-    assert _status(rig, [refused]) == [("failed", "invalid_row")]
-    assert rig.state.is_running
-    assert rig.sender.run_pass() is False
-
-
 # ── the 14-day limit holds when the request goes out ────────────────────────
 
 
@@ -244,27 +183,6 @@ def test_a_row_sent_alone_that_turns_14_days_old_while_the_sender_waits_is_not_s
     rig.sender.run_pass()
     assert _status(rig, [aging]) == [("dropped", "too_old")]
     assert rig.fake.requests == []
-
-
-def test_a_refused_listen_whose_write_fails_does_not_stop_the_send_beside_it(
-    rig: SenderRig, ana: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """In one pass a row is refused (its write fails) and the next row is sent
-    and recorded; the refused outcome is written on the next pass, and nothing
-    is sent twice."""
-    refused = queue_row(rig, ana, listened_at_s=T1, extra={"mbid": "x"})
-    good = queue_row(rig, ana, listened_at_s=T2)
-    rig.fake.queue(ok_scrobbles(1, 0, [scrobble_result(T2)]))
-    failures = _lock_held(monkeypatch, rig, "settle_lastfm_rows", times=1)
-
-    rig.sender.run_pass()
-
-    assert failures["left"] == 0
-    assert [s.timestamps for s in sent(rig)] == [[T2]]
-    assert _status(rig, [refused, good]) == [("pending", None), ("sent", None)]
-    rig.sender.run_pass()
-    assert _status(rig, [refused, good]) == [("failed", "invalid_row"), ("sent", None)]
-    assert len(rig.fake.requests) == 1
 
 
 def test_a_kept_outcome_is_written_when_the_sender_stops(
