@@ -5,7 +5,9 @@ from pathlib import Path
 
 from app.database.database import DatabaseContext
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
+from tests.identity_worker_fixtures import sql
 from tests.owned_database import OwnedTestDatabase
+from tests.upload_commit_fixtures import accept, ready_item
 
 
 @dataclass(frozen=True)
@@ -44,3 +46,16 @@ def create_manager(tmp_path: Path, database: OwnedTestDatabase | None = None) ->
     cover_art_dir = tmp_path / "cover_art"
     ctx = OwnedContext(cover_art_dir=cover_art_dir, database=database)
     return OwnedManager(ctx=ctx)
+
+
+def journal_naming(db: OwnedTestDatabase, tmp_path: Path, owner_id: int, cover_art_id: int) -> None:
+    """An upload commit journal row of this owner that names the image (no track does)."""
+    uploads = tmp_path / f"uploads-{owner_id}" / ".uploads"
+    uploads.mkdir(parents=True)
+    commit = accept(db, ready_item(db, uploads, owner_id=owner_id))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET cover_art_id = ? WHERE owner_id = ? AND "
+        "operation_uuid = ?",
+        (cover_art_id, owner_id, commit["op"]),
+    )
