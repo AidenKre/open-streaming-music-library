@@ -14,7 +14,7 @@ enum StatsFrame {
 
   const StatsFrame(this.label, {required this.currentLabel});
 
-  /// The frame a range is one period of.
+  /// The frame of [range].
   static StatsFrame of(StatsRange range) => switch (range) {
     LocalDayRange() => day,
     LocalWeekRange() => week,
