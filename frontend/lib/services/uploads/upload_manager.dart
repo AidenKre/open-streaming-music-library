@@ -2155,20 +2155,15 @@ class UploadManager {
             batch.stateCounts.keys.every(_isEnded)) {
           continue;
         }
-        final before = await _intents.statesBeforeRead(
+        await _readFiles(
           token,
           batch.batchUuid,
-          _entryStates,
+          before: await _intents.statesBeforeRead(
+            token,
+            batch.batchUuid,
+            _entryStates,
+          ),
         );
-        await for (final items in uploadItemPages(
-          _api,
-          batch.batchUuid,
-          abortTrigger: _closing.future,
-        )) {
-          _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
-          await _intents.adoptListedItems(token, items);
-          await _intents.takeListed(token, items, before: before);
-        }
       }
       // Only a complete list can tell that a batch was left out; the next
       // pass lists again.
@@ -2222,6 +2217,40 @@ class UploadManager {
     return const _StepDone();
   }
 
+  /// Reads every item page of [batchUuid], adopts the files this device has no
+  /// row of and moves on the rows of [before] (see `takeListed`).
+  Future<void> _readFiles(
+    String token,
+    String batchUuid, {
+    required Map<String, UploadItemState> before,
+    bool sendsAgain = false,
+  }) async {
+    const withServer = UploadStateGroup.serverDriven;
+    await for (final items in uploadItemPages(
+      _api,
+      batchUuid,
+      abortTrigger: _closing.future,
+    )) {
+      _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
+      await _intents.adoptListedItems(token, items);
+      await _intents.takeListed(
+        token,
+        items,
+        before: before,
+        sendsAgain: sendsAgain,
+      );
+      // A row that left the server's hands may have ended after the batch list
+      // was read: the list is read once more.
+      if (items.any(
+        (item) =>
+            withServer.states.contains(before[item.itemUuid]) &&
+            !withServer.contains(item.state),
+      )) {
+        _polling.listAgain();
+      }
+    }
+  }
+
   /// Reads the item pages of the batches that hold an item in a state the
   /// server changes on its own, or one waiting for another device (to tell
   /// whether it is sending it), and stores the new states of their rows in
@@ -2256,14 +2285,11 @@ class UploadManager {
   };
 
   /// The states of the rows of a batch that the poll moves on.
-  static final _batchRowStates = {
-    ..._polledStates,
-    ...UploadIntentStore.followedStates,
-  };
+  static final _batchRowStates = {..._polledStates, ...followedUploadStates};
 
   /// The states of the rows that a page entry moves on.
   static final _entryStates = {
-    ...UploadIntentStore.followedStates,
+    ...followedUploadStates,
     UploadItemState.expanded,
   };
 
@@ -2325,30 +2351,7 @@ class UploadManager {
         _batchRowStates,
       );
       try {
-        await for (final items in uploadItemPages(
-          _api,
-          batch,
-          abortTrigger: _closing.future,
-        )) {
-          _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
-          await _intents.adoptListedItems(token, items);
-          await _intents.takeListed(
-            token,
-            items,
-            before: before,
-            sendsAgain: true,
-          );
-          // A row that left the server's hands may have ended after the list
-          // was read: the list is read once more.
-          const withServer = UploadStateGroup.serverDriven;
-          if (items.any(
-            (item) =>
-                withServer.states.contains(before[item.itemUuid]) &&
-                !withServer.contains(item.state),
-          )) {
-            _polling.listAgain();
-          }
-        }
+        await _readFiles(token, batch, before: before, sendsAgain: true);
         _polling.itemsRead(batch);
       } catch (e) {
         if (await _endIfBatchForgotten(token, e, [

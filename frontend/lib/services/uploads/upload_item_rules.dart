@@ -48,6 +48,34 @@ bool sentFromOtherDevice(
     (state == UploadItemState.receiving ||
         (UploadStateGroup.otherDeviceWaiting.contains(state) && batchSending));
 
+/// The states of the rows that every read of the server's files moves on. A
+/// read adds unpacked archives, or rows the server works on, by itself.
+final followedUploadStates = {
+  ...UploadStateGroup.reviewable.states,
+  UploadItemState.onOtherDevice,
+  UploadItemState.failed,
+};
+
+/// Whether a row in the state [was] may take the server's state [now]. Only
+/// with [sendsAgain] does a row the server works on go back to waiting for its
+/// bytes. In its own state a row takes a newer reason or Retry flag, but not
+/// in review, where the reason is that of a refused answer.
+bool takesServerState(
+  UploadItemState was,
+  UploadItemState now, {
+  required bool sendsAgain,
+}) {
+  if (was == UploadItemState.expanded) {
+    return UploadStateGroup.ended.contains(now);
+  }
+  final withServer = UploadStateGroup.serverDriven.contains(was);
+  if (!withServer && !followedUploadStates.contains(was)) return false;
+  if (UploadStateGroup.awaitingOrReceivingBytes.contains(now)) {
+    return withServer && sendsAgain;
+  }
+  return was != now || !UploadStateGroup.reviewable.contains(was);
+}
+
 /// The codes of the storage refusals: the user's limit and the server's disk.
 const storageCodes = {
   'storage_limit_exceeded',

@@ -17,6 +17,8 @@ import 'package:frontend/services/uploads/upload_draft_codec.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_pages.dart';
+import 'package:frontend/services/uploads/upload_item_rules.dart'
+    show followedUploadStates;
 import 'package:frontend/services/uploads/upload_manager.dart'
     show UploadManager, uploadIntentStoreProvider, uploadManagerProvider;
 import 'package:frontend/services/uploads/upload_review_transport.dart';
@@ -107,7 +109,7 @@ class UploadReview {
   /// The states of the rows that a read of the review moves on: also those the
   /// server checks before a review, but not a file it imports.
   static final _followed = {
-    ...UploadIntentStore.followedStates,
+    ...followedUploadStates,
     UploadItemState.expanded,
     ...UploadStateGroup.serverDriven.states.difference(
       UploadStateGroup.reviewInFlight.states,

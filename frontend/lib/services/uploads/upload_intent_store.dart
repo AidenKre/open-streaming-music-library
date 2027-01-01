@@ -365,14 +365,6 @@ class UploadIntentStore {
     );
   }
 
-  /// The states of the rows that every read of the server's files moves on.
-  /// A read adds unpacked archives, or rows the server works on, by itself.
-  static final followedStates = {
-    ...UploadStateGroup.reviewable.states,
-    UploadItemState.onOtherDevice,
-    UploadItemState.failed,
-  };
-
   /// The state of each row of [batchUuid] that is in one of [states]: read
   /// before the server is asked, for [takeListed].
   Future<Map<String, UploadItemState>> statesBeforeRead(
@@ -396,7 +388,8 @@ class UploadIntentStore {
   }) => _binding.runFenced(bindingToken, () async {
     for (final item in listed) {
       final was = before[item.itemUuid];
-      if (was == null || !_mayTake(was, item.state, sendsAgain: sendsAgain)) {
+      if (was == null ||
+          !takesServerState(was, item.state, sendsAgain: sendsAgain)) {
         continue;
       }
       final said = _serverSaid(item);
@@ -423,25 +416,6 @@ class UploadIntentStore {
           .write(said.copyWith(updatedAt: Value(_clock.nowUtcMs())));
     }
   });
-
-  /// Whether a row in the state [was] may take the server's state [now]. In
-  /// its own state it takes a newer reason or Retry flag, but not in review,
-  /// where the reason is that of a refused answer.
-  static bool _mayTake(
-    UploadItemState was,
-    UploadItemState now, {
-    required bool sendsAgain,
-  }) {
-    if (was == UploadItemState.expanded) {
-      return UploadStateGroup.ended.contains(now);
-    }
-    final withServer = UploadStateGroup.serverDriven.contains(was);
-    if (!withServer && !followedStates.contains(was)) return false;
-    if (UploadStateGroup.awaitingOrReceivingBytes.contains(now)) {
-      return withServer && sendsAgain;
-    }
-    return was != now || !UploadStateGroup.reviewable.contains(was);
-  }
 
   /// Writes the present values (an explicit `Value(null)` clears a column)
   /// and `updated_at` to the rows, in one fenced transaction. With
