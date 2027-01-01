@@ -28,8 +28,9 @@ from app.database.database import Database
 from app.services import fingerprinter as fingerprinter_mod
 from app.services.ffmpeg_runner import CaptureResult
 from tests.conftest import AppOverrides, ConfigureApp
+from tests.duplicate_rows import pair, stored_pairs
 from tests.identity_worker_fakes import BlockingCapture, FakeFingerprinter
-from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, identity, sql
+from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, identity
 from tests.rows import must
 
 WORKER_ON = {"ENABLE_IDENTITY_WORKER": "true"}
@@ -109,16 +110,9 @@ def test_the_worker_fingerprints_with_the_apps_fingerprinter_and_the_library_con
     assert all(
         call["registry"] is state.identity_registry and call["low_priority"] for call in found.calls
     )
-    [pair] = sql(
-        db, "SELECT owner_id, uuid_a, uuid_b, kind, status FROM track_duplicate_candidates"
-    )
-    assert pair == {
-        "owner_id": owner,
-        "uuid_a": min(uuids),
-        "uuid_b": max(uuids),
-        "kind": "fingerprint",
-        "status": "open",
-    }
+    [row] = stored_pairs(db).values()
+    assert (row["uuid_a"], row["uuid_b"]) == pair(*uuids)
+    assert (row["owner_id"], row["kind"], row["status"]) == (owner, "fingerprint", "open")
 
 
 def _fpcalc_marker(path: Path) -> Path:

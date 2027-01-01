@@ -60,8 +60,8 @@ def store(
     return db.store_duplicate_candidates(uuid_id, **kwargs)
 
 
-def seed_prints(db: OwnedTestDatabase, a: str, b: str, *, status: str = "open") -> None:
-    """A stored pair the prints found: strong, just over the line."""
+def plant_print_pair(db: OwnedTestDatabase, a: str, b: str, *, status: str = "open") -> None:
+    """A stored fingerprint pair in the strong band."""
     plant_pair(db, a, b, kind="fingerprint", band_rank=1, score=0.95, status=status)
 
 
@@ -85,7 +85,7 @@ def test_an_open_fingerprint_pair_is_removed_when_both_prints_are_current_and_no
     db: OwnedTestDatabase,
 ) -> None:
     x, y = subject_and_partner(db)
-    seed_prints(db, x, y)
+    plant_print_pair(db, x, y)
 
     assert store(db, x) is True
 
@@ -96,7 +96,7 @@ def test_a_fingerprint_pair_that_still_matches_is_updated_not_removed(
     db: OwnedTestDatabase,
 ) -> None:
     x, y = subject_and_partner(db)
-    seed_prints(db, x, y)
+    plant_print_pair(db, x, y)
 
     store(db, x, [fp(y, "possible", 0.86)])
 
@@ -123,7 +123,7 @@ def test_a_fingerprint_pair_survives_a_partner_whose_print_was_not_compared(
     db: OwnedTestDatabase, partner: _Partner
 ) -> None:
     x, y = subject_and_partner(db, **partner)
-    seed_prints(db, x, y)
+    plant_print_pair(db, x, y)
 
     store(db, x)
 
@@ -134,7 +134,7 @@ def test_a_fingerprint_pair_survives_a_partner_with_no_identity_row(db: OwnedTes
     x = fp_track(db, "x")
     sql(db, "UPDATE track_audio_identity SET match_state = 'pending'")
     y = add_track(db, "/m/y.flac", identity={"_none": True})
-    seed_prints(db, x, y)
+    plant_print_pair(db, x, y)
 
     store(db, x)
 
@@ -143,7 +143,7 @@ def test_a_fingerprint_pair_survives_a_partner_with_no_identity_row(db: OwnedTes
 
 def test_a_fingerprint_pair_survives_a_partner_that_is_not_live(db: OwnedTestDatabase) -> None:
     x, y = subject_and_partner(db)
-    seed_prints(db, x, y)
+    plant_print_pair(db, x, y)
     mark_pending_deletion(db.context.database_path, y)
 
     store(db, x)
@@ -157,7 +157,7 @@ def test_nothing_is_removed_while_the_subjects_own_print_is_not_current(
 ) -> None:
     x, y = subject_and_partner(db)
     set_identity(db, x, fp_state=state)
-    seed_prints(db, x, y)
+    plant_print_pair(db, x, y)
 
     store(db, x)
 
@@ -166,7 +166,7 @@ def test_nothing_is_removed_while_the_subjects_own_print_is_not_current(
 
 def test_a_dismissed_fingerprint_pair_is_never_removed(db: OwnedTestDatabase) -> None:
     x, y = subject_and_partner(db)
-    seed_prints(db, x, y, status="dismissed")
+    plant_print_pair(db, x, y, status="dismissed")
 
     store(db, x)
 
@@ -201,7 +201,7 @@ def test_a_store_whose_print_state_changed_since_the_read_is_discarded(
     db: OwnedTestDatabase,
 ) -> None:
     x, y = subject_and_partner(db)
-    seed_prints(db, x, y)
+    plant_print_pair(db, x, y)
 
     assert store(db, x, fp_state="pending") is False
 

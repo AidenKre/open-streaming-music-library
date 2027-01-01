@@ -15,6 +15,7 @@ from app.services.audio_identity import KIND_PCM
 from app.services.duplicate_detection import MatcherParams
 from app.services.fingerprinter import pack_fingerprint
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import pair, stored_pairs
 from tests.fingerprint_fixtures import ALGO, BASE, noisy, pin_matcher_settings, random_print
 from tests.identity_matching_test_helpers import drain
 from tests.identity_worker_fakes import bytes_digest, make_worker
@@ -69,13 +70,6 @@ def printed(
     return uuid_id
 
 
-def pairs(db: OwnedTestDatabase) -> dict[frozenset[str], dict]:
-    return {
-        frozenset((r["uuid_a"], r["uuid_b"])): r
-        for r in sql(db, "SELECT * FROM track_duplicate_candidates")
-    }
-
-
 def test_two_tracks_with_the_same_print_get_one_strong_fingerprint_pair(
     db: OwnedTestDatabase, music: Path
 ) -> None:
@@ -84,7 +78,7 @@ def test_two_tracks_with_the_same_print_get_one_strong_fingerprint_pair(
 
     drain(make_worker(db, matcher_version=V1))
 
-    [row] = pairs(db).values()
+    [row] = stored_pairs(db).values()
     assert {row["uuid_a"], row["uuid_b"]} == {x, y}
     assert (row["kind"], row["band_rank"], row["sort_score"], row["status"]) == (
         "fingerprint",
@@ -104,7 +98,7 @@ def test_a_possible_match_is_stored_with_its_band_and_score(
 
     drain(make_worker(db, matcher_version=V1))
 
-    [row] = pairs(db).values()
+    [row] = stored_pairs(db).values()
     assert row["band_rank"] == 2
     assert row["sort_score"] == pytest.approx(1 - 4 / 32)
 
@@ -120,7 +114,7 @@ def test_a_copy_with_a_longer_lead_in_is_paired_by_the_worker(
 
     drain(make_worker(db, matcher_version=V1))
 
-    [row] = pairs(db).values()
+    [row] = stored_pairs(db).values()
     assert {row["uuid_a"], row["uuid_b"]} == {x, y}
     assert (row["kind"], row["band_rank"], row["sort_score"]) == ("fingerprint", 1, 1.0)
 
@@ -136,7 +130,7 @@ def test_at_the_defaults_the_worker_pairs_a_copy_5_s_longer_by_its_lead_in(
 
     drain(make_worker(db, matcher_version=V1))
 
-    [row] = pairs(db).values()
+    [row] = stored_pairs(db).values()
     assert {row["uuid_a"], row["uuid_b"]} == {x, y}
     assert (row["kind"], row["band_rank"], row["sort_score"]) == ("fingerprint", 1, 1.0)
 
@@ -150,7 +144,7 @@ def test_unrelated_prints_and_prints_outside_the_window_give_no_pair(
 
     drain(make_worker(db, matcher_version=V1))
 
-    assert pairs(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_low_information_and_too_short_tracks_are_never_paired(
@@ -163,7 +157,7 @@ def test_low_information_and_too_short_tracks_are_never_paired(
 
     drain(make_worker(db, matcher_version=V1))
 
-    assert pairs(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_a_null_metadata_duration_does_not_stop_a_fingerprint_match(
@@ -176,7 +170,7 @@ def test_a_null_metadata_duration_does_not_stop_a_fingerprint_match(
 
     drain(make_worker(db, matcher_version=V1))
 
-    assert set(pairs(db)) == {frozenset((x, y))}
+    assert set(stored_pairs(db)) == {pair(x, y)}
 
 
 def test_two_users_with_the_same_print_get_no_pair(db: OwnedTestDatabase, music: Path) -> None:
@@ -186,7 +180,7 @@ def test_two_users_with_the_same_print_get_no_pair(db: OwnedTestDatabase, music:
 
     drain(make_worker(db, matcher_version=V1))
 
-    assert pairs(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_the_subjects_stored_print_is_read_for_its_owner_only(

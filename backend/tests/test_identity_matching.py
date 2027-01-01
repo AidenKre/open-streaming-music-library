@@ -9,7 +9,6 @@ so identical bytes are identical audio.
 
 import sqlite3
 from collections.abc import Callable
-from itertools import combinations
 from pathlib import Path
 from typing import NoReturn, TypedDict, Unpack
 
@@ -19,7 +18,7 @@ from app.database.database import Database
 from app.services.duplicate_detection import DuplicateMatch
 from app.services.identity_worker import AudioIdentityWorker
 from tests.database_fixtures import OwnedTestDatabase
-from tests.duplicate_rows import forget_pairs, mark_pairs
+from tests.duplicate_rows import all_pairs, forget_pairs, mark_pairs, stored_pairs
 from tests.identity_matching_test_helpers import mark_stale
 from tests.identity_worker_fakes import T0, FakeClock, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
@@ -53,22 +52,9 @@ def drain(worker: AudioIdentityWorker, limit: int = 400) -> list[str]:
     raise AssertionError(f"worker never went idle: {outcomes[-10:]}")
 
 
-def pairs(db: OwnedTestDatabase, owner_id: int | None = None) -> dict[tuple[str, str], dict]:
-    query = "SELECT * FROM track_duplicate_candidates"
-    params: tuple[int, ...] = ()
-    if owner_id is not None:
-        query += " WHERE owner_id = ?"
-        params = (owner_id,)
-    return {(r["uuid_a"], r["uuid_b"]): r for r in sql(db, query, params)}
-
-
 class _WorkerOptions(TypedDict, total=False):
     clock: Callable[[], float]
     matcher_version: str
-
-
-def canonical(uuids: list[str]) -> set[tuple[str, ...]]:
-    return {tuple(sorted(p)) for p in combinations(uuids, 2)}
 
 
 def worker_for(db: OwnedTestDatabase, **kwargs: Unpack[_WorkerOptions]) -> AudioIdentityWorker:
@@ -87,8 +73,8 @@ def test_six_identical_copies_give_fifteen_open_exact_pairs(
 
     drain(worker_for(db))
 
-    stored = pairs(db)
-    assert set(stored) == canonical(copies)
+    stored = stored_pairs(db)
+    assert set(stored) == set(all_pairs(copies))
     assert {
         (r["kind"], r["band_rank"], r["sort_score"], r["status"], r["matcher_version"])
         for r in stored.values()
@@ -104,25 +90,25 @@ def test_the_fifteen_pairs_are_stable_under_repeated_rematching(
     [copy(db, music, f"c{i}") for i in range(6)]
     worker = worker_for(db)
     drain(worker)
-    before = pairs(db)
+    before = stored_pairs(db)
 
     for _ in range(3):
         sql(db, "UPDATE track_audio_identity SET match_state = 'pending'")
         outcomes = drain(worker)
         assert outcomes.count("matched") == 6
-        assert pairs(db) == before
+        assert stored_pairs(db) == before
 
 
 def test_more_than_five_matches_never_flap(db: OwnedTestDatabase, music: Path) -> None:
     copies = [copy(db, music, f"c{i}") for i in range(8)]
     worker = worker_for(db)
     drain(worker)
-    expected = canonical(copies)
+    expected = set(all_pairs(copies))
 
     for uuid_id in copies:
         set_identity(db, uuid_id, match_state="pending")
         drain(worker)
-        assert set(pairs(db)) == expected
+        assert set(stored_pairs(db)) == expected
 
 
 def test_a_pair_is_found_when_the_second_track_is_processed(
@@ -131,12 +117,12 @@ def test_a_pair_is_found_when_the_second_track_is_processed(
     x = copy(db, music, "x")
     worker = worker_for(db)
     drain(worker)
-    assert pairs(db) == {}
+    assert stored_pairs(db) == {}
 
     y = copy(db, music, "y")
     drain(worker)
 
-    assert set(pairs(db)) == canonical([x, y])
+    assert set(stored_pairs(db)) == set(all_pairs([x, y]))
 
 
 # --- isolation between users ------------------------------------------------------------------
@@ -151,9 +137,10 @@ def test_two_users_with_identical_audio_get_no_cross_user_pair(
 
     drain(worker_for(db))
 
-    assert set(pairs(db, db.owner_id)) == canonical(mine)
-    assert set(pairs(db, bob)) == canonical(his)
-    assert len(pairs(db)) == 2
+    stored = stored_pairs(db)
+    assert {k for k, r in stored.items() if r["owner_id"] == db.owner_id} == set(all_pairs(mine))
+    assert {k for k, r in stored.items() if r["owner_id"] == bob} == set(all_pairs(his))
+    assert len(stored) == 2
 
 
 def test_one_copy_per_user_gives_no_pair_at_all(db: OwnedTestDatabase, music: Path) -> None:
@@ -163,7 +150,7 @@ def test_one_copy_per_user_gives_no_pair_at_all(db: OwnedTestDatabase, music: Pa
 
     drain(worker_for(db))
 
-    assert pairs(db) == {}
+    assert stored_pairs(db) == {}
 
 
 # --- unknown is not "no match" ---------------------------------------------------------------
@@ -182,7 +169,7 @@ def test_a_pair_survives_its_partner_going_pending_after_a_tag_write(
 
     assert drain(worker) == ["matched"]  # only X is processed
     assert must(identity(db, y))["exact_state"] == "pending"
-    assert set(pairs(db)) == canonical([x, y])
+    assert set(stored_pairs(db)) == set(all_pairs([x, y]))
 
 
 def test_a_pair_survives_a_partner_pending_without_a_digest(
@@ -199,7 +186,7 @@ def test_a_pair_survives_a_partner_pending_without_a_digest(
 
     drain(worker)
 
-    assert set(pairs(db)) == canonical([x, y])
+    assert set(stored_pairs(db)) == set(all_pairs([x, y]))
 
 
 def test_a_partner_reencoded_to_other_audio_drops_the_pair_once_both_are_current(
@@ -214,7 +201,7 @@ def test_a_partner_reencoded_to_other_audio_drops_the_pair_once_both_are_current
 
     drain(worker)
 
-    assert pairs(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_a_dismissed_pair_survives_recompute(db: OwnedTestDatabase, music: Path) -> None:
@@ -228,7 +215,7 @@ def test_a_dismissed_pair_survives_recompute(db: OwnedTestDatabase, music: Path)
 
     drain(worker)
 
-    (stored,) = pairs(db).values()
+    (stored,) = stored_pairs(db).values()
     assert (stored["status"], stored["status_changed_at"]) == ("dismissed", 5)
 
 
@@ -255,7 +242,7 @@ def test_a_track_without_an_exact_hash_is_still_marked_matched(
 
     assert [worker.process_one().outcome, worker.process_one().outcome] == ["matched", "idle"]
     assert must(identity(db, x))["match_state"] == "current"
-    assert pairs(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_each_pending_row_takes_one_exact_step_then_one_match_step(
@@ -302,7 +289,7 @@ def test_the_worker_stores_the_matcher_version_it_was_given(
     drain(worker_for(db, matcher_version="custom-v"))
 
     assert must(identity(db, x))["matcher_version"] == "custom-v"
-    assert {r["matcher_version"] for r in pairs(db).values()} == {"custom-v"}
+    assert {r["matcher_version"] for r in stored_pairs(db).values()} == {"custom-v"}
 
 
 def test_a_match_raced_by_a_writer_is_discarded_and_redone(
@@ -327,9 +314,10 @@ def test_a_match_raced_by_a_writer_is_discarded_and_redone(
     monkeypatch.setattr(db, "find_duplicates_for_track", racing_find)
 
     assert worker.process_one().outcome == "discarded"
+    assert stored_pairs(db) == {}
     assert must(identity(db, x))["match_state"] == "pending"
     drain(worker)
-    assert set(pairs(db)) == canonical([x, y])
+    assert set(stored_pairs(db)) == set(all_pairs([x, y]))
 
 
 def test_a_match_step_does_not_count_the_librarys_coverage(
@@ -348,7 +336,7 @@ def test_a_match_step_does_not_count_the_librarys_coverage(
     outcomes = drain(worker_for(db))
 
     assert "error" not in outcomes and outcomes.count("matched") == 2
-    assert set(pairs(db)) == canonical([x, y])
+    assert set(stored_pairs(db)) == set(all_pairs([x, y]))
 
 
 # --- a settled exact layer that comes back is matched again ------------------------
@@ -364,7 +352,7 @@ def _converge_with_b_failed(
     worker = worker_for(db)
     drain(worker)  # A is hashed; A and B are matched (B as unknown): no pair yet
     assert must(identity(db, b))["match_state"] == "current"
-    assert pairs(db) == {}
+    assert stored_pairs(db) == {}
     return a, b, worker
 
 
@@ -378,7 +366,7 @@ def test_a_failed_track_reset_after_a_tool_change_is_matched_again(
     reconcile_audio_identity(db, tool_versions="ffmpeg 9.0.2", fingerprinter_present=False)
     drain(worker)
 
-    assert set(pairs(db)) == canonical([a, b])
+    assert set(stored_pairs(db)) == set(all_pairs([a, b]))
 
 
 def test_a_missing_master_that_is_back_is_matched_again(db: OwnedTestDatabase, music: Path) -> None:
@@ -390,7 +378,7 @@ def test_a_missing_master_that_is_back_is_matched_again(db: OwnedTestDatabase, m
     reconcile_audio_identity(db, tool_versions=TOOLS, fingerprinter_present=False)
     drain(worker)
 
-    assert set(pairs(db)) == canonical([a, b])
+    assert set(stored_pairs(db)) == set(all_pairs([a, b]))
 
 
 # --- a match step that cannot finish never spins or touches the exact layer -----

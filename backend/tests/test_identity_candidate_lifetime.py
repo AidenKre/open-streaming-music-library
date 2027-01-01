@@ -17,7 +17,7 @@ import pytest
 from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactUnavailable
 from app.services.fingerprinter import FingerprintFailure, RawFingerprint, pack_fingerprint
 from tests.database_fixtures import OwnedTestDatabase
-from tests.duplicate_rows import mark_pairs
+from tests.duplicate_rows import mark_pairs, stored_pair
 from tests.fingerprint_fixtures import ALGO, BASE
 from tests.identity_matching_test_helpers import drain
 from tests.identity_worker_fakes import (
@@ -70,15 +70,6 @@ def printed(
     return uuid_id
 
 
-def pair(db: OwnedTestDatabase, a: str, b: str) -> dict | None:
-    rows = sql(
-        db,
-        "SELECT * FROM track_duplicate_candidates WHERE uuid_a = ? AND uuid_b = ?",
-        (min(a, b), max(a, b)),
-    )
-    return rows[0] if rows else None
-
-
 def fingerprinter(*results: RawFingerprint | FingerprintFailure) -> FakeFingerprinter:
     fp = FakeFingerprinter()
     fp.results.extend(results)
@@ -107,14 +98,14 @@ def test_an_open_fingerprint_pair_goes_when_a_print_settles_not_comparable(
 ) -> None:
     x, y = printed(db, music, "x"), printed(db, music, "y")
     drain(make_worker(db, matcher_version=V1))
-    assert must(pair(db, x, y))["kind"] == "fingerprint"
+    assert must(stored_pair(db, x, y))["kind"] == "fingerprint"
 
     result, extra = NOT_COMPARABLE_PRINTS[state]
     refingerprint(db, y, **extra)
     drain(make_worker(db, matcher_version=V1, fingerprinter=fingerprinter(result)))
 
     assert must(identity(db, y))["fp_state"] == state
-    assert pair(db, x, y) is None
+    assert stored_pair(db, x, y) is None
 
 
 @pytest.mark.parametrize("state", sorted(NOT_COMPARABLE_PRINTS))
@@ -130,7 +121,7 @@ def test_a_dismissed_fingerprint_pair_is_kept(
     drain(make_worker(db, matcher_version=V1, fingerprinter=fingerprinter(result)))
 
     assert must(identity(db, y))["fp_state"] == state
-    assert must(pair(db, x, y))["status"] == "dismissed"
+    assert must(stored_pair(db, x, y))["status"] == "dismissed"
 
 
 def test_an_exact_pair_survives_a_print_that_settles_too_short(
@@ -139,7 +130,7 @@ def test_an_exact_pair_survives_a_print_that_settles_too_short(
     x = printed(db, music, "x", content=b"same-audio")
     y = printed(db, music, "y", content=b"same-audio")
     drain(make_worker(db, matcher_version=V1))
-    assert must(pair(db, x, y))["kind"] == "exact"
+    assert must(stored_pair(db, x, y))["kind"] == "exact"
 
     refingerprint(db, y)
     drain(
@@ -151,7 +142,7 @@ def test_an_exact_pair_survives_a_print_that_settles_too_short(
     )
 
     assert must(identity(db, y))["fp_state"] == "too_short"
-    assert must(pair(db, x, y))["kind"] == "exact"
+    assert must(stored_pair(db, x, y))["kind"] == "exact"
 
 
 def test_only_the_settled_tracks_pairs_go(db: OwnedTestDatabase, music: Path) -> None:
@@ -167,8 +158,8 @@ def test_only_the_settled_tracks_pairs_go(db: OwnedTestDatabase, music: Path) ->
         )
     )
 
-    assert pair(db, x, y) is None and pair(db, y, z) is None
-    assert must(pair(db, x, z))["status"] == "open"
+    assert stored_pair(db, x, y) is None and stored_pair(db, y, z) is None
+    assert must(stored_pair(db, x, z))["status"] == "open"
 
 
 def test_another_owners_pairs_that_do_not_involve_the_track_are_untouched(
@@ -191,8 +182,8 @@ def test_another_owners_pairs_that_do_not_involve_the_track_are_untouched(
         )
     )
 
-    assert pair(db, x, y) is None
-    assert must(pair(db, ox, oy))["status"] == "open"
+    assert stored_pair(db, x, y) is None
+    assert must(stored_pair(db, ox, oy))["status"] == "open"
 
 
 def test_the_pair_comes_back_when_the_print_is_current_again(
@@ -208,7 +199,7 @@ def test_the_pair_comes_back_when_the_print_is_current_again(
             fingerprinter=fingerprinter(NOT_COMPARABLE_PRINTS["too_short"][0]),
         )
     )
-    assert pair(db, x, y) is None
+    assert stored_pair(db, x, y) is None
 
     refingerprint(db, y)
     drain(
@@ -218,7 +209,7 @@ def test_the_pair_comes_back_when_the_print_is_current_again(
     )
 
     assert must(identity(db, y))["fp_state"] == "current"
-    assert must(pair(db, x, y))["status"] == "open"
+    assert must(stored_pair(db, x, y))["status"] == "open"
 
 
 # --- exact layer ---------------------------------------------------------------------------------
@@ -249,7 +240,7 @@ def test_an_open_exact_pair_goes_when_the_exact_layer_settles_not_comparable(
 ) -> None:
     x, y = copy(db, music, "x"), copy(db, music, "y")
     drain(make_worker(db, matcher_version=V1))
-    assert must(pair(db, x, y))["kind"] == "exact"
+    assert must(stored_pair(db, x, y))["kind"] == "exact"
 
     result, extra = NOT_COMPARABLE_EXACT[state]
     reexact(db, y, **extra)
@@ -258,7 +249,7 @@ def test_an_open_exact_pair_goes_when_the_exact_layer_settles_not_comparable(
     drain(make_worker(db, matcher_version=V1, compute=compute, clock=FakeClock()))
 
     assert must(identity(db, y))["exact_state"] == state
-    assert pair(db, x, y) is None
+    assert stored_pair(db, x, y) is None
 
 
 @pytest.mark.parametrize("state", sorted(NOT_COMPARABLE_EXACT))
@@ -274,7 +265,7 @@ def test_a_dismissed_exact_pair_is_kept(db: OwnedTestDatabase, music: Path, stat
     drain(make_worker(db, matcher_version=V1, compute=compute))
 
     assert must(identity(db, y))["exact_state"] == state
-    assert must(pair(db, x, y))["status"] == "dismissed"
+    assert must(stored_pair(db, x, y))["status"] == "dismissed"
 
 
 def test_the_exact_pair_comes_back_when_the_hash_is_current_again(
@@ -286,13 +277,13 @@ def test_the_exact_pair_comes_back_when_the_hash_is_current_again(
     compute = FakeCompute()
     compute.results.append(ExactUnavailable("unsupported", None))
     drain(make_worker(db, matcher_version=V1, compute=compute))
-    assert pair(db, x, y) is None
+    assert stored_pair(db, x, y) is None
 
     reexact(db, y)
     drain(make_worker(db, matcher_version=V1))
 
     assert must(identity(db, y))["exact_state"] == "current"
-    assert must(pair(db, x, y))["status"] == "open"
+    assert must(stored_pair(db, x, y))["status"] == "open"
 
 
 # --- a failed layer is unknown: its pairs stay ----------------------------------------------------
@@ -304,7 +295,7 @@ def test_an_open_fingerprint_pair_survives_a_print_that_fails(
 ) -> None:
     x, y = printed(db, music, "x"), printed(db, music, "y")
     drain(make_worker(db, matcher_version=V1))
-    assert must(pair(db, x, y))["band_rank"] == 1  # strong
+    assert must(stored_pair(db, x, y))["band_rank"] == 1  # strong
 
     failing = [y, x] if both else [y]
     result, extra = FAILED_PRINT
@@ -315,7 +306,7 @@ def test_an_open_fingerprint_pair_survives_a_print_that_fails(
     )
 
     assert all(must(identity(db, u))["fp_state"] == "failed" for u in failing)
-    row = pair(db, x, y)
+    row = stored_pair(db, x, y)
     assert row is not None, "a failed (unknown) print must keep its pair"
     assert (row["status"], row["kind"], row["band_rank"]) == ("open", "fingerprint", 1)
 
@@ -326,7 +317,7 @@ def test_an_open_exact_pair_survives_an_exact_layer_that_fails(
 ) -> None:
     x, y = copy(db, music, "x"), copy(db, music, "y")
     drain(make_worker(db, matcher_version=V1))
-    assert must(pair(db, x, y))["kind"] == "exact"
+    assert must(stored_pair(db, x, y))["kind"] == "exact"
 
     failing = [y, x] if both else [y]
     result, extra = FAILED_EXACT
@@ -337,7 +328,7 @@ def test_an_open_exact_pair_survives_an_exact_layer_that_fails(
     drain(make_worker(db, matcher_version=V1, compute=compute))
 
     assert all(must(identity(db, u))["exact_state"] == "failed" for u in failing)
-    row = pair(db, x, y)
+    row = stored_pair(db, x, y)
     assert row is not None, "a failed (unknown) exact layer must keep its pair"
     assert (row["status"], row["kind"]) == ("open", "exact")
 
@@ -375,12 +366,12 @@ def test_a_writer_that_stores_an_unsupported_exact_layer_drops_only_open_exact_p
 ) -> None:
     x, y = copy(db, music, "x"), copy(db, music, "y")
     drain(make_worker(db, matcher_version=V1))
-    assert must(pair(db, x, y))["kind"] == "exact"
+    assert must(stored_pair(db, x, y))["kind"] == "exact"
     mark_pairs(db, status)
 
     with db._connection(commit=True, immediate=True) as conn:
         WRITERS[writer](conn, y)
 
     assert must(identity(db, y))["exact_state"] == "unsupported"
-    row = pair(db, x, y)
+    row = stored_pair(db, x, y)
     assert (row is not None and row["status"] == status) if kept else row is None

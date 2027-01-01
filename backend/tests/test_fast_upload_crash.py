@@ -20,6 +20,7 @@ from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_receipt import remove_verified as upload_receipt_remove
 from app.services.upload_recovery import reconcile_upload_commits
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import pair, stored_pairs
 from tests.identity_worker_fixtures import add_track, sql
 from tests.rows import must
 from tests.upload_commit_fixtures import (
@@ -355,9 +356,9 @@ def test_a_wanted_copy_is_imported_once_after_a_stop_between_its_check_and_its_i
         assert {t["uuid_id"] for t in sql(db, "SELECT uuid_id FROM tracks")} == {track, second}
         [placed] = _files(music)
         assert placed.read_bytes() == b"fast"
-        [pair] = sql(db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")
-        assert {pair["uuid_a"], pair["uuid_b"]} == {track, second}
-        assert pair["status"] == "dismissed"
+        assert {k: r["status"] for k, r in stored_pairs(db).items()} == {
+            pair(track, second): "dismissed"
+        }
 
 
 @pytest.mark.parametrize("moved", [False, True], ids=["before the move", "after the move"])

@@ -32,6 +32,7 @@ from app.services.matching_helper import MatchingUnavailable
 from app.services.work_pool import WIDE_DECODE_SLOTS, MatcherToken, Slot, WorkLevel, WorkPool
 from tests.conftest import ConfigureApp, OpenAppClient, on_own_thread
 from tests.database_fixtures import make_db
+from tests.duplicate_rows import stored_pairs
 from tests.fingerprint_fixtures import pin_matcher_settings
 from tests.identity_worker_fakes import (
     FakeClock,
@@ -46,7 +47,7 @@ from tests.owned_database import OwnedTestDatabase
 from tests.pool_rig import PoolConditionSpy, spy_pool_condition
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
-from tests.test_identity_matching_fingerprint import pairs, printed
+from tests.test_identity_matching_fingerprint import printed
 
 
 @pytest.fixture
@@ -1076,7 +1077,7 @@ def test_a_match_step_with_a_helper_compares_the_prints_in_the_helper_not_in_the
     assert all(r["owner_id"] == db.owner_id for r in helper.requests)
     assert all(r["subject_print"].state == "current" for r in helper.requests)
     assert [r["include_waiting"] for r in helper.requests] == [False, False]
-    [row] = pairs(db).values()
+    [row] = stored_pairs(db).values()
     assert {row["uuid_a"], row["uuid_b"]} == {x, y}
     assert (row["kind"], row["band_rank"]) == ("fingerprint", 1)
     assert must(identity(db, x))["match_state"] == must(identity(db, y))["match_state"] == "current"
@@ -1101,7 +1102,7 @@ def test_a_request_the_helper_cannot_serve_sets_the_row_aside_and_records_no_att
     assert result.uuid_id in worker.shared.deferred
     assert {u: must(identity(db, u))["attempts"] for u in (x, y)} == before
     assert must(identity(db, result.uuid_id))["match_state"] == "pending"
-    assert pairs(db) == {}
+    assert stored_pairs(db) == {}
     assert must(worker.pool).running == 0 and worker.shared.in_flight == set()
     assert must(worker.pool).matcher_token.try_take()
     must(worker.pool).matcher_token.release()
@@ -1120,7 +1121,7 @@ def test_a_busy_database_in_the_helper_is_a_busy_step_and_sets_no_row_aside(
     assert result.outcome == "busy" and result.uuid_id in (x, y)
     assert worker.shared.deferred == {}
     assert must(identity(db, result.uuid_id))["match_state"] == "pending"
-    assert pairs(db) == {}
+    assert stored_pairs(db) == {}
     assert must(worker.pool).running == 0 and worker.shared.in_flight == set()
 
 
@@ -1175,7 +1176,7 @@ def test_ten_rows_set_aside_for_a_missing_helper_log_no_warning_and_no_uuid(
     ] * 10
     assert {u: must(identity(db, u))["attempts"] for u in rows} == before
     assert all(must(identity(db, u))["match_state"] == "pending" for u in rows)
-    assert pairs(db) == {}
+    assert stored_pairs(db) == {}
 
     clock.advance(BACKOFF_S[0])
     again = worker.process_one()

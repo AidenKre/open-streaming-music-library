@@ -12,28 +12,14 @@ import pytest
 
 from app.database.database import DatabaseContext
 from app.services.audio_identity import AudioIdentity, identity_to_columns
+from tests.duplicate_rows import pair, stored_pair, stored_pairs
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import OwnedTestDatabase, add_test_user
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 from tests.upload_commit_fixtures import NO_ACKS, NOW, accept, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import frozen_acks, library_track, make_publisher
 from tests.upload_validation_fixtures import exact_for, item_row, new_uuid, print_of, stage_item
-
-
-def pairs(db: OwnedTestDatabase) -> list[dict]:
-    return sql(
-        db,
-        "SELECT owner_id, uuid_a, uuid_b, kind, band_rank, sort_score, status"
-        " FROM track_duplicate_candidates ORDER BY uuid_a, uuid_b",
-    )
-
-
-def pair_key(x: str, y: str) -> tuple[str, ...]:
-    return tuple(sorted((x, y)))
-
-
-def pair_keys(db: OwnedTestDatabase) -> list[tuple[str, str]]:
-    return [(p["uuid_a"], p["uuid_b"]) for p in pairs(db)]
 
 
 def ack_rows(db: OwnedTestDatabase, commit: dict) -> set[tuple[str, str]]:
@@ -79,18 +65,16 @@ def test_one_acknowledged_exact_match_is_seeded_dismissed(
 
     assert run(db, music) == "imported"
 
-    a, b = pair_key(commit["track"], lib)
-    assert pairs(db) == [
-        {
-            "owner_id": commit["owner_id"],
-            "uuid_a": a,
-            "uuid_b": b,
-            "kind": "exact",
-            "band_rank": 0,
-            "sort_score": 1.0,
-            "status": "dismissed",
-        }
-    ]
+    [row] = stored_pairs(db).values()
+    expected = {
+        "owner_id": commit["owner_id"],
+        "kind": "exact",
+        "band_rank": 0,
+        "sort_score": 1.0,
+        "status": "dismissed",
+    }
+    assert (row["uuid_a"], row["uuid_b"]) == pair(commit["track"], lib)
+    assert {k: row[k] for k in expected} == expected
 
 
 def test_six_acknowledged_copies_import_in_one_pass_with_six_dismissed_pairs(
@@ -101,8 +85,8 @@ def test_six_acknowledged_copies_import_in_one_pass_with_six_dismissed_pairs(
 
     assert run(db, music) == "imported"
 
-    assert pair_keys(db) == sorted(pair_key(commit["track"], t) for t in libs)
-    assert {(p["kind"], p["status"]) for p in pairs(db)} == {("exact", "dismissed")}
+    assert sorted(stored_pairs(db)) == sorted(pair(commit["track"], t) for t in libs)
+    assert {(p["kind"], p["status"]) for p in stored_pairs(db).values()} == {("exact", "dismissed")}
 
 
 def _print_identity() -> AudioIdentity:
@@ -132,7 +116,7 @@ def test_an_acknowledged_fingerprint_only_match_is_not_seeded(
 
     assert run(db, music) == "imported"
 
-    assert pairs(db) == []
+    assert stored_pairs(db) == {}
     # The acknowledgement itself is still persisted.
     assert ack_rows(db, commit) == {("library_track", lib)}
 
@@ -146,7 +130,7 @@ def test_an_unacknowledged_fingerprint_match_is_never_enforced_or_seeded(
     assert run(db, music) == "imported"
 
     assert item_row(db, commit)["state"] == "imported"
-    assert pairs(db) == []
+    assert stored_pairs(db) == {}
 
 
 def test_only_acknowledgements_that_resolve_under_the_owner_are_stored(
@@ -169,7 +153,7 @@ def test_only_acknowledgements_that_resolve_under_the_owner_are_stored(
         ("library_track", own_track),
         ("staged_item", own_item["item_uuid"]),
     }
-    assert pair_keys(db) == [pair_key(commit["track"], own_track)]
+    assert sorted(stored_pairs(db)) == [pair(commit["track"], own_track)]
 
 
 def _two_items(
@@ -233,8 +217,8 @@ def test_import_both_is_symmetric_whichever_commits_first(
     assert run(db, music) == "imported"
     assert item_row(db, newer)["state"] == "imported"
 
-    assert pair_keys(db) == [pair_key(a["track"], b["track"])]
-    assert {(p["kind"], p["status"]) for p in pairs(db)} == {("exact", "dismissed")}
+    assert sorted(stored_pairs(db)) == [pair(a["track"], b["track"])]
+    assert {(p["kind"], p["status"]) for p in stored_pairs(db).values()} == {("exact", "dismissed")}
     assert ack_rows(db, b) == {("staged_item", a["item_uuid"])}
 
 
@@ -258,5 +242,5 @@ def test_a_race_where_only_one_acknowledges_still_imports_both(
     assert b_outcomes == ["imported"]
     assert item_row(db, a)["state"] == "imported"
     assert item_row(db, b)["state"] == "imported"
-    assert pair_keys(db) == [pair_key(a["track"], b["track"])]
-    assert pairs(db)[0]["status"] == "dismissed"
+    assert sorted(stored_pairs(db)) == [pair(a["track"], b["track"])]
+    assert must(stored_pair(db, a["track"], b["track"]))["status"] == "dismissed"

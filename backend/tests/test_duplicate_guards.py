@@ -13,8 +13,9 @@ from pathlib import Path
 from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash
 from app.services.duplicate_detection import find_duplicates
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import pair, stored_pairs
 from tests.identity_worker_fakes import make_worker
-from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
+from tests.identity_worker_fixtures import DIGEST_A, add_track, identity
 from tests.owned_database import add_test_user
 
 
@@ -67,10 +68,9 @@ def test_deleting_a_track_cascades_its_pairs_and_keeps_the_others(
     worker = make_worker(db, matcher_version="v")
     for _ in range(20):
         worker.process_one()
-    assert len(sql(db, "SELECT * FROM track_duplicate_candidates")) == 3
+    assert len(stored_pairs(db)) == 3
 
     assert db.delete_track(copies[0]) is True
 
-    remaining = sql(db, "SELECT uuid_a, uuid_b FROM track_duplicate_candidates")
-    assert [tuple(sorted(r.values())) for r in remaining] == [tuple(sorted(copies[1:]))]
+    assert list(stored_pairs(db)) == [pair(*copies[1:])]
     assert identity(db, copies[0]) is None

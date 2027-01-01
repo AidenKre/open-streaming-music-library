@@ -31,7 +31,7 @@ from app.models.history import HistoryEvent
 from app.services.encoder_coordinator import PrefetchOutcome
 from tests.auth_helpers import create_session
 from tests.conftest import AppClient, ConfigureApp, bearer
-from tests.duplicate_rows import mark_pairs, pair, plant_pair
+from tests.duplicate_rows import mark_pairs, pair, plant_pair, stored_pairs
 from tests.owned_database import add_test_user
 from tests.rows import MARKER, track_of
 from tests.track_removal import delete_track
@@ -973,9 +973,8 @@ def _set_pair_status(w: World, action: str, status_before: str) -> None:
     for a, b in (sams, sams[::-1], (w.mine.uuid_id, w.theirs.uuid_id)):
         foreign = w.request("POST", path, json={"uuid_a": a, "uuid_b": b})
         assert (foreign.status_code, foreign.content) == (404, unknown.content)
-    assert w.rows(
-        "SELECT status FROM track_duplicate_candidates WHERE owner_id = ?", (w.sam_id,)
-    ) == [(status_before,)]
+    rows = stored_pairs(w.db).values()
+    assert [r["status"] for r in rows if r["owner_id"] == w.sam_id] == [status_before]
     r = w.request("POST", path, json={"uuid_a": mine[1], "uuid_b": mine[0]})  # control
     assert r.status_code == 200, r.text
 

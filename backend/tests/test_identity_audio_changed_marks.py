@@ -22,8 +22,8 @@ from app.database.database import Database
 from app.services.audio_identity import AudioIdentity, ExactAudioHash
 from app.services.duplicate_detection import TrackRef, find_duplicates
 from tests.database_fixtures import OwnedTestDatabase
-from tests.duplicate_rows import mark_pairs, pair, plant_pair
-from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
+from tests.duplicate_rows import mark_pairs, pair, plant_pair, stored_pairs
+from tests.identity_worker_fixtures import DIGEST_A, add_track, identity
 from tests.rows import must
 
 ORIGINAL = ExactAudioHash("pcm_sha256", DIGEST_A, 44100, 2, 16)
@@ -74,11 +74,7 @@ def _exact_matches_of_the_original(
 
 
 def _open_exact_pairs(db: OwnedTestDatabase) -> list[dict]:
-    return sql(
-        db,
-        "SELECT uuid_a, uuid_b FROM track_duplicate_candidates"
-        " WHERE kind = 'exact' AND status = 'open'",
-    )
+    return [r for r in stored_pairs(db).values() if (r["kind"], r["status"]) == ("exact", "open")]
 
 
 def _settle(db: OwnedTestDatabase, uuid_id: str) -> int | None:
@@ -131,9 +127,8 @@ def test_after_an_audio_change_a_dismissed_pair_stays_dismissed(
 
     AUDIO_CHANGED[reason](db, changed)
 
-    assert sql(db, "SELECT status, status_changed_at FROM track_duplicate_candidates") == [
-        {"status": "dismissed", "status_changed_at": 5}
-    ]
+    [row] = stored_pairs(db).values()
+    assert (row["status"], row["status_changed_at"]) == ("dismissed", 5)
 
 
 def test_a_tag_write_keeps_the_digest_matchable(db: OwnedTestDatabase, music: Path) -> None:
@@ -163,7 +158,6 @@ def test_a_lossy_conversion_ends_the_exact_pair_but_no_dismissed_one(
 
     assert db.write_conversion_identity(converted, mp3, owner_id=db.owner_id)
 
-    pairs = sql(db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")
-    assert [(p["uuid_a"], p["uuid_b"], p["status"]) for p in pairs] == [
-        (*pair(converted, third), "dismissed")
-    ]
+    assert {k: r["status"] for k, r in stored_pairs(db).items()} == {
+        pair(converted, third): "dismissed"
+    }

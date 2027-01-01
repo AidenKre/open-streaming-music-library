@@ -21,6 +21,7 @@ from tests.duplicate_rows import (
     Key,
     expected_order,
     mark_pairs,
+    pair,
     plant_pair,
     plant_tiers,
     stored_pair,
@@ -553,7 +554,7 @@ def post(lib: Lib, action: str, a: str, b: str) -> httpx.Response:
 def test_dismiss_takes_the_pair_in_reverse_order_and_is_idempotent(lib: Lib) -> None:
     a, b = lib.track(), lib.track()
     plant_pair(lib.db, a, b)
-    lo, hi = sorted((a, b))
+    lo, hi = pair(a, b)
 
     first = post(lib, "dismiss", hi, lo)
 
@@ -575,7 +576,7 @@ def test_dismiss_takes_the_pair_in_reverse_order_and_is_idempotent(lib: Lib) -> 
 def test_restore_reopens_a_dismissed_pair_and_is_idempotent(lib: Lib) -> None:
     a, b = lib.track(), lib.track()
     plant_pair(lib.db, a, b, status="dismissed")
-    lo, hi = sorted((a, b))
+    lo, hi = pair(a, b)
 
     for _ in range(2):
         r = post(lib, "restore", hi, lo)

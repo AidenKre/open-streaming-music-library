@@ -20,6 +20,7 @@ import pytest
 from app.database import ANY_OWNER
 from app.services.fingerprinter import RawFingerprint, pack_fingerprint
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import pair, stored_pairs
 from tests.fingerprint_fixtures import ALGO, BASE, noisy, pin_matcher_settings
 from tests.identity_worker_fakes import FakeFingerprinter, make_worker
 from tests.identity_worker_fixtures import add_journal, add_track, sql
@@ -285,7 +286,7 @@ def test_the_worker_pairs_a_fast_imports_near_copy_with_the_library_track_after_
 
     assert identity_of(db, track)["fp_state"] == "pending"
     assert _next(db) == track
-    assert sql(db, "SELECT * FROM track_duplicate_candidates") == []
+    assert stored_pairs(db) == {}
 
     near_copy = RawFingerprint(noisy(BASE, 4), 200.0)
     fingerprinter = FakeFingerprinter()
@@ -295,6 +296,6 @@ def test_the_worker_pairs_a_fast_imports_near_copy_with_the_library_track_after_
         if worker.process_one().outcome == "idle":
             break
 
-    [pair] = sql(db, "SELECT * FROM track_duplicate_candidates")
-    assert {pair["uuid_a"], pair["uuid_b"]} == {track, library}
-    assert (pair["kind"], pair["status"]) == ("fingerprint", "open")
+    assert {k: (r["kind"], r["status"]) for k, r in stored_pairs(db).items()} == {
+        pair(track, library): ("fingerprint", "open")
+    }

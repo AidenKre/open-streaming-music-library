@@ -3,6 +3,7 @@ expected value never comes from the code under test.
 """
 
 from collections.abc import Iterable
+from itertools import combinations
 from typing import Any
 
 from tests.sqlite_helpers import DatabaseTarget, sql_dicts, sql_exec
@@ -17,7 +18,8 @@ def pair(a: str, b: str) -> tuple[str, str]:
 
 
 def all_pairs(uuids: list[str]) -> list[tuple[str, str]]:
-    return [(a, b) for i, a in enumerate(uuids) for b in uuids[i + 1 :]]
+    """Every pair of these tracks, each in stored order."""
+    return [pair(a, b) for a, b in combinations(uuids, 2)]
 
 
 def expected_order(keys: Iterable[Key]) -> list[Key]:

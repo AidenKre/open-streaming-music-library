@@ -26,7 +26,7 @@ from app.services.fingerprinter import pack_fingerprint
 from app.services.identity_worker import reconcile_audio_identity
 from tests.conftest import ConfigureApp
 from tests.database_fixtures import OwnedTestDatabase
-from tests.duplicate_rows import plant_pair
+from tests.duplicate_rows import plant_pair, stored_pairs
 from tests.identity_worker_fakes import FakeFingerprinter
 from tests.identity_worker_fixtures import add_track, identity, sql
 from tests.rows import must
@@ -202,7 +202,7 @@ def test_an_open_pair_goes_when_its_print_becomes_low_information(db: OwnedTestD
 
     reconcile(db, replace(BASE, min_diversity=0.25))
 
-    assert sql(db, "SELECT * FROM track_duplicate_candidates") == []
+    assert stored_pairs(db) == {}
 
 
 def test_an_unchanged_classifier_version_changes_nothing(db: OwnedTestDatabase) -> None:

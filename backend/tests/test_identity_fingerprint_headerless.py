@@ -17,6 +17,7 @@ from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry
 from app.services.fingerprinter import FpcalcFingerprinter
 from app.services.identity_wakeup import IdentityWakeup
 from app.services.identity_worker import AudioIdentityWorker, StepResult
+from tests.duplicate_rows import stored_pairs
 from tests.fingerprint_fixtures import EXPLICIT, noisy, pin_matcher_settings
 from tests.identity_worker_fakes import VARIED_ITEMS, FakeClock, make_worker, worker_args
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, identity, make_db, sql
@@ -140,10 +141,9 @@ def _assert_idle(db: OwnedTestDatabase, step: StepResult) -> None:
 
 
 def _pairs(db: OwnedTestDatabase, names: dict[str, str]) -> dict[frozenset[str], tuple[str, int]]:
-    rows = sql(db, "SELECT * FROM track_duplicate_candidates")
     return {
         frozenset({names[r["uuid_a"]], names[r["uuid_b"]]}): (r["kind"], r["band_rank"])
-        for r in rows
+        for r in stored_pairs(db).values()
     }
 
 

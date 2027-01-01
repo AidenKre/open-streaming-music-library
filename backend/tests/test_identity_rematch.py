@@ -16,7 +16,7 @@ from app.services.duplicate_detection import MatcherParams, matcher_version
 from app.services.identity_worker import reconcile_audio_identity
 from tests.conftest import ConfigureApp
 from tests.database_fixtures import OwnedTestDatabase
-from tests.duplicate_rows import mark_pairs
+from tests.duplicate_rows import mark_pairs, stored_pairs
 from tests.identity_worker_fakes import TOOLS, make_worker
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.owned_database import add_test_user
@@ -142,7 +142,7 @@ def test_a_dismissed_pair_survives_the_rematch(db: OwnedTestDatabase, tmp_path: 
     for _ in range(10):
         worker.process_one()
 
-    [row] = sql(db, "SELECT * FROM track_duplicate_candidates")
+    [row] = stored_pairs(db).values()
     assert (row["status"], row["status_changed_at"], row["matcher_version"]) == (
         "dismissed",
         9,

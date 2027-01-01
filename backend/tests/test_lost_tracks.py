@@ -22,7 +22,7 @@ from app.services.pipeline import make_pipeline
 from app.services.track_locks import TrackLocks
 from tests import name_clash_rig
 from tests.conftest import ConfigureApp
-from tests.duplicate_rows import plant_pair
+from tests.duplicate_rows import plant_pair, stored_pairs
 from tests.identity_worker_fixtures import set_identity, sql
 from tests.import_startup_fixtures import admin_pipeline
 from tests.name_clash_rig import META, ImportRig
@@ -126,12 +126,11 @@ def test_putting_the_file_back_keeps_what_is_known_about_its_audio(rig: LostRig)
         "SELECT exact_digest, fp_state FROM track_audio_identity WHERE uuid_id = ?",
         (lost.uuid_id,),
     )
-    pairs = ("SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates",)
-    before = sql(rig.db, *known), sql(rig.db, *pairs)
+    before = sql(rig.db, *known), stored_pairs(rig.db)
 
     assert rig.drop("song.flac", b"one|tags") is ImportOutcome.IMPORTED
 
-    assert (sql(rig.db, *known), sql(rig.db, *pairs)) == before
+    assert (sql(rig.db, *known), stored_pairs(rig.db)) == before
 
 
 def test_a_lost_numbered_file_is_put_back_and_other_audio_goes_beside_it(rig: LostRig) -> None:
