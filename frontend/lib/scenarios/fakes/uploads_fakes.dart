@@ -29,6 +29,7 @@ import 'package:frontend/services/uploads/upload_source_picker.dart';
 import 'package:frontend/services/uploads/upload_zip_children.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
+import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:path/path.dart' as p;
 
 /// A file that was added, called [name], which is its id too. One that was not
@@ -159,6 +160,10 @@ class ScenarioUploads implements UploadManager {
   List<Override> get overrides => [
     uploadManagerProvider.overrideWithValue(this),
     uploadsApiProvider.overrideWithValue(_Api(this)),
+    // A run draws the page without opening it in the navigation.
+    uploadsVisibilityProvider.overrideWithValue(
+      NotifierUploadsVisibility()..setVisible(true),
+    ),
     uploadStateCountsProvider.overrideWith(
       (_) => isUnreadable
           ? Stream.error(StateError('no list'))

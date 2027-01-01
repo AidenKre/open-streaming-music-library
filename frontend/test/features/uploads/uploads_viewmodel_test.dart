@@ -420,8 +420,7 @@ void _visibilityTests() {
     expect(h.isAskingServer, isTrue);
   });
 
-  test('while the list and the chip change the page stays visible, and the '
-      'storage use is not read again', () async {
+  test('the page stays visible while the list and the chip change', () async {
     final h = await UploadsHarness.create();
     h.openPage();
     h.navigation.open(const OpenUploads());
