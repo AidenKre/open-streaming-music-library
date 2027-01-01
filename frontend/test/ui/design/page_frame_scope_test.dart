@@ -109,9 +109,9 @@ void _placeTests() {
     expect(frame.bar, ['mini player']);
 
     await frame.show([
-      _page('player', slot: 'none', child: _page('body', slot: null)),
+      _page('player', slot: 'player bar', child: _page('body', slot: null)),
     ]);
-    expect(frame.bar, ['none'], reason: 'a part of it that gives nothing');
+    expect(frame.bar, ['player bar'], reason: 'a part of it gives nothing');
   });
 
   testWidgets('what a page gave is gone in the frame in which it leaves', (
