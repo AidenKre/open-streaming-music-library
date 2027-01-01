@@ -59,11 +59,7 @@ const _newerVersions = {
 };
 
 final List<(String, ServerAnswer, _State)> _refusals = [
-  (
-    'a full disk',
-    diskFull,
-    ('pending', 'Not enough space. Nothing was changed.'),
-  ),
+  ('a full disk', diskFull, ('pending', diskFullSentence)),
   (
     'a file the server may not read',
     refusal(500, 'track_file_unreadable', 'No access.', retryable: false),
