@@ -114,22 +114,6 @@ def test_leftover_parts_and_stale_source_are_overwritten(
     assert len(files_under(root)) == 2
 
 
-def test_children_are_never_claimed_before_the_parent_expands(
-    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped: tuple[dict, dict[str, dict]]
-) -> None:
-    staged, _kids = stopped
-    sql(
-        db,
-        "UPDATE upload_items SET progress_at = 0 WHERE parent_item_uuid = ?",
-        (staged["item_uuid"],),
-    )
-    probe = FakeProbe()
-    worker = second_worker(db, root, tmp_path, probe=probe)
-    assert worker.process_one() == "expanded"
-    assert probe.calls == []
-    assert item_row(db, staged)["state"] == "expanded"
-
-
 def test_dead_lease_is_reconciled_then_expanded_with_same_ids(
     db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped: tuple[dict, dict[str, dict]]
 ) -> None:

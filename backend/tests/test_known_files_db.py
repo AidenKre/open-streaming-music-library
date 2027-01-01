@@ -267,7 +267,7 @@ def test_a_waiting_item_wins_over_a_failed_one_even_when_the_failed_one_is_newer
     kdb: Database, owner: int
 ) -> None:
     waiting = _item(kdb, owner, SHA_A, 10, "review_ready", created_at=1)
-    _item(kdb, owner, SHA_A, 10, "failed", created_at=2, error_code="upload_invalid_audio")
+    _item(kdb, owner, SHA_A, 10, "failed", created_at=2, error_code="upload_unsupported_audio")
 
     (answer,) = _lookup(kdb, owner, (SHA_A, 10))
 

@@ -7,6 +7,7 @@ exactly that point. ``track_source._open_source`` is wrapped to record every
 path the helper opens.
 """
 
+import ast
 from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO, NoReturn
@@ -1031,6 +1032,21 @@ def test_a_master_under_a_linked_library_folder_is_still_served_from_the_cache(
     assert r.status_code == 200
     assert r.content == first.content == b"aac:" + master.read_bytes()[:32]
     assert calls == [master]  # the second answer came from the cache
+
+
+# ── one way to the encoder ─────────────────────────────────────────────────
+
+
+def test_only_the_helper_calls_encode_for_stream_outside_the_coordinator() -> None:
+    app = Path(track_source.__file__).resolve().parents[1]
+    callers = set()
+    for path in app.rglob("*.py"):
+        nodes = ast.walk(ast.parse(path.read_text()))
+        called = (n.func for n in nodes if isinstance(n, ast.Call))
+        if any(getattr(f, "attr", getattr(f, "id", "")) == "encode_for_stream" for f in called):
+            callers.add(path.relative_to(app).as_posix())
+
+    assert callers - {"services/encoder_coordinator.py"} == {"services/track_source.py"}
 
 
 # ── one name per meaning ───────────────────────────────────────────────────

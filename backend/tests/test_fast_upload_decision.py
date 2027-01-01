@@ -423,35 +423,45 @@ def test_a_batch_without_import_without_review_ends_as_today(
     assert journals(db, staged) == []
 
 
-def test_a_retry_of_a_held_item_runs_the_rules_again(db: OwnedTestDatabase, root: "Path") -> None:
+def _retried_after_a_failed_check(
+    db: OwnedTestDatabase, root: "Path", probe: FakeProbe, *, source_present: bool
+) -> tuple[dict, str]:
+    """An Import without review file whose check failed, then Retry: the staged item
+    and what Retry answered."""
     staged = fast_item(db, root)
-    worker = make_worker(db, root, probe=FakeProbe(detected(title=None)))
-    worker.process_one()
-    row = item_row(db, staged)
-    assert row["hold_reason"] == HoldReason.NEEDS_TAGS.value
-    # Its import met a conflict; the user tries again.
-    sql(
-        db,
-        "UPDATE upload_items SET state = 'duplicate_conflict', hold_reason = NULL,"
-        " conflict_track_uuids = '[]' WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]),
-    )
+    assert make_worker(db, root, probe=probe).process_one() == "failed"
     outcome, _ = db.retry_upload_item(
         staged["item_uuid"],
         owner_id=staged["owner_id"],
-        expected_review_version=row["review_version"],
-        source_checked=(
-            db.get_upload_item_source_path(staged["item_uuid"], owner_id=staged["owner_id"]),
-            True,
-        ),
+        expected_review_version=item_row(db, staged)["review_version"],
+        source_checked=(str(staged["source"]), source_present),
         now=3000,
     )
-    assert outcome == "validating"
+    return staged, outcome
 
-    assert worker.process_one() == "review_ready"
+
+def test_a_retried_check_of_an_upload_without_review_still_imports_by_itself(
+    db: OwnedTestDatabase, root: "Path"
+) -> None:
+    probe = FakeProbe(RuntimeError("boom"))
+    staged, outcome = _retried_after_a_failed_check(db, root, probe, source_present=True)
+    assert outcome == "validating"
+    probe.result = detected()
+
+    assert make_worker(db, root, probe=probe).process_one() == "committing"
+
+    assert [j["decided_by"] for j in journals(db, staged)] == ["server"]
+
+
+def test_a_retry_that_asks_for_the_file_again_keeps_import_without_review(
+    db: OwnedTestDatabase, root: "Path"
+) -> None:
+    probe = FakeProbe(RuntimeError("boom"))
+    staged, outcome = _retried_after_a_failed_check(db, root, probe, source_present=False)
+    assert outcome == "allocated"
 
     row = item_row(db, staged)
-    assert (row["state"], row["hold_reason"]) == ("review_ready", HoldReason.NEEDS_TAGS.value)
+    assert (row["state"], row["auto_import"], row["source_path"]) == ("allocated", 1, None)
 
 
 def test_the_copy_decided_is_the_one_found_under_the_lock(

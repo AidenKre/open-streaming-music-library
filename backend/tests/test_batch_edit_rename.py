@@ -84,6 +84,7 @@ def test_a_rename_changes_both_artist_tags_wherever_the_old_name_is(rig: Rig) ->
     longer = rig.add("Tribute", artist="Radiohead Tribute", album="Covers")
     sam = add_test_user(rig.db, "sam")
     sams = rig.add("Airbag", owner_id=sam)
+    sams_friday = rig.add("Creep", artist="On a Friday", owner_id=sam)
     listed = [own, guest, compilation, both, spelled]
 
     answer = _saved(rig.post(rig.rename(listed, "  On a Friday ")))
@@ -99,8 +100,10 @@ def test_a_rename_changes_both_artist_tags_wherever_the_old_name_is(rig: Rig) ->
     assert _row_ids(rig.track(compilation.uuid_id)) == _row_ids(compilation)
     assert rig.track(longer.uuid_id) == longer
     assert rig.track(sams.uuid_id, sam) == sams
+    assert rig.track(sams_friday.uuid_id, sam) == sams_friday
     assert sorted(_artists(rig).values()) == [
         "On a Friday",
+        "On a Friday",  # sam's
         "Radiohead",  # sam's
         "Radiohead Tribute",
         "Various Artists",
