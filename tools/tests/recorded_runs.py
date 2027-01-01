@@ -38,6 +38,8 @@ class RecordedRuns:
         self.takes = 7
         # (side, test name) -> outcome; a test not named here passes
         self.outcomes: dict[tuple[str, str], str] = {}
+        # (side, test name, text) -> outcome, while the test's file holds the text
+        self.holding: dict[tuple[str, str, str], str] = {}
         # (side, file name) that cannot be loaded
         self.broken: set[tuple[str, str]] = set()
         # files that lose their results when another one next to them does not compile
@@ -90,6 +92,12 @@ class RecordedRuns:
             c for c in self.calls if c.side == side and any(a.startswith(reported) for a in c.argv)
         ]
 
+    def _outcome(self, side: str, test: str, source: str) -> str:
+        for (where, name, text), how in self.holding.items():
+            if (where, name) == (side, test) and text in source:
+                return how
+        return self.outcomes.get((side, test), FINE)
+
     def _cases(self, side: str, folder: Path, name: str) -> Iterable[str]:
         module = name[: -len(".py")].replace("/", ".")
         if (side, Path(name).name) in self.broken:
@@ -104,8 +112,9 @@ class RecordedRuns:
                 '<skipped message="collection skipped">needs a Mac</skipped></testcase>'
             )
             return
-        for test in PY_TEST.findall((folder / name).read_text()):
-            how = self.outcomes.get((side, test), FINE)
+        source = (folder / name).read_text()
+        for test in PY_TEST.findall(source):
+            how = self._outcome(side, test, source)
             inner = ""
             if how == SKIP:
                 inner = '<skipped type="pytest.skip" message="needs a Mac"/>'
@@ -135,7 +144,7 @@ class RecordedRuns:
             for at, found in enumerate(DART_TEST.finditer(text)):
                 call, title = found.groups()
                 test, line = number + 3 + at, text.count("\n", 0, found.start(2)) + 1
-                how = self.outcomes.get((side, title), FINE)
+                how = self._outcome(side, title, text)
                 started = _start(number, test, f"rows {title}", [number + 2], line, url)
                 if call == "testWidgets":
                     started["test"].update(

@@ -442,6 +442,64 @@ def test_the_untouched_run_and_the_next_one_share_the_time_for_reruns(change: Ch
     assert rows(page)[NEW_PASSED] == [0, 0]
 
 
+def table(path: str, row: int, **tests: str) -> str:
+    """A test file with a table of cases beside its tests, none of which names the row."""
+    if path.endswith(".py"):
+        return f"ROWS = [{row}]\n\n\n{py(table='ROWS', **tests)}"
+    return f"const ROWS = [{row}];\n{dart(table='ROWS', **tests)}"
+
+
+@pytest.mark.parametrize("path", [SERVER_TESTS, APP_TESTS])
+def test_a_test_with_the_same_text_is_changed_when_only_the_new_files_make_it_fail(
+    change: Change, path: str
+) -> None:
+    prefix = "test_" if path == SERVER_TESTS else ""
+    change.before = change.repo.commit({path: table(path, 1, kept="1", broken="2")})
+    change.commit({path: table(path, 3, kept="1", broken="2")})
+    change.runs.holding = {("old", f"{prefix}table", "ROWS = [3]"): FAIL}
+    # it failed before the pull request too, so the new files did not change it
+    change.runs.outcomes = {("old", f"{prefix}broken"): FAIL}
+    code, page = change.run()
+    assert code == 0
+    found = rows(page)
+    assert (found[FAILED], found[COULD_NOT], found[PASSED]) == ([0, 1], [0, 0], [0, 0])
+    assert found[NEW_PASSED] == [0, 1]
+    assert "kept" not in page
+
+
+def test_a_changed_case_that_fails_on_the_new_code_is_red_and_one_that_cannot_run_is_not_changed(
+    change: Change,
+) -> None:
+    change.before = change.repo.commit({SERVER_TESTS: table(SERVER_TESTS, 1, unbuilt="1")})
+    change.commit({SERVER_TESTS: table(SERVER_TESTS, 3, unbuilt="1")})
+    change.runs.holding = {
+        ("old", "test_table", "ROWS = [3]"): FAIL,
+        ("new", "test_table", "ROWS = [3]"): FAIL,
+        # as every test of a file whose new helper needs the new code
+        ("old", "test_unbuilt", "ROWS = [3]"): "NameError: name 'built' is not defined",
+    }
+    code, page = change.run()
+    assert code == 1
+    found = rows(page)
+    assert (found[FAILED], found[COULD_NOT], found[NEW_NOT]) == ([0, 1], [0, 0], [0, 1])
+    assert f"**Did not pass on the new code** (1)\n\n- `{SERVER_TESTS}::test_table`" in page
+
+
+@pytest.mark.parametrize("path", [SERVER_TESTS, APP_TESTS])
+def test_a_moved_test_whose_case_was_changed_is_changed_and_not_listed_as_moved(
+    change: Change, path: str
+) -> None:
+    server = path == SERVER_TESTS
+    there = path.replace("rows", "test_moved" if server else "moved/rows")
+    change.before = change.repo.commit({path: table(path, 1, kept="1")})
+    change.commit({path: None, there: table(path, 3, kept="1")})
+    change.runs.holding = {("old", "test_table" if server else "table", "ROWS = [3]"): FAIL}
+    code, page = change.run()
+    assert code == 0
+    assert moved(page) == [f"{there}::{'test_' if server else 'rows '}kept"]
+    assert (rows(page)[FAILED], rows(page)[NEW_PASSED]) == ([0, 1], [0, 1])
+
+
 class Process:
     """Stands in for a started command, which runs until it is stopped when code is None."""
 
