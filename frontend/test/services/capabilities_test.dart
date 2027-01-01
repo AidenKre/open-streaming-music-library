@@ -82,21 +82,6 @@ final _answers =
         app: {_iOS, _macOS},
         web: {_iOS, _macOS},
       ),
-      'canSaveThroughPanel': (
-        (c) => c.canSaveThroughPanel,
-        app: _desktop,
-        web: {},
-      ),
-      'savePanelConfirmsReplace': (
-        (c) => c.savePanelConfirmsReplace,
-        app: {_macOS, _windows},
-        web: {},
-      ),
-      'canShareFiles': (
-        (c) => c.canShareFiles,
-        app: {_macOS, _windows, _iOS, _android},
-        web: {},
-      ),
       'flutterOmitsReduceMotion': (
         (c) => c.flutterOmitsReduceMotion,
         app: {_macOS},

@@ -127,14 +127,6 @@ class Capabilities {
   bool get requiresHttps =>
       _platform == TargetPlatform.iOS || _platform == TargetPlatform.macOS;
 
-  bool get canSaveThroughPanel => !_isWeb && _isDesktop;
-
-  /// The save panel itself asks before replacing a file. GTK's does not.
-  bool get savePanelConfirmsReplace =>
-      !_isWeb &&
-      (_platform == TargetPlatform.macOS ||
-          _platform == TargetPlatform.windows);
-
   /// Where a file can be shown in its folder; null where the app cannot open
   /// one.
   FileManager? get fileManager {
@@ -148,12 +140,6 @@ class Capabilities {
       TargetPlatform.fuchsia => null,
     };
   }
-
-  /// The share sheet takes files. share_plus cannot share them on Linux.
-  bool get canShareFiles =>
-      !_isWeb &&
-      _platform != TargetPlatform.linux &&
-      _platform != TargetPlatform.fuchsia;
 
   /// The person's first language and region (`en_US`). Asked every time: they
   /// can change it while the app runs.
