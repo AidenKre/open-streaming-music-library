@@ -28,6 +28,9 @@ Future<List<Map<String, Object?>>> _rows(
 Future<int> _version(GeneratedDatabase db) async =>
     (await _rows(db, 'PRAGMA user_version')).single.values.single! as int;
 
+/// [sql] with one space per run of white space.
+String _oneSpaced(String sql) => sql.replaceAll(RegExp(r'\s+'), ' ').trim();
+
 /// Every schema object, SQL whitespace-normalised, ordered by type and name.
 Future<List<(String, String, String, String?)>> _schema(
   GeneratedDatabase db,
@@ -40,7 +43,7 @@ Future<List<(String, String, String, String?)>> _schema(
       r['type']! as String,
       r['name']! as String,
       r['tbl_name']! as String,
-      (r['sql'] as String?)?.replaceAll(RegExp(r'\s+'), ' ').trim(),
+      r['sql'] == null ? null : _oneSpaced(r['sql']! as String),
     ),
 ];
 
@@ -406,9 +409,10 @@ Future<void> _insertCleanup(
   [path, rootKind, 'bind-1'],
 );
 
-// The stored file records the CREATE statement of every table and index. It
-// holds no trigger, view or search table: those are hand-written SQL, named by
-// the test "has every table, index, trigger and search table".
+// Of the stored file only the CREATE statements of its tables and indexes are
+// compared: drift_dev reads only these when the file has them, not its element
+// model. It holds no trigger, view or search table: those are hand-written SQL,
+// named by the test "has every table, index, trigger and search table".
 
 const _snapshotPath = 'drift_schemas/default/drift_schema_v1.json';
 
@@ -417,9 +421,7 @@ Map<String, Object?> _readSnapshot() =>
 
 /// A CREATE statement as SQLite keeps it in sqlite_master: one space per run
 /// of white space, no `IF NOT EXISTS`, no closing semicolon.
-String _normalSql(String sql) => sql
-    .replaceAll(RegExp(r'\s+'), ' ')
-    .trim()
+String _normalSql(String sql) => _oneSpaced(sql)
     .replaceFirst(RegExp(r';$'), '')
     .replaceFirstMapped(
       RegExp(r'^CREATE (TABLE|UNIQUE INDEX|INDEX) IF NOT EXISTS '),
@@ -449,7 +451,7 @@ Future<Map<String, String>> _liveObjects(GeneratedDatabase db) async {
   };
 }
 
-void _expectStored(Map<String, String> live, Map<String, String> stored) {
+void _expectSameAsStored(Map<String, String> live, Map<String, String> stored) {
   expect(stored, isNotEmpty, reason: '$_snapshotPath records no statement');
   expect(
     live,
@@ -509,7 +511,7 @@ void _storedSchemaDifferenceTests() {
         final stored = _storedObjects(_readSnapshot());
         edit(stored);
         expect(
-          () => _expectStored(live, stored),
+          () => _expectSameAsStored(live, stored),
           throwsA(
             isA<TestFailure>().having(
               (f) => f.message,
@@ -523,7 +525,8 @@ void _storedSchemaDifferenceTests() {
 
     test('a stored file without statements, even beside no tables', () {
       expect(
-        () => _expectStored({}, _storedObjects({'fixed_sql': <Object?>[]})),
+        () =>
+            _expectSameAsStored({}, _storedObjects({'fixed_sql': <Object?>[]})),
         throwsA(isA<TestFailure>()),
       );
     });
@@ -734,7 +737,10 @@ void main() {
       final app = AppDatabase(fileExecutor(file));
       addTearDown(app.close);
       expect(await _version(app), 1);
-      _expectStored(await _liveObjects(app), _storedObjects(_readSnapshot()));
+      _expectSameAsStored(
+        await _liveObjects(app),
+        _storedObjects(_readSnapshot()),
+      );
       expect(await _schema(app), await (referenceSchema ??= freshSchema()));
     }
 
@@ -862,10 +868,11 @@ void main() {
       expect(named('view'), isEmpty);
     });
 
-    // While version 1 is edited directly, the stored file must still describe
-    // today's tables: the first upgrade step will be generated against it.
     test('matches the tracked version-1 schema snapshot', () async {
-      _expectStored(await _liveObjects(db), _storedObjects(_readSnapshot()));
+      _expectSameAsStored(
+        await _liveObjects(db),
+        _storedObjects(_readSnapshot()),
+      );
     });
 
     test(

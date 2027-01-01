@@ -854,7 +854,7 @@
  },
  "frontend/test/database/schema_version_test.dart": {
   "<file>": {
-   "file-lines": 1336
+   "file-lines": 1343
   }
  },
  "frontend/test/database/search_index_mismatch_test.dart": {
