@@ -20,6 +20,7 @@ from app.config import Settings
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.upload_states import STAGED_MATCH_STATES
+from app.database.identity_states import EXACT_HASH_CLAUSE
 from app.services.audio_identity import (
     AudioIdentity,
     ExactAudioHash,
@@ -621,8 +622,7 @@ def exact_library_matches(
     rows = conn.execute(
         "SELECT i.uuid_id, i.sample_rate_hz, i.channels, i.bits_per_sample "
         "FROM track_audio_identity i JOIN live_tracks lt ON lt.uuid_id = i.uuid_id "
-        "WHERE i.exact_kind = ? AND i.exact_digest = ? AND i.exact_digest IS NOT NULL "
-        "AND i.exact_state IN ('current','pending') AND lt.owner_id = ?",
+        "WHERE " + EXACT_HASH_CLAUSE + "AND lt.owner_id = ?",
         (exact.kind, exact.digest, owner),
     ).fetchall()
     found: list[str] = []

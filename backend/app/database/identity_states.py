@@ -31,6 +31,19 @@ FINGERPRINT_COLUMNS: tuple[str, ...] = (
 )
 
 
+# The states of ``track_audio_identity`` in which a search by exact hash finds a row: a
+# 'pending' row may still keep its digest.
+EXACT_SEARCHED_STATES = ("current", "pending")
+
+
+# Those rows of ``track_audio_identity i``, as ``idx_tai_exact`` serves them. Binds the
+# kind and the digest.
+EXACT_HASH_CLAUSE = (
+    "i.exact_kind = ? AND i.exact_digest = ? AND i.exact_digest IS NOT NULL "
+    f"AND i.exact_state IN {EXACT_SEARCHED_STATES} "
+)
+
+
 # Why a track's audio identity went stale (see _mark_audio_identity_stale_in).
 STALE_REASONS = frozenset({"tag_write", "conversion", "settle"})
 

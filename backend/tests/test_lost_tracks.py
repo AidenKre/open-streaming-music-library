@@ -235,15 +235,29 @@ def test_a_lost_track_without_a_sound_print_is_left_and_named(
     rig: LostRig, caplog: pytest.LogCaptureFixture
 ) -> None:
     lost = rig.lose("song.flac", b"one|tags", stored=False)
+    deleted = rig.lose("song (9).flac", b"two|tags", stored=False)
+    mark_pending_deletion(rig.tmp / "db.sqlite", deleted.uuid_id)
+
+    assert rig.drop("song.flac", b"one|tags") is ImportOutcome.IMPORTED
+
+    assert rig.names() == ["song (10).flac"]
+    assert rig.track_at(rig.folder / "song (10).flac").uuid_id != lost.uuid_id
+    assert [m for m in caplog.messages if m.startswith("The lost file")] == [
+        f'The lost file of "song.flac" of user {rig.db.owner_id} has no stored sound print;'
+        " it is not replaced"
+    ]
+
+
+def test_a_lost_track_whose_due_hash_was_given_up_is_left_and_named(
+    rig: LostRig, caplog: pytest.LogCaptureFixture
+) -> None:
+    lost = rig.lose("song.flac", b"one|tags")
+    set_identity(rig.db, lost.uuid_id, exact_state="failed", failure_reason="master_missing")
 
     assert rig.drop("song.flac", b"one|tags") is ImportOutcome.IMPORTED
 
     assert rig.names() == ["song (2).flac"]
-    assert rig.track_at(rig.folder / "song (2).flac").uuid_id != lost.uuid_id
-    assert (
-        f'The lost file of "song.flac" of user {rig.db.owner_id} has no stored sound print;'
-        " it is not replaced"
-    ) in caplog.messages
+    assert any(m.startswith('The lost file of "song.flac"') for m in caplog.messages)
 
 
 def test_a_missing_library_folder_replaces_nothing_under_another_name(rig: LostRig) -> None:

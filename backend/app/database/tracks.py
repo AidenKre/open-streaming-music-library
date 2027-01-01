@@ -38,6 +38,7 @@ from app.database.core import (
     _fold_path,
     _row_to_track,
 )
+from app.database.identity_states import EXACT_HASH_CLAUSE
 from app.database.operation_receipts import Replay
 from app.database.track_rows import TRACK_IDENTITY_SELECT
 from app.database.track_writes import (
@@ -661,8 +662,7 @@ class TracksPart(DatabaseCore):
                 TRACK_IDENTITY_SELECT + "FROM track_audio_identity i INDEXED BY idx_tai_exact "
                 "CROSS JOIN tracks t ON t.uuid_id = i.uuid_id "
                 "LEFT JOIN deletion_journal d ON d.uuid_id = t.uuid_id "
-                "WHERE i.exact_kind = ? AND i.exact_digest = ? AND i.exact_digest IS NOT NULL "
-                "AND i.exact_state IN ('current','pending') AND t.owner_id = ?",
+                "WHERE " + EXACT_HASH_CLAUSE + "AND t.owner_id = ?",
                 (*DELETION_ITEM_OPEN_STATES, kind, digest, _require_owner(owner_id)),
             ).fetchall()
             return [dict(row) for row in rows]

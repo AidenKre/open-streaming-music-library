@@ -599,8 +599,8 @@ class Organizer:
         file holds the very same bytes and a live track names it; a read error
         answers DUPLICATE); otherwise the next
         numbered name, one above the highest in use (the base counts as 1; gaps
-        are not reused). A lost track holds no audio here. The folder is listed and its
-        tracks read once."""
+        are not reused). A lost track with this audio does not count as a duplicate. The
+        folder is listed and its tracks read once."""
         folder = base.parent
         try:
             names = os.listdir(folder)

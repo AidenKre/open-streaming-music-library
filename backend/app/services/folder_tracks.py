@@ -5,6 +5,7 @@ import os
 import re
 
 from app.database.core import _fold_path
+from app.database.identity_states import EXACT_SEARCHED_STATES
 from app.services.audio_identity import ExactAudioHash
 from app.services.path_sanitize import _MAX_COMPONENT_LEN, cut_to_bytes, utf8_len
 
@@ -34,13 +35,13 @@ def stored_hash(row: dict | None) -> ExactAudioHash | None:
     """The exact hash a track row stores, when it is current."""
     if row is None or row.get("exact_state") != "current":
         return None
-    return kept_hash(row)
+    return searchable_hash(row)
 
 
-def kept_hash(row: dict) -> ExactAudioHash | None:
-    """The exact hash a track row keeps, also one that is due again: a tag write keeps it,
-    a change of the audio clears it."""
-    if not row.get("exact_digest"):
+def searchable_hash(row: dict) -> ExactAudioHash | None:
+    """The exact hash a search of the library finds a track row by: also one that is due
+    again, as after a tag write."""
+    if row.get("exact_state") not in EXACT_SEARCHED_STATES or not row.get("exact_digest"):
         return None
     return ExactAudioHash(
         row["exact_kind"],
