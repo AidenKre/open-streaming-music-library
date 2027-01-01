@@ -16,10 +16,7 @@ import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadHoldReason, UploadTally;
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/library_permission_text.dart'
-    show
-        libraryFolderUnusableCode,
-        libraryPermissionDeniedCode,
-        libraryPermissionText;
+    show libraryFolderUnusableCode, libraryPermissionDeniedCode;
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart'
     show valuesRefusedCode;
@@ -48,6 +45,10 @@ String? retryOutcomeText(RetryOutcome outcome) => switch (outcome) {
   RetryOutcome.changed =>
     'This file changed on the server. Check its status and try again.',
 };
+
+const _storePermissionText =
+    "The server doesn't have permission to store this music. The server's "
+    'admin needs to fix it.';
 
 /// The catch-all after an upload action failed for a reason the app cannot
 /// name.
@@ -86,7 +87,7 @@ String? reviewRefusalText(String? code) => switch (code) {
     'That library track is no longer available.',
   'upload_prepared_unreadable' =>
     "The server couldn't read the file after preparing it.",
-  libraryPermissionDeniedCode => libraryPermissionText,
+  libraryPermissionDeniedCode => _storePermissionText,
   // The tags are the only values of a review answer that a person types.
   valuesRefusedCode =>
     "The server didn't accept these tags. A text can have at most 1,000 "
@@ -358,7 +359,7 @@ String? uploadDetailText(
       'The ZIP archive looks unsafe to unpack.',
     'upload_batch_expired' =>
       'The server no longer has this upload. Add the file again.',
-    libraryPermissionDeniedCode => libraryPermissionText,
+    libraryPermissionDeniedCode => _storePermissionText,
     _ => "The upload couldn't be completed.",
   },
   UploadItemState.reviewReady => _reviewReadyText(errorCode, fromArchive),

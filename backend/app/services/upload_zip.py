@@ -39,7 +39,6 @@ from app.services.storage_ledger import (
     UPLOAD_SOURCE,
     InsufficientStorage,
     StorageLedger,
-    StorageLimitExceeded,
 )
 from app.services.upload_receipt import (
     ReceiptFiles,
@@ -678,10 +677,6 @@ class ZipExpander:
                 nbytes=fresh_cost - fresh,
                 subject_ref=run.parent,
             )
-        except StorageLimitExceeded as exc:
-            raise ValidationFailed(
-                errors.upload_archive_over_limit(exc, unpacked_bytes=unpacked)
-            ) from None
         except InsufficientStorage as exc:
             raise ValidationFailed(errors.upload_storage_refused(exc)) from None
         return reserved

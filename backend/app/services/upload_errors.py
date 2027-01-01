@@ -3,13 +3,15 @@
 from collections.abc import Mapping
 
 from app.core.api_errors import ApiError
-from app.core.byte_sizes import format_bytes
-from app.core.permission_refusal import PERMISSION_REFUSED_MESSAGE
 from app.services.storage_ledger import InsufficientStorage, StorageLimitExceeded
 
 
 class UploadError(ApiError):
     """An error of the upload API."""
+
+
+# Room on a disk is freed by a person, so asking sooner only sends the file again.
+_NO_ROOM_RETRY_AFTER_S = 300
 
 
 def upload_item_not_cancellable(state: str) -> UploadError:
@@ -102,27 +104,11 @@ def upload_storage_refused(exc: InsufficientStorage) -> UploadError:
             exc.code,
             "The server cannot store this upload right now. Try again later.",
             retryable=True,
+            headers={"Retry-After": str(_NO_ROOM_RETRY_AFTER_S)},
             needed=exc.needed,
+            retry_after_s=_NO_ROOM_RETRY_AFTER_S,
         )
     raise ValueError(f"unknown storage refusal {exc.code}")
-
-
-def upload_archive_over_limit(exc: StorageLimitExceeded, *, unpacked_bytes: int) -> UploadError:
-    """The limit's refusal of a received ZIP before it is unpacked. An item error
-    stores no fields, so the message carries the caller's own byte counts."""
-    return UploadError(
-        413,
-        exc.code,
-        "This archive would take your library past its storage limit "
-        f"({format_bytes(unpacked_bytes)} unpacked, {format_bytes(exc.left)} left of "
-        f"{format_bytes(exc.limit)}). Nothing was unpacked. Delete tracks or ask the "
-        "server's admin to raise the limit.",
-        retryable=False,
-        used_bytes=exc.used,
-        sizes_unknown=exc.sizes_unknown,
-        limit_bytes=exc.limit,
-        needed_bytes=exc.needed,
-    )
 
 
 def upload_interrupted() -> UploadError:
@@ -158,6 +144,8 @@ def upload_disk_full() -> UploadError:
         "insufficient_storage",
         "The server ran out of disk space while receiving the upload.",
         retryable=True,
+        headers={"Retry-After": str(_NO_ROOM_RETRY_AFTER_S)},
+        retry_after_s=_NO_ROOM_RETRY_AFTER_S,
     )
 
 
@@ -400,12 +388,12 @@ def upload_commit_failed() -> UploadError:
 
 
 def upload_permission_refused() -> UploadError:
-    """Placing into the owner's library was refused by permission: its own code,
-    the one sentence, final until the admin acts."""
+    """Storing an upload was refused by permission: final until the admin acts."""
     return UploadError(
         500,
         "permission_refused",
-        PERMISSION_REFUSED_MESSAGE,
+        "The server doesn't have permission to store this music. "
+        "The server's admin needs to fix it.",
         retryable=False,
     )
 

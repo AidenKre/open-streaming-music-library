@@ -65,15 +65,12 @@ class InsufficientStorage(Exception):
 class StorageLimitExceeded(InsufficientStorage):
     """The bytes would take the owner's library past the owner's own storage limit."""
 
-    left: int  # of the limit; 0 when the library is already past it
-
     def __init__(self, *, needed: int, used: int, limit: int, sizes_unknown: int) -> None:
-        self.left = max(0, limit - used)
         super().__init__(
             "storage_limit_exceeded",
             "This upload would take your library past its storage limit.",
             needed=needed,
-            available=self.left,
+            available=max(0, limit - used),  # 0 when the library is already past it
         )
         self.used = used
         self.limit = limit
