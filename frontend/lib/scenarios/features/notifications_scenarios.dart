@@ -128,7 +128,10 @@ class _HomeState extends ConsumerState<_Home> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(alignment: Alignment.centerRight, child: BellSection()),
+        Padding(
+          padding: EdgeInsets.only(right: 16),
+          child: Align(alignment: Alignment.centerRight, child: BellSection()),
+        ),
         Spacer(),
         BannerRegion(),
       ],
