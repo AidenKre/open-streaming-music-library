@@ -65,30 +65,35 @@ class NotificationRowView extends ConsumerWidget {
     final texts = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: 36, height: 36, child: _sign()),
-        const SizedBox(width: 8),
+        SizedBox(
+          width: layout.responsive(compact: 24, medium: 36),
+          height: 22,
+          child: _sign(),
+        ),
+        SizedBox(width: layout.responsive(compact: 8, medium: 4)),
         Expanded(child: _texts(context)),
       ],
     );
     return Padding(
       padding: EdgeInsets.symmetric(
-        vertical: layout.responsive(compact: 12, medium: 16),
+        vertical: layout.responsive(compact: 5, medium: 6),
       ),
       child: review == null
           ? texts
           : besides
           ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: texts),
                 const SizedBox(width: 14),
-                review,
+                Column(children: [const SizedBox(height: 4), review]),
               ],
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 texts,
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Align(alignment: Alignment.centerRight, child: review),
               ],
             ),
@@ -119,7 +124,7 @@ class NotificationRowView extends ConsumerWidget {
       children: [
         Text(row.title, style: title),
         if (row.detail case final detail?) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           Text(
             detail,
             style: osml.type(.detail).copyWith(color: osml.color(.textMuted)),

@@ -49,6 +49,7 @@ class NotificationsSheet extends ConsumerWidget {
               name: _name,
               width: .wide,
               buttons: [close],
+              aboveButtons: 12,
               sliver: rowsWithKeptFocus(
                 state.rows,
                 keyOf: (row) => ValueKey(row.id),
