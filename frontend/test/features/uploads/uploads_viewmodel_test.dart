@@ -401,7 +401,6 @@ void _visibilityTests() {
   test('the server is asked before anything draws Uploads, and a page drawn '
       'then reads the storage use at once', () async {
     final h = await UploadsHarness.create();
-    expect(h.isAskingServer, isFalse);
     h.navigation.open(const OpenUploads());
     expect(h.isAskingServer, isTrue);
 

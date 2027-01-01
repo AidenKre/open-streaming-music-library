@@ -111,9 +111,9 @@ class UploadsHarness {
       container.read(navigationCommandsProvider);
 
   /// Read once, as the upload manager does.
-  late final _isAsked = container.read(uploadsVisibilityProvider).visible;
+  late final _visible = container.read(uploadsVisibilityProvider).visible;
 
-  bool get isAskingServer => _isAsked.value;
+  bool get isAskingServer => _visible.value;
 
   List<Destination> get destinations => queuedDestinations(container);
 
