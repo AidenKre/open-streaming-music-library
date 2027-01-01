@@ -19,6 +19,7 @@ from app.database.database import Database
 from app.models import Track, TrackMetaData
 from app.services import track_source
 from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
+from tests.app_source import source_and_tree
 from tests.conftest import AppClient
 from tests.pending_deletion import mark_pending_deletion
 from tests.sqlite_helpers import sql_rows, sqlite_error
@@ -1041,9 +1042,9 @@ def test_only_the_helper_calls_encode_for_stream_outside_the_coordinator() -> No
     app = Path(track_source.__file__).resolve().parents[1]
     callers = set()
     for path in app.rglob("*.py"):
-        nodes = ast.walk(ast.parse(path.read_text()))
-        called = (n.func for n in nodes if isinstance(n, ast.Call))
-        if any(getattr(f, "attr", getattr(f, "id", "")) == "encode_for_stream" for f in called):
+        nodes = ast.walk(source_and_tree(path)[1])
+        # Any use of the method, so that handing it to another function counts too.
+        if any(isinstance(n, ast.Attribute) and n.attr == "encode_for_stream" for n in nodes):
             callers.add(path.relative_to(app).as_posix())
 
     assert callers - {"services/encoder_coordinator.py"} == {"services/track_source.py"}
