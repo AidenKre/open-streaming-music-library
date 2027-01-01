@@ -44,18 +44,6 @@ def _marker(path: Path) -> bytes:
     return data
 
 
-def _probe_answer(**tags: str | None) -> CaptureResult:
-    """The recorded ffprobe answer with its format tags set to ``tags`` (None
-    leaves the tag out)."""
-    answer = json.loads(json.dumps(PROBE_JSON))
-    for key, value in tags.items():
-        if value is None:
-            answer["format"]["tags"].pop(key, None)
-        else:
-            answer["format"]["tags"][key] = value
-    return CaptureResult(returncode=0, stdout=json.dumps(answer).encode(), stderr="")
-
-
 class _TagTools:
     """The runners under the real ``write_metadata_tags``: ``run_ffmpeg`` records
     each call bound to the real runner and copies the input to the output (or
@@ -64,7 +52,8 @@ class _TagTools:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.writes: list[dict[str, Any]] = []
         self.fail: BaseException | None = None
-        self.probe = CaptureRunner({"ffprobe": _probe_answer()})
+        tagged = CaptureResult(returncode=0, stdout=json.dumps(PROBE_JSON).encode(), stderr="")
+        self.probe = CaptureRunner({"ffprobe": tagged})
         monkeypatch.setattr(metadata_mod, "run_ffmpeg", self._run_ffmpeg)
         monkeypatch.setattr(metadata_mod, "run_capture", self.probe)
         # Every copy made here is its source's bytes: one hash for every file.
@@ -100,23 +89,6 @@ def _not_audio(path: Path) -> FfmpegError:
     """The runner's error for a file that is not audio (it names the file)."""
     stderr = NOT_AUDIO_STDERR.replace("{path}", str(path))
     return FfmpegError(f"ffmpeg exited 183: {stderr}", stderr, category="exit 183")
-
-
-def _has(cmd: list[str], *args: str) -> bool:
-    return any(cmd[i : i + len(args)] == list(args) for i in range(len(cmd)))
-
-
-def _assert_remux(write: dict[str, Any], source: Path, dest: Path) -> None:
-    """One stream-copying remux from ``source`` to ``dest``, every stream and tag kept."""
-    cmd = write["cmd"]
-    assert cmd[cmd.index("-i") + 1] == str(source)
-    assert cmd[-1] == str(dest) and write["output_path"] == dest
-    assert _has(cmd, "-map", "0") and _has(cmd, "-c", "copy") and _has(cmd, "-map_metadata", "0")
-
-
-def _metadata_args(write: dict[str, Any]) -> list[str]:
-    cmd = write["cmd"]
-    return [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-metadata"]
 
 
 def _tags_written(writer: FakeTagWriter, source: Path, staging: Path) -> dict[str, str | None]:
@@ -186,35 +158,24 @@ class TestSanitize:
 
 
 class TestTagWriter:
-    def test_roundtrip_writes_tags(self, tmp_path: Path, tag_tools: _TagTools) -> None:
+    def test_a_set_and_a_cleared_tag_are_handed_to_a_stream_copy(
+        self, tmp_path: Path, tag_tools: _TagTools
+    ) -> None:
         src = tmp_path / "in.m4a"
         _marker(src)
         dest = tmp_path / "out.m4a"
-        tag_tools.answer(_probe_answer(title="New Title", artist="New Artist"))
 
-        write_metadata_tags(src, dest, {"title": "New Title", "artist": "New Artist"})
-
-        [write] = tag_tools.writes
-        _assert_remux(write, src, dest)
-        assert _metadata_args(write) == ["title=New Title", "artist=New Artist"]
-        meta = metadata_mod.get_track_metadata(dest)
-        assert meta is not None
-        assert meta.title == "New Title"
-        assert meta.artist == "New Artist"
-
-    def test_clearing_a_tag(self, tmp_path: Path, tag_tools: _TagTools) -> None:
-        src = tmp_path / "in.m4a"
-        _marker(src)
-        dest = tmp_path / "out.m4a"
-        tag_tools.answer(_probe_answer(title=None))
-
-        write_metadata_tags(src, dest, {"title": None})
+        write_metadata_tags(src, dest, {"title": "New Title", "artist": None})
 
         [write] = tag_tools.writes
-        _assert_remux(write, src, dest)
-        assert _metadata_args(write) == ["title="]
-        meta = metadata_mod.get_track_metadata(dest)
-        assert meta is None or not meta.title
+        cmd = write["cmd"]
+        assert cmd[cmd.index("-i") : cmd.index("-movflags")] == [
+            *("-i", str(src)),
+            *("-map", "0", "-c", "copy", "-map_metadata", "0"),
+            *("-metadata", "title=New Title"),
+            *("-metadata", "artist="),
+        ]
+        assert cmd[-1] == str(dest) and write["output_path"] == dest
 
     def test_corrupt_source_raises(self, tmp_path: Path, tag_tools: _TagTools) -> None:
         bogus = tmp_path / "notaudio.m4a"
@@ -222,16 +183,6 @@ class TestTagWriter:
         tag_tools.fail = _not_audio(bogus)
         with pytest.raises(TagWriteError):
             write_metadata_tags(bogus, tmp_path / "out.m4a", {"title": "X"})
-
-    def test_audio_bytes_preserved(self, tmp_path: Path, tag_tools: _TagTools) -> None:
-        # -c copy must not re-encode.
-        src = tmp_path / "in.m4a"
-        marker = _marker(src)
-        dest = tmp_path / "out.m4a"
-        write_metadata_tags(src, dest, {"title": "B"})
-        [write] = tag_tools.writes
-        _assert_remux(write, src, dest)
-        assert dest.read_bytes() == marker
 
     def test_a_written_file_that_does_not_probe_is_removed(
         self, tmp_path: Path, tag_tools: _TagTools
@@ -926,62 +877,6 @@ class TestTemporalNormalization:
 
 
 class TestReconcileJournal:
-    def test_relocate_finish_when_db_advanced(self, tmp_path: Path) -> None:
-        db = _db(tmp_path)
-        (tmp_path / "owner").mkdir()
-        old = tmp_path / "owner" / "old.m4a"
-        old.write_bytes(b"old")
-        new = tmp_path / "owner" / "sub" / "new.m4a"
-        new.parent.mkdir(parents=True)
-        new.write_bytes(b"new")
-        _add_track(db, new, "T", "Art")  # DB already points at new_path
-        uuid = stored_tracks(db)[0].uuid_id
-        db.insert_journal_entry("relocate", uuid, str(old), str(new), None)
-
-        reconcile_journal(db, tmp_path, read_audio=_refused_reading)
-
-        assert not old.exists()  # leftover old master removed
-        assert new.exists()
-        assert db.list_journal_entries() == []
-
-    def test_relocate_revert_when_db_not_advanced(self, tmp_path: Path) -> None:
-        db = _db(tmp_path)
-        (tmp_path / "owner").mkdir()
-        old = tmp_path / "owner" / "old.m4a"
-        old.write_bytes(b"old")
-        new = tmp_path / "owner" / "sub" / "new.m4a"
-        new.parent.mkdir(parents=True)
-        new.write_bytes(b"new")
-        _add_track(db, old, "T", "Art")  # DB still points at old_path
-        uuid = stored_tracks(db)[0].uuid_id
-        db.insert_journal_entry(
-            "relocate", uuid, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a")
-        )  # the move consumed it
-
-        reconcile_journal(db, tmp_path, read_audio=_refused_reading)
-
-        assert old.exists()  # old master kept
-        assert not new.exists()  # uncommitted new copy removed
-        assert db.list_journal_entries() == []
-
-    def test_inplace_redoes_pending_replace(self, tmp_path: Path) -> None:
-        db = _db(tmp_path)
-        (tmp_path / "owner").mkdir()
-        target = tmp_path / "owner" / "song.m4a"
-        target.write_bytes(b"stale")
-        temp = tmp_path / ".staging" / "temp.m4a"
-        temp.parent.mkdir(parents=True)
-        temp.write_bytes(b"fresh")
-        _add_track(db, target, "T", "Art")
-        uuid = stored_tracks(db)[0].uuid_id
-        db.insert_journal_entry("inplace", uuid, str(target), None, str(temp))
-
-        reconcile_journal(db, tmp_path, read_audio=_refused_reading)
-
-        assert target.read_bytes() == b"fresh"  # replace completed
-        assert not temp.exists()
-        assert db.list_journal_entries() == []
-
     def test_idempotent_clean_run_is_noop(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
@@ -1034,44 +929,6 @@ class TestReconcileJournal:
             "orphaned empty destination directory left behind after a "
             "reverted crash-recovered relocation"
         )
-        assert db.list_journal_entries() == []
-
-    def test_convert_with_new_path_finishes_like_relocate(self, tmp_path: Path) -> None:
-        # A conversion that changed the extension (e.g. .flac -> .m4a) and
-        # committed should behave exactly like a finished relocate.
-        db = _db(tmp_path)
-        (tmp_path / "owner").mkdir()
-        old = tmp_path / "owner" / "old.flac"
-        old.write_bytes(b"old")
-        new = tmp_path / "owner" / "new.m4a"
-        new.write_bytes(b"new")
-        _add_track(db, new, "T", "Art")  # DB already points at new_path
-        uuid = stored_tracks(db)[0].uuid_id
-        db.insert_journal_entry("convert", uuid, str(old), str(new), None)
-
-        reconcile_journal(db, tmp_path, read_audio=_refused_reading)
-
-        assert not old.exists()
-        assert new.exists()
-        assert db.list_journal_entries() == []
-
-    def test_convert_with_new_path_reverts_when_db_not_advanced(self, tmp_path: Path) -> None:
-        db = _db(tmp_path)
-        (tmp_path / "owner").mkdir()
-        old = tmp_path / "owner" / "old.flac"
-        old.write_bytes(b"old")
-        new = tmp_path / "owner" / "new.m4a"
-        new.write_bytes(b"new")
-        _add_track(db, old, "T", "Art")  # DB still points at old_path
-        uuid = stored_tracks(db)[0].uuid_id
-        db.insert_journal_entry(
-            "convert", uuid, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a")
-        )  # the move consumed it
-
-        reconcile_journal(db, tmp_path, read_audio=_refused_reading)
-
-        assert old.exists()
-        assert not new.exists()
         assert db.list_journal_entries() == []
 
     def test_convert_same_path_redoes_pending_replace_like_inplace(self, tmp_path: Path) -> None:
@@ -1207,26 +1064,6 @@ class TestReconcileJournal:
         assert victim.read_bytes() == b"victim"
         assert target.read_bytes() == b"mine"
         assert len(db.list_journal_entries()) == 1
-
-    def test_a_moved_copy_is_adopted_when_the_old_master_is_missing(self, tmp_path: Path) -> None:
-        db = _db(tmp_path)
-        root = tmp_path / "owner"
-        new = root / "New" / "new.m4a"
-        new.parent.mkdir(parents=True)
-        new.write_bytes(b"new")
-        missing_old = root / "Old" / "old.m4a"  # never on disk
-        uuid = self._row_track(db, missing_old)  # DB not advanced
-        db.insert_journal_entry(
-            "relocate", uuid, str(missing_old), str(new), str(tmp_path / ".staging" / "moved.m4a")
-        )  # the move consumed it
-
-        reconcile_journal(db, tmp_path, read_audio=_refused_reading)
-
-        # The old master is missing, so the moved copy is the track's last one:
-        # it is adopted and the row goes.
-        assert new.read_bytes() == b"new"
-        assert db.get_track_file_path(uuid) == str(new)
-        assert db.list_journal_entries() == []
 
     def test_second_users_row_is_reconciled_against_their_root(self, tmp_path: Path) -> None:
         db = _db(tmp_path)

@@ -28,7 +28,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NoReturn, TypedDict, Unpack
+from typing import NoReturn, TypedDict
 
 import pytest
 
@@ -38,8 +38,6 @@ from app.models.track_meta_data import TrackMetaData
 from app.services import journal_settle
 from app.services.audio_identity import ExactAudioHash, ExactUnavailable
 from app.services.conversion import reconcile_conversion_jobs
-from app.services.cover_art_manager import CoverArtManager
-from app.services.identity_wakeup import Notifier
 from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, PROBE_UNKNOWN, AudioReading
 from app.services.track_editor import reconcile_journal
 from tests.crash import Crash
@@ -100,21 +98,18 @@ class World:
     tmp: Path
     root: Path
     paths: dict  # label -> Path: O, N, T, X, R
-    contents: dict  # label -> bytes planted (regular files only)
     uuid: str
     entry_id: int
     owner: int
-    claimed: set = field(default_factory=set)
 
 
-def _plant(path: Path, state: int | str | Path | None, content: bytes, tmp: Path) -> bool:
+def _plant(path: Path, state: int | str | Path | None, content: bytes, tmp: Path) -> None:
     if state in (0, None):
-        return False
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     if state == 1:
         path.write_bytes(content)
-        return True
-    if state == "dir":
+    elif state == "dir":
         path.mkdir()
     elif state == "dangling":
         path.symlink_to(tmp / "nowhere" / path.name)
@@ -127,7 +122,6 @@ def _plant(path: Path, state: int | str | Path | None, content: bytes, tmp: Path
         path.symlink_to(state)
     else:
         raise AssertionError(state)
-    return False
 
 
 def _add(
@@ -169,7 +163,6 @@ class WorldArgs(TypedDict, total=False):
     claim: tuple[str, ...]
     contents: dict[str, bytes]
     owner: str
-    claim_path: Path
 
 
 def world(
@@ -185,7 +178,6 @@ def world(
     claim: tuple[str, ...] = (),
     contents: dict[str, bytes] | None = None,
     owner: str = "first",
-    claim_path: Path | None = None,
 ) -> World:
     """One journal row in one of the state table's states.
 
@@ -223,23 +215,17 @@ def world(
     paths = {"O": path_o, "X": X}
     if path_n is not None:
         paths["N"] = path_n
-    planted = {}
     for label, wanted in (("O", o), ("N", n), ("X", x)):
         if label not in paths:
             continue
         state = paths[wanted] if isinstance(wanted, str) and wanted in paths else wanted
-        if _plant(paths[label], state, base[label], tmp_path):
-            planted[label] = base[label]
+        _plant(paths[label], state, base[label], tmp_path)
     ext = ".m4a"
     temp = staging / (f"{track_uuid}.0a1b.edit{ext}" if edit else f"{track_uuid}.7.tagged{ext}")
     paths["T"] = temp
-    if _plant(temp, t, base["T"], tmp_path):
-        planted["T"] = base["T"]
-    claimed = set()
+    _plant(temp, t, base["T"], tmp_path)
     for label in claim:
-        other = claim_path or paths[label]
-        _add(db, other, INITIAL, title="Other", owner=None if owner == "first" else owner_id)
-        claimed.add(label)
+        _add(db, paths[label], INITIAL, title="Other", owner=None if owner == "first" else owner_id)
     if db_at != "gone":
         at = paths[db_at]
         columns = (
@@ -275,25 +261,18 @@ def world(
         **kwargs,
     )
     paths["R"] = (path_n or path_o).with_name(f"song (recovered {entry_id}){ext}")
-    return World(db, tmp_path, root, paths, planted, track_uuid, entry_id, owner_id, claimed)
+    return World(db, tmp_path, root, paths, track_uuid, entry_id, owner_id)
 
 
-class ReconcileKeywords(TypedDict, total=False):
-    identity_signal: Notifier | None
-    cover_art: CoverArtManager | None
-
-
-def run(
-    w: World, caplog: pytest.LogCaptureFixture | None = None, **kwargs: Unpack[ReconcileKeywords]
-) -> None:
+def run(w: World, caplog: pytest.LogCaptureFixture | None = None) -> None:
     """Startup's two steps in their order: journal recovery, then the staging sweep
     (which deletes every staged file no row owns, so a copy recovery leaves in
     .staging is lost)."""
     if caplog is not None:
         with caplog.at_level(logging.INFO, logger=OPERATOR):
-            reconcile_journal(w.db, w.tmp, read_audio=fake_read, **kwargs)
+            reconcile_journal(w.db, w.tmp, read_audio=fake_read)
     else:
-        reconcile_journal(w.db, w.tmp, read_audio=fake_read, **kwargs)
+        reconcile_journal(w.db, w.tmp, read_audio=fake_read)
     reconcile_conversion_jobs(w.db, w.tmp / ".staging")
 
 
@@ -344,7 +323,6 @@ class Expect:
     present: dict = field(default_factory=dict)  # label -> expected bytes at that path
     tracks: tuple = ()  # labels whose file became a new track
     deleted: dict = field(default_factory=dict)  # planted bytes -> rule ("a", "b" or "c")
-    rows: int = 0
     columns: str | None = None  # audio id whose columns the track carries; None = unchanged
     unreferenced: tuple = ()  # labels left as files no track uses
     left: tuple = ()  # labels of non-regular entries that stay as they were
@@ -369,8 +347,8 @@ def check(
     # files that must be there, with their bytes
     for label, data in e.present.items():
         assert p[label].read_bytes() == data, label
-    # (a) no row remains except the documented K1/K2 cases
-    assert len(_rows(w)) == e.rows
+    # (a) no row remains
+    assert _rows(w) == []
     # (b) every regular file among the row's paths is some track's file
     # (except the ``unreferenced`` ones)
     track_paths = _track_paths(w)
@@ -379,8 +357,6 @@ def check(
             continue
         path = p[label]
         if path.is_file() and not path.is_symlink() and label not in e.unreferenced:
-            if e.rows and label == "T":
-                continue  # a kept row (K1/K2) still owns its staged copy
             # A track's file reached through a symlinked master (M8) counts as used.
             assert str(path) in track_paths or any(
                 os.path.exists(tp) and os.path.samefile(path, tp) for tp in track_paths
@@ -605,10 +581,17 @@ MODIFIERS: dict[str, tuple[str, WorldArgs, Expect]] = {
         {"db_at": "O", "o": 1, "n": 1, "temp_recorded": False},
         Expect(db="O", present={"O": F_OLD, "N": C_NEW}, tracks=("N",)),
     ),
+    # Other audio at O: only the proof removes it, the content rule would keep it
     "M4-no-temp-finish": (
         "relocate",
-        {"db_at": "N", "o": 1, "n": 1, "temp_recorded": False},
-        Expect(db="N", present={"N": A_NEW}, deleted={A_OLD: "a"}),
+        {"db_at": "N", "o": 1, "n": 1, "temp_recorded": False, "contents": {"O": b"B|old"}},
+        Expect(db="N", present={"N": A_NEW}, deleted={b"B|old": "a"}),
+    ),
+    # The track's only copy is adopted even when it cannot be read
+    "row6-copy-ffprobe-refuses": (
+        "relocate",
+        {"db_at": "O", "o": 0, "n": 1, "t": 0, "contents": {"N": b"X|new"}},
+        Expect(db="N", present={"N": b"X|new"}),
     ),
     # M5: the track moved on and its file is in place
     "M5-moved-on-in-place": (
