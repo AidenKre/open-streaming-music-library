@@ -264,8 +264,7 @@ class DeleteJobsManager {
   /// no known end may still hold a duplicate's other copy.
   void dismiss(String operationUuid) {
     final phase = _jobs.value[operationUuid]?.phase;
-    if (phase == null) return;
-    if (phase.isTerminal || phase == DeleteJobPhase.unknown) {
+    if ((phase?.isTerminal ?? false) || phase == DeleteJobPhase.unknown) {
       acknowledge(operationUuid);
     }
   }
