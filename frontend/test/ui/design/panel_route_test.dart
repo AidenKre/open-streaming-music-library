@@ -334,6 +334,17 @@ void _screenReaderTests() {
   );
 }
 
+/// Opens the panel 'lower' and above it 'sending', which may not be left.
+Future<void> _openWithOneThatMayNotBeLeftAbove(PanelStage stage) async {
+  final mayBeLeft = ValueNotifier(false);
+  addTearDown(mayBeLeft.dispose);
+  await stage.open(stage.panelOf(['lower']));
+  await stage.open(
+    _lockable(stage, 'sending', mayBeLeft: mayBeLeft),
+    from: 'lower',
+  );
+}
+
 void _areaTests() {
   testWidgets('the page is blurred behind a centred panel and sharp behind one '
       'from the bottom, until that has gone, however it goes', (tester) async {
@@ -365,13 +376,7 @@ void _areaTests() {
       'not be left', (tester) async {
     final stage = PanelStage(tester);
     await stage.show();
-    final mayBeLeft = ValueNotifier(false);
-    addTearDown(mayBeLeft.dispose);
-    await stage.open(stage.panelOf(['lower']));
-    await stage.open(
-      _lockable(stage, 'sending', mayBeLeft: mayBeLeft),
-      from: 'lower',
-    );
+    await _openWithOneThatMayNotBeLeftAbove(stage);
 
     await stage.removeFrame();
 
@@ -384,13 +389,7 @@ void _areaTests() {
       'not be left, and nothing is thrown', (tester) async {
     final stage = PanelStage(tester);
     await stage.show();
-    final mayBeLeft = ValueNotifier(false);
-    addTearDown(mayBeLeft.dispose);
-    await stage.open(stage.panelOf(['lower']));
-    await stage.open(
-      _lockable(stage, 'sending', mayBeLeft: mayBeLeft),
-      from: 'lower',
-    );
+    await _openWithOneThatMayNotBeLeftAbove(stage);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
