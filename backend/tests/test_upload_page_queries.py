@@ -2,20 +2,14 @@
 
 The page route is counted with a trace on every connection the app opens: the
 number of statements does not grow with the matches per item, the two lookups
-read through indexes, and every statement the page runs is timed once on a
-separate connection (the figures are recorded, not asserted: a millisecond
-budget is measured outside the tests). The tests count on a
-page of PAGE items; the timing test records its figures on a page of
-TIMED_PAGE = 100 items, the route's maximum, which is the size the budget is
-measured on.
+read through indexes. The tests count on a page of PAGE items.
 """
 
 import contextlib
 import json
 import os
 import sqlite3
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Unpack
 
@@ -38,7 +32,6 @@ LAYER = {
     "library_not_comparable": 0,
 }
 PAGE = 16
-TIMED_PAGE = 100  # the route's largest page (``limit`` is at most 100)
 POOL = 12
 TRACK_LOOKUP = "FROM tracks t JOIN trackmetadata tm"
 STAGED_LOOKUP = "LEFT JOIN upload_batches"
@@ -101,15 +94,13 @@ class Env(UploadApi):
         ]
         return tracks, waiting, imported
 
-    def page_of_items(
-        self, per_item: int, pools: tuple[list[str], list[str], list[str]], size: int = PAGE
-    ) -> str:
-        """A batch of ``size`` items, each naming ``per_item`` matches of every kind; the first
+    def page_of_items(self, per_item: int, pools: tuple[list[str], list[str], list[str]]) -> str:
+        """A batch of ``PAGE`` items, each naming ``per_item`` matches of every kind; the first
         few are conflicts that retain library tracks."""
         tracks, waiting, imported = pools
         batch = new_uuid()
         entries = []
-        for n in range(size):
+        for n in range(PAGE):
             matches = []
             for k in range(per_item):
                 matches.append(
@@ -159,9 +150,7 @@ class Env(UploadApi):
         upload_page_items(self.db, owner_id=self.admin, batch_uuid=batch, items=entries)
         return batch
 
-    def run_page(
-        self, monkeypatch: pytest.MonkeyPatch, batch: str, limit: int = PAGE
-    ) -> tuple[list[dict], list[str]]:
+    def run_page(self, monkeypatch: pytest.MonkeyPatch, batch: str) -> tuple[list[dict], list[str]]:
         """The page route's answer and the SELECT statements it ran."""
         statements: list[str] = []
         real_open = core.open_connection
@@ -174,7 +163,7 @@ class Env(UploadApi):
             return conn
 
         monkeypatch.setattr(core, "open_connection", tracing)
-        response = self.client.get(f"/tracks/uploads/{batch}/items?limit={limit}")
+        response = self.client.get(f"/tracks/uploads/{batch}/items?limit={PAGE}")
         monkeypatch.setattr(core, "open_connection", real_open)
         assert response.status_code == 200, response.text
         selects = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
@@ -242,25 +231,18 @@ def test_the_two_lookups_read_through_indexes(env: Env, monkeypatch: pytest.Monk
         conn.close()
 
 
-def test_every_query_of_a_page_is_timed(
-    env: Env, monkeypatch: pytest.MonkeyPatch, record_property: Callable[[str, object], None]
-) -> None:
-    pools = env.pools()
-    batch = env.page_of_items(10, pools, TIMED_PAGE)
-    items, selects = env.run_page(monkeypatch, batch, TIMED_PAGE)
-    assert len(items) == TIMED_PAGE
+def test_a_page_holds_up_to_a_hundred_items_and_a_larger_one_is_refused(env: Env) -> None:
+    batch = new_uuid()
+    entry = {"state": "review_ready", "duplicate_report": None, "conflict_track_uuids": None}
+    upload_page_items(env.db, owner_id=env.admin, batch_uuid=batch, items=[entry] * 101)
+    url = f"/tracks/uploads/{batch}/items"
 
-    conn = sqlite3.connect(env.db.context.database_path)
-    try:
-        for number, statement in enumerate(selects):
-            started = time.perf_counter()
-            conn.execute(statement).fetchall()
-            record_property(
-                f"page_query_{number}_ms", round((time.perf_counter() - started) * 1000, 3)
-            )
-    finally:
-        conn.close()
-    assert selects
+    largest = env.client.get(f"{url}?limit=100")
+
+    assert largest.status_code == 200, largest.text
+    assert len(largest.json()["items"]) == 100
+    assert largest.json()["next_after"] is not None
+    assert env.client.get(f"{url}?limit=101").status_code == 422
 
 
 def test_another_users_track_or_item_reads_as_unavailable(

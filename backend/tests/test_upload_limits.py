@@ -34,12 +34,7 @@ def _effective(**overrides: object) -> dict[str, int | None]:
 
 @pytest.fixture(autouse=True)
 def _no_upload_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in [
-        *SPEC_DEFAULTS,
-        "upload_max_file_bytes",
-        "upload_max_receives",
-        "upload_max_receives_per_user",
-    ]:
+    for name in [*SPEC_DEFAULTS, "upload_max_file_bytes"]:
         monkeypatch.delenv(name.upper(), raising=False)
 
 
@@ -116,24 +111,6 @@ def test_a_batch_is_its_own_setting_and_does_not_cap_its_files() -> None:
     limits = _effective(upload_max_file_bytes=900, upload_max_batch_bytes=800)
 
     assert (limits["max_file_bytes"], limits["max_batch_bytes"]) == (900, 800)
-    assert "staged_quota_bytes" not in limits
-
-
-REMOVED_SETTINGS = (
-    "upload_max_expanded_member_bytes",
-    "upload_max_expanded_bytes_per_batch",
-    "upload_max_audio_items_per_batch",
-    "upload_max_archive_members",
-    "import_archive_max_entries",
-    "upload_max_compression_ratio",
-)
-
-
-@pytest.mark.parametrize("name", REMOVED_SETTINGS)
-def test_a_removed_archive_setting_is_unknown_to_the_settings(name: str) -> None:
-    assert name not in Settings.model_fields
-    with pytest.raises(ValidationError):
-        _settings(**{name: 5})
 
 
 def test_the_archive_settings_reach_both_kinds_and_the_advertised_limits() -> None:

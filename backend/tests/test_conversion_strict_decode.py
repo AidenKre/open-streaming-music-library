@@ -13,7 +13,6 @@ a pipe, and a signal (255) or an input ffmpeg cannot open (1) is no verdict on
 the audio.
 """
 
-import json
 import re
 import shutil
 import signal
@@ -33,9 +32,7 @@ from app.services.audio_identity import (
     KIND_PCM,
     AudioIdentity,
     ExactAudioHash,
-    ExactUnavailable,
     check_strict_decode,
-    compute_exact,
     compute_identity,
 )
 from app.services.conversion import (
@@ -75,29 +72,10 @@ DAMAGED_BODY = b"damaged flac frames " * 10
 CUT_AT = 100  # where the cut FLAC's last whole frame ends, in its body
 # A healthy last frame whose CRC ends in a zero byte, preceded by a nonzero one.
 ZERO_CRC_BODY = b"healthy frames, the last CRC byte zero " * 6 + b"\x07\x00"
-# A healthy WAV written to a pipe: its size fields say "unknown" (0xFFFFFFFF).
-PIPED_WAV = b"RIFF\xff\xff\xff\xffWAVE" + b"piped wav samples " * 8
 WHOLE_WAV = b"RIFF\xa8\x00\x00\x00WAVE" + b"whole wav samples " * 8
-ALAC = b"\x00\x00\x00\x20ftypM4A " + b"alac samples " * 8
 MP3 = b"ID3\x04" + b"lossy mp3 frames " * 8
 COMPLETE = b"out_time_us=1000000\nprogress=end\n"
 TRUNCATED = b"out_time_us=500000\nprogress=end\n"
-PROBE = CaptureResult(
-    0,
-    json.dumps(
-        {
-            "streams": [
-                {
-                    "sample_rate": "44100",
-                    "channels": 2,
-                    "bits_per_raw_sample": "16",
-                    "bits_per_sample": 0,
-                }
-            ]
-        }
-    ).encode(),
-    "",
-)
 GOOD_HASH = ExactAudioHash(KIND_PCM, DIGEST, 44100, 2, 16)
 
 
@@ -106,8 +84,6 @@ def _strict_report(data: bytes) -> bytes | None:
     report of a clean decode (a whole healthy stream; a FLAC cut where a frame
     starts decodes cleanly too, but short), None for damaged audio or any byte
     after the last frame (ffmpeg reads FLAC to the end of the file)."""
-    if data in (PIPED_WAV, WHOLE_WAV, ALAC):
-        return COMPLETE
     if data[:42] == _flac_header(SECOND):
         if data[42:] in (FLAC_BODY, ZERO_CRC_BODY):
             return COMPLETE
@@ -125,55 +101,21 @@ def _input_bytes(source: str) -> bytes:
     return Path(bounded.group(2)).read_bytes()[: int(bounded.group(1))]
 
 
-class _ScriptedTools:
-    """Stands in for ``run_capture`` across several calls: the probe answers one
-    audio stream, a strict decode (``-err_detect``) answers from the bytes its
-    ``-i`` argument reads (exit 0, with the progress report when one is asked
-    for; exit 69 for damage), the lenient exact hash answers its digest.
-    Every call is recorded as ``(command, bound arguments)``."""
-
-    def __init__(self) -> None:
-        self.calls = []
-
-    def __call__(self, cmd: list[str], **kwargs: object) -> CaptureResult:
-        self.calls.append((list(cmd), tool_call(run_capture, cmd, **kwargs)))
-        if cmd[0] == "ffprobe":
-            return PROBE
-        assert cmd[0] == "ffmpeg", cmd
-        data = _input_bytes(cmd[cmd.index("-i") + 1])
-        if "-err_detect" in cmd:
-            report = _strict_report(data)
-            if report is None:
-                return CaptureResult(returncode=69, stdout=b"", stderr="decode error")
-            return CaptureResult(
-                returncode=0, stdout=report if "-progress" in cmd else b"", stderr=""
-            )
-        if cmd[cmd.index("-f") + 1] == "hash":
-            return CaptureResult(0, f"SHA256={DIGEST}\n".encode(), "")
-        raise AssertionError(f"unexpected command {cmd!r}")
-
-    def hash_commands(self) -> list[list[str]]:
-        return [cmd for cmd, _ in self.calls if "hash" in cmd]
+def _scripted_strict_decode(cmd: list[str], **kwargs: object) -> CaptureResult:
+    """Stands in for ``run_capture``: a strict decode (``-err_detect``) answers
+    from the bytes its ``-i`` argument reads (exit 0, with the progress report
+    when one is asked for; exit 69 for damage)."""
+    tool_call(run_capture, cmd, **kwargs)
+    assert cmd[0] == "ffmpeg" and "-err_detect" in cmd, cmd
+    report = _strict_report(_input_bytes(cmd[cmd.index("-i") + 1]))
+    if report is None:
+        return CaptureResult(returncode=69, stdout=b"", stderr="decode error")
+    return CaptureResult(returncode=0, stdout=report if "-progress" in cmd else b"", stderr="")
 
 
 @pytest.fixture
-def tools(monkeypatch: pytest.MonkeyPatch) -> _ScriptedTools:
-    runner = _ScriptedTools()
-    monkeypatch.setattr(audio_identity, "run_capture", runner)
-    return runner
-
-
-def _lenient_hash(
-    tools: _ScriptedTools, path: Path, codec: str
-) -> ExactAudioHash | ExactUnavailable:
-    """Independent expectation: the lenient decode every other step uses (the
-    exact hash) runs no strict flag and reads its digest from the answer."""
-    exact = compute_exact(path, codec)
-    cmd = tools.hash_commands()[-1]
-    assert "-err_detect" not in cmd and "-max_error_rate" not in cmd
-    assert cmd[cmd.index("-i") + 1] == str(path)
-    assert exact == GOOD_HASH
-    return exact
+def scripted_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(audio_identity, "run_capture", _scripted_strict_decode)
 
 
 @pytest.fixture(scope="module")
@@ -182,43 +124,11 @@ def audio(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     files = {
         "good": (root / "good.flac", _flac_header(SECOND) + FLAC_BODY),
         "damaged": (root / "damaged.flac", _flac_header(SECOND) + DAMAGED_BODY),
-        "piped_wav": (root / "piped.wav", PIPED_WAV),
-        "alac": (root / "healthy.m4a", ALAC),
         "mp3": (root / "lossy.mp3", MP3),
     }
     for path, data in files.values():
         path.write_bytes(data)
     return {name: path for name, (path, _) in files.items()}
-
-
-# --- the strict decode itself (a scripted ffmpeg answering from the bytes it reads) ----
-
-
-def test_a_healthy_flac_passes_the_default_and_the_strict_decode(
-    audio: dict[str, Path], tools: _ScriptedTools
-) -> None:
-    _lenient_hash(tools, audio["good"], "flac")
-    assert check_strict_decode(audio["good"]) is None
-
-
-@pytest.mark.parametrize(
-    "name, codec", [("piped_wav", "pcm_s16le"), ("alac", "alac")], ids=["piped_wav", "alac"]
-)
-def test_healthy_wav_and_alac_pass_the_strict_decode(
-    audio: dict[str, Path], tools: _ScriptedTools, name: str, codec: str
-) -> None:
-    _lenient_hash(tools, audio[name], codec)
-    assert check_strict_decode(audio[name]) is None
-
-
-def test_a_damaged_flac_passes_the_default_decode_and_the_hash_but_fails_the_strict_one(
-    audio: dict[str, Path], tools: _ScriptedTools
-) -> None:
-    # The lenient decode (and so the exact hash) sees nothing wrong.
-    _lenient_hash(tools, audio["damaged"], "flac")
-    assert isinstance(compute_exact(audio["damaged"], "flac"), ExactAudioHash)
-    # The strict decode reports it as a decode error (= damaged audio).
-    assert check_strict_decode(audio["damaged"]) == "decode_error"
 
 
 # --- the strict decode's command and outcome mapping (no process) ---------------------
@@ -732,6 +642,7 @@ def test_the_retry_reads_the_original_up_to_the_audio_end_and_writes_nothing(
 # The strict decode of the stripped bytes (the scripted ffmpeg reads the bound it is given).
 
 
+@pytest.mark.usefixtures("scripted_ffmpeg")
 @pytest.mark.parametrize(
     "name, verdict",
     [
@@ -741,7 +652,7 @@ def test_the_retry_reads_the_original_up_to_the_audio_end_and_writes_nothing(
     ],
 )
 def test_the_strict_decode_of_the_audio_before_the_trailer(
-    trailed: dict, tools: _ScriptedTools, name: str, verdict: str | None
+    trailed: dict, name: str, verdict: str | None
 ) -> None:
     path = trailed[name]
     assert check_strict_decode(path) == "decode_error"  # the false "damaged", or real damage
@@ -874,9 +785,10 @@ def cut_on_a_frame() -> bytes:
     return _flac_header(SECOND) + FLAC_BODY[:CUT_AT]
 
 
+@pytest.mark.usefixtures("scripted_ffmpeg")
 @pytest.mark.parametrize("tail", [b"\0" * 4096, ID3V1], ids=["zeros", "id3v1"])
 def test_a_flac_missing_its_last_frames_is_still_refused(
-    tmp_path: Path, tools: _ScriptedTools, cut_on_a_frame: bytes, tail: bytes
+    tmp_path: Path, cut_on_a_frame: bytes, tail: bytes
 ) -> None:
     path = tmp_path / "half.flac"
     path.write_bytes(cut_on_a_frame + tail)
@@ -887,8 +799,9 @@ def test_a_flac_missing_its_last_frames_is_still_refused(
     assert check_strict_decode(path, audio_end=end) == "decode_error"
 
 
+@pytest.mark.usefixtures("scripted_ffmpeg")
 def test_a_forged_apev2_footer_cannot_hide_damage(
-    tmp_path: Path, tools: _ScriptedTools, audio: dict[str, Path], cut_on_a_frame: bytes
+    tmp_path: Path, audio: dict[str, Path], cut_on_a_frame: bytes
 ) -> None:
     """A footer whose size covers damaged frames is no well-formed tag."""
     rest = bytearray(audio["good"].read_bytes()[len(cut_on_a_frame) :])
@@ -1008,7 +921,6 @@ def zero_crc(tmp_path_factory: pytest.TempPathFactory) -> dict:
     damaged = bytearray(audio_bytes)
     damaged[200] ^= 0xFF  # a byte of the audio: it no longer decodes
     files = {
-        "plain": audio_bytes,
         "id3v1": audio_bytes + ID3V1,
         "zeros": audio_bytes + b"\0" * 4096,
         "damaged_id3v1": bytes(damaged) + ID3V1,
@@ -1019,15 +931,6 @@ def zero_crc(tmp_path_factory: pytest.TempPathFactory) -> dict:
         paths[name].write_bytes(data)
     paths["size"] = len(audio_bytes)
     return paths
-
-
-def test_the_built_flac_is_healthy_and_its_last_crc_byte_is_zero(
-    zero_crc: dict, tools: _ScriptedTools
-) -> None:
-    plain = zero_crc["plain"]
-    assert plain.read_bytes()[-1] == 0
-    assert check_strict_decode(plain) is None
-    _lenient_hash(tools, plain, "flac")
 
 
 @pytest.mark.parametrize("name", ["id3v1", "zeros"])

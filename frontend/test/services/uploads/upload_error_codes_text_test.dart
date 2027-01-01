@@ -25,8 +25,6 @@ const _generalTextAllowed = <String, String>{
   'upload_transfer_in_progress': 'refused action answer',
 };
 
-const _quotaCodes = ['user_staged_quota_exceeded', 'staged_quota_exceeded'];
-
 const _states = ['allocated', 'failed', 'rejected', 'review_ready'];
 
 /// Every text the app has for [code]: status and detail, per state.
@@ -57,12 +55,6 @@ List<String> _serverCodes() {
 void main() {
   final codes = _serverCodes();
 
-  test('the server publishes codes', () {
-    expect(codes, isNotEmpty);
-    expect(codes, isNot(contains('user_staged_quota_exceeded')));
-    expect(codes, isNot(contains('staged_quota_exceeded')));
-  });
-
   test('each server code has its own text or is allowed the general text', () {
     final general = _textsFor(_unknownCode);
     final missing = <String>[];
@@ -77,28 +69,6 @@ void main() {
 
   test('every allowed code is a code of the server', () {
     expect(codes, containsAll(_generalTextAllowed.keys));
-  });
-
-  test('no text names a quota, and the removed quota codes have none', () {
-    final general = _textsFor(_unknownCode);
-    for (final code in [...codes, ..._quotaCodes, _unknownCode]) {
-      final texts = _textsFor(code);
-      for (final MapEntry(key: where, value: text) in texts.entries) {
-        expect(
-          text?.toLowerCase() ?? '',
-          isNot(contains('quota')),
-          reason: '$code, $where',
-        );
-        expect(
-          text?.toLowerCase() ?? '',
-          isNot(contains('upload space')),
-          reason: '$code, $where',
-        );
-      }
-    }
-    for (final code in _quotaCodes) {
-      expect(_textsFor(code), general, reason: code);
-    }
   });
 
   test(

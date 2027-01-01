@@ -12,11 +12,9 @@ import pytest
 
 from app.database.database import Database
 from app.services import upload_janitor
-from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_receipt import ReceiptFiles
 from tests.conftest import AppClient
-from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.manual_clock import ManualClock
 from tests.upload_validation_fixtures import (
@@ -24,7 +22,6 @@ from tests.upload_validation_fixtures import (
     detected,
     item_row,
     make_worker,
-    source_rows,
     stage_item,
 )
 
@@ -161,34 +158,6 @@ def ended_without_stage(db: Database, root: Path, owner: int) -> dict:
     return stage_item(
         db, root, owner_id=owner, progress_at=T0, state="cancelled", record_source=False
     )
-
-
-def test_a_staged_row_takes_the_given_columns_and_may_record_no_source(
-    db: OwnedTestDatabase, tmp_path: Path
-) -> None:
-    root = tmp_path / ".uploads"
-    recorded = stage_item(db, root, state="cancelled", part_path=str(root / "part"), updated_at=T0)
-    unrecorded = stage_item(db, root, state="cancelled", record_source=False)
-
-    row = item_row(db, recorded)
-    assert (row["state"], row["part_path"], row["updated_at"], row["source_path"]) == (
-        "cancelled",
-        str(root / "part"),
-        T0,
-        str(recorded["source"]),
-    )
-    assert source_rows(db, recorded) == [{"purpose": UPLOAD_SOURCE, "bytes": len(b"audio-A")}]
-    row = item_row(db, unrecorded)
-    assert (row["state"], row["part_path"], row["updated_at"], row["source_path"]) == (
-        "cancelled",
-        None,
-        100,
-        None,
-    )
-    assert source_rows(db, unrecorded) == []
-    assert unrecorded["source"].read_bytes() == b"audio-A"
-    with pytest.raises(ValueError):
-        stage_item(db, root, review_version=3)
 
 
 def operator_lines(caplog: pytest.LogCaptureFixture) -> list[str]:

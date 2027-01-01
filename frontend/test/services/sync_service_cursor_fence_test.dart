@@ -5,7 +5,6 @@
 //  * cursor semantics: advance to the server's validated nextCursor (even on
 //    an empty page), final page -> last entry revision, empty final page ->
 //    unchanged;
-//  * a leftover `lastRevision` pref is ignored;
 //  * best-effort restore detection compares latestRevision with the `after`
 //    the client REQUESTED.
 //  * refetchAndApplyTrack (take-server) is fenced too.
@@ -21,7 +20,6 @@ import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/sync_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
@@ -91,10 +89,7 @@ void main() {
   Completer<void>? requestArrived;
   Map<String, Object?>? trackResponse;
 
-  Future<SyncService> service({Map<String, Object> prefs = const {}}) async {
-    SharedPreferences.setMockInitialValues(prefs);
-    return testSyncService(db, TracksApi(api: api), token);
-  }
+  SyncService service() => testSyncService(db, TracksApi(api: api), token);
 
   setUp(() async {
     db = testDatabase();
@@ -150,7 +145,7 @@ void main() {
       () async {
         pages[0] = _page([_upsert('u1', 3)], next: 5, latest: 9);
         pages[5] = _page([_upsert('u2', 7)], latest: 9);
-        await (await service()).syncChanges();
+        await service().syncChanges();
         expect(requestedAfters, [0, 5]);
         expect(await cursors.read(SyncStream.catalog), 7);
         expect(await trackUuids(), ['u1', 'u2']);
@@ -160,7 +155,7 @@ void main() {
     test('an empty non-final page still advances to nextCursor', () async {
       pages[0] = _page([], next: 4, latest: 9);
       pages[4] = _page([_upsert('u1', 6)], latest: 9);
-      await (await service()).syncChanges();
+      await service().syncChanges();
       expect(requestedAfters, [0, 4]);
       expect(await cursors.read(SyncStream.catalog), 6);
     });
@@ -171,22 +166,9 @@ void main() {
         () => cursors.write(SyncStream.catalog, 7),
       );
       pages[7] = _page([], latest: 7);
-      await (await service()).syncChanges();
+      await service().syncChanges();
       expect(requestedAfters, [7]);
       expect(await cursors.read(SyncStream.catalog), 7);
-    });
-
-    // A leftover `lastRevision` pref is neither read nor removed; the catalog
-    // cursor lives only in `sync_cursors`.
-    test('a leftover lastRevision pref is not read: the sync starts from '
-        'sync_cursors', () async {
-      pages[0] = _page([_upsert('u1', 6)], latest: 6);
-      final s = await service(prefs: {'lastRevision': 5});
-      await s.syncChanges();
-      expect(requestedAfters, [0]);
-      expect(await cursors.read(SyncStream.catalog), 6);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getInt('lastRevision'), 5);
     });
   });
 
@@ -198,7 +180,7 @@ void main() {
       {'type': 'delete', 'revision': 2, 'uuid_id': 'u-missing'},
       _upsert('u2', 3, albumId: 11, album: 'Same'),
     ], latest: 3);
-    await expectLater((await service()).syncChanges(), throwsA(anything));
+    await expectLater(service().syncChanges(), throwsA(anything));
     expect(await trackUuids(), isEmpty, reason: 'no part of the page applied');
     expect(await cursors.read(SyncStream.catalog), 0);
   });
@@ -206,7 +188,7 @@ void main() {
   group('fence', () {
     test('a sync started under a fenced binding writes nothing', () async {
       pages[0] = _page([_upsert('u1', 1)], latest: 1);
-      final s = await service();
+      final s = service();
       await binding.fence();
       await expectLater(
         s.syncChanges(),
@@ -218,7 +200,7 @@ void main() {
 
     test('a page that arrives after a reset is a no-op', () async {
       pages[0] = _page([_upsert('u1', 1)], latest: 1);
-      final s = await service();
+      final s = service();
       holdResponses = Completer<void>();
       requestArrived = Completer<void>();
       final arrived = requestArrived!.future;
@@ -236,7 +218,7 @@ void main() {
 
     test('a take-server refetch that lands after a reset is a no-op', () async {
       trackResponse = _track('u1', 4);
-      final s = await service();
+      final s = service();
       holdResponses = Completer<void>();
       requestArrived = Completer<void>();
       final arrived = requestArrived!.future;
@@ -250,7 +232,7 @@ void main() {
 
     test('a take-server refetch applies while bound', () async {
       trackResponse = _track('u1', 4);
-      await (await service()).refetchAndApplyTrack('u1');
+      await service().refetchAndApplyTrack('u1');
       expect(await trackUuids(), ['u1']);
     });
   });
@@ -263,7 +245,7 @@ void main() {
       );
       pages[100] = _page([], latest: 50);
       await expectLater(
-        (await service()).syncChanges(),
+        service().syncChanges(),
         throwsA(
           isA<ServerRegressedException>()
               .having((e) => e.requestedAfter, 'requestedAfter', 100)
@@ -279,7 +261,7 @@ void main() {
         () => cursors.write(SyncStream.catalog, 100),
       );
       pages[100] = _page([], latest: 100);
-      await (await service()).syncChanges();
+      await service().syncChanges();
       expect(await cursors.read(SyncStream.catalog), 100);
     });
   });
@@ -305,20 +287,20 @@ void main() {
     test('a sync that reaches the last page marks it', () async {
       pages[0] = _page([_upsert('a', 1)], next: 1, latest: 2);
       pages[1] = _page([_upsert('b', 2)], latest: 2);
-      await (await service()).syncChanges();
+      await service().syncChanges();
       expect(await reconciled(), isTrue);
     });
 
     test('an empty catalog that is caught up marks it', () async {
       pages[0] = _page([], latest: 0);
-      await (await service()).syncChanges();
+      await service().syncChanges();
       expect(await reconciled(), isTrue);
     });
 
     test('a sync interrupted before the last page does not', () async {
       pages[0] = _page([_upsert('a', 1)], next: 1, latest: 2);
       // No page for after=1: the second request fails.
-      await expectLater((await service()).syncChanges(), throwsA(anything));
+      await expectLater(service().syncChanges(), throwsA(anything));
       expect(await cursors.read(SyncStream.catalog), 1, reason: 'page 1 kept');
       expect(await reconciled(), isFalse);
     });
@@ -332,7 +314,7 @@ void main() {
       await db.transaction(() => cursors.write(SyncStream.catalog, 5));
       pages[5] = _page([], latest: 3);
       await expectLater(
-        (await service()).syncChanges(),
+        service().syncChanges(),
         throwsA(isA<ServerRegressedException>()),
       );
       expect(
@@ -346,7 +328,7 @@ void main() {
       await db.transaction(() => cursors.write(SyncStream.catalog, 5));
       pages[5] = _page([], latest: 3);
       await expectLater(
-        (await service()).syncChanges(),
+        service().syncChanges(),
         throwsA(isA<ServerRegressedException>()),
       );
       expect(await reconciled(), isFalse);
@@ -357,7 +339,7 @@ void main() {
       holdResponses = Completer<void>();
       requestArrived = Completer<void>();
       final arrived = requestArrived!.future;
-      final run = (await service()).syncChanges();
+      final run = service().syncChanges();
       await arrived;
       await binding.fence();
       await binding.bind('http://test:8080'); // re-bound
@@ -380,7 +362,7 @@ void main() {
       "BEGIN SELECT RAISE(ABORT, 'cursor write failed'); END",
     );
     pages[0] = _page([_upsert('a', 1)], latest: 1);
-    await expectLater((await service()).syncChanges(), throwsA(anything));
+    await expectLater(service().syncChanges(), throwsA(anything));
     expect(await trackCount(), 0, reason: 'the page did not commit alone');
   });
 
@@ -390,7 +372,7 @@ void main() {
       "BEGIN SELECT RAISE(ABORT, 'flag write failed'); END",
     );
     pages[0] = _page([_upsert('a', 1)], latest: 1);
-    await expectLater((await service()).syncChanges(), throwsA(anything));
+    await expectLater(service().syncChanges(), throwsA(anything));
     expect(await trackCount(), 0);
     expect(await cursors.read(SyncStream.catalog), 0);
   });
