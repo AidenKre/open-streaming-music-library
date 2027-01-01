@@ -124,7 +124,7 @@ final class MenuChoice extends MenuItem {
 /// paper of its own. A row is 44 pixels high, and higher where its words need
 /// more lines.
 ///
-/// No two items of a list have the same words.
+/// A list has one header at most, and no two of its items have the same words.
 ///
 /// A press on an item closes the route it is in and then calls the item, once,
 /// however often it is pressed. One on an item that is off does nothing.
