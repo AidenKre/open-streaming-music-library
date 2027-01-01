@@ -211,13 +211,18 @@ void _bannerTapTests() {
     ]);
 
     const spoken = 'Warning\nOffline\nOnly downloads play';
-    expect(spokenNode(spoken), isSemantics(isButton: true));
+    // The one node that a screen reader stops at for all but the x.
+    final whole = find.semantics.byPredicate(
+      (node) =>
+          !node.isMergedIntoParent && node.getSemanticsData().label == spoken,
+    );
+    expect(whole.evaluate().single, isSemantics(isButton: true));
     await tester.tapAt(tester.getTopLeft(_banner) + const Offset(3, 29));
     await tester.tap(find.text('Offline', findRichText: true));
     expect((taps, dismissed), (2, 0));
     await tester.tap(find.byType(DismissButton));
     expect((taps, dismissed), (2, 1));
-    tester.semantics.tap(find.semantics.byLabel(spoken));
+    tester.semantics.tap(whole);
     expect((taps, dismissed), (3, 1));
   });
 }

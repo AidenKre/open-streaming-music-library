@@ -8,12 +8,14 @@ import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
+import 'package:frontend/ui/design/more_notices_row.dart';
+import 'package:frontend/ui/design/notice_banner.dart';
+import 'package:frontend/ui/design/sheet.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/shell_banner_region.dart';
-import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
+import 'package:frontend/ui/shell/frame_banner_column.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
@@ -33,9 +35,9 @@ void _expectBackAboveTheBars(WidgetTester tester) {
   );
 }
 
-/// Short viewport: the banner region is capped at 30% of the body, scrolls,
-/// and says how many notifications it holds; the player and navigation stay
-/// reachable; tiny windows scroll instead of overflow.
+/// Short viewport: the banner region is capped at 30% of the body and scrolls;
+/// the player and navigation stay reachable; tiny windows scroll instead of
+/// overflow.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
@@ -79,6 +81,7 @@ void main() {
       h.wrap(
         signedInApp(),
         offline: banners,
+        hasActivities: true,
         overrides: [
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
           if (banners) ...[
@@ -96,41 +99,36 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('short window: banners capped at 30% with a count; player and '
-      'navigation reachable; every banner action reachable', (tester) async {
-    // 330 pt: the three banners (~108 pt) exceed the 99-pt cap.
+  testWidgets('short window: banners capped at 30%; player and navigation '
+      'reachable; the row below the banner reachable', (tester) async {
+    // 330 pt: the banner and its row (~108 pt) exceed the 99-pt cap.
     await pumpShell(tester, size: const Size(800, 330));
     expect(tester.takeException(), isNull);
-    final region = find.byType(ShellBannerRegion);
+    final region = find.byType(FrameBannerColumn);
     expect(tester.getSize(region).height, lessThanOrEqualTo(330 * 0.3 + 0.5));
-    expect(find.text('Notifications (3)'), findsOneWidget);
     expect(frameTab('Home').hitTestable(), findsOneWidget);
     expect(find.byType(MiniPlayerSection).hitTestable(), findsOneWidget);
-    // The stale banner's Review is inside the region: scroll to it.
-    final review = find.descendant(
-      of: find.byType(StaleDownloadsBanner),
-      matching: find.text('Review'),
-    );
     await tester.scrollUntilVisible(
-      review,
+      find.byType(MoreNoticesRow),
       20,
       scrollable: find.descendant(
         of: region,
         matching: find.byType(Scrollable),
       ),
     );
-    await tester.tap(review);
     await tester.pumpAndSettle();
-    expect(find.text('Downloads changed on the server'), findsOneWidget);
+    await tester.tap(find.byType(MoreNoticesRow));
+    await tester.pumpAndSettle();
+    expect(find.byType(Sheet), findsOneWidget);
     await teardownTree(tester);
   });
 
-  testWidgets('tall window: banners not capped, no notifications label', (
+  testWidgets('tall window: the banner and its row are not capped', (
     tester,
   ) async {
     await pumpShell(tester, size: const Size(800, 1200));
-    expect(find.textContaining('Notifications ('), findsNothing);
-    expect(find.text('Review').hitTestable(), findsNWidgets(2));
+    expect(find.byType(NoticeBanner).hitTestable(), findsOneWidget);
+    expect(find.byType(MoreNoticesRow).hitTestable(), findsOneWidget);
     await teardownTree(tester);
   });
 
@@ -203,7 +201,7 @@ void main() {
     expect(find.byTooltip('Settings').hitTestable(), findsOneWidget);
     final bar = tester.getRect(frameTopBar);
     expect(topOfFrameBottom(tester), greaterThanOrEqualTo(bar.bottom - 0.5));
-    final region = tester.getSize(find.byType(ShellBannerRegion)).height;
+    final region = tester.getSize(find.byType(FrameBannerColumn)).height;
     expect(region, lessThanOrEqualTo((260 - bar.height) * 0.3 + 0.5));
     await teardownTree(tester);
   });

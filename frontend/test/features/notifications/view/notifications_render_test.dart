@@ -5,7 +5,6 @@ import 'package:frontend/features/notifications/notifications.dart';
 import 'package:frontend/features/notifications/notifications_viewmodel.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/scenarios/fakes/notifications_fakes.dart';
-import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/ui/design/notice_banner.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
@@ -68,9 +67,7 @@ void _bannerRenders() {
         page: 'notifications',
         name: name,
         hasNotifications: true,
-        overrides: [
-          activityFeedProvider.overrideWith(() => ScenarioActivityFeed(items)),
-        ],
+        overrides: [ScenarioReports(items).asOverride],
         expectDrawn: (window) {
           _expectBell(tester, window);
           final banner = find.byType(NoticeBanner);
@@ -105,9 +102,7 @@ void _popupRenders() {
         page: 'notifications',
         name: name,
         hasNotifications: true,
-        overrides: [
-          activityFeedProvider.overrideWith(() => ScenarioActivityFeed(items)),
-        ],
+        overrides: [ScenarioReports(items).asOverride],
         prepare: (_) async {
           ProviderScope.containerOf(
             tester.element(find.byWidget(_page)),

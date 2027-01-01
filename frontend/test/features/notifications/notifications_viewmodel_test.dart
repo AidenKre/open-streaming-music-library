@@ -92,8 +92,9 @@ void _bellTests() {
     showsRows(2);
     h.commands.openPopup();
     showsRows(2);
+    // Closes the pop-up, and with it what is over.
     h.commands.openItem('offline');
-    showsRows(2);
+    showsRows(1);
     h.commands.closePopup();
     showsRows(1);
     await h.offline(false);

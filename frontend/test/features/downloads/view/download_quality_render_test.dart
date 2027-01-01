@@ -10,6 +10,7 @@ import 'package:frontend/features/settings/settings.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -211,6 +212,7 @@ Future<SettingsState> _pageWithRows({required bool isWide}) async {
     settings: const AppSettings().withValue(Setting.downloadQuality, '192'),
     contributed: settingsRowsOverride,
     overrides: [
+      activitySourcesProvider.overrideWithValue(const []),
       downloadedStatsProvider.overrideWith((_) => Stream.value(approvedUsage)),
       downloadsVolumeBytesProvider.overrideWith((_) => approvedVolumeBytes),
     ],

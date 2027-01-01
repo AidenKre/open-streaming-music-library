@@ -127,7 +127,8 @@ class SignedInStage {
   ]);
 
   /// Shows the [app] in a window of [size], and draws until nothing changes any
-  /// more. Once the app is out of the tree it can be shown again, with a new
+  /// more. With [hasActivities] the activity feed has the app's own sources.
+  /// Once the app is out of the tree it can be shown again, with a new
   /// [harness] over the same library.
   Future<void> show(
     WidgetTester tester, {
@@ -136,6 +137,7 @@ class SignedInStage {
     Widget? home,
     AppInfo appInfo = _takesUploads,
     List<Override> overrides = const [],
+    bool hasActivities = false,
   }) async {
     if (_wasShown && find.byType(SessionHost).evaluate().isEmpty) {
       await tester.runAsync(_renewHarness);
@@ -143,7 +145,12 @@ class SignedInStage {
     _wasShown = true;
     setWindow(tester, size, safeArea: safeArea);
     await tester.pumpWidget(
-      app(home: home, appInfo: appInfo, overrides: overrides),
+      app(
+        home: home,
+        appInfo: appInfo,
+        hasActivities: hasActivities,
+        overrides: overrides,
+      ),
     );
     await tester.pumpAndSettle();
   }
@@ -159,9 +166,11 @@ class SignedInStage {
     Widget? home,
     AppInfo appInfo = _takesUploads,
     List<Override> overrides = const [],
+    bool hasActivities = false,
   }) => harness.wrap(
     home ?? signedInApp(),
     appInfo: appInfo,
+    hasActivities: hasActivities,
     overrides: [
       apiClientProvider.overrideWithValue(
         testApiClient(

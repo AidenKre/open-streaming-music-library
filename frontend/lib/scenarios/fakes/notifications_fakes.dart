@@ -1,34 +1,29 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/services/activity/activity_feed.dart';
 
-/// An activity feed that holds the items it is given, in memory.
-class ScenarioActivityFeed extends ActivityFeed {
-  ScenarioActivityFeed([this._first = const []]);
+/// What the jobs and conditions report, set by hand in place of the app's own
+/// sources. The real feed stands on it: it closes banners and takes out what
+/// is over. Each report is the whole list.
+class ScenarioReports {
+  ScenarioReports([this._first = const []]);
 
+  /// Is there from the first frame on.
   final List<ActivityItem> _first;
+  final _reports = StreamController<List<ActivityItem>>();
+  late final _latest = StreamProvider<List<ActivityItem>>(
+    (ref) => _reports.stream,
+  );
 
-  @override
-  List<ActivityItem> build() => _first;
+  void put(List<ActivityItem> items) => _reports.add(items);
 
-  void put(List<ActivityItem> items) => state = items;
-
-  @override
-  void dismissFromBanner(String id) => state = [
-    for (final item in state)
-      item.id == id
-          ? item.flagged(cleared: false, dismissedFromBanner: true)
-          : item,
-  ];
-
-  @override
-  void removeEnded(Iterable<String> ids) {
-    final asked = ids.toSet();
-    state = [
-      for (final item in state)
-        if (!item.cleared || !asked.contains(item.id)) item,
-    ];
-  }
+  Override get asOverride => activityFeedProvider.overrideWithBuild(
+    (ref, _) => ref.watch(_latest).value ?? _first,
+  );
 }
 
 const scenarioOffline = ActivityItem(

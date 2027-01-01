@@ -4,30 +4,17 @@ import 'cut_paper.dart';
 import 'dismiss_button.dart';
 import 'layout.dart';
 import 'notice_lines.dart';
+import 'notice_sign.dart';
 import 'osml_theme.dart';
+import 'pressable.dart';
+import 'pressed_ground.dart';
 import 'progress_bar.dart';
-import 'sign.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
+export 'notice_sign.dart' show NoticeSeverity;
+
 // The measures here are from the approved drawing: see tokens.dart.
-
-/// How much a [NoticeBanner] matters. Each has a sign and an ink of its own,
-/// and a word that a screen reader says before the title.
-enum NoticeSeverity {
-  /// Good to know: [OsmlSign.info] in [OsmlColor.firstInk], 'Information'. Its
-  /// three characters are set smaller than the others, clear of the band and
-  /// the texts.
-  info,
-
-  /// Something does not work as usual: [OsmlSign.close] in
-  /// [OsmlColor.warning], 'Warning'.
-  warning,
-
-  /// Something failed or waits for an answer: [OsmlSign.attention] in
-  /// [OsmlColor.error], 'Error'.
-  error,
-}
 
 /// A notice that stays above the player until it is over or dismissed: a band
 /// along its left edge and a sign, both in the ink of its [severity], the
@@ -43,7 +30,7 @@ enum NoticeSeverity {
 /// A screen reader hears the severity, the title and the detail as one item and
 /// the x as another, 'Dismiss Offline'. A [progress] is an item of its own
 /// between them, with the title and the percentage, or the title alone while
-/// the part that is done is unknown.
+/// the part that is done is unknown. With [onTap], all but the x is one button.
 class NoticeBanner extends StatelessWidget {
   const NoticeBanner({
     super.key,
@@ -87,9 +74,43 @@ class NoticeBanner extends StatelessWidget {
   );
 
   Widget _buildParts(BuildContext context, OsmlLayout layout) {
-    final (:sign, :signSize, :ink, :word) = _lookOf(severity);
     final signsLeft = layout.responsive<double>(compact: 6, wide: 10);
     final targetsRight = layout.responsive<double>(compact: 4, wide: 2);
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        _pressedOnTap(_face(context, signsLeft, targetsRight)),
+        Positioned(
+          right: targetsRight,
+          top: 0,
+          bottom: 0,
+          child: Center(
+            child: DismissButton(label: 'Dismiss $title', onTap: onDismiss),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _pressedOnTap(Widget face) {
+    final onTap = this.onTap;
+    if (onTap == null) return face;
+    return MergeSemantics(
+      child: Pressable(
+        onTap: onTap,
+        builder: (_, states) => Semantics(
+          button: true,
+          child: PressedGround(
+            isPressed: states.contains(WidgetState.pressed),
+            child: face,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// All but the x, with the room of the x left free.
+  Widget _face(BuildContext context, double signsLeft, double targetsRight) {
     // The frame of the x stands in the middle of its target.
     final toFramesLeft =
         (DismissButton.targetSize.width + DismissButton.frameSize.width) / 2;
@@ -103,7 +124,7 @@ class NoticeBanner extends StatelessWidget {
           width: 6,
           child: CustomPaint(
             painter: CutPaperPainter(
-              color: context.osml.color(ink),
+              color: context.osml.color(severity.ink),
               cut: (seed: 4, amplitude: 0.5),
             ),
           ),
@@ -113,17 +134,13 @@ class NoticeBanner extends StatelessWidget {
           top: 0,
           bottom: 0,
           width: 36,
-          child: ExcludeSemantics(
-            child: Center(
-              child: Sign(sign, label: word, size: signSize, ink: ink),
-            ),
-          ),
+          child: NoticeSign(severity),
         ),
         NoticeLines(
           title: title,
           titleStyle: const TextStyle(fontWeight: OsmlWeight.strong),
           detail: detail,
-          spokenFirst: word,
+          spokenFirst: severity.word,
           left: signsLeft + 38,
           right: targetsRight + toFramesLeft,
           below: switch (progress) {
@@ -135,43 +152,7 @@ class NoticeBanner extends StatelessWidget {
             ),
           },
         ),
-        Positioned(
-          right: targetsRight,
-          top: 0,
-          bottom: 0,
-          child: Center(
-            child: DismissButton(label: 'Dismiss $title', onTap: onDismiss),
-          ),
-        ),
       ],
     );
   }
 }
-
-typedef _Look = ({
-  OsmlSign sign,
-  SignSize signSize,
-  OsmlColor ink,
-  String word,
-});
-
-_Look _lookOf(NoticeSeverity severity) => switch (severity) {
-  .info => (
-    sign: .info,
-    signSize: .extraSmall,
-    ink: .firstInk,
-    word: 'Information',
-  ),
-  .warning => (
-    sign: .close,
-    signSize: .extraLarge,
-    ink: .warning,
-    word: 'Warning',
-  ),
-  .error => (
-    sign: .attention,
-    signSize: .extraLarge,
-    ink: .error,
-    word: 'Error',
-  ),
-};

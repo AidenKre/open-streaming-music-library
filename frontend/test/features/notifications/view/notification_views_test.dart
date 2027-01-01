@@ -160,7 +160,7 @@ void _sheetTests() {
     await tester.tap(buttonNamed('Close'));
 
     expect(commands.calls, ['open failed', 'open failed', 'close']);
-    expect(find.bySemanticsLabel('Over'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Over\n')), findsOneWidget);
     semantics.dispose();
   });
 

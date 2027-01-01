@@ -51,6 +51,7 @@ class NotificationsViewModel extends ViewModel<NotificationsState>
         .firstOrNull
         ?.destination;
     if (destination == null) return;
+    closePopup();
     ref.read(effectsCommandsProvider).open(destination);
   }
 

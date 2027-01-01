@@ -6,6 +6,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download/download_queue.dart';
@@ -51,6 +52,7 @@ class DownloadsHarness extends LibraryHarness {
     downloadsVolumeBytesProvider.overrideWith((ref) => ref.watch(_volumeBytes)),
     settingsProvider.overrideWithBuild((_, _) => const AppSettings()),
     settingsRowsOverride,
+    activitySourcesProvider.overrideWithValue(const []),
   ];
 
   @override

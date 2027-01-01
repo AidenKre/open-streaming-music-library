@@ -8,7 +8,6 @@ import 'package:frontend/features/settings/settings.dart';
 import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/session_service.dart';
@@ -22,6 +21,7 @@ import 'package:frontend/ui/shell/settings_rows.dart';
 
 import '../../helpers/activity_fakes.dart' show testValue;
 import '../../helpers/pump_app.dart';
+import '../../helpers/reduced_motion.dart';
 import '../design/buttons.dart' show buttonNamed;
 import 'signed_in_stage.dart';
 
@@ -78,7 +78,7 @@ Future<void> _report(WidgetTester tester, int count) async {
 void _popupTests() {
   testWidgets('a tap on a banner opens the pop-up, which opens again after '
       'Escape', (tester) async {
-    await _stage.show(tester);
+    await _stage.show(tester, hasActivities: true);
     _stage.harness.offline.set(true);
     await tester.pumpAndSettle();
 
@@ -94,7 +94,7 @@ void _popupTests() {
 
   testWidgets('the bell of a phone opens the pop-up, which follows the feed '
       'while the page is covered, and Close closes it', (tester) async {
-    await _stage.show(tester, overrides: [_onlyItems]);
+    await _stage.show(tester, hasActivities: true, overrides: [_onlyItems]);
     await _tap(tester, find.byType(Bell));
     expect(_inSheet(find.text('Nothing needs your attention')), findsOneWidget);
 
@@ -108,17 +108,14 @@ void _popupTests() {
 
 void _bannerCloseTests() {
   testWidgets('the x of a banner hides only the banner: the bell keeps its '
-      'number, and the pop-up its row until it is over and seen', (
-    tester,
-  ) async {
-    final kept = await tester.runAsync(() async => _stage.song(tester, 'd1'));
+      'number, and the pop-up its row', (tester) async {
+    final kept = await _stage.song(tester, 'd1');
     await _stage.show(
       tester,
+      hasActivities: true,
       size: desktopWindow,
       overrides: [
-        staleDownloadsProvider.overrideWith(
-          (ref) => Stream.value([kept as TrackUI]),
-        ),
+        staleDownloadsProvider.overrideWith((ref) => Stream.value([kept])),
       ],
     );
     _stage.harness.offline.set(true);
@@ -135,14 +132,6 @@ void _bannerCloseTests() {
     await _tap(tester, find.byType(Bell));
     expect(_inSheet(find.text('Offline')), findsOneWidget);
 
-    _stage.harness.offline.set(false);
-    await tester.pumpAndSettle();
-    expect(
-      _inSheet(find.text('The server can be reached again')),
-      findsOneWidget,
-    );
-    await _tap(tester, buttonNamed('Close'));
-    expect(_bellShows('1'), findsOneWidget);
     await teardownTree(tester);
   });
 }
@@ -152,6 +141,7 @@ void _reachedTests() {
       'list of conflicts', (tester) async {
     await _stage.show(
       tester,
+      hasActivities: true,
       overrides: [
         pendingEditCountsProvider.overrideWith(
           (ref) => Stream.value((pending: 0, conflicted: 1, rejected: 0)),
@@ -171,13 +161,12 @@ void _reachedTests() {
 
   testWidgets('Review of the changed downloads reaches the sheet with '
       'Re-download and Dismiss', (tester) async {
-    final kept = await tester.runAsync(() async => _stage.song(tester, 'd1'));
+    final kept = await _stage.song(tester, 'd1');
     await _stage.show(
       tester,
+      hasActivities: true,
       overrides: [
-        staleDownloadsProvider.overrideWith(
-          (ref) => Stream.value([kept as TrackUI]),
-        ),
+        staleDownloadsProvider.overrideWith((ref) => Stream.value([kept])),
       ],
     );
     await _tap(tester, find.byType(Bell));
@@ -204,8 +193,10 @@ void _blockedTests() {
     testWidgets('the item of a blocked server leads to its answers: $title', (
       tester,
     ) async {
+      // The page of the answers rains until motion is reduced.
+      reduceMotion(tester);
       _stage.session.serverBlocked = reason;
-      await _stage.show(tester);
+      await _stage.show(tester, hasActivities: true);
       _stage.service.blocked.value = reason;
       _stage.harness.offline.set(true);
       await tester.pumpAndSettle();
@@ -232,6 +223,7 @@ void _numberTests() {
       'each change, and the row in Settings opens the pop-up', (tester) async {
     await _stage.show(
       tester,
+      hasActivities: true,
       size: const Size(1280, 2400),
       overrides: [
         _onlyItems,
@@ -249,7 +241,17 @@ void _numberTests() {
     ]) {
       await _report(tester, count);
       // A closed banner is still one that needs attention.
-      if (count > 0) await _tap(tester, _dismisses('Item 0'));
+      if (count > 0) {
+        await _tap(
+          tester,
+          find
+              .descendant(
+                of: find.byType(BannerRegion),
+                matching: find.byType(DismissButton),
+              )
+              .first,
+        );
+      }
 
       expect(find.text(sentence), findsOneWidget, reason: '$count');
       expect(
@@ -260,8 +262,13 @@ void _numberTests() {
         count == 0 ? findsNothing : findsOneWidget,
       );
       if (count > 0) expect(_bellShows('$count'), findsOneWidget);
-
-      await _tap(tester, buttonNamed('Open'));
+      await _tap(
+        tester,
+        find.descendant(
+          of: find.byKey(settingsRowKey('notifications')),
+          matching: buttonNamed('Open'),
+        ),
+      );
       expect(_sheet, findsOneWidget, reason: '$count');
       for (var i = 0; i < count; i++) {
         expect(_inSheet(find.text('Item $i')), findsOneWidget);

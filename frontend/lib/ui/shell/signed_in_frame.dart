@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/notifications/notifications.dart';
+import 'package:frontend/features/notifications/notifications_viewmodel.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/queue/queue.dart';
@@ -8,15 +10,12 @@ import 'package:frontend/features/queue/queue_viewmodel.dart'
 import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
@@ -28,10 +27,6 @@ import 'package:frontend/ui/shell/old_page_surroundings.dart';
 import 'package:frontend/ui/shell/queue_place.dart';
 import 'package:frontend/ui/shell/tab_navigators.dart';
 import 'package:frontend/ui/shell/tab_root_place.dart';
-import 'package:frontend/ui/widgets/offline_banner.dart';
-import 'package:frontend/ui/widgets/pending_edits_banner.dart';
-import 'package:frontend/ui/widgets/server_blocked_banner.dart';
-import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 
 /// What someone who is signed in has on screen: an `AppFrame` around the tabs
@@ -44,6 +39,9 @@ import 'package:frontend/ui/widgets/top_bar_actions.dart';
 /// old three stay mounted while hidden, so each keeps its text, its chip and
 /// its place. The list of artists is first built when its tab is first shown:
 /// from then on it is read anew with each change of the library.
+///
+/// The bell of the top bar and the banners are those of the notifications,
+/// whose pop-up the frame opens.
 ///
 /// The old roots have the top bar of the frame at every width, with the
 /// buttons of `topBarActionsProvider`; over a page above a root it is where the
@@ -101,6 +99,13 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     ref.listenManual(navigationProvider.select((now) => now.tab), (_, tab) {
       if (tab == .search) _focusSearch();
     });
+    // Here, above all that a panel covers, as a covered part stops listening.
+    ref.listenManual(
+      notificationsStateProvider.select((now) => now.isPopupOpen),
+      (_, isOpen) {
+        if (isOpen) openNotifications(_tabs.currentContext!, ref);
+      },
+    );
   }
 
   void _noteLeaving(NavigationState before, NavigationState now) {
@@ -193,15 +198,8 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
           topBarActions: _buildTopBarActions(),
           shuffleButton: const ShuffleLibraryButton(),
           connection: const ConnectionText(),
-          banners: const Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              PendingEditsBanner(),
-              StaleDownloadsBanner(),
-              _NoServerBanner(),
-            ],
-          ),
+          bell: const BellSection(),
+          banners: const BannerRegion(),
           miniPlayer: (_, openPlayer) =>
               MiniPlayerSection(onOpenPlayer: openPlayer),
           playerControls: (_, openPlayer) =>
@@ -279,21 +277,4 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     .search => SearchPage(key: _searchPage),
     .queue => const QueuePage(),
   };
-}
-
-/// Says why there is no server: that it is blocked or, if it is not, that the
-/// app is offline.
-class _NoServerBanner extends ConsumerWidget {
-  const _NoServerBanner();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isOffline = ref.watch(offlineModeProvider);
-    return switch (ref.watch(sessionControlsProvider).serverBlocked) {
-      ServerBlockedReason.none =>
-        isOffline ? const OfflineBanner() : const SizedBox.shrink(),
-      ServerBlockedReason.signedOut ||
-      ServerBlockedReason.differentServer => const ServerBlockedBanner(),
-    };
-  }
 }

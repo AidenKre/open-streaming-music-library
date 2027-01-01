@@ -1,5 +1,6 @@
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/count_text.dart';
 
 final class NotificationsState extends ValueEqual {
   NotificationsState({
@@ -28,7 +29,9 @@ final class NotificationsState extends ValueEqual {
   int? get bellCount => rows.isEmpty ? null : rows.length;
 
   /// How many of [rows] there are, as a sentence.
-  String get attentionText => throw UnimplementedError();
+  String get attentionText => rows.isEmpty
+      ? 'Nothing needs your attention'
+      : countText(rows.length, '1 needs your attention', 'need your attention');
 
   @override
   List<Object?> get fields => [isPopupOpen, rows, banner, moreBanners];

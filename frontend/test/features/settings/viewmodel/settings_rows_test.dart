@@ -5,6 +5,7 @@ import 'package:frontend/features/settings/viewmodel/settings_rows.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/library_tool.dart';
 import 'package:frontend/models/downloads_usage.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -204,6 +205,7 @@ ProviderContainer _appContainer() => testContainer(
   settings: const AppSettings(),
   overrides: [
     settingsRowsOverride,
+    activitySourcesProvider.overrideWithValue(const []),
     downloadedStatsProvider.overrideWithValue(
       const AsyncData(DownloadsUsage(trackCount: 1, bytes: 900, quality: null)),
     ),

@@ -219,13 +219,15 @@ class BrowseHarness {
   );
 
   /// [repository] replaces the real one (e.g. to make search fail), [covers]
-  /// the cover cache that loads nothing. The activity feed has no sources.
+  /// the cover cache that loads nothing. The activity feed has no sources,
+  /// unless [hasActivities]: then it has those of the app.
   Widget wrap(
     Widget child, {
     bool offline = false,
     AppInfo appInfo = const AppInfo(),
     BrowseRepository? repository,
     CoverArtCacheManager? covers,
+    bool hasActivities = false,
     List<Override> overrides = const [],
   }) {
     this.offline = TestOffline(offline);
@@ -244,7 +246,7 @@ class BrowseHarness {
           AppLifecycleState.resumed,
         ),
         conversionJobsProvider.overrideWith(EmptyConversionJobs.new),
-        activitySourcesProvider.overrideWithValue(const []),
+        if (!hasActivities) activitySourcesProvider.overrideWithValue(const []),
         queuePlayerProvider.overrideWith(() => audio),
         // The real one makes an engine.
         playingSoundProvider.overrideWithBuild((_, _) => null),

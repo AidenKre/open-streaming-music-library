@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
@@ -169,6 +170,7 @@ void _linkTests() {
 SettingsHarness _pageOver(Future<AppSettings> settings) => SettingsHarness(
   settings: settings,
   overrides: [
+    activitySourcesProvider.overrideWithValue(const []),
     downloadedStatsProvider.overrideWith((_) => const Stream.empty()),
     downloadsVolumeBytesProvider.overrideWith((_) => null),
   ],

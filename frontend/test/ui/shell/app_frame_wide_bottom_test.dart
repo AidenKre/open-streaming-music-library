@@ -187,7 +187,10 @@ void _bannerTests() {
     setWindow(tester, _desktop);
     final stage = FrameStage(tester, banners: [58, 0, 44]);
     await stage.show();
-    final region = find.byType(FrameBannerColumn);
+    final region = find.descendant(
+      of: find.byType(FrameBannerColumn),
+      matching: find.byType(SingleChildScrollView),
+    );
 
     expect(stage.placeOf('banner 0'), const Rect.fromLTRB(880, 636, 1216, 694));
     expect(stage.placeOf('banner 2'), const Rect.fromLTRB(880, 694, 1216, 738));

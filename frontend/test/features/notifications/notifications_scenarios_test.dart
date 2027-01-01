@@ -41,7 +41,8 @@ void _runTests() {
       if (line.startsWith('SCENARIO_SHOT ')) shown.add(_shown(tester));
     };
     probe.run(['notifications'], allScenarios());
-    await probe.pumpToEnd();
+    // Ten steps hold longer than the usual bound.
+    await probe.pumpUntil(() => probe.finished, maxMs: 40000);
 
     expect(probe.lines.last, scenarioDoneLine);
     expect(shown, [

@@ -1,15 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/notifications/notifications.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/services/session_service.dart'
-    show ServerBlockedReason;
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/home/home_page.dart';
-import 'package:frontend/ui/shell/frame_banner_column.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
-import 'package:frontend/ui/widgets/offline_banner.dart';
-import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/pump_app.dart';
@@ -24,7 +20,6 @@ void main() {
   _stage = SignedInStage();
   _pagePlaceTests();
   _coveredTests();
-  _bannerTests();
 }
 
 final _home = find.byType(HomePage, skipOffstage: false);
@@ -97,13 +92,13 @@ void _pagePlaceTests() {
 void _coveredTests() {
   testWidgets('on a wide window a banner lies over Home, which is told how '
       'much of its end that covers', (tester) async {
-    await _stage.show(tester, size: desktopWindow);
+    await _stage.show(tester, size: desktopWindow, hasActivities: true);
     expect(tester.getRect(_home).bottom, topOfFrameBottom(tester));
     expect(_homeInsets(tester), EdgeInsets.zero);
 
     _stage.harness.offline.set(true);
     await tester.pumpAndSettle();
-    final banner = tester.getSize(find.byType(OfflineBanner)).height;
+    final banner = tester.getSize(find.byType(BannerRegion)).height;
     expect(banner, greaterThan(0));
     expect(
       topOfFrameBottom(tester),
@@ -111,46 +106,6 @@ void _coveredTests() {
     );
     expect(_homeInsets(tester).bottom, closeTo(banner, 0.1));
     expect(_homeInsets(tester).top, 0);
-    await teardownTree(tester);
-  });
-}
-
-void _bannerTests() {
-  // Blocked behaves as offline, but says why and offers the way out instead
-  // of the generic offline banner.
-  testWidgets('a blocked session shows its banner instead of the offline one', (
-    tester,
-  ) async {
-    _stage.session.serverBlocked = ServerBlockedReason.differentServer;
-    await _stage.show(tester);
-    _stage.harness.offline.set(true);
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.byType(FrameBannerColumn),
-        matching: find.byType(ServerBlockedBanner),
-      ),
-      findsOneWidget,
-    );
-    expect(find.textContaining('Different server'), findsOneWidget);
-    expect(find.byType(OfflineBanner), findsNothing);
-
-    _stage.session.setBlocked(ServerBlockedReason.none);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Different server'), findsNothing);
-    expect(find.byType(OfflineBanner), findsOneWidget);
-    await teardownTree(tester);
-  });
-
-  // Signed out behaves as offline too, with its own banner.
-  testWidgets('a signed-out session shows its banner instead of the offline '
-      'one', (tester) async {
-    _stage.session.serverBlocked = ServerBlockedReason.signedOut;
-    await _stage.show(tester);
-    _stage.harness.offline.set(true);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Signed out'), findsOneWidget);
-    expect(find.byType(OfflineBanner), findsNothing);
     await teardownTree(tester);
   });
 }

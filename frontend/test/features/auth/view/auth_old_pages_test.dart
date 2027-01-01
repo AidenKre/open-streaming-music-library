@@ -5,7 +5,6 @@ import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/widgets/library_sync_status_view.dart';
-import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
 import '../../../helpers/fake_session_service.dart';
 import 'auth_stage.dart' show buttonCalled, press;
@@ -13,7 +12,6 @@ import 'gated_app.dart';
 
 void main() {
   _oldSettingsTests();
-  _oldBannerTests();
   _oldSyncLineTests();
 }
 
@@ -64,50 +62,6 @@ void _oldSettingsTests() {
       expect(find.byType(SettingsPage), findsNothing);
       expect(app.isOpen, isFalse);
     });
-  });
-}
-
-void _oldBannerTests() {
-  const banner = Scaffold(body: Column(children: [ServerBlockedBanner()]));
-
-  for (final (button, confirm, calls, blockedResets) in [
-    ('Reset', 'Reset and reconnect', ['reloadSession'], 1),
-    (
-      'Disconnect',
-      'Reset and disconnect',
-      ['resetLocalData', 'reloadSession'],
-      0,
-    ),
-  ]) {
-    testWidgets('the old banner\'s $button asks and then resets', (
-      tester,
-    ) async {
-      final app = await GatedApp.show(
-        tester,
-        root: banner,
-        blocked: ServerBlockedReason.differentServer,
-      );
-      await tester.tap(find.widgetWithText(TextButton, button));
-      await tester.pumpAndSettle();
-      app.thenLaunches(SessionStartKind.serverAddress);
-      await _answer(app, confirm);
-      expect(app.service.calls, calls);
-      expect(app.service.blockedResets, blockedResets);
-      expect(app.isOpen, isFalse);
-    });
-  }
-
-  testWidgets('the old banner\'s Log in keeps the unsent work', (tester) async {
-    final app = await GatedApp.show(
-      tester,
-      root: banner,
-      blocked: ServerBlockedReason.signedOut,
-    );
-    app.thenLaunches(SessionStartKind.logIn);
-    await tester.tap(find.widgetWithText(TextButton, 'Log in'));
-    await tester.pumpAndSettle();
-    expect(app.service.calls, ['logout keep']);
-    expect(app.isOpen, isFalse);
   });
 }
 

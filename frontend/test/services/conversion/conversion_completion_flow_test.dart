@@ -12,10 +12,10 @@ import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/activity/stale_downloads_activity.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart';
-import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,7 +29,7 @@ import '../../helpers/test_offline.dart';
 /// End-to-end across the conversion -> sync -> stale-download seam: the REAL
 /// jobs notifier polls a fake `/jobs`, a Done transition fires the REAL
 /// `TrackSyncNotifier.syncFresh` (flush + `/changes` pull into the real
-/// in-memory DB), and the real `StaleDownloadsBanner` reacts to the upsert.
+/// in-memory DB), and the real stale-downloads item reacts to the upsert.
 /// Only HTTP is faked.
 class _FakeServer {
   String jobStatus = 'running';
@@ -168,6 +168,19 @@ Future<void> _insertDownloadedTrack(AppDatabase db) async {
   await db.rebuildFtsIndexes();
 }
 
+/// The title of the notification about changed downloads.
+class _StaleTitles extends ConsumerWidget {
+  const _StaleTitles();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Column(
+    children: [
+      for (final item in ref.watch(staleDownloadsActivityProvider))
+        Text(item.title),
+    ],
+  );
+}
+
 void main() {
   const interval = Duration(seconds: 3);
   final bannerText = find.textContaining('changed on the server since');
@@ -185,9 +198,9 @@ void main() {
     await _insertDownloadedTrack(db);
   });
 
-  /// Pumps the banner over real providers and has the jobs notifier discover
-  /// the running job. Returns the scope's container plus every state the
-  /// jobs provider published from then on.
+  /// Pumps the item's title over real providers and has the jobs notifier
+  /// discover the running job. Returns the scope's container plus every state
+  /// the jobs provider published from then on.
   Future<({ProviderContainer container, List<List<ConversionJob>> history})>
   pumpHarness(WidgetTester tester) async {
     await tester.pumpWidget(
@@ -200,12 +213,12 @@ void main() {
           offlineModeProvider.overrideWith(() => TestOffline(false)),
           settingsProvider.overrideWith(_FixedSettings.new),
         ],
-        child: const MaterialApp(home: Scaffold(body: StaleDownloadsBanner())),
+        child: const MaterialApp(home: Scaffold(body: _StaleTitles())),
       ),
     );
     await tester.pump();
     final container = ProviderScope.containerOf(
-      tester.element(find.byType(StaleDownloadsBanner)),
+      tester.element(find.byType(_StaleTitles)),
     );
     // The session's connection is verified (conversion settling is a
     // network-backed recovery member, which only runs once it is).

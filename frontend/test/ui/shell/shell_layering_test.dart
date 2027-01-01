@@ -9,6 +9,8 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
+import 'package:frontend/ui/design/more_notices_row.dart';
+import 'package:frontend/ui/design/notice_banner.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
@@ -18,9 +20,6 @@ import 'package:frontend/ui/widgets/convert_confirm_sheet.dart';
 import 'package:frontend/ui/widgets/convert_target_sheet.dart';
 import 'package:frontend/ui/widgets/download_quality_sheet.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
-import 'package:frontend/ui/widgets/offline_banner.dart';
-import 'package:frontend/ui/widgets/pending_edits_banner.dart';
-import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
@@ -81,6 +80,7 @@ void main() {
       h.wrap(
         signedInApp(),
         offline: offline,
+        hasActivities: true,
         overrides: [
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
           ...overrides.cast(),
@@ -213,30 +213,6 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('notifications count follows the banners shown; the label '
-      'goes when they do', (tester) async {
-    final stale = StreamController<List<TrackUI>>.broadcast();
-    addTearDown(stale.close);
-    await pumpShell(
-      tester,
-      size: const Size(800, 200),
-      offline: true,
-      overrides: [staleDownloadsProvider.overrideWith((ref) => stale.stream)],
-    );
-    stale.add([await track(tester)]);
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Notifications (2)'),
-      findsOneWidget,
-      reason: 'offline + stale; pending hidden',
-    );
-    stale.add(const []);
-    h.offline.set(false);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Notifications ('), findsNothing);
-    await teardownTree(tester);
-  });
-
   testWidgets('stack order with every surface shown (strict)', (tester) async {
     final t = await track(tester);
     await pumpShell(
@@ -253,21 +229,15 @@ void main() {
     h.audio.showTrack(t);
     await tester.pumpAndSettle();
     double top(Type type) => tester.getTopLeft(find.byType(type)).dy;
-    for (final type in [
-      PendingEditsBanner,
-      StaleDownloadsBanner,
-      OfflineBanner,
-      MiniPlayerSection,
-    ]) {
+    for (final type in [NoticeBanner, MoreNoticesRow, MiniPlayerSection]) {
       expect(
         tester.getSize(find.byType(type)).height,
         greaterThan(0),
         reason: '$type shown',
       );
     }
-    expect(top(PendingEditsBanner), lessThan(top(StaleDownloadsBanner)));
-    expect(top(StaleDownloadsBanner), lessThan(top(OfflineBanner)));
-    expect(top(OfflineBanner), lessThan(top(MiniPlayerSection)));
+    expect(top(NoticeBanner), lessThan(top(MoreNoticesRow)));
+    expect(top(MoreNoticesRow), lessThan(top(MiniPlayerSection)));
     expect(top(MiniPlayerSection), lessThan(top(FrameTabs)));
     await teardownTree(tester);
   });

@@ -9,6 +9,7 @@ import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
+import 'package:frontend/features/notifications/notifications_viewmodel.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
 import 'package:frontend/features/stats/stats.dart';
@@ -67,7 +68,9 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenRanking() => OpensPage(RankingPage(destination)),
   OpenQueue() => const ShowsTabRoot(ShellTab.queue),
   OpenPlayer() => const OpensPage(PlayerPage()),
-  OpenNotifications() => RunsAction((_, _) => throw UnimplementedError()),
+  OpenNotifications() => RunsAction(
+    (_, ref) => ref.read(notificationsCommandsProvider).openPopup(),
+  ),
   OpenEditConflict() => _above((above, _) => showEditIssues(above)),
   OpenSettings() => const OpensAboveFrame(SettingsPage()),
   OpenChangeServer() => const OpensAboveFrame(BlockedServerPage()),

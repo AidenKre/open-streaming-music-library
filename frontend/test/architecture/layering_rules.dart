@@ -696,7 +696,6 @@ const modelCommands = {
 
 const oldSessionViews = {
   'ui/session/session_host.dart',
-  'ui/widgets/server_blocked_banner.dart',
   'ui/settings/credential_storage_diagnostics_view.dart',
 };
 

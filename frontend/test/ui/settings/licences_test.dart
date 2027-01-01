@@ -10,6 +10,7 @@ import 'package:frontend/main.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/settings_rows.dart';
@@ -80,7 +81,13 @@ void _oldPageTests() {
 
 void _newPageTests() {
   test('the new Settings page has the link to the licences under About', () {
-    final container = testContainer(overrides: [settingsRowsOverride]);
+    final container = testContainer(
+      overrides: [
+        settingsRowsOverride,
+        // The row of the notifications counts the feed, which has no sources.
+        activitySourcesProvider.overrideWithValue(const []),
+      ],
+    );
 
     expect(
       container.read(contributedSettingsRowsProvider)[SettingsSection.about],

@@ -9,8 +9,8 @@ abstract interface class NotificationsCommands {
   /// while the pop-up is closed.
   void closePopup();
 
-  /// Goes where the notification [id] leads. Does nothing when it leads nowhere
-  /// or has gone.
+  /// Closes the pop-up and goes where the notification [id] leads. Does
+  /// nothing when it leads nowhere or has gone.
   void openItem(String id);
 
   /// Closes the banner of the notification [id], which stays in the pop-up.
