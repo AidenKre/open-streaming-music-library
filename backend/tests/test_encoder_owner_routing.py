@@ -9,21 +9,12 @@ from typing import Any, cast
 
 import pytest
 
-from app.services.encoded_cache import EncodedCache, EncodedCacheContext
+from app.services.encoded_cache import EncodedCache
 from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator, PrefetchOutcome
-from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane, ToolOptions
-from app.services.work_pool import WorkPool
+from app.services.ffmpeg_runner import ToolLane
+from tests.encoder_fixtures import ADMIN, SAM, build_encoder
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 from tests.rows import must
-
-ADMIN = 1
-SAM = 2
-
-
-def _fake_transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_bytes(b"encoded" * 10)
-    return True
 
 
 def _coordinator(
@@ -37,12 +28,6 @@ def _coordinator(
 ) -> tuple[EncoderCoordinator, EncodedCache, EncodedCache]:
     source = tmp_path / "source.mp3"
     source.write_bytes(b"audio" * 100)
-    stream = EncodedCache(
-        ctx=EncodedCacheContext(cache_dir=tmp_path / "stream", max_size_bytes=10 * 1024 * 1024)
-    )
-    default = EncodedCache(
-        ctx=EncodedCacheContext(cache_dir=tmp_path / "default", max_size_bytes=0)
-    )
 
     def source_lookup(uuid_id: str) -> Path:
         if events is not None:
@@ -54,19 +39,15 @@ def _coordinator(
             events.append(("owner", uuid_id))
         return owners.get(uuid_id)
 
-    coordinator = EncoderCoordinator(
-        cache=stream,
+    coordinator = build_encoder(
+        tmp_path,
         source_lookup=source_lookup,
-        workers=2,
-        transcode_fn=_fake_transcode,
-        default_cache=default,
         default_quality=default_quality,
         all_uuids_fn=(lambda: list(uuids)) if uuids is not None else None,
         admin_owner_id=admin_owner_id,
         owner_lookup=owner_lookup,
-        pool=WorkPool(hard_maximum=2, base_budget=2),
     )
-    return coordinator, stream, default
+    return coordinator, coordinator.cache, must(coordinator.default_cache)
 
 
 def _drain(coordinator: EncoderCoordinator) -> None:

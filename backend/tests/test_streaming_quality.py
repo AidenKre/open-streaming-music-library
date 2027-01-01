@@ -1,5 +1,4 @@
 import os
-import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -17,12 +16,11 @@ from app.services.encoder_coordinator import EncodeCause, EncodeResult, SourceAu
 from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, ToolLane, ToolOptions
 from app.services.transcoder import ORIGINAL_QUALITY
 from tests.conftest import AppClient
+from tests.encoder_fixtures import ADMIN, build_encoder, writing_transcode
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 from tests.rows import must
 from tests.tool_stand_ins import CaptureRunner
 
-# The master admin's id: only its tracks are routed to default_cache.
-ADMIN_OWNER = 1
 _Opts = ToolOptions | None
 
 
@@ -54,7 +52,8 @@ def _install_fake_coordinator(
     new_cache = EncodedCache(
         ctx=EncodedCacheContext(cache_dir=cache_dir, max_size_bytes=max_size_bytes)
     )
-    coordinator = EncoderCoordinator(
+    coordinator = build_encoder(
+        cache_dir,
         admin_owner_id=client.app.state.encoder_coordinator.admin_owner_id,
         owner_lookup=client.app.state.encoder_coordinator.owner_lookup,
         cache=new_cache,
@@ -63,6 +62,8 @@ def _install_fake_coordinator(
         transcode_fn=_fake_transcode_factory(payload_for_quality),
         default_cache=default_cache,
         default_quality=default_quality,
+        pool=None,
+        stored_audio_lookup=None,
     )
     client.app.state.encoded_cache = new_cache
     client.app.state.encoder_coordinator.shutdown()
@@ -946,40 +947,15 @@ class TestWarmEndpoint:
 class TestBitratePassthrough:
     """Unit tests for encode_for_stream passthrough behaviour."""
 
-    def _make_coordinator(self, tmp_path: Path, source: Path) -> tuple[EncoderCoordinator, list]:
-        cache = EncodedCache(
-            ctx=EncodedCacheContext(
-                cache_dir=tmp_path / "cache",
-                max_size_bytes=10 * 1024 * 1024,
-            )
-        )
-        transcode_calls: list[int] = []
-
-        def fake_transcode(src: Path, dst: Path, bitrate: int, options: _Opts = None) -> bool:
-            transcode_calls.append(bitrate)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded" * 10)
-            return True
-
-        coordinator = EncoderCoordinator(
-            admin_owner_id=ADMIN_OWNER,
-            cache=cache,
-            source_lookup=lambda _: source,
-            workers=2,
-            transcode_fn=fake_transcode,
-        )
-        return coordinator, transcode_calls
-
     def test_passthrough_when_source_bitrate_below_requested(self, tmp_path: Path) -> None:
-        source = tmp_path / "track.mp3"
-        source.write_bytes(b"original" * 100)
-        coordinator, calls = self._make_coordinator(tmp_path, source)
+        calls: list[int] = []
+        coordinator = build_encoder(tmp_path, transcode_fn=writing_transcode(calls))
 
         result = coordinator.encode_for_stream(
             "uuid-a",
             "320",
             source_audio=SourceAudio(None, 96),
-            owner_id=ADMIN_OWNER,
+            owner_id=ADMIN,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
@@ -987,19 +963,18 @@ class TestBitratePassthrough:
         assert result is not None
         assert result.transcoded is False
         assert result.bitrate_kbps == 96
-        assert result.path == source
+        assert result.path == tmp_path / "source.mp3"
         assert calls == []  # No transcode occurred
 
     def test_passthrough_when_source_bitrate_equals_requested(self, tmp_path: Path) -> None:
-        source = tmp_path / "track.mp3"
-        source.write_bytes(b"original" * 100)
-        coordinator, calls = self._make_coordinator(tmp_path, source)
+        calls: list[int] = []
+        coordinator = build_encoder(tmp_path, transcode_fn=writing_transcode(calls))
 
         result = coordinator.encode_for_stream(
             "uuid-a",
             "192",
             source_audio=SourceAudio(None, 192),
-            owner_id=ADMIN_OWNER,
+            owner_id=ADMIN,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
@@ -1009,15 +984,14 @@ class TestBitratePassthrough:
         assert calls == []
 
     def test_transcodes_when_source_bitrate_above_requested(self, tmp_path: Path) -> None:
-        source = tmp_path / "track.mp3"
-        source.write_bytes(b"original" * 100)
-        coordinator, calls = self._make_coordinator(tmp_path, source)
+        calls: list[int] = []
+        coordinator = build_encoder(tmp_path, transcode_fn=writing_transcode(calls))
 
         result = coordinator.encode_for_stream(
             "uuid-a",
             "128",
             source_audio=SourceAudio(None, 320),
-            owner_id=ADMIN_OWNER,
+            owner_id=ADMIN,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
@@ -1031,15 +1005,16 @@ class TestBitratePassthrough:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """An unknown bitrate + ffprobe fails → transcode proceeds."""
-        source = tmp_path / "track.mp3"
-        source.write_bytes(b"not-real-audio")  # ffprobe will fail on this
         probes = _record_probes(monkeypatch, _PROBE_FAILED)
-        coordinator, calls = self._make_coordinator(tmp_path, source)
+        calls: list[int] = []
+        coordinator = build_encoder(
+            tmp_path, transcode_fn=writing_transcode(calls), stored_audio_lookup=None
+        )
 
         result = coordinator.encode_for_stream(
             "uuid-a",
             "192",
-            owner_id=ADMIN_OWNER,
+            owner_id=ADMIN,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
@@ -1050,22 +1025,21 @@ class TestBitratePassthrough:
         assert [cmd[0] for cmd, _ in probes.calls] == ["ffprobe"]
 
     def test_original_quality_returns_source_not_transcoded(self, tmp_path: Path) -> None:
-        source = tmp_path / "track.mp3"
-        source.write_bytes(b"original" * 100)
-        coordinator, calls = self._make_coordinator(tmp_path, source)
+        calls: list[int] = []
+        coordinator = build_encoder(tmp_path, transcode_fn=writing_transcode(calls))
 
         result = coordinator.encode_for_stream(
             "uuid-a",
             "original",
             source_audio=SourceAudio(None, 256),
-            owner_id=ADMIN_OWNER,
+            owner_id=ADMIN,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
 
         assert result is not None
         assert result.transcoded is False
-        assert result.path == source
+        assert result.path == tmp_path / "source.mp3"
         assert result.bitrate_kbps == 256
         assert calls == []
 
@@ -1074,15 +1048,13 @@ class TestBitratePassthrough:
         leave the lock held — a second caller for the same key must be
         able to proceed.
         """
-        source = tmp_path / "track.mp3"
-        source.write_bytes(b"original" * 100)
-        coordinator, _ = self._make_coordinator(tmp_path, source)
+        coordinator = build_encoder(tmp_path)
 
         first = coordinator.encode_for_stream(
             "uuid-a",
             "320",
             source_audio=SourceAudio(None, 64),
-            owner_id=ADMIN_OWNER,
+            owner_id=ADMIN,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
@@ -1097,223 +1069,11 @@ class TestBitratePassthrough:
             "uuid-a",
             "320",
             source_audio=SourceAudio(None, 64),
-            owner_id=ADMIN_OWNER,
+            owner_id=ADMIN,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
         assert second is not None and second.transcoded is False
-
-
-class TestEncoderCoordinatorLocks:
-    """Per-key lock contract: one transcode per (uuid, quality), no races.
-
-    Locks live for the process lifetime: removing one after release would let
-    a new caller create a fresh lock between a waiter waking and the removal,
-    so two threads would run the encode/cache-write block in parallel. The map
-    is bounded by (track count x quality count).
-    """
-
-    def _make_coordinator(self, tmp_path: Path, source: Path) -> EncoderCoordinator:
-        cache = EncodedCache(
-            ctx=EncodedCacheContext(
-                cache_dir=tmp_path / "cache",
-                max_size_bytes=10 * 1024 * 1024,
-            )
-        )
-
-        def fake_transcode(src: Path, dst: Path, bitrate: int, options: _Opts = None) -> bool:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded" * 10)
-            return True
-
-        return EncoderCoordinator(
-            admin_owner_id=ADMIN_OWNER,
-            cache=cache,
-            source_lookup=lambda _: source,
-            workers=4,
-            transcode_fn=fake_transcode,
-        )
-
-    def test_lock_entry_persists_after_encode(self, tmp_path: Path) -> None:
-        source = tmp_path / "track.mp3"
-        source.write_bytes(b"audio")
-        coordinator = self._make_coordinator(tmp_path, source)
-
-        coordinator.encode_for_stream(
-            "uuid-a", "192", owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
-        )
-
-        assert ("uuid-a", "192") in coordinator._key_locks
-
-    def test_lock_map_size_bounded_by_distinct_keys(self, tmp_path: Path) -> None:
-        """Distinct (uuid, quality) pairs each get one entry; repeated calls
-        for the same pair don't multiply entries.
-        """
-        source = tmp_path / "track.mp3"
-        source.write_bytes(b"audio")
-        coordinator = self._make_coordinator(tmp_path, source)
-
-        for i in range(10):
-            for q in ("128", "192", "256", "320"):
-                coordinator.encode_for_stream(
-                    f"uuid-{i}",
-                    q,
-                    owner_id=ADMIN_OWNER,
-                    cause=EncodeCause.STREAM,
-                    held=ToolLane.PLAYBACK,
-                )
-
-        assert len(coordinator._key_locks) == 10 * 4
-
-    def test_concurrent_requests_encode_once(self, tmp_path: Path) -> None:
-        """Only 1 thread executes the transcode (holding the per-key lock); the
-        remaining threads block on that lock, then find the cached result.
-        """
-        source = tmp_path / "track.mp3"
-        source.write_bytes(b"audio")
-
-        encode_count = {"n": 0}
-
-        cache = EncodedCache(
-            ctx=EncodedCacheContext(
-                cache_dir=tmp_path / "cache",
-                max_size_bytes=10 * 1024 * 1024,
-            )
-        )
-
-        all_at_lock = threading.Event()
-        at_lock = []
-
-        def slow_transcode(src: Path, dst: Path, bitrate: int, options: _Opts = None) -> bool:
-            encode_count["n"] += 1
-            # Hold the lock until every caller has reached it (a condition,
-            # not a sleep): without the lock they would all be in here too.
-            assert all_at_lock.wait(5)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded" * 10)
-            return True
-
-        coordinator = EncoderCoordinator(
-            admin_owner_id=ADMIN_OWNER,
-            cache=cache,
-            source_lookup=lambda _: source,
-            workers=8,
-            transcode_fn=slow_transcode,
-        )
-
-        results = []
-        lock = threading.Lock()
-        key_lock = coordinator._key_lock
-
-        def counting_key_lock(*key: str) -> threading.Lock:
-            with lock:
-                at_lock.append(key)
-                if len(at_lock) == 8:
-                    all_at_lock.set()
-            return key_lock(*key)
-
-        coordinator._key_lock = counting_key_lock
-
-        def call() -> None:
-            r = coordinator.encode_for_stream(
-                "uuid-x",
-                "192",
-                owner_id=ADMIN_OWNER,
-                cause=EncodeCause.STREAM,
-                held=ToolLane.PLAYBACK,
-            )
-            with lock:
-                results.append(r)
-
-        threads = [threading.Thread(target=call) for _ in range(8)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(timeout=10)
-
-        assert not any(t.is_alive() for t in threads)
-        assert encode_count["n"] == 1
-        assert len(results) == 8
-        assert all(r is not None for r in results)
-
-    def test_second_thread_finds_cache_after_waiting_on_lock(self, tmp_path: Path) -> None:
-        """A thread queued on the lock wakes up after the first encode
-        finishes, finds the cached result, and returns it without
-        re-transcoding.
-        """
-        source = tmp_path / "track.mp3"
-        source.write_bytes(b"audio")
-
-        encode_count = {"n": 0}
-        ready = threading.Event()
-        second_at_lock = threading.Event()
-
-        cache = EncodedCache(
-            ctx=EncodedCacheContext(
-                cache_dir=tmp_path / "cache",
-                max_size_bytes=10 * 1024 * 1024,
-            )
-        )
-
-        def gating_transcode(src: Path, dst: Path, bitrate: int, options: _Opts = None) -> bool:
-            encode_count["n"] += 1
-            ready.set()  # Signal that encoding has started.
-            # Wait until the second thread missed the cache and reached the lock.
-            assert second_at_lock.wait(5)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded" * 10)
-            return True
-
-        coordinator = EncoderCoordinator(
-            admin_owner_id=ADMIN_OWNER,
-            cache=cache,
-            source_lookup=lambda _: source,
-            workers=2,
-            transcode_fn=gating_transcode,
-        )
-        key_lock = coordinator._key_lock
-
-        def signalling_key_lock(*key: str) -> threading.Lock:
-            if threading.current_thread() is t2:
-                second_at_lock.set()
-            return key_lock(*key)
-
-        coordinator._key_lock = signalling_key_lock
-
-        result1 = [None]
-        result2 = [None]
-
-        def first() -> None:
-            result1[0] = coordinator.encode_for_stream(
-                "uuid-y",
-                "192",
-                owner_id=ADMIN_OWNER,
-                cause=EncodeCause.STREAM,
-                held=ToolLane.PLAYBACK,
-            )
-
-        def second() -> None:
-            assert ready.wait(5)  # Wait until first thread is inside transcode.
-            result2[0] = coordinator.encode_for_stream(
-                "uuid-y",
-                "192",
-                owner_id=ADMIN_OWNER,
-                cause=EncodeCause.STREAM,
-                held=ToolLane.PLAYBACK,
-            )
-
-        t1 = threading.Thread(target=first)
-        t2 = threading.Thread(target=second)
-        t1.start()
-        t2.start()
-        t1.join(timeout=10)
-        t2.join(timeout=10)
-
-        assert not t1.is_alive() and not t2.is_alive()
-        assert encode_count["n"] == 1
-        assert result1[0] is not None
-        assert result2[0] is not None
-        assert result1[0] == result2[0]
 
 
 @pytest.fixture(scope="module")

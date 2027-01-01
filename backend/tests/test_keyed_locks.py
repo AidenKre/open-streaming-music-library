@@ -1,5 +1,5 @@
-"""``KeyedLocks.lock_all``: every lock of a set of keys, in one order and
-against one deadline, or none of them."""
+"""``KeyedLocks``: one lock for each key. ``lock_all`` takes every lock of a set
+of keys, in one order and against one deadline, or none of them."""
 
 import threading
 from collections.abc import Iterable
@@ -41,6 +41,19 @@ class _TimedLocks(KeyedLocks[str]):
 
     def lock_for(self, key: str) -> threading.Lock:
         return cast(threading.Lock, _Lock(self, key))
+
+
+def test_a_key_keeps_one_lock_that_no_other_key_shares() -> None:
+    locks = KeyedLocks[tuple[str, str]]()
+    first = locks.lock_for(("song", "192"))
+
+    with locks.lock(("song", "192")):
+        assert locks.lock_for(("song", "192")) is first
+    assert locks.lock_for(("song", "192")) is first  # kept once it is free again
+
+    other_quality = locks.lock_for(("song", "320"))
+    other_song = locks.lock_for(("tune", "192"))
+    assert len({first, other_quality, other_song}) == 3
 
 
 @pytest.mark.parametrize("keys", [["a", "b", "c"], ["c", "a", "b"], {"b", "c", "a"}])
