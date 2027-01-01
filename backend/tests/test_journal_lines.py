@@ -129,7 +129,7 @@ def test_a_kept_row_names_the_tracks_file_and_its_person(
     assert (
         f"journal entry {w.entry_id} for track {w.uuid} kept: the database flush failed; "
         '"owner/New/song.m4a" of user "Sam" cannot be edited, converted or deleted until '
-        "a later start settles it"
+        "its record is settled; every start tries again"
     ) in _operator_lines(caplog)
 
 

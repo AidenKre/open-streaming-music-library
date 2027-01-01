@@ -34,7 +34,10 @@ def kept_row_subject(
     subject = f'"{name}" of user "{person}"'
     if current is None:
         return f"no track has the file {subject} now"
-    return f"{subject} cannot be edited, converted or deleted until a later start settles it"
+    return (
+        f"{subject} cannot be edited, converted or deleted until "
+        "its record is settled; every start tries again"
+    )
 
 
 def tell_left_in_place(entry: dict, path: Path, music_library_dir: Path) -> None:

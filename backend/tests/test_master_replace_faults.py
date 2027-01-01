@@ -1494,7 +1494,7 @@ def test_an_edits_kept_row_never_replaces_another_tracks_file_at_its_path(
     kept = [text for level, text in world.recorder.operator_lines if "kept" in text]
     line = f"journal entry 1 for track {world.uuid} kept: another track's file is at the path; "
     line += '"owner/Art/song.m4a" of user "owner" cannot be edited, converted or deleted until '
-    assert kept == [line + "a later start settles it"] * 2
+    assert kept == [line + "its record is settled; every start tries again"] * 2
 
 
 def test_an_edits_kept_row_is_finished_once_the_other_track_left_the_path(

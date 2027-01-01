@@ -1099,7 +1099,7 @@ def test_an_adoption_the_database_refuses_puts_the_staged_copy_back_and_keeps_th
     assert [r.getMessage() for r in caplog.records if "kept" in r.getMessage()] == [
         f"journal entry {w.entry_id} for track {w.uuid} kept: another track's file is at the path; "
         '"owner/Art/song.flac" of user "owner" cannot be edited, converted or deleted until '
-        "a later start settles it"
+        "its record is settled; every start tries again"
     ]
 
     monkeypatch.undo()
