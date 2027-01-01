@@ -295,7 +295,9 @@ void _earlierStates() {
 /// The upload `b-1` with a file in each state that no pass of the manager acts
 /// on, which the server has as imported. It has each review state as the other
 /// one in `to-ready` and `to-conflict`, and as it was before the read in
-/// `changed-here`, which this device sends back to review meanwhile.
+/// `changed-here`, which this device sends back to review meanwhile. The
+/// server waits again for the file of `to-send`, which is receiving here: a
+/// read that sends it again finds no file for it and asks for one.
 class _ListedUpload {
   _ListedUpload(this.h);
   final UploadHarness h;
@@ -311,6 +313,7 @@ class _ListedUpload {
     'to-ready': 'duplicate_conflict',
     'to-conflict': 'review_ready',
     'changed-here': 'duplicate_conflict',
+    'to-send': 'receiving',
   };
 
   /// Seeds the rows. The server answers [answers] reads of the files.
@@ -328,6 +331,7 @@ class _ListedUpload {
           _item('to-ready', 'review_ready'),
           _item('to-conflict', 'duplicate_conflict'),
           _item('changed-here', 'duplicate_conflict'),
+          _item('to-send', 'allocated'),
         ],
         nextAfter: null,
       );
@@ -343,13 +347,16 @@ class _ListedUpload {
       });
 
   /// The rows are now what the read makes of those in [takes].
-  Future<void> expectTaken(Set<String> takes) async =>
-      expect(await h.states(), {
-        for (final s in _resting) s: takes.contains(s) ? 'imported' : s,
-        'to-ready': 'review_ready',
-        'to-conflict': 'duplicate_conflict',
-        'changed-here': 'review_ready',
-      });
+  Future<void> expectTaken(
+    Set<String> takes, {
+    bool sendsAgain = false,
+  }) async => expect(await h.states(), {
+    for (final s in _resting) s: takes.contains(s) ? 'imported' : s,
+    'to-ready': 'review_ready',
+    'to-conflict': 'duplicate_conflict',
+    'changed-here': 'review_ready',
+    'to-send': sendsAgain ? 'needs_reselect' : 'receiving',
+  });
 }
 
 void _threeReads() {
@@ -409,10 +416,11 @@ void _threeReads() {
         for (final s in _ListedUpload._resting) s: 1,
         'review_ready': 2,
         'duplicate_conflict': 3,
+        'receiving': 2,
       });
       visible.value = true;
       await upload.h.pump();
-      await upload.expectTaken(_followed);
+      await upload.expectTaken(_followed, sendsAgain: true);
     });
   });
 }

@@ -2120,8 +2120,8 @@ class UploadManager {
 
   /// Lists the user's batches and items on the server and adopts the ones
   /// this device has no intent for (no source: never transferred from here);
-  /// a known row in one of [_entryStates] takes the server's state. Clears
-  /// [_adoptPending] on success.
+  /// a known row in one of [pageReadUploadStates] takes the server's state.
+  /// Clears [_adoptPending] on success.
   /// The batch list is read through the poll's summaries; a batch's item
   /// pages are read only when no row here is of that batch or its counts on
   /// the server differ from those of its rows here.
@@ -2161,7 +2161,7 @@ class UploadManager {
           before: await _intents.statesBeforeRead(
             token,
             batch.batchUuid,
-            _entryStates,
+            pageReadUploadStates,
           ),
         );
       }
@@ -2287,12 +2287,6 @@ class UploadManager {
 
   /// The states of the rows of a batch that the poll moves on.
   static final _batchRowStates = {..._polledStates, ...followedUploadStates};
-
-  /// The states of the rows that a page entry moves on.
-  static final _entryStates = {
-    ...followedUploadStates,
-    UploadItemState.expanded,
-  };
 
   Future<_StepResult> _readStatuses(
     String token, {

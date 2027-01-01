@@ -18,7 +18,7 @@ import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_pages.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart'
-    show followedUploadStates;
+    show pageReadUploadStates;
 import 'package:frontend/services/uploads/upload_manager.dart'
     show UploadManager, uploadIntentStoreProvider, uploadManagerProvider;
 import 'package:frontend/services/uploads/upload_review_transport.dart';
@@ -66,7 +66,11 @@ class UploadReview {
     Set<String> keep = const {},
   }) async {
     final token = await _token();
-    final before = await _intents.statesBeforeRead(token, batchUuid, _followed);
+    final before = await _intents.statesBeforeRead(
+      token,
+      batchUuid,
+      _reviewReadStates,
+    );
     final result = <UploadItem>[];
     // The review page's read: like the person's own action, it waits for a
     // server check only within the gate's bound, and fails at once on a
@@ -100,7 +104,8 @@ class UploadReview {
       token,
       [item],
       before: {
-        if (row != null && _followed.contains(row.state)) itemUuid: row.state,
+        if (row != null && _reviewReadStates.contains(row.state))
+          itemUuid: row.state,
       },
     );
     return item;
@@ -108,9 +113,8 @@ class UploadReview {
 
   /// The states of the rows that a read of the review moves on: also those the
   /// server checks before a review, but not a file it imports.
-  static final _followed = {
-    ...followedUploadStates,
-    UploadItemState.expanded,
+  static final _reviewReadStates = {
+    ...pageReadUploadStates,
     ...UploadStateGroup.serverDriven.states.difference(
       UploadStateGroup.reviewInFlight.states,
     ),

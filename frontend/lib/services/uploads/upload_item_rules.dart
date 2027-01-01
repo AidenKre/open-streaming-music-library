@@ -48,12 +48,18 @@ bool sentFromOtherDevice(
     (state == UploadItemState.receiving ||
         (UploadStateGroup.otherDeviceWaiting.contains(state) && batchSending));
 
-/// The states of the rows that every read of the server's files moves on. A
-/// read adds unpacked archives, or rows the server works on, by itself.
+/// The states of the rows that every read of the server's files moves on.
 final followedUploadStates = {
   ...UploadStateGroup.reviewable.states,
   UploadItemState.onOtherDevice,
   UploadItemState.failed,
+};
+
+/// [followedUploadStates] and unpacked archives: the rows that a read for a
+/// page moves on. The status poll never reads an unpacked archive.
+final pageReadUploadStates = {
+  ...followedUploadStates,
+  UploadItemState.expanded,
 };
 
 /// Whether a row in the state [was] may take the server's state [now]. Only
