@@ -2,7 +2,7 @@
 
 The page route is counted with a trace on every connection the app opens: the
 number of statements does not grow with the matches per item, the two lookups
-read through indexes. The tests count on a page of PAGE items.
+read through indexes.
 """
 
 import contextlib

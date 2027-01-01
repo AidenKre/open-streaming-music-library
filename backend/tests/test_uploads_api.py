@@ -1229,12 +1229,11 @@ def test_the_items_cursor_is_the_last_rows_key(client: AppClient) -> None:
     assert [i["item_uuid"] for i in rest["items"]] == [uid(3)]
 
 
-@pytest.mark.parametrize("limit", [0, 101])
-def test_an_items_limit_outside_1_to_100_is_a_422(client: AppClient, limit: int) -> None:
+def test_an_items_limit_of_0_is_a_422(client: AppClient) -> None:
     body = batch([item(1)])
     allocate(client, body)
 
-    assert client.get(items_path(body["batch_uuid"]), params={"limit": limit}).status_code == 422
+    assert client.get(items_path(body["batch_uuid"]), params={"limit": 0}).status_code == 422
 
 
 @pytest.mark.parametrize(

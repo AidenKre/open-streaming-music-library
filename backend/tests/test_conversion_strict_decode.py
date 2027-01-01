@@ -84,6 +84,8 @@ def _strict_report(data: bytes) -> bytes | None:
     report of a clean decode (a whole healthy stream; a FLAC cut where a frame
     starts decodes cleanly too, but short), None for damaged audio or any byte
     after the last frame (ffmpeg reads FLAC to the end of the file)."""
+    if data == WHOLE_WAV:
+        return COMPLETE
     if data[:42] == _flac_header(SECOND):
         if data[42:] in (FLAC_BODY, ZERO_CRC_BODY):
             return COMPLETE
