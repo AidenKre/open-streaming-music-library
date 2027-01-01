@@ -15,7 +15,7 @@ from fastapi import HTTPException
 
 from app.core.api_errors import api_error
 from app.core.invariant import not_none
-from app.core.log_text import escape_unprintable
+from app.core.log_text import escape_unprintable, name_in_music_folder
 from app.core.operator_log import operator_logger
 
 PERMISSION_REFUSED_MESSAGE = (
@@ -93,15 +93,6 @@ def read_refusal(path: str | os.PathLike[str]) -> PermissionError | None:
         os.close(fd)
 
 
-def _named_in_music_folder(path: str | os.PathLike[str], root: str | os.PathLike[str]) -> str:
-    """``path`` as it is named inside the music folder, worked out from the
-    names alone, never from the disk. Not yet fit for a log line."""
-    try:
-        return PurePath(path).relative_to(PurePath(root).parent).as_posix()
-    except ValueError:
-        return "(a path outside the music folder)"
-
-
 def report_permission_refusal(
     *,
     user_id: int,
@@ -111,7 +102,7 @@ def report_permission_refusal(
     exc: OSError,
 ) -> None:
     root = not_none(root, "the library folder")
-    name = _named_in_music_folder(path, root)
+    name = name_in_music_folder(path, PurePath(root).parent)
     named = _named
     admitted = named.admit((os.fspath(PurePath(root).parent), user_id, name))
     if admitted == "name":

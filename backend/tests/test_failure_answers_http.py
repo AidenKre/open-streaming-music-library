@@ -28,8 +28,9 @@ from tests.rows import MARKER, library_track
 @pytest.fixture
 def track(app_client: AppClient) -> Track:
     library = app_client.app.state.admin_library
+    folder = app_client.app.state.settings.music_library_dir / "admin"
     return library_track(
-        library, library.root / "Radiohead" / "Airbag.flac", title="Airbag", write=MARKER
+        library, folder / "Radiohead" / "Airbag.flac", title="Airbag", write=MARKER
     )
 
 

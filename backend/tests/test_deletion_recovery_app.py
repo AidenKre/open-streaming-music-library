@@ -184,7 +184,7 @@ def test_a_deletion_a_dead_server_left_in_quarantine_is_put_back_at_the_next_sta
     with TestClient(main.app):
         db_path = main.app.state.database.context.database_path
         owner = main.app.state.admin_user_id
-        root = main.app.state.admin_library.root
+        root = main.settings.music_library_dir / "admin"
     uuid_id, master, revision = _plant_crashed_deletion(db_path, owner, root, tmp_path / "music")
 
     with TestClient(main.app):

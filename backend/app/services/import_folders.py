@@ -276,6 +276,12 @@ class ImportDispatcher:
                 self._pipelines[user["id"]] = pipeline
             return pipeline
 
+    def ingest_for(self, user: dict, path: Path, *, imported_dir: Path) -> ImportOutcome:
+        """``path`` through ``user``'s pipeline. The pipeline is asked for at each file, so a
+        library folder that cannot be used fails that file alone."""
+        _, ingestor = self.pipeline_for(user)
+        return ingestor.ingest(path, imported_dir=imported_dir)
+
     def owned_folders(self) -> set[str] | None:
         """The case-folded folder of every user (one being deleted too: ``dispatch`` drops
         its paths), or None when the list cannot be read now."""
@@ -331,6 +337,5 @@ class ImportDispatcher:
             self._warn_once(("deleting", user["id"]), _DELETING_USER_LINE, user["id"])
             return None
 
-        _, ingestor = self.pipeline_for(user)
         imported_dir = self.user_import_dir / rel.parts[0] / IMPORTED_DIR_NAME
-        return ingestor.ingest(path, imported_dir=imported_dir)
+        return self.ingest_for(user, path, imported_dir=imported_dir)

@@ -1480,11 +1480,11 @@ def _check_safe(world: World, titles: Iterable[str]) -> None:
     if identity["exact_state"] == "current" and identity != world.identity0:
         assert identity["exact_digest"] == digest_of(audio_of(data)), identity
     for _level, text in world.recorder.operator_lines:
-        # The unsettled-swap line names its file and user and no other line names a file.
-        named = re.sub(
-            r'^conversion of "song\.\w+" of user \d+: the swap of its new file', "", text
-        )
-        assert str(world.tmp) not in text and "song." not in named, text
+        # The unsettled-swap line and the journal recoveries' lines name files; no other does.
+        journal = text.startswith(("journal entry ", "a conversion's unfinished record"))
+        rest = re.sub(r'"(owner|other)/[^"]*"', "", text) if journal else text
+        rest = re.sub(r'^conversion of "song\.\w+" of user \d+: the swap of its new file', "", rest)
+        assert str(world.tmp) not in text and "song." not in rest, text
     # Wherever the writer or recovery left the track, its row's folded path is
     # the fold of its path (the unique index and the path lookups read it).
     assert stale_path_rows(world.database_path) == []

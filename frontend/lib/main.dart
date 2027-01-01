@@ -13,6 +13,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/scope_token_route.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/auth/auth.dart';
 import 'package:frontend/models/app_name.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
@@ -40,7 +41,6 @@ import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/settings_rows.dart';
 import 'package:frontend/ui/shell/signed_in_frame.dart';
-import 'package:frontend/ui/startup_gate.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -360,8 +360,8 @@ class _FrontendState extends ConsumerState<Frontend>
       title: appName,
       theme: appTheme(),
       home: AppRoot(
-        child: StartupGate(
-          signedIn: SessionHost(
+        child: AuthGate(
+          child: SessionHost(
             pageOf: pageToPush,
             root: SignedInFrame(
               markLettering: appName.toLowerCase(),
