@@ -4,7 +4,6 @@ default streaming quality setting."""
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
-from app.core.sqlite_busy import is_sqlite_busy
 from app.library import Library, current_library
 from app.models import (
     QualitySettingResponse,
@@ -95,23 +94,15 @@ def set_quality_setting(
     # caller only changes their own user_settings row.
     is_master_admin = library.owner_id == http_request.app.state.admin_user_id
 
-    try:
-        if is_master_admin:
-            coordinator: EncoderCoordinator = http_request.app.state.encoder_coordinator
-            _, warming = coordinator.persist_and_set_default_quality(
-                quality_canonical,
-                lambda q: library.set_user_setting("default_streaming_quality", q),
-                read_stored=lambda: library.get_user_setting("default_streaming_quality"),
-            )
-        else:
-            library.set_user_setting("default_streaming_quality", quality_canonical)
-            warming = False
-    except Exception as e:
-        if is_sqlite_busy(e):
-            raise
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to persist default quality setting",
-        ) from e
+    if is_master_admin:
+        coordinator: EncoderCoordinator = http_request.app.state.encoder_coordinator
+        _, warming = coordinator.persist_and_set_default_quality(
+            quality_canonical,
+            lambda q: library.set_user_setting("default_streaming_quality", q),
+            read_stored=lambda: library.get_user_setting("default_streaming_quality"),
+        )
+    else:
+        library.set_user_setting("default_streaming_quality", quality_canonical)
+        warming = False
 
     return SetQualityResponse(quality=quality_canonical, warming=warming)

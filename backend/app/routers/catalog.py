@@ -4,13 +4,11 @@ audio stream."""
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from app.core.api_errors import cover_art_not_found
 from app.core.byte_range import ranged_file_response
 from app.core.media_types import CODEC_MIME, COVER_ART_MIME, MIME_EXTENSION
-from app.core.operator_log import operator_logger
-from app.core.sqlite_busy import is_sqlite_busy
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
 from app.library import Library, current_library
 from app.models import ChangeEntry, ClientTrack, GetChangesResponse
@@ -28,28 +26,16 @@ def get_changes(
     limit: int = Query(500, ge=1, le=1000),
     library: Library = Depends(current_library),
     server: ChangeStreamAnswer = Depends(compare_start_mark),
-) -> GetChangesResponse | PlainTextResponse:
+) -> GetChangesResponse:
     """Revision-based incremental sync. Returns ordered upsert/delete entries
     with ``revision > after_revision``; the client persists the last applied
     entry's revision and pages until ``nextCursor`` is null. ``after_revision=0``
     is a full resync. An entry's revision is its place in the stream, not the
     revision of the track inside it (see ``ChangeEntry``). A server restored
     since the client's last question answers with ``restored`` and no entries."""
-    try:
-        changes, latest_revision, next_cursor = library.get_changes(
-            after_revision=after_revision, limit=limit
-        )
-    except Exception as exc:
-        # A busy database reaches the server's 503 handler; any other fault is
-        # answered here.
-        if is_sqlite_busy(exc):
-            raise
-        operator_logger.error(
-            "change stream read failed after revision %s: %s",
-            after_revision,
-            type(exc).__name__,
-        )
-        return PlainTextResponse("Internal Server Error", status_code=500)
+    changes, latest_revision, next_cursor = library.get_changes(
+        after_revision=after_revision, limit=limit
+    )
 
     entries = [
         ChangeEntry(
