@@ -36,7 +36,6 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/auth/auth_harness.dart' show launched, nextQuestion;
-import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
