@@ -82,11 +82,22 @@ class NewPathOccupied(Exception):
     it: the edit was not made."""
 
 
+type FileStop = (
+    NameInUse
+    | NewPathOccupied
+    | MasterFileRefused
+    | MasterWriteError
+    | NewFolderRefused
+    | EarlierChangeRefused
+    | TagWriteError
+)
+
+
 class TrackFileStopsEdit(Exception):
     """The file of one track stopped an edit, of that track or of a batch: nothing was
     changed. ``error`` says why, ``title`` is the track's own."""
 
-    def __init__(self, uuid_id: str, title: str | None, error: Exception) -> None:
+    def __init__(self, uuid_id: str, title: str | None, error: FileStop) -> None:
         super().__init__(uuid_id)
         self.uuid_id = uuid_id
         self.title = title
@@ -300,9 +311,10 @@ class TrackEditor:
         (``Database.apply_batch_metadata_edit``, whose errors it lets through).
         ``db_and_master`` prepares the copy of every file first. A file that stops the
         edit is a ``TrackFileStopsEdit``, as for ``apply_edit``, and a failure up to the
-        save changes nothing. A listed track that changed between two of the ``turns`` refuses the
-        batch as the save would: at its own next turn, or when all are looked at again,
-        at most ``CHANGE_CHECKS`` times while the files are copied and before the save.
+        save changes nothing. A listed track that changed between two of the ``turns``
+        refuses the batch as the save would: at its own next turn, or when all are looked
+        at again, at most ``CHANGE_CHECKS`` times while the files are copied and before
+        the save.
         ``on_prepared`` gets the number of tracks that need nothing more before the
         save, between two turns: all at once for ``db_only``, else after each file.
         What it raises ends the edit like a copy that failed."""
@@ -759,7 +771,7 @@ class TrackEditor:
         return rev
 
     @staticmethod
-    def _placement_error(library: Library, root: Path, refused: MoveRefused) -> Exception:
+    def _placement_error(library: Library, root: Path, refused: MoveRefused) -> FileStop:
         """The edit's error when a master could not be placed at its new path."""
         if refused.reason == MoveRefused.PATH_RECORDED:
             return NameInUse()

@@ -5,7 +5,7 @@ runs a batch in the background keeps what ``batch_edit_answer`` gives."""
 
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
-from typing import Any
+from typing import Any, assert_never
 
 from fastapi import HTTPException
 
@@ -54,6 +54,7 @@ from app.services.track_edit_errors import (
 )
 from app.services.track_editor import (
     EarlierChangeRefused,
+    MasterWriteError,
     NameInUse,
     NewPathOccupied,
     TrackFileStopsEdit,
@@ -77,8 +78,10 @@ def _stopped_by_a_track(stop: TrackFileStopsEdit) -> HTTPException:
             answer = earlier_change_unfinished(stop.uuid_id, stop.title)
         case TagWriteError(is_final=True):
             answer = file_never_written(stop.uuid_id, stop.title)
-        case _:
+        case TagWriteError() | MasterWriteError():
             answer = file_not_written(stop.uuid_id, stop.title, stop.error)
+        case unknown:
+            assert_never(unknown)
     return answer.to_http()
 
 

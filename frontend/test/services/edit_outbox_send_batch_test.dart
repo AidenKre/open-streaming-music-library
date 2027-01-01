@@ -294,7 +294,7 @@ void _refusalTests(_App app, _Server server) {
     }
 
     for (final (name, answer, sentence) in [
-      ('a full disk', diskFull, 'Not enough space. Nothing was changed.'),
+      ('a full disk', diskFull, diskFullSentence),
       (
         'a storage limit',
         refusal(507, 'storage_limit_exceeded', 'Limit.', retryable: true),

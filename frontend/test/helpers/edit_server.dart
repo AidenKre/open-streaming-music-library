@@ -620,10 +620,12 @@ final operationConflict = refusal(
   retryable: false,
 );
 
+const diskFullSentence = "The server's disk is full. Nothing was changed.";
+
 final diskFull = refusal(
   507,
   'insufficient_storage',
-  'Not enough space. Nothing was changed.',
+  diskFullSentence,
   retryable: true,
 );
 

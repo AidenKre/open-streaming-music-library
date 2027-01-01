@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/get_info/view/get_info_measures.dart';
+import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/ui/common/buttons_beside_texts.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -81,8 +82,6 @@ class FileWriteSwitch extends StatelessWidget {
   final GetInfoState state;
   final GetInfoCommands commands;
 
-  static const _name = 'Update master file on server';
-
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(left: context.osml.space(.xs)),
@@ -97,7 +96,7 @@ class FileWriteSwitch extends StatelessWidget {
               child: ExcludeSemantics(
                 child: OsmlTextScaleCap(
                   child: Text(
-                    _name,
+                    masterFileSwitchName,
                     style: context.osml
                         .type(.body)
                         .copyWith(
@@ -113,7 +112,7 @@ class FileWriteSwitch extends StatelessWidget {
                 right: GetInfoMeasures.afterSwitch,
               ),
               child: Switch(
-                label: _name,
+                label: masterFileSwitchName,
                 isOn: state.writesFile,
                 enabled: state.isEditing && !state.isSaving,
                 onChanged: (isOn) => commands.setWritesFile(writesFile: isOn),

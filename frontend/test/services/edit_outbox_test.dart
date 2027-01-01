@@ -1089,8 +1089,7 @@ void main() {
     () async {
       final db = await _boundDb();
       await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
-      const sentence =
-          'Another track in your library already has this file name.';
+      const sentence = 'The name is taken.';
       var trackReads = 0;
       final outbox = _container(
         db,
@@ -1162,12 +1161,13 @@ void main() {
         baseRevision: 5,
       );
       await outbox.flush();
-
       final row = await db.select(db.pendingEdits).getSingle();
       expect(row.status, 'rejected');
       expect(
         row.rejectionReason,
-        contains('turn off "Update master file on server".'),
+        'This edit would move a file to a folder that already has a file with '
+        'that name. Nothing was changed. To save it anyway, turn off '
+        '"Update master file on server".',
       );
     },
   );

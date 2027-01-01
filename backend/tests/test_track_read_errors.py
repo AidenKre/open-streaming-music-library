@@ -365,8 +365,10 @@ REFUSED_TRACK = {
 }
 
 
-def _refused_edit(track: Track, error: str, message: str) -> dict[str, object]:
-    return {"error": error, "message": message, "retryable": False, "uuid_id": track.uuid_id}
+def _refused_edit(
+    track: Track, error: str, message: str, *, retryable: bool = False
+) -> dict[str, object]:
+    return {"error": error, "message": message, "retryable": retryable, "uuid_id": track.uuid_id}
 
 
 def _unreadable_for_the_edit(track: Track) -> dict[str, object]:
@@ -794,7 +796,7 @@ def test_a_stream_of_a_file_unexaminable_for_another_reason_answers_as_before(
     assert "cannot be read by the server (OSError)" in lines[0]
 
 
-def test_a_master_edit_of_a_file_unexaminable_for_another_reason_answers_as_before(
+def test_a_master_edit_of_a_file_unexaminable_for_another_reason_says_it_was_not_written(
     world: _World, album_track: _AlbumTrack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = _quiet_client(world["client"])
@@ -804,10 +806,15 @@ def test_a_master_edit_of_a_file_unexaminable_for_another_reason_answers_as_befo
     response = _edit(client, track)
 
     assert response.status_code == 500, response.text
-    assert response.json()["detail"]["message"] == (
-        "The file of \"Song\" could not be written: the server can't read this track's file."
-        " Nothing was changed."
-    )
+    assert response.json() == {
+        "detail": _refused_edit(
+            track,
+            "master_write_failed",
+            "The file of \"Song\" could not be written: the server can't read this track's file."
+            " Nothing was changed.",
+            retryable=True,
+        )
+    }
     after = world["admin"].get_track_by_uuid(track.uuid_id)
     assert after.revision == track.revision
     assert after.metadata.title == "Song"

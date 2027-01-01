@@ -1,5 +1,8 @@
 import 'package:frontend/models/app/value_equal.dart';
 
+/// What the switch that turns on [EditWriteMode.dbAndMaster] is called.
+const masterFileSwitchName = 'Update master file on server';
+
 /// Where an edit is persisted. Mirrors the backend `write_mode`. `dbOnly`
 /// updates the library DB; `dbAndMaster` also rewrites the file's tags on disk
 /// (confirmation-gated) and may relocate it.

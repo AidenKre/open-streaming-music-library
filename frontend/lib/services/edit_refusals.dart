@@ -2,6 +2,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart'
     show collectionGoneRejectionReason, trackGoneRejectionReason;
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/metadata_edit.dart';
 
 /// The server knows nothing of a batch that was asked about, as after its
 /// library was restored. The batch is sent again.
@@ -86,7 +87,7 @@ String _reasonOf(ApiException e) {
   if (e.errorCode == 'name_in_use') {
     return 'This edit would move a file to a folder that already has a file '
         'with that name. Nothing was changed. To save it anyway, turn off '
-        '"Update master file on server".';
+        '"$masterFileSwitchName".';
   }
   final detail = e.hasStringDetail ? e.detailMessage : null;
   return detail ??

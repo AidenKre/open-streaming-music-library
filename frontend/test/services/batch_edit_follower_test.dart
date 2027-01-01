@@ -300,7 +300,7 @@ void _refusedTests(_GetRig get) {
       final entry = await rig.app.batchEntry(id);
       expect(
         (entry.status, entry.rejectionReason),
-        ('pending', 'Not enough space. Nothing was changed.'),
+        ('pending', diskFullSentence),
       );
       expect(await rig.app.shown('b', 'genre'), 'Jazz');
       rig.server.delete('b');
@@ -339,7 +339,7 @@ void _recordedRefusalTests(_GetRig get) {
     (nameInUse, 'rejected', 'The name is taken.'),
     (fileUnreadable, 'pending', 'The server may not read a file.'),
     (folderUnusable, 'pending', 'The library folder cannot be used.'),
-    (diskFull, 'pending', 'Not enough space. Nothing was changed.'),
+    (diskFull, 'pending', diskFullSentence),
   ]) {
     test('a batch refused with ${answer.$1} in the background has the '
         'sentence, and is neither asked about nor sent again', () async {

@@ -1076,14 +1076,15 @@ class World:
         """The operation under test, as the server runs it."""
         writer = self.writer
         if writer.kind == "edit":
-            with self.locks.lock(self.uuid), bare_file_errors():  # as the route locks it
-                return self.editor.apply_edit(
-                    self.library(),
-                    self.uuid,
-                    dict(writer.fields),
-                    *(self.revision0, WriteMode.db_and_master),
-                )
+            return self._edit_file(dict(writer.fields), self.revision0)
         return self.orchestrator._claim_and_run(object())  # a stand-in slot
+
+    def _edit_file(self, fields: dict, revision: int) -> tuple[int, bool]:
+        """The edit that writes the file, locked as the route locks it."""
+        with self.locks.lock(self.uuid), bare_file_errors():
+            return self.editor.apply_edit(
+                self.library(), self.uuid, fields, revision, WriteMode.db_and_master
+            )
 
     def start_up(self) -> None:
         """The next start's recovery of main.py, in its order: the convert rows
@@ -1121,14 +1122,7 @@ class World:
         rows first). Returns the new revision, or the error it was refused with."""
         revision = must(self.track())["revision"]
         try:
-            with self.locks.lock(self.uuid), bare_file_errors():
-                return self.editor.apply_edit(
-                    self.library(),
-                    self.uuid,
-                    fields or {"title": "Next"},
-                    revision,
-                    WriteMode.db_and_master,
-                )[0]
+            return self._edit_file(fields or {"title": "Next"}, revision)[0]
         except Exception as exc:  # noqa: BLE001 - the refusal is the answer
             return exc
 
