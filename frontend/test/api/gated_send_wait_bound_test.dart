@@ -441,7 +441,7 @@ void _untilVerifiedTests() {
       () async {
         final rig = await _rig();
         await rig.verify();
-        final out = rig.send(wait, abort: Completer<void>().future..ignore());
+        final out = rig.send(wait, abort: Completer<void>().future);
         await out.ended;
         expect(rig.sent, 1, reason: 'a trigger that has not fired');
 

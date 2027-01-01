@@ -200,21 +200,14 @@ void main() {
     _ => (200, _jobJson()),
   };
 
-  Map<String, Future<Object?> Function({Future<void>? abort})> calls([
-    LibraryToolsApi? on,
-  ]) {
-    final target = on ?? api;
-    return {
-      'preview': ({abort}) => target.preview(const [
-        DeletionTargetDto(uuidId: _a, baseRevision: 4),
-      ], abortTrigger: abort),
-      'createJob': ({abort}) =>
-          target.createJob(_frozen(), abortTrigger: abort),
-      'getJob': ({abort}) => target.getJob(_op, abortTrigger: abort),
-      'dismissPair': ({abort}) =>
-          target.dismissPair(_a, _b, abortTrigger: abort),
-    };
-  }
+  /// The calls that another server answers below, by name.
+  Map<String, Future<Object?> Function()> calls() => {
+    'preview': () =>
+        api.preview(const [DeletionTargetDto(uuidId: _a, baseRevision: 4)]),
+    'createJob': () => api.createJob(_frozen()),
+    'getJob': () => api.getJob(_op),
+    'dismissPair': () => api.dismissPair(_a, _b),
+  };
 
   group('routes (server as built)', () {
     setUp(verify);
@@ -428,7 +421,7 @@ void main() {
         final gate = _EntrySignalGate(controlled.gate);
         final abort = Completer<void>();
         final followUp = expectLater(
-          calls(through(gate))['getJob']!(abort: abort.future),
+          through(gate).getJob(_op, abortTrigger: abort.future),
           throwsA(isA<LibraryToolsRequestAborted>()),
         );
         await Future.any([gate.entered, server.recordedMoreThan(sent)]);
