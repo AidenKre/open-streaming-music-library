@@ -3,7 +3,9 @@ import 'dart:ui' show AppLifecycleState;
 
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/models/upload_group.dart';
 import 'package:frontend/providers/providers.dart'
@@ -331,51 +333,98 @@ class _FailingOnce extends UploadsListReads {
 }
 
 void _visibilityTests() {
-  test('the server is asked while a place that shows the page is on screen and '
-      'the app is in front; closing the page ends it', () async {
+  test('the server is asked while Uploads is in front of the shown tab, and '
+      'not behind another tab or page', () async {
     final h = await UploadsHarness.create();
     h.openPage();
     expect(h.isAskingServer, isFalse);
-    h.commands.setPageVisible('home', isVisible: true);
+    h.navigation.open(const OpenUploads());
     expect(h.isAskingServer, isTrue);
     expect(h.usageReads, 1);
 
-    h.commands
-      ..setPageVisible('search', isVisible: true)
-      ..setPageVisible('home', isVisible: false);
+    h.navigation.selectTab(ShellTab.library);
+    expect(h.isAskingServer, isFalse);
+    h.navigation.selectTab(ShellTab.home);
     expect(h.isAskingServer, isTrue);
+    expect(h.usageReads, 2);
+
+    h.navigation.open(const OpenStats());
+    expect(h.isAskingServer, isFalse);
+    h.navigation.close(const OpenPage(ShellTab.home, 1, OpenStats()));
+    expect(h.isAskingServer, isTrue);
+
+    h.navigation.popToRoot(ShellTab.home);
+    expect(h.isAskingServer, isFalse);
+  });
+
+  test('the server is not asked while the app is in the background, and back '
+      'in front the storage use is read again', () async {
+    final h = await UploadsHarness.create();
+    h.openPage();
+    expect(h.isAskingServer, isFalse);
+    h.navigation.open(const OpenUploads());
 
     final app = h.container.read(appLifecycleServiceProvider)
       ..changed(AppLifecycleState.inactive);
     expect(h.isAskingServer, isTrue, reason: 'a window without focus');
     app.changed(AppLifecycleState.hidden);
     expect(h.isAskingServer, isFalse);
+    h.navigation
+      ..selectTab(ShellTab.library)
+      ..selectTab(ShellTab.home);
+    expect(h.isAskingServer, isFalse, reason: 'a tab shown in the background');
+    expect(h.usageReads, 1);
     app.changed(AppLifecycleState.resumed);
     expect(h.isAskingServer, isTrue);
     expect(h.usageReads, 2);
+  });
 
-    h.commands.setPageVisible('search', isVisible: false);
+  test(
+    'the page of a ZIP\'s files opened from Uploads counts as Uploads',
+    () async {
+      final h = await UploadsHarness.create();
+      h.openPage();
+      expect(h.isAskingServer, isFalse);
+      h.navigation
+        ..open(const OpenUploads())
+        ..open(const OpenUploadChildren(batchUuid: 'b', itemUuid: 'zip'));
+      expect(h.isAskingServer, isTrue);
+      expect(h.usageReads, 1);
+
+      h.navigation.selectTab(ShellTab.library);
+      expect(h.isAskingServer, isFalse);
+      h.navigation.selectTab(ShellTab.home);
+      expect(h.isAskingServer, isTrue);
+    },
+  );
+
+  test('the server is asked before anything draws Uploads, and a page drawn '
+      'then reads the storage use at once', () async {
+    final h = await UploadsHarness.create();
     expect(h.isAskingServer, isFalse);
-    h.commands.setPageVisible('home', isVisible: true);
-    await h.closePage();
-    expect(h.isAskingServer, isFalse);
+    h.navigation.open(const OpenUploads());
+    expect(h.isAskingServer, isTrue);
+
+    h.openPage();
+    expect(h.usageReads, 1);
   });
 
   test('on Android the server is still asked while another app on the screen '
       'is used', () async {
     final h = await UploadsHarness.create(device: androidDevice);
     h.openPage();
-    h.commands.setPageVisible('home', isVisible: true);
+    h.navigation.open(const OpenUploads());
     h.container
         .read(appLifecycleServiceProvider)
         .changed(AppLifecycleState.inactive);
     expect(h.isAskingServer, isTrue);
   });
 
-  test('the page stays visible while the list and the chip change', () async {
+  test('while the list and the chip change the page stays visible, and the '
+      'storage use is not read again', () async {
     final h = await UploadsHarness.create();
     h.openPage();
-    h.commands.setPageVisible('home', isVisible: true);
+    h.navigation.open(const OpenUploads());
     final seen = <bool>[];
     final visible = h.container.read(uploadsVisibilityProvider).visible;
     void note() => seen.add(visible.value);
@@ -389,6 +438,7 @@ void _visibilityTests() {
     await h.showsList((s) => s.offReason != null);
     expect(seen, isEmpty);
     expect(h.isAskingServer, isTrue);
+    expect(h.usageReads, 1);
   });
 }
 
@@ -400,9 +450,8 @@ void _signInTests() {
       final h = await UploadsHarness.create();
       await h.store('a', 'needs_reselect');
       h.openPage();
-      h.commands
-        ..setPageVisible('home', isVisible: true)
-        ..chooseFilter(UploadFilter.failed);
+      h.navigation.open(const OpenUploads());
+      h.commands.chooseFilter(UploadFilter.failed);
       await h.showsList((s) => s.rowCount == 1);
       h.picker
         ..enqueueSelection([pickedFile('a.flac')])

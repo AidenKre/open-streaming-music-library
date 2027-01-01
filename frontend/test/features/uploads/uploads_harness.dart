@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/uploads/uploads_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
 import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/models/uploads_notice.dart';
@@ -106,8 +107,13 @@ class UploadsHarness {
     await container.pump();
   }
 
-  bool get isAskingServer =>
-      container.read(uploadsVisibilityProvider).visible.value;
+  NavigationCommands get navigation =>
+      container.read(navigationCommandsProvider);
+
+  /// Read once, as the upload manager does.
+  late final _isAsked = container.read(uploadsVisibilityProvider).visible;
+
+  bool get isAskingServer => _isAsked.value;
 
   List<Destination> get destinations => queuedDestinations(container);
 
