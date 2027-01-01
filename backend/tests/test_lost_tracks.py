@@ -71,9 +71,12 @@ class LostRig(ImportRig):
         )
         super().__init__(tmp_path, monkeypatch)
 
-    def lose(self, name: str, content: bytes) -> Track:
-        """A track with a stored hash whose file was deleted outside the server."""
-        path = self.seed_track(name, content)
+    def lose(
+        self, name: str, content: bytes, *, album: str = "Album", stored: bool = True
+    ) -> Track:
+        """A track whose file was deleted outside the server."""
+        folder = self.root / "Artist" / album
+        path = self.seed_track(name, content, stored=stored, folder=folder)
         path.unlink()
         return self.track_at(path)
 
@@ -163,16 +166,98 @@ def test_a_lost_numbered_file_is_put_back_though_the_plain_name_is_free(rig: Los
     assert len(rig.tracks()) == 1
 
 
-def test_only_a_song_of_the_same_name_takes_the_place_of_the_lost_file(rig: LostRig) -> None:
+def test_a_song_under_another_name_takes_the_place_of_the_lost_file(rig: LostRig) -> None:
     lost = rig.lose("song.flac", b"one|tags")
 
     assert rig.drop("other.flac", b"one|tags") is ImportOutcome.IMPORTED
-    assert rig.names() == ["other.flac"]
-    assert rig.track_at(rig.folder / "other.flac").uuid_id != lost.uuid_id
+
+    assert rig.names() == ["song.flac"]
+    assert [t.uuid_id for t in rig.tracks()] == [lost.uuid_id]
+    assert rig.waiting() == []
+
+
+def test_a_song_with_its_old_tags_takes_the_place_of_an_edited_lost_track(rig: LostRig) -> None:
+    rig.seed_track("copy.flac", b"one|tags", folder=rig.root / "Artist" / "Another album")
+    lost = rig.lose("song.flac", b"one|tags", album="Edited album")
+    owner = rig.db.owner_id
+    rig.db.apply_track_metadata_edit(
+        lost.uuid_id, {"title": "Edited"}, lost.revision, owner_id=owner, file_size=None
+    )
+    # As after an edit that was written into the file: the hash is due again.
+    rig.db.mark_audio_identity_stale(lost.uuid_id, "tag_write", owner_id=owner)
 
     assert rig.drop("song.flac", b"one|tags") is ImportOutcome.IMPORTED
-    assert rig.names() == ["other.flac", "song.flac"]
+
+    track = rig.track(lost.uuid_id)
+    assert Path(track.file_path) == rig.root / "Artist" / "Edited album" / "song.flac"
+    assert Path(track.file_path).read_bytes() == b"one|tags"
+    assert track.metadata.title == "Edited"
+    assert len(rig.tracks()) == 2
+
+
+def test_two_lost_tracks_with_one_sound_are_left_and_the_song_is_imported(rig: LostRig) -> None:
+    first = rig.lose("song.flac", b"one|tags")
+    second = rig.lose("b.flac", b"one|tags", album="Old album")
+
+    assert rig.drop("song.flac", b"one|tags") is ImportOutcome.IMPORTED
+
+    assert rig.names() == ["song (2).flac"]
+    assert not Path(first.file_path).exists()
+    assert not Path(second.file_path).exists()
+    new = rig.track_at(rig.folder / "song (2).flac")
+    assert new.uuid_id not in (first.uuid_id, second.uuid_id)
+    assert len(rig.tracks()) == 3
+
+
+def test_a_lost_track_being_deleted_does_not_make_the_sound_ambiguous(rig: LostRig) -> None:
+    deleted = rig.lose("a.flac", b"one|tags", album="Old album")
+    lost = rig.lose("b.flac", b"one|tags", album="Old album")
+    mark_pending_deletion(rig.tmp / "db.sqlite", deleted.uuid_id)
+
+    assert rig.drop("song.flac", b"one|tags") is ImportOutcome.IMPORTED
+
+    assert Path(rig.track(lost.uuid_id).file_path).read_bytes() == b"one|tags"
+    assert not Path(deleted.file_path).exists()
+
+
+def test_a_file_of_another_format_does_not_take_the_lost_files_name(rig: LostRig) -> None:
+    lost = rig.lose("song.flac", b"one|tags")
+
+    assert rig.drop("song.wav", b"one|tags") is ImportOutcome.IMPORTED
+    assert rig.names() == ["song.wav"]
+
+    assert rig.drop("renamed.flac", b"one|tags") is ImportOutcome.IMPORTED
+    assert rig.names() == ["song.flac", "song.wav"]
     assert rig.track_at(rig.folder / "song.flac").uuid_id == lost.uuid_id
+
+
+def test_a_lost_track_without_a_sound_print_is_left_and_named(
+    rig: LostRig, caplog: pytest.LogCaptureFixture
+) -> None:
+    lost = rig.lose("song.flac", b"one|tags", stored=False)
+
+    assert rig.drop("song.flac", b"one|tags") is ImportOutcome.IMPORTED
+
+    assert rig.names() == ["song (2).flac"]
+    assert rig.track_at(rig.folder / "song (2).flac").uuid_id != lost.uuid_id
+    assert (
+        f'The lost file of "song.flac" of user {rig.db.owner_id} has no stored sound print;'
+        " it is not replaced"
+    ) in caplog.messages
+
+
+def test_a_missing_library_folder_replaces_nothing_under_another_name(rig: LostRig) -> None:
+    lost = rig.lose("b.flac", b"one|tags", album="Old album")
+    disk = rig.tmp / "disk"
+    rig.root.rename(disk)
+
+    assert rig.drop("song.flac", b"one|tags") is ImportOutcome.TOOL_UNAVAILABLE
+    assert rig.waiting() == ["song.flac"]
+    assert not rig.root.exists()
+
+    disk.rename(rig.root)
+    assert rig.look_at(rig.import_folder / "song.flac") is ImportOutcome.IMPORTED
+    assert [t.uuid_id for t in rig.tracks()] == [lost.uuid_id]
 
 
 def test_the_song_waits_while_the_library_folder_is_not_there(

@@ -97,10 +97,12 @@ class Rig:
         ):
             return self.organizer.organize(path)
 
-    def seed_track(self, name: str, content: bytes, *, stored: bool = True) -> Path:
+    def seed_track(
+        self, name: str, content: bytes, *, stored: bool = True, folder: Path | None = None
+    ) -> Path:
         """A track already in the library at ``folder/name``, its exact hash
         stored as current (``stored``) or left pending."""
-        path = self.folder / name
+        path = (self.folder if folder is None else folder) / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
         label = content.split(b"|")[0].decode()
