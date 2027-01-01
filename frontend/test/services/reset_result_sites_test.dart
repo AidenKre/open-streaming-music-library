@@ -17,8 +17,8 @@
 //     when every failure other than stopping is the unsaved sign-in.
 //  6. LocalResetService.signOut: throws only when a step other than stopping
 //     failed.
-// Places 4 and 5 (the StartupGate's log line and its dialog) are pinned in
-// test/ui/startup_gate_reset_result_test.dart.
+// Places 4 and 5 (the auth view model's log line and its page) are pinned in
+// test/features/auth/auth_reset_test.dart.
 import 'dart:convert';
 import 'dart:io';
 

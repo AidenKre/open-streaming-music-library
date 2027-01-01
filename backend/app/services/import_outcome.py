@@ -1,12 +1,7 @@
 """What happened to one file offered to the import pipeline.
 
-The one place that says which failures belong to the file itself and which
-come from the environment. An archive leaves its import folder only when every
-audio file was imported (it is deleted) or refused for a reason of its own (it
-is set aside in ``.imported/``); an environmental
-failure (or a file that changed, or a shutdown) leaves it for the next scan.
-An archive the shared archive checks refuse is neither: it stays in place and
-is not tried again while it and the limits are unchanged.
+The one place that says which failures belong to the file itself, which come
+from the environment, and which of them the watcher tries again by itself.
 """
 
 import contextvars
@@ -66,6 +61,11 @@ class ImportOutcome(Enum):
         """Whether the song needs no further attempt: it is in, or its own bytes refuse it."""
         return self is ImportOutcome.IMPORTED or self.belongs_to_file
 
+    @property
+    def is_tried_again(self) -> bool:
+        """Whether the same, unchanged file may be imported at a later attempt."""
+        return self in _TRIED_AGAIN
+
 
 _FILES_OWN = frozenset(
     {
@@ -73,6 +73,18 @@ _FILES_OWN = frozenset(
         ImportOutcome.ALREADY_IN,
         ImportOutcome.NOT_AUDIO,
         ImportOutcome.FAILS_CHECK,
+    }
+)
+
+_TRIED_AGAIN = frozenset(
+    {
+        ImportOutcome.TOOL_UNAVAILABLE,
+        ImportOutcome.DATABASE_ERROR,
+        ImportOutcome.MOVE_FAILED,
+        ImportOutcome.NO_SPACE,
+        ImportOutcome.UNPACK_FAILED,
+        ImportOutcome.CHANGED,
+        ImportOutcome.STILL_ARRIVING,
     }
 )
 
@@ -213,6 +225,10 @@ class AttemptNote:
     retry: bool = True
     promises: list = field(default_factory=list)
     logged_lines: list = field(default_factory=list)
+
+    def is_tried_again(self, outcome: ImportOutcome | None) -> bool:
+        """Whether the attempt's file, unchanged, is tried again after ``outcome``."""
+        return outcome is not None and outcome.is_tried_again and self.retry
 
     def promise(self, line: str) -> None:
         """One of ``lines`` that promises a later try."""

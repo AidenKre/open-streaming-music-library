@@ -188,6 +188,7 @@ def test_a_wav_master_edit_leaves_identity_byte_identical(tmp_path: Path) -> Non
 
 def test_a_missing_master_edit_leaves_identity_byte_identical(tmp_path: Path) -> None:
     library = tmp_path / "music"
+    (library / "owner").mkdir(parents=True)
     db = _db(tmp_path)
     track = _add_track(db, library / "owner" / "Art" / "gone.m4a", "Old", "Art")
     before = _settle(db, track.uuid_id)

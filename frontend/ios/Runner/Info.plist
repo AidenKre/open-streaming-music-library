@@ -33,8 +33,6 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Aiden Music connects to a music server on your network.</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Lets you save your Year in music image to Photos.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

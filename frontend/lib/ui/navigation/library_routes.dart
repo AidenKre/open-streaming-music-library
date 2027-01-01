@@ -25,7 +25,7 @@ void openAlbumDetail(BuildContext context, AlbumUI album) => _open(
 );
 
 /// Home's entry-point destinations.
-enum BrowseDestination { artists, albums, tracks, downloaded, listeningStats }
+enum BrowseDestination { artists, albums, tracks, downloaded }
 
 /// Asks for the page of [destination] through the effects queue, whoever calls:
 /// the lists belong to the Library tab, which only the switch knows.
@@ -35,7 +35,6 @@ void openBrowse(BuildContext context, BrowseDestination destination) =>
       BrowseDestination.albums => const OpenLibrary(tab: MediaKind.albums),
       BrowseDestination.tracks => const OpenLibrary(tab: MediaKind.tracks),
       BrowseDestination.downloaded => const OpenLibrary(downloadedOnly: true),
-      BrowseDestination.listeningStats => const OpenStats(),
     });
 
 /// See all recently played, starting from [initialDownloaded] (Home's chip
