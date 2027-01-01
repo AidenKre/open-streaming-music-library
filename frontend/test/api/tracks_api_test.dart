@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/models/dto/change_entry_dto.dart';
+import 'package:frontend/models/metadata_edit.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 
@@ -56,7 +57,110 @@ Response _rawChangesResponse(List<Map<String, dynamic>> changes) => Response(
 TracksApi _tracksApi(String url, Client client) =>
     TracksApi(api: testApiClient(url, client));
 
+Future<SavedTrackEdit> _patchTitle(TracksApi api) => api.patchTrack(
+  'uuid-1',
+  values: {'title': 'X'},
+  baseRevision: 1,
+  writeMode: EditWriteMode.dbOnly,
+);
+
+void _patchRequestTests() {
+  test('the edit of a track is a PATCH with its fields, the revision it was '
+      'made on and where it is written', () async {
+    final requests = <Request>[];
+    final api = _tracksApi(
+      'http://localhost:8000',
+      MockClient((req) async {
+        requests.add(req);
+        return Response(jsonEncode({'uuid_id': 'uuid-1', 'revision': 8}), 200);
+      }),
+    );
+
+    await api.patchTrack(
+      'uuid-1',
+      values: {'title': 'New', 'genre': null},
+      baseRevision: 7,
+      writeMode: EditWriteMode.dbOnly,
+    );
+    await api.patchTrack(
+      'uuid-2',
+      values: {'year': 1970},
+      baseRevision: null,
+      writeMode: EditWriteMode.dbAndMaster,
+    );
+
+    expect(
+      [for (final req in requests) '${req.method} ${req.url.path}'],
+      ['PATCH /tracks/uuid-1', 'PATCH /tracks/uuid-2'],
+    );
+    expect(
+      [for (final req in requests) jsonDecode(req.body)],
+      [
+        {
+          'title': 'New',
+          'genre': null,
+          'base_revision': 7,
+          'write_mode': 'db_only',
+        },
+        {'year': 1970, 'base_revision': null, 'write_mode': 'db_and_master'},
+      ],
+    );
+    final headers = requests.first.headers;
+    expect(headers['Accept'], 'application/json');
+    expect(headers['Content-Type'], startsWith('application/json'));
+  });
+}
+
+void _patchAnswerTests() {
+  Future<SavedTrackEdit> answered(Map<String, Object?> json) => _patchTitle(
+    _tracksApi(
+      'http://localhost:8000',
+      MockClient((_) async => Response(jsonEncode(json), 200)),
+    ),
+  );
+
+  test('the answer to the edit of a track tells its new revision, and of the '
+      'file what the server says', () async {
+    expect(
+      await answered({
+        'uuid_id': 'uuid-1',
+        'revision': 8,
+        'master_written': true,
+        'master_pending': false,
+      }),
+      (revision: 8, isFileWritten: true, isFilePending: false),
+    );
+    expect(await answered({'uuid_id': 'uuid-1', 'revision': 9}), (
+      revision: 9,
+      isFileWritten: null,
+      isFilePending: null,
+    ));
+  });
+
+  test('an answer to the edit of a track without a whole number as its '
+      'revision is none', () async {
+    for (final revision in [
+      <String, Object?>{},
+      {'revision': null},
+      {'revision': '8'},
+    ]) {
+      await expectLater(
+        answered({
+          'uuid_id': 'uuid-1',
+          ...revision,
+          'master_written': false,
+          'master_pending': false,
+        }),
+        throwsFormatException,
+        reason: '$revision',
+      );
+    }
+  });
+}
+
 void main() {
+  _patchRequestTests();
+  _patchAnswerTests();
   group('TracksApi.getChangesPage', () {
     late TracksApi api;
 
@@ -276,44 +380,6 @@ void main() {
       );
     });
 
-    test('patchTrack is a PATCH of /tracks/<uuid> with the body as JSON and '
-        'returns the parsed answer', () async {
-      final requests = <Request>[];
-      final api = _tracksApi(
-        'http://localhost:8000',
-        MockClient((req) async {
-          requests.add(req);
-          return Response(
-            jsonEncode({
-              'uuid_id': 'uuid-1',
-              'revision': 8,
-              'master_written': false,
-            }),
-            200,
-          );
-        }),
-      );
-      final body = {
-        'title': 'New',
-        'base_revision': 7,
-        'write_mode': 'database_only',
-      };
-
-      final answer = await api.patchTrack('uuid-1', body);
-
-      expect(answer, {
-        'uuid_id': 'uuid-1',
-        'revision': 8,
-        'master_written': false,
-      });
-      final req = requests.single;
-      expect(req.method, 'PATCH');
-      expect(req.url.path, '/tracks/uuid-1');
-      expect(req.headers['Accept'], 'application/json');
-      expect(req.headers['Content-Type'], startsWith('application/json'));
-      expect(jsonDecode(req.body), body);
-    });
-
     test('patchTrack retries a transport error and a 503, sending the same '
         'body each time', () async {
       final bodies = <String>[];
@@ -330,12 +396,12 @@ void main() {
         }),
       );
 
-      final answer = await api.patchTrack('uuid-1', {'title': 'X'});
+      final saved = await _patchTitle(api);
 
-      expect(answer['revision'], 2);
+      expect(saved.revision, 2);
       expect(bodies, hasLength(3));
       expect(bodies.toSet(), {
-        jsonEncode({'title': 'X'}),
+        jsonEncode({'title': 'X', 'base_revision': 1, 'write_mode': 'db_only'}),
       });
     });
 
@@ -349,7 +415,7 @@ void main() {
         }),
       );
       await expectLater(
-        api.patchTrack('uuid-1', {'title': 'X'}),
+        _patchTitle(api),
         throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 409)),
       );
       expect(calls, 1);

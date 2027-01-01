@@ -13,6 +13,7 @@ import '../helpers/test_database.dart';
 
 void main() {
   _standingTests();
+  _noRevisionTests();
   _batchStandingTests();
   _queuedWriteTests();
 }
@@ -98,6 +99,36 @@ void _standingTests() {
     h.offline = true;
     expect(await h.outbox.sendTrackEdit('a'), EditStanding.waiting);
     expect(server.patched, isEmpty);
+  });
+}
+
+void _noRevisionTests() {
+  test('an edit whose answer names no revision is held while the next one is '
+      'sent, and is saved without a question once the server tells the '
+      'revision', () async {
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    await h.editTrack('a', {'title': 'One'});
+    await h.editTrack('b', {'title': 'Two'});
+    server.patches.holdOnce(savedFirst: true).release((
+      200,
+      {
+        'uuid_id': 'a',
+        'new_revision': 2,
+        'master_written': false,
+        'master_pending': false,
+      },
+    ));
+
+    expect(await h.outbox.sendTrackEdit('a'), EditStanding.held);
+    final waiting = (await h.entries()).single;
+    expect((waiting.uuidId, waiting.valuesJson), ('a', '{"title":"One"}'));
+    expect((await h.track('a')).revision, 1);
+    expect((await h.track('b')).revision, 3);
+
+    expect(await h.outbox.sendTrackEdit('a'), EditStanding.saved);
+    expect(server.patched, [('a', 1), ('b', 1), ('a', 1)]);
+    expect((await h.track('a')).revision, 2);
   });
 }
 

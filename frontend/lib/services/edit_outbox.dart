@@ -513,25 +513,21 @@ class EditOutbox implements LossReporter {
   /// wanted its file changed too. An answer that does not say so is no reason
   /// to think it.
   Future<bool> _flushOne(PendingEdit row, String bindingToken) async {
-    final values = row.values;
-    final body = <String, dynamic>{
-      ...values,
-      'base_revision': row.baseRevision,
-      'write_mode': row.writeMode,
-    };
+    final writeMode = EditWriteMode.fromWire(row.writeMode);
     try {
-      final resp = await api.patchTrack(row.uuidId!, body);
-      final newRevision = resp['revision'];
+      final saved = await api.patchTrack(
+        row.uuidId!,
+        values: row.values,
+        baseRevision: row.baseRevision,
+        writeMode: writeMode,
+      );
       await binding.runFenced(
         bindingToken,
-        () => db.settleTrackEdit(
-          row,
-          revision: newRevision is int ? newRevision : null,
-        ),
+        () => db.settleTrackEdit(row, revision: saved.revision),
       );
-      return row.writeMode == EditWriteMode.dbAndMaster.wire &&
-          resp['master_written'] == false &&
-          resp['master_pending'] == false;
+      return writeMode == EditWriteMode.dbAndMaster &&
+          saved.isFileWritten == false &&
+          saved.isFilePending == false;
     } on ApiException catch (e) {
       await _recordRefusal(row, e, bindingToken);
       return false;

@@ -5,6 +5,16 @@ import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/dto/get_changes_response_dto.dart';
 import 'package:frontend/models/instance_stamp.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/metadata_edit.dart';
+
+/// The server saved the edit of one track, which made [revision] of it. Whether
+/// its file holds the edit, or is still to be written, is null when the answer
+/// does not say.
+typedef SavedTrackEdit = ({
+  int revision,
+  bool? isFileWritten,
+  bool? isFilePending,
+});
 
 class TracksApi {
   TracksApi({required ApiClient api}) : _apiClient = api;
@@ -53,17 +63,17 @@ class TracksApi {
     );
   }
 
-  /// Applies a metadata edit. [body] carries the touched fields plus
-  /// `base_revision` and `write_mode`. Returns the parsed response
-  /// (`uuid_id`, `revision`, `master_written`, `master_pending`). `retry: true`
-  /// retries only transport errors and the retryable statuses (5xx gateway
-  /// errors, 408, 429); 409 (conflict) / 404 / 410 surface as `ApiException`
-  /// for the caller.
-  Future<Map<String, dynamic>> patchTrack(
-    String uuidId,
-    Map<String, dynamic> body,
-  ) {
-    return _apiClient.patchJson(['tracks', uuidId], body: body, retry: true);
+  /// Gives the track [uuidId] the [values] of an edit, where null clears a
+  /// field. The edit was made on [baseRevision], null when unknown. A transport
+  /// error and the retryable statuses (5xx gateway errors, 408, 429) are tried
+  /// again; 409 (conflict), 404 and 410 surface as `ApiException`.
+  Future<SavedTrackEdit> patchTrack(
+    String uuidId, {
+    required Map<String, Object?> values,
+    required int? baseRevision,
+    required EditWriteMode writeMode,
+  }) async {
+    throw UnimplementedError();
   }
 
   /// Applies one edit to every track of an album or an artist, all or nothing.

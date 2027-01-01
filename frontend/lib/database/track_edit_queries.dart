@@ -175,21 +175,19 @@ mixin _TrackEditQueries
         return next;
       });
 
-  /// The server saved [entry], which made [revision] of the track (null: not
-  /// told). It held exactly the version the edit was sent on until then, so a
-  /// download that was current stays so ([recordOwnEditRevision]).
-  Future<void> settleTrackEdit(PendingEdit entry, {required int? revision}) =>
+  /// The server saved [entry], which made [revision] of the track. It held
+  /// exactly the version the edit was sent on until then, so a download that was
+  /// current stays so ([recordOwnEditRevision]).
+  Future<void> settleTrackEdit(PendingEdit entry, {required int revision}) =>
       transaction(() async {
         final uuid = entry.uuidId!;
-        if (revision != null) {
-          await recordOwnEditRevision(
-            uuid,
-            revision,
-            currentAsOf: entry.baseRevision,
-          );
-          await _buildLaterEditsOn({uuid: revision}, after: entry.id);
-          await _noteOwnMove(entry, [revision]);
-        }
+        await recordOwnEditRevision(
+          uuid,
+          revision,
+          currentAsOf: entry.baseRevision,
+        );
+        await _buildLaterEditsOn({uuid: revision}, after: entry.id);
+        await _noteOwnMove(entry, [revision]);
         await deleteEdit(entry.id);
       });
 
