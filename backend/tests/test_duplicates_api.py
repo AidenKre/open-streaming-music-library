@@ -1,8 +1,8 @@
 """The duplicates API.
 
 Pairs are planted with plain SQL, mostly for the app's master admin (the
-client's user); expected orders and shapes are written out here, never derived from
-the production code.
+client's user); expected orders and shapes are written out in the tests, never
+derived from the production code.
 """
 
 import base64
