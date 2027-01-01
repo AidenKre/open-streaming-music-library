@@ -4,7 +4,7 @@ child never receives content, and a child without its source is not
 retryable."""
 
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NoReturn
 
@@ -18,7 +18,7 @@ from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import import_without_review
 from tests.upload_publish_fixtures import library_copy
 from tests.upload_stream import put
-from tests.upload_test_fixtures import UploadApi, Wakes
+from tests.upload_test_fixtures import UploadApi
 from tests.upload_validation_fixtures import FakeProbe, item_row, new_uuid, source_rows, stage_item
 from tests.upload_zip_fixtures import (
     CallbackFiles,
@@ -399,7 +399,6 @@ class Env(UploadApi):
     def __init__(self, client: AppClient) -> None:
         super().__init__(client)
         self.owner = self.admin
-        client.app.state.upload_validation_worker = [Wakes()]
         self.parent = stage_item(self.db, self.root, owner_id=self.owner)
         sql(
             self.db,
@@ -455,9 +454,8 @@ class Env(UploadApi):
 
 
 @pytest.fixture
-def env(client: AppClient) -> Iterator[Env]:
-    yield Env(client)
-    client.app.state.upload_validation_worker = None
+def env(client: AppClient) -> Env:
+    return Env(client)
 
 
 @pytest.mark.parametrize("state", ["validating", "review_ready", "allocated"])

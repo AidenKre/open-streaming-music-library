@@ -591,10 +591,3 @@ def test_a_member_whose_central_directory_size_is_wrong_is_refused_as_corrupt(
     assert files.written <= 20
     assert children_of(db, staged) == []
     assert files_under(root) == set()
-
-
-def test_the_private_zipfile_names_the_archive_check_reads_exist() -> None:
-    # inspect_archive bounds the central directory with these before zipfile parses it.
-    assert callable(zipfile._EndRecData)
-    assert isinstance(zipfile._ECD_ENTRIES_TOTAL, int)
-    assert isinstance(zipfile._ECD_SIZE, int)

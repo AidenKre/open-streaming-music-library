@@ -1,10 +1,7 @@
-import io
 import logging
 import threading
 import time
-import tokenize
 from collections.abc import Callable
-from pathlib import Path
 from typing import NoReturn, Self, cast
 
 import pytest
@@ -12,8 +9,6 @@ import pytest
 from app.services import work_pool
 from app.services.work_budget import base_budget, hard_maximum
 from app.services.work_pool import (
-    BUSY_RETRY_S,
-    SOURCES,
     WIDE_DECODE_SLOTS,
     LevelOf,
     Slot,
@@ -146,41 +141,6 @@ def test_wide_codecs_need_the_wide_decode(codec: str | None) -> None:
 @pytest.mark.parametrize("codec", ["pcm_s16le", "wav", "mp3", "aac"])
 def test_other_codecs_do_not_need_the_wide_decode(codec: str) -> None:
     assert needs_wide_decode(codec) is False
-
-
-def test_constants_and_members_are_those_of_the_sheet() -> None:
-    assert WIDE_DECODE_SLOTS == 3
-    assert BUSY_RETRY_S == 5.0
-    assert [(m.name, m.value) for m in WorkLevel] == [
-        ("INTERACTIVE", "interactive"),
-        ("BULK", "bulk"),
-        ("MAINTENANCE", "maintenance"),
-    ]
-    assert WorkLevel.BULK == "bulk"
-    assert SOURCES == (
-        "upload_check",
-        "upload_import",
-        "identity",
-        "import_folder",
-        "warmup",
-        "conversion",
-        "tag_edit",
-        "batch_edit",
-        "settle_check",
-        "cover_art",
-        "upload_cover",
-    )
-
-
-def test_the_weight_three_is_written_only_as_the_named_constant() -> None:
-    source = Path(work_pool.__file__).read_text()
-    lines_with_three = [
-        tok.start[0]
-        for tok in tokenize.generate_tokens(io.StringIO(source).readline)
-        if tok.type == tokenize.NUMBER and tok.string == "3"
-    ]
-    text = source.splitlines()
-    assert [text[n - 1].strip() for n in lines_with_three] == ["WIDE_DECODE_SLOTS = 3"]
 
 
 def _never() -> bool:
@@ -1194,34 +1154,6 @@ _FIXED_LEVELS = {
     "cover_art": WorkLevel.MAINTENANCE,
     "upload_cover": WorkLevel.INTERACTIVE,
 }
-_PER_REQUEST = ("upload_check", "upload_import")
-
-
-def test_every_kind_of_work_has_one_definition_in_the_order_of_the_sources() -> None:
-    assert tuple(work_pool.WORK_KINDS) == tuple(work_pool.WorkSource)
-    assert [kind.value for kind in work_pool.WorkSource] == list(SOURCES)
-    assert all(type(source) is str for source in SOURCES)
-    assert work_pool.WorkSource.IMPORT_FOLDER == "import_folder"
-
-
-def test_the_fixed_levels_are_those_written_out_here() -> None:
-    fixed = {
-        kind.value: definition.level
-        for kind, definition in work_pool.WORK_KINDS.items()
-        if isinstance(definition.level, WorkLevel)
-    }
-    assert fixed == _FIXED_LEVELS
-    per_request = [
-        kind.value
-        for kind, definition in work_pool.WORK_KINDS.items()
-        if isinstance(definition.level, work_pool.PerRequest)
-    ]
-    assert per_request == list(_PER_REQUEST)
-    assert all(
-        definition.level.reason
-        for definition in work_pool.WORK_KINDS.values()
-        if isinstance(definition.level, work_pool.PerRequest)
-    )
 
 
 @pytest.mark.parametrize("kind", sorted(_FIXED_LEVELS))

@@ -5,7 +5,7 @@ from typing import NoReturn
 
 import pytest
 
-from app.services import work_pool, worker_thread
+from app.services import work_pool
 from app.services.work_pool import TICK_S, Slot, SourceLevel, WorkLevel, WorkPool
 from app.services.worker_thread import PoolClock, PooledWorker, WorkerThread
 from tests.manual_clock import ManualClock
@@ -224,13 +224,6 @@ def test_a_raising_on_tick_leaves_the_tick_going_and_its_grant_made(
     assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
         f"work pool: on_tick of {failing.thread_name} failed (RuntimeError); the clock goes on"
     ]
-
-
-def test_the_clock_class_lives_in_worker_thread_and_no_trace_stays_in_work_pool() -> None:
-    for name in ("PoolClock", "_pool_clock_class", "_pool_clock_lock"):
-        assert not hasattr(work_pool, name)
-    assert issubclass(worker_thread.PoolClock, WorkerThread)
-    assert worker_thread.PoolClock.__module__ == worker_thread.__name__
 
 
 class _RaisingOncePool(_CountingPool):

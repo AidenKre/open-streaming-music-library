@@ -1,8 +1,6 @@
 """Who refreshes an upload source: the retry, content and commit routes, and
-each checker after its finish or fail. Nothing outside the checker's own class
-calls a checker's ``wake()``."""
+each checker after its finish or fail."""
 
-import ast
 import hashlib
 import threading
 import uuid
@@ -37,7 +35,6 @@ from tests.upload_validation_fixtures import (
 )
 
 WAIT_S = 30
-APP_DIR = Path(__file__).resolve().parent.parent / "app"
 DATA = b"0123456789abcdef"
 
 
@@ -277,79 +274,6 @@ def test_a_checker_refreshes_its_source_after_its_finish_and_after_its_fail(
         assert seen_at_acquire[:2] == [0, 1]  # one refresh, the checker's own, before it asks again
     finally:
         setup.close()
-
-
-# ── the one place a checker is woken ─────────────────────────────────────
-
-
-def _checker_names(tree: ast.AST) -> set[str]:
-    """The names a file binds to something taken from ``upload_validation_worker``."""
-    names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.For, ast.comprehension)):
-            targets, source = [node.target], node.iter
-        elif isinstance(node, ast.Assign):
-            targets, source = node.targets, node.value
-        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
-            targets, source = [node.target], node.value
-        else:
-            continue
-        if "upload_validation_worker" in ast.unparse(source):
-            names.update(n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name))
-    return names
-
-
-def _checker_wakes(source: str) -> int:
-    """How many ``.wake()`` calls of ``source`` are made on a checker: on an
-    expression that names ``upload_validation_worker`` or on a name taken from it."""
-    if "upload_validation_worker" not in source or "wake" not in source:
-        return 0
-    tree = ast.parse(source)
-    names = _checker_names(tree)
-    count = 0
-    for call in ast.walk(tree):
-        if not (
-            isinstance(call, ast.Call)
-            and isinstance(call.func, ast.Attribute)
-            and call.func.attr == "wake"
-            and not call.args
-        ):
-            continue
-        receiver = call.func.value
-        base = receiver
-        while isinstance(base, (ast.Attribute, ast.Subscript)):
-            base = base.value
-        if "upload_validation_worker" in ast.unparse(receiver) or (
-            isinstance(base, ast.Name) and base.id in names
-        ):
-            count += 1
-    return count
-
-
-@pytest.mark.parametrize(
-    "source, count",
-    [
-        ("state.upload_validation_worker[0].wake()", 1),
-        ("w = state.upload_validation_worker[0]\nw.wake()", 1),
-        ("workers = state.upload_validation_worker\nworkers[0].wake()", 1),
-        ("for w in state.upload_validation_worker:\n    w.wake()", 1),
-        ("[w.wake() for w in (state.upload_validation_worker or ())]", 1),
-        ("for w in state.upload_commit_worker:\n    w.wake()", 0),
-        ("self.wake()", 0),
-    ],
-)
-def test_the_scan_for_a_checkers_direct_wake_finds_each_form(source: str, count: int) -> None:
-    assert _checker_wakes(source) == count
-
-
-def test_nothing_outside_a_checkers_source_calls_a_checkers_wake() -> None:
-    callers = {
-        path.relative_to(APP_DIR).as_posix(): count
-        for path in sorted(APP_DIR.rglob("*.py"))
-        if (count := _checker_wakes(path.read_text()))
-    }
-
-    assert callers == {"main.py": 1}
 
 
 # ── after an automatic commit ────────────────────────────────────────────

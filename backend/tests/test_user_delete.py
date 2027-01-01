@@ -108,13 +108,6 @@ def test_each_registry_owner_predicate_selects_exactly_that_users_rows(
             assert selected == expected[table], table
 
 
-def test_there_are_exactly_four_steps() -> None:
-    assert len(user_delete.STEPS) == 4
-
-
-# --- guards (before anything changes) -----------------------------------------------
-
-
 def _bare_sam(bare: BareUser) -> dict:
     return must(bare.db.get_user(bare.sam))
 

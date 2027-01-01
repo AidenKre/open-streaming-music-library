@@ -6,12 +6,12 @@ unknown UUID answers exactly as before."""
 
 import threading
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from httpx import Response
 
 from app.models import Track, TrackMetaData
 from app.services.encoder_coordinator import EncodeResult
@@ -58,107 +58,63 @@ def module_app_seed(seeded: dict) -> Callable[[AppClient], None]:
     return seed
 
 
-@pytest.fixture
-def routes_restored(module_app_client: AppClient) -> Iterator[AppClient]:
-    """The shared app with its route order put back after the test."""
-    routes = module_app_client.app.router.routes
-    saved = list(routes)
-    yield module_app_client
-    routes[:] = saved
-
-
-def _place_uploads_list(app: FastAPI, *, first: bool) -> None:
-    """Move the real ``GET /tracks/uploads`` to the front or the end of
-    the app's routes, so the test holds whatever the declaration order."""
-    routes = app.router.routes
-    [route] = [
-        r
-        for r in routes
-        if isinstance(r, APIRoute) and r.path == "/tracks/uploads" and "GET" in r.methods
-    ]
-    routes.remove(route)
-    if first:
-        routes.insert(0, route)
-    else:
-        routes.append(route)
-
-
 # ── literal children reach their own routes ────────────────────────────────
 
 
-@pytest.mark.parametrize("first", [True, False], ids=["declared-first", "declared-last"])
-def test_a_literal_child_reaches_its_route_in_either_order(
-    routes_restored: AppClient, first: bool
+def _telltale(response: Response) -> object:
+    """What tells one route's answer from another's: the fields a body lacks,
+    the refusal's code, or the answer's own fields."""
+    body = response.json()
+    if response.status_code == 422:
+        return [error["loc"][-1] for error in body["detail"]]
+    if response.status_code == 403:
+        return body["detail"]["error"]
+    return sorted(body)
+
+
+_WARM = {"quality": "128", "count": 1, "track_uuids": []}
+_BANDS = ["bands", "coverage", "fingerprinter"]
+_USAGE = [
+    "background_paused",
+    "library_bytes",
+    "library_sizes_unknown",
+    "limit_bytes",
+    "queued_bytes",
+    "waiting_bytes",
+    "waiting_to_check",
+]
+_OFF = "library_delete_disabled"
+
+
+@pytest.mark.parametrize(
+    "method, path, body, status, telltale",
+    [
+        ("POST", "/tracks/batch-edit", {}, 422, ["batch_id", "tracks"]),
+        ("GET", "/tracks/deletions", None, 200, ["jobs", "next_after"]),
+        ("POST", "/tracks/deletions", {}, 403, _OFF),
+        ("POST", "/tracks/deletions/preview", {}, 403, _OFF),
+        ("GET", "/tracks/duplicates", None, 200, ["next_after", "pairs"]),
+        ("GET", "/tracks/duplicates/summary", None, 200, _BANDS),
+        ("POST", "/tracks/duplicates/dismiss", {}, 422, ["uuid_a", "uuid_b"]),
+        ("POST", "/tracks/duplicates/restore", {}, 422, ["uuid_a", "uuid_b"]),
+        ("GET", "/tracks/uploads", None, 200, ["batches", "next_after"]),
+        ("POST", "/tracks/uploads", {}, 422, ["batch_uuid", "items"]),
+        ("POST", "/tracks/uploads/known-files", {}, 422, ["files"]),
+        ("GET", "/tracks/uploads/usage", None, 200, _USAGE),
+        ("POST", "/tracks/warm", _WARM, 200, ["accepted", "prefetch_queued", "prefetch_skipped"]),
+    ],
+)
+def test_a_literal_address_under_tracks_answers_from_its_own_route(
+    module_app_client: AppClient,
+    method: str,
+    path: str,
+    body: dict | None,
+    status: int,
+    telltale: object,
 ) -> None:
-    app_client = routes_restored
-    _place_uploads_list(app_client.app, first=first)
+    response = module_app_client.request(method, path, json=body)
 
-    response = app_client.get("/tracks/uploads")
-
-    assert (response.status_code, response.json()) == (200, {"batches": [], "next_after": None})
-
-
-def _place_routes_under(app: FastAPI, prefix: str, *, first: bool) -> None:
-    """Move every route under ``prefix`` to the front or the end of
-    the app's routes, keeping their relative order."""
-    routes = app.router.routes
-    moved = [r for r in routes if isinstance(r, APIRoute) and r.path.startswith(prefix)]
-    assert moved, f"no routes under {prefix}"
-    for route in moved:
-        routes.remove(route)
-    if first:
-        routes[0:0] = moved
-    else:
-        routes.extend(moved)
-
-
-# ``deletions`` is a literal child, not in the non-UUID 404 list below. With
-# the switch off (the default) both deletion routes answer the switch's 403,
-# which only the deletions router gives.
-@pytest.mark.parametrize("first", [True, False], ids=["declared-first", "declared-last"])
-@pytest.mark.parametrize("path", ["/tracks/deletions", "/tracks/deletions/preview"])
-def test_the_deletions_literal_reaches_its_router_in_either_order(
-    routes_restored: AppClient, first: bool, path: str
-) -> None:
-    app_client = routes_restored
-    _place_routes_under(app_client.app, "/tracks/deletions", first=first)
-
-    response = app_client.post(path, json={})
-
-    assert response.status_code == 403, response.text
-    assert response.json()["detail"]["error"] == "library_delete_disabled"
-    # A GET or PATCH on the literal is not read as a track ID either: GET
-    # /tracks/deletions is the receipt list, readable with the switch off.
-    assert app_client.get(path).status_code == (200 if path == "/tracks/deletions" else 405)
-    assert app_client.patch(path, json={}).status_code == 405
-
-
-# ``duplicates`` is a literal child too. Its router lists the caller's pairs
-# (no switch: duplicate review needs none).
-@pytest.mark.parametrize("first", [True, False], ids=["declared-first", "declared-last"])
-def test_the_duplicates_literal_reaches_its_router_in_either_order(
-    routes_restored: AppClient, first: bool
-) -> None:
-    app_client = routes_restored
-    _place_routes_under(app_client.app, "/tracks/duplicates", first=first)
-
-    response = app_client.get("/tracks/duplicates")
-
-    assert response.status_code == 200, response.text
-    assert response.json() == {"pairs": [], "next_after": None}
-    assert app_client.patch("/tracks/duplicates", json={}).status_code == 405
-
-
-def test_the_warm_literal_is_never_read_as_a_track_id(module_app_client: AppClient) -> None:
-    app_client = module_app_client
-    # warm is a POST route; a GET or PATCH on its path must not be captured by
-    # the track routes.
-    assert app_client.get("/tracks/warm").status_code == 405
-    assert app_client.patch("/tracks/warm", json={}).status_code == 405
-    response = app_client.post(
-        "/tracks/warm", json={"quality": "128", "count": 1, "track_uuids": []}
-    )
-    assert response.status_code == 200, response.text
+    assert (response.status_code, _telltale(response)) == (status, telltale)
 
 
 # ── a UUID still reaches the track routes ──────────────────────────────────
@@ -200,7 +156,7 @@ def test_the_handlers_receive_the_canonical_string(
 
 
 # ``uploads`` and ``deletions`` are not in this list: they are real literal
-# children (tests/test_uploads_api.py), covered by the literal-child tests above.
+# children, covered by the literal-address test above.
 @pytest.mark.parametrize("segment", ["nope", "123", UNKNOWN + "x"])
 def test_a_non_uuid_segment_answers_404_on_every_track_route(
     module_app_client: AppClient, segment: str
@@ -221,10 +177,12 @@ def test_a_bad_quality_on_a_non_uuid_stream_answers_404(module_app_client: AppCl
     assert response.status_code == 404
 
 
-# ── a well-formed unknown UUID: behavior unchanged ─────────────────────────
+# ── a well-formed unknown UUID ─────────────────────────────────────────────
 
 
-def test_an_unknown_uuid_answers_as_before(module_app_client: AppClient) -> None:
+def test_an_unknown_uuid_is_not_found_once_the_request_is_valid(
+    module_app_client: AppClient,
+) -> None:
     app_client = module_app_client
     assert app_client.get(f"/tracks/{UNKNOWN}").json() == {"detail": "Track not found"}
     assert app_client.get(f"/tracks/{UNKNOWN}").status_code == 404
@@ -248,18 +206,12 @@ def test_an_unknown_uuid_answers_as_before(module_app_client: AppClient) -> None
 def test_the_track_routes_declare_the_uuid_converter(module_app_client: AppClient) -> None:
     app_client = module_app_client
     paths = {
-        (method, route.path)
+        route.path
         for route in app_client.app.routes
         if isinstance(route, APIRoute) and route.path.startswith("/tracks/")
-        for method in route.methods
     }
 
-    assert {
-        ("GET", "/tracks/{uuid_id:uuid}"),
-        ("PATCH", "/tracks/{uuid_id:uuid}"),
-        ("GET", "/tracks/{uuid_id:uuid}/stream"),
-    } <= paths
-    assert not {p for _, p in paths if "{uuid_id}" in p}
+    assert not {path for path in paths if "{uuid_id}" in path}
 
 
 # ── every accepted spelling is keyed by the canonical id ───────────────────

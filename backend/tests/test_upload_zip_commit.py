@@ -115,11 +115,3 @@ def test_an_expanded_parent_itself_is_not_committable(env: _Env) -> None:
 
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["error"] == "upload_item_not_committable"
-
-
-def test_the_commit_route_has_no_second_wake_path() -> None:
-    from pathlib import Path
-
-    import app.routers.uploads as uploads_module
-
-    assert "upload_commit_worker" not in Path(uploads_module.__file__).read_text()

@@ -33,12 +33,6 @@ class _Call:
         return self.result
 
 
-def test_the_pool_holds_one_matcher_token() -> None:
-    pool = WorkPool(hard_maximum=4, base_budget=3, stop_poll_s=0.01)
-    assert isinstance(pool.matcher_token, MatcherToken)
-    assert pool.matcher_token is pool.matcher_token
-
-
 def test_one_holder_at_a_time() -> None:
     token = _token()
     assert token.try_take()

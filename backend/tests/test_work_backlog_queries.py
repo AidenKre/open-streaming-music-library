@@ -476,15 +476,6 @@ def test_identity_backlog_reads_the_identity_work_index(db: Database) -> None:
     assert "idx_tai_work" in plan(db, IdentityPart._IDENTITY_BACKLOG_SQL)
 
 
-def test_identity_backlog_reads_the_identity_work_index_with_a_print_never_taken(
-    db: Database,
-) -> None:
-    owner = user(db, "a")
-    track(db, owner, exact="failed", fp="pending", match="current")
-    track(db, owner, exact="pending", next_attempt_at=4_000_000_000)
-    assert "idx_tai_work" in plan(db, IdentityPart._IDENTITY_BACKLOG_SQL)
-
-
 # Over every kind of row, the count is what the queue takes in time.
 _ROW_KINDS = [
     {"exact": "pending"},

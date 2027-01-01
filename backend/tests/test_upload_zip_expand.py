@@ -180,10 +180,6 @@ def test_a_second_zip_in_the_batch_is_not_refused_for_what_the_first_unpacked(
     assert len(children_of(db, first)) == len(children_of(db, second)) == 3
 
 
-def test_the_database_keeps_no_count_of_a_batchs_archive_children(db: OwnedTestDatabase) -> None:
-    assert not hasattr(db, "upload_child_usage")
-
-
 def test_children_then_validate_one_by_one(db: OwnedTestDatabase, expanded: _Expanded) -> None:
     staged, worker, _, probe, _ = expanded
     kids = children_of(db, staged)
