@@ -72,7 +72,14 @@ void _patchRequestTests() {
       'http://localhost:8000',
       MockClient((req) async {
         requests.add(req);
-        return Response(jsonEncode({'uuid_id': 'uuid-1', 'revision': 8}), 200);
+        return Response(
+          jsonEncode({
+            'uuid_id': 'uuid-1',
+            'revision': 8,
+            'master_written': false,
+          }),
+          200,
+        );
       }),
     );
 
@@ -106,6 +113,7 @@ void _patchRequestTests() {
       ],
     );
     expect(saved.revision, 8);
+    expect(saved.isFileWritten, isFalse);
     final headers = requests.first.headers;
     expect(headers['Accept'], 'application/json');
     expect(headers['Content-Type'], startsWith('application/json'));

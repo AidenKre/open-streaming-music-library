@@ -176,8 +176,8 @@ mixin _TrackEditQueries
       });
 
   /// The server saved [entry], which made [revision] of the track. It held
-  /// exactly the version the edit was sent on until then, so a download that was
-  /// current stays so ([recordOwnEditRevision]).
+  /// exactly the version the edit was sent on until then, so a download that
+  /// was current stays so ([recordOwnEditRevision]).
   Future<void> settleTrackEdit(PendingEdit entry, {required int revision}) =>
       transaction(() async {
         final uuid = entry.uuidId!;
