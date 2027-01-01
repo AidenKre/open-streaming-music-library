@@ -2,12 +2,11 @@
 
 A tag edit that moves the file and a conversion that changes its path insert
 their ``edit_journal`` row (a commit), then move the staged copy to the new
-path. A commit is not necessarily flushed to disk (``synchronous=NORMAL`` in WAL
-mode), so a power cut could keep the move and lose the row and the later commit:
-the track keeps its old file and a second copy sits at the new path with no row
-and no track. Both writers take a durable point between the row insert and the
-move. Every commit is flushed when it returns, so the point is a second line
-of defence.
+path. A power cut that kept the move and lost the row and the later commit
+would leave the track with its old file and a second copy at the new path with
+no row and no track. Every commit is flushed when it returns; as a second line
+of defence both writers take a durable point between the row insert and the
+move.
 
 Startup recovery moves staged copies too. It takes one durable point before the
 first row is settled, only when rows exist; a failure does not keep any row by

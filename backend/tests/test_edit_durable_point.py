@@ -2,12 +2,11 @@
 
 After a tag edit that moves the file, or a conversion that changes its path,
 the database commit that points the track at the new file is followed by the
-deletion of the old master. A commit at ``synchronous=NORMAL`` in WAL mode is
-on disk only after the next checkpoint, so a power cut could keep the deletion
-and lose the commit. The writers call ``Database.make_durable()`` first, as the
-deletion worker does, and delete the old master only when it answers True.
-Every commit is flushed when it returns, so the durable point is a second line
-of defence.
+deletion of the old master. A power cut that kept the deletion and lost the
+commit would leave the track pointing at a file that is gone. Every commit is
+flushed when it returns; as a second line of defence the writers call
+``Database.make_durable()`` first, as the deletion worker does, and delete the
+old master only when it answers True.
 
 When the flush answers False (or raises), the operation has still succeeded and
 answers success; the old master and the journal row stay, and the old file's
