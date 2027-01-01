@@ -3,6 +3,7 @@ import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/batch_edit_dtos.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/dto/get_changes_response_dto.dart';
+import 'package:frontend/models/dto/json_fields.dart';
 import 'package:frontend/models/instance_stamp.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
@@ -73,7 +74,20 @@ class TracksApi {
     required int? baseRevision,
     required EditWriteMode writeMode,
   }) async {
-    throw UnimplementedError();
+    final answer = await _apiClient.patchJson(
+      ['tracks', uuidId],
+      body: {
+        ...values,
+        'base_revision': baseRevision,
+        'write_mode': writeMode.wire,
+      },
+      retry: true,
+    );
+    return (
+      revision: jsonInt(answer, 'revision'),
+      isFileWritten: jsonBoolOrNull(answer, 'master_written'),
+      isFilePending: jsonBoolOrNull(answer, 'master_pending'),
+    );
   }
 
   /// Applies one edit to every track of an album or an artist, all or nothing.

@@ -65,8 +65,8 @@ Future<SavedTrackEdit> _patchTitle(TracksApi api) => api.patchTrack(
 );
 
 void _patchRequestTests() {
-  test('the edit of a track is a PATCH with its fields, the revision it was '
-      'made on and where it is written', () async {
+  test('patchTrack is a PATCH of /tracks/<uuid> with the body as JSON and '
+      'returns the parsed answer', () async {
     final requests = <Request>[];
     final api = _tracksApi(
       'http://localhost:8000',
@@ -76,7 +76,7 @@ void _patchRequestTests() {
       }),
     );
 
-    await api.patchTrack(
+    final saved = await api.patchTrack(
       'uuid-1',
       values: {'title': 'New', 'genre': null},
       baseRevision: 7,
@@ -105,6 +105,7 @@ void _patchRequestTests() {
         {'year': 1970, 'base_revision': null, 'write_mode': 'db_and_master'},
       ],
     );
+    expect(saved.revision, 8);
     final headers = requests.first.headers;
     expect(headers['Accept'], 'application/json');
     expect(headers['Content-Type'], startsWith('application/json'));
