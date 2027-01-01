@@ -2,9 +2,8 @@
 
 - The reconcile runs at startup after the conversion-job reconcile; the
   worker starts after every reconcile, with the file watcher on or off.
-- Shutdown asks the worker to stop (killing its child) first, joins it
-  before the conversion orchestrator shuts down, and never releases the
-  instance lock while the worker thread is alive.
+- A shutdown step that raises never releases the instance lock while the
+  worker thread is alive.
 - A start that fails leaves no thread behind and releases the lock.
 
 ``configure_app`` keeps the worker off by default (``ENABLE_IDENTITY_WORKER``)
