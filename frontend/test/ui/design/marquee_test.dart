@@ -30,6 +30,7 @@ final Color _textColour = OsmlTokens.dark.color(.text);
 void main() {
   setUpAll(loadAppFonts);
 
+  _lookTests();
   _sizeTests();
   _positionTests();
   _rightToLeftTests();
@@ -79,6 +80,40 @@ double? _letterIn(PaintedPixels pixels, Rect area) {
 /// [top].
 Rect _part(double left, double right, {double top = 0}) =>
     Rect.fromLTRB(left, top + 1, right, top + _bodyHeight - 1);
+
+void _lookTests() {
+  group('under another ink', () {
+    testWidgets('a line without a colour of its own has the text colour, and '
+        'so have its columns', (tester) async {
+      useStageScreen(tester);
+      // As a Material does for its children.
+      await tester.pumpWidget(
+        MotionStage(
+          child: DefaultTextStyle(
+            style: TextStyle(color: OsmlTokens.dark.color(.error)),
+            child: _marquee(const [_apart]),
+          ),
+        ),
+      );
+      final rest = await stagePixels(tester);
+      expect(rest.coloursIn(onStage(_part(0, 20))), contains(_textColour));
+
+      await runFor(tester, const Duration(milliseconds: 5500));
+      final onTheWay = await stagePixels(tester);
+      // The text colour at 60% on the background.
+      final column = Color.alphaBlend(
+        _textColour.withValues(alpha: 0.6),
+        OsmlTokens.dark.color(.background),
+      );
+      expect(
+        onTheWay
+            .coloursIn(onStage(_rightOfBox))
+            .any((colour) => colourDistance(colour, column) < 0.02),
+        isTrue,
+      );
+    });
+  });
+}
 
 void _sizeTests() {
   for (final (what, line, room, size) in [
