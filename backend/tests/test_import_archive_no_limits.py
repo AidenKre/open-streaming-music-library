@@ -291,7 +291,7 @@ def test_an_archive_that_would_go_below_the_floor_is_kept_and_leaves_nothing(
     )
     assert sql(db, "SELECT * FROM storage_reservations") == []
     assert [r.getMessage() for r in caplog.records if r.name == OPERATOR] == [
-        f"An archive in an import folder of user {owner} was not unpacked now "
+        f"The archive album.tar of user {owner} was not unpacked now "
         "(insufficient_storage); it is tried again later."
     ]
 
@@ -399,8 +399,7 @@ def test_no_warning_when_the_archive_is_set_aside_for_a_refused_track_only(
     assert (folder / ".imported" / "album.zip").exists()
     assert [r.getMessage() for r in caplog.records if r.name == OPERATOR] == [
         f"An archive in an import folder of user {owner} was moved to .imported as "
-        ".imported/album.zip (it was album.zip): 0 imported, 1 refused for their own content "
-        "(already in the library, or not readable as audio)."
+        ".imported/album.zip (it was album.zip): 0 imported, 1 refused for their own content."
     ]
 
 
@@ -654,6 +653,6 @@ def test_an_overlapped_zip_in_an_import_folder_is_refused_once_and_not_inspected
     assert archive.exists() and not (folder / ".imported").exists()
     assert sql(db, "SELECT * FROM storage_reservations") == []
     assert [r.getMessage() for r in caplog.records if r.name == OPERATOR] == [
-        f"An archive in an import folder of user {owner} was not unpacked (ratio_exceeded);"
+        f"The archive overlap.zip of user {owner} was not unpacked (ratio_exceeded);"
         " it stays in the folder."
     ]

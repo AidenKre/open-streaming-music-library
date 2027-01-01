@@ -154,7 +154,7 @@ class FileWatcher(FileSystemEventHandler):
         self._taken_up: dict[Path, LookSignature] = {}
         # The look's clock (wall seconds, compared with a file's mtime; tests inject it).
         self._rescan_clock = rescan_clock or _wall_clock
-        self._look_failures: set[str] = set()  # the kinds of failed look already warned about
+        self._look_failures: set[str] = set()  # the failed looks and folders already warned about
         # path -> look_signature of the version the operator was told cannot be opened
         self._told_unreadable: dict[Path, LookSignature | None] = {}
 
@@ -360,13 +360,15 @@ class FileWatcher(FileSystemEventHandler):
 
     def _folder_unreadable(self, exc: OSError) -> None:
         """The walk's answer to a folder it cannot list (it goes on with the others):
-        one warning per kind of error."""
-        kind = type(exc).__name__
-        if f"folder {kind}" not in self._look_failures:
-            self._look_failures.add(f"folder {kind}")
+        one warning per folder."""
+        folder = Path(exc.filename)
+        if f"folder {folder}" not in self._look_failures:
+            self._look_failures.add(f"folder {folder}")
+            base = self.import_dir.parent if folder == self.import_dir else self.import_dir
             logger.warning(
-                "a folder in the import folder could not be read (%s); its files are not imported",
-                kind,
+                "a folder could not be read: %s (%s); its files are not imported",
+                _in_folder(folder, base),
+                type(exc).__name__,
             )
 
     def look_again(self) -> int:
@@ -462,8 +464,9 @@ class FileWatcher(FileSystemEventHandler):
             return
         self._told_unreadable[path] = version
         operator_logger.warning(
-            "A file in an import folder cannot be opened for reading by the "
-            "server, so it was not imported; it is looked at again when it changes."
+            "The file %s in an import folder cannot be opened for reading by the "
+            "server, so it was not imported; it is looked at again when it changes.",
+            _in_folder(path, self.import_dir),
         )
 
     def _end_wait(self, path: Path) -> None:

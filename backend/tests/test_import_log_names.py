@@ -69,7 +69,7 @@ class TestARefusedSongOfAnArchiveIsNamed:
 
         lines = _warnings(caplog, tmp_path)
         assert sorted(line for line in lines if " in the archive " in line) == [
-            f"Disc 1/noise.mp3 in the archive Albums/album.zip of user {OWNER} was not "
+            f"noise.mp3 in the archive Albums/album.zip of user {OWNER} was not "
             "imported (fails_check).",
             f"there.mp3 in the archive Albums/album.zip of user {OWNER} was not "
             "imported (duplicate).",

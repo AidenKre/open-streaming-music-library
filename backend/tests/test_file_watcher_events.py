@@ -571,7 +571,7 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
 # Files left behind by an environmental outcome wait on the list -------------
 
 WAIT_LINE = (
-    "An archive in an import folder of user 7 was not unpacked now (insufficient_storage); it "
+    "The archive album.zip of user 7 was not unpacked now (insufficient_storage); it "
     "is tried again later."
 )
 _Usage = namedtuple("_Usage", "total used free")
@@ -920,7 +920,7 @@ def test_a_hand_back_whose_look_at_the_file_fails_keeps_it_waiting(
 
 
 UNREADABLE_LINE = (
-    "A file in an import folder cannot be opened for reading by the server, so it was "
+    "The file album.zip in an import folder cannot be opened for reading by the server, so it was "
     "not imported; it is looked at again when it changes."
 )
 
@@ -1061,7 +1061,7 @@ _PROMISE = (
     " it is tried again later."
 )
 _SET_ASIDE_PROMISE = (
-    "An archive in an import folder of user 7 could not be set aside in .imported (EACCES);"
+    "The archive album.zip of user 7 could not be set aside in .imported (EACCES);"
     " moving it aside is tried again later."
 )
 

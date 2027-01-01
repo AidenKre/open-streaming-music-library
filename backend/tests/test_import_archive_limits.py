@@ -212,7 +212,7 @@ def test_a_refused_archive_stays_with_one_operator_line(
     assert _rows(db) == []
     assert _operator_lines(caplog) == [
         (
-            f"An archive in an import folder of user {owner} was not unpacked ({code}); it "
+            f"The archive {archive.name} of user {owner} was not unpacked ({code}); it "
             "stays in the folder."
         )
     ]
@@ -271,7 +271,7 @@ def test_without_space_the_archive_stays_and_is_tried_again(
     assert (
         _operator_lines(caplog)
         == [
-            f"An archive in an import folder of user {owner} was not unpacked now "
+            f"The archive album.zip of user {owner} was not unpacked now "
             "(insufficient_storage); it is tried again later."
         ]
         * 2
@@ -411,7 +411,7 @@ def test_raising_a_setting_admits_an_archive_the_lower_limit_refused(
     assert stored_tracks(Library(db, sam)) == []
     assert archive.exists()
     assert (
-        f"An archive in an import folder of user {sam} was not unpacked (too_many_members);"
+        f"The archive album.zip of user {sam} was not unpacked (too_many_members);"
         " it stays in the folder."
     ) in _operator_lines(caplog)
 

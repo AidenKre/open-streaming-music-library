@@ -34,10 +34,7 @@ if TYPE_CHECKING:
 
 OPERATOR = "uvicorn.error"
 OWNER = 7
-DELETED = (
-    f"An archive in an import folder of user {OWNER} was imported in full (2 audio "
-    "files) and deleted."
-)
+DELETED = f"The archive album.zip of user {OWNER} was imported in full (2 audio files) and deleted."
 
 
 def _ingestor(
@@ -121,7 +118,7 @@ def test_an_archive_whose_every_audio_file_was_imported_is_deleted(
     assert not archive.exists()
     assert not (folder / ".imported").exists()
     assert list(folder.iterdir()) == []
-    assert _lines(caplog) == [DELETED]
+    assert _lines(caplog) == [DELETED.replace("album.zip", archive.name)]
     assert list((tmp_path / "workspace" / f"u{OWNER}").iterdir()) == []
 
 
@@ -322,7 +319,7 @@ def test_a_failed_deletion_leaves_the_archive_with_one_line(
     assert archive.read_bytes() == before
     assert not (folder / ".imported").exists()
     assert _lines(caplog) == [
-        f"An archive in an import folder of user {OWNER} was imported in full but could not be"
+        f"The archive album.zip of user {OWNER} was imported in full but could not be"
         " deleted (EACCES); it stays in the folder."
     ]
     assert str(tmp_path) not in _lines(caplog)[0]
@@ -392,7 +389,8 @@ def test_a_folder_swapped_between_the_check_and_the_removal_never_costs_another_
     assert swapped, "the archive was never removed"
     assert theirs.read_bytes() == theirs_bytes
     assert not (folder / "albums-moved-away" / archive.name).exists()
-    assert outcome is ImportOutcome.IMPORTED and _lines(caplog) == [DELETED]
+    assert outcome is ImportOutcome.IMPORTED
+    assert _lines(caplog) == [DELETED.replace("album.zip", "albums/album.zip")]
 
 
 def _alices_archive(tmp_path: Path) -> tuple[Path, Path]:
@@ -509,7 +507,7 @@ def test_an_archive_gone_at_its_set_aside_is_a_changed_file_not_a_kept_one(
 
 def _kept_line(reason: str) -> str:
     return (
-        f"An archive in an import folder of user {OWNER} could not be set aside in .imported"
+        f"The archive album.zip of user {OWNER} could not be set aside in .imported"
         f" ({reason}); it stays in the folder and is tried again when it changes or when the"
         " server restarts."
     )
@@ -517,7 +515,7 @@ def _kept_line(reason: str) -> str:
 
 def _retried_line(reason: str) -> str:
     return (
-        f"An archive in an import folder of user {OWNER} could not be set aside in .imported"
+        f"The archive album.zip of user {OWNER} could not be set aside in .imported"
         f" ({reason}); moving it aside is tried again later."
     )
 
@@ -707,7 +705,7 @@ def test_an_archive_without_room_tells_the_watcher_its_workspace_estimate_and_fl
     block = block_size(workspace)
     assert note.room == (workspace, 2 * disk_cost(50, block), 4096)  # the two audio entries
     assert note.lines == [
-        f"An archive in an import folder of user {OWNER} was not unpacked now"
+        f"The archive album.zip of user {OWNER} was not unpacked now"
         " (insufficient_storage); it is tried again later."
     ]
     assert _lines(caplog) == []

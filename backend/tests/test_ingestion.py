@@ -824,7 +824,9 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
     @staticmethod
     def _archive_warnings(caplog: pytest.LogCaptureFixture, name: str) -> list[logging.LogRecord]:
         return [
-            r for r in caplog.records if r.levelno >= logging.WARNING and name in r.getMessage()
+            r
+            for r in caplog.records
+            if r.levelno >= logging.WARNING and f": {name}" in r.getMessage()
         ]
 
     @pytest.mark.parametrize(
@@ -886,9 +888,10 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
         lines = [
             r.getMessage()
             for r in caplog.records
-            if r.name == "uvicorn.error" and "Archive kept" in r.getMessage()
+            if r.name == "uvicorn.error" and " was kept: " in r.getMessage()
         ]
-        assert lines == ["Archive kept: 1 of 3 files could not be imported."]
+        kept = "1 of 3 files could not be imported."
+        assert lines == [f"The archive album.zip of user None was kept: {kept}"]
         assert str(tmp_path) not in "\n".join(r.getMessage() for r in caplog.records)
 
     def test_a_member_whose_quick_check_cannot_answer_now_does_not_stop_the_others(
@@ -1610,7 +1613,7 @@ class TestMetadataProbeThatCannotStart:
         assert archive.read_bytes() == before
         assert not (folder / ".imported").exists()
         add.assert_not_called()
-        warnings = [r.getMessage() for r in caplog.records if "album.zip" in r.getMessage()]
+        warnings = [r.getMessage() for r in caplog.records if ": album.zip" in r.getMessage()]
         assert warnings == ["archive kept: album.zip of user None (tool_unavailable)"]
 
 
@@ -3035,7 +3038,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
 
         assert (first, note.retry) == (ImportOutcome.MOVE_FAILED, True)
         assert note.lines == [
-            f"An archive in an import folder of user {self.OWNER} could not be set "
+            f"The archive album.zip of user {self.OWNER} could not be set "
             "aside in .imported (EACCES); moving it aside is tried again later."
         ]
 
@@ -3047,7 +3050,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         )
 
         assert note.promises == [
-            f"An archive in an import folder of user {self.OWNER} could not be set "
+            f"The archive album.zip of user {self.OWNER} could not be set "
             "aside in .imported (EACCES); moving it aside is tried again later."
         ]
 
@@ -3512,7 +3515,7 @@ class TestARefusedLooseFileIsSetAside:
         assert (imported_dir / "a-2.flac").read_bytes() == b"a song"
         assert (imported_dir / "a.flac").read_bytes() == b"an earlier one"
 
-    def test_a_loose_file_that_cannot_be_set_aside_stays_with_the_import_failed_line(
+    def test_a_loose_file_that_cannot_be_set_aside_stays_with_one_line_that_says_so(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         folder, song = self._song(tmp_path)
@@ -3528,7 +3531,8 @@ class TestARefusedLooseFileIsSetAside:
         assert outcome is ImportOutcome.DUPLICATE
         assert song.read_bytes() == b"a song"
         lines = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
-        assert lines == [f"import failed: a.flac of user {self.OWNER} (duplicate)"]
+        stays = "(duplicate) and could not be moved to .imported/ (ELOOP); it stays in the folder."
+        assert lines == [f"a.flac of user {self.OWNER} was not imported {stays}"]
 
     def test_a_loose_file_left_for_a_passing_reason_is_not_moved(self, tmp_path: Path) -> None:
         folder, song = self._song(tmp_path)

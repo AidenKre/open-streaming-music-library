@@ -36,8 +36,8 @@ POOL_SIZES = [1, 12]
 _LATE_LOOK_CLOCK = 4_000_000_000.0
 # The operator's line for a file the server cannot open for reading.
 UNREADABLE_LINE = (
-    "A file in an import folder cannot be opened for reading by the server, so it was "
-    "not imported; it is looked at again when it changes."
+    "The file Artist/song.flac in an import folder cannot be opened for reading by the server, "
+    "so it was not imported; it is looked at again when it changes."
 )
 
 
@@ -2842,7 +2842,7 @@ class TestTheRegularLook:
         ) -> Iterator[tuple[Path, list[str], list[str]]]:
             for _ in range(2):  # a folder below it that cannot be listed, met twice
                 if on_error is not None:
-                    on_error(PermissionError(13, "Permission denied"))
+                    on_error(PermissionError(13, "Permission denied", str(self / "Closed")))
             yield from real_walk(
                 self, top_down=top_down, on_error=on_error, follow_symlinks=follow_symlinks
             )
@@ -2861,8 +2861,7 @@ class TestTheRegularLook:
         assert [
             r.getMessage() for r in caplog.records if "could not be read" in r.getMessage()
         ] == [
-            "a folder in the import folder could not be read (PermissionError); "
-            "its files are not imported",
+            "a folder could not be read: Closed (PermissionError); its files are not imported",
         ]
         assert [call.args[0] for call in on_file.call_args_list] == [sibling, later]
 

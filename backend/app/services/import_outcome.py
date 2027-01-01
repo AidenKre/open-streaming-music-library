@@ -162,6 +162,31 @@ def entry_key(path: Path) -> EntryKey | None:
     return EntryKey(st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode))
 
 
+def is_no_regular_file(path: Path) -> bool:
+    """Whether something is at ``path`` itself (a symbolic link is not
+    followed) that is not a regular file. A missing path is False: the
+    import's own checks answer for it."""
+    try:
+        return not stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+_ENTRY_KINDS = (
+    (stat.S_ISFIFO, "a named pipe"),
+    (stat.S_ISLNK, "a symbolic link"),
+    (stat.S_ISSOCK, "a socket"),
+    (stat.S_ISCHR, "a device"),
+    (stat.S_ISBLK, "a device"),
+    (stat.S_ISDIR, "a folder"),
+)
+
+
+def kind_of_entry(mode: int) -> str:
+    """What an entry that is no regular file is, in plain words."""
+    return next((words for test, words in _ENTRY_KINDS if test(mode)), "a special file")
+
+
 # The most entries that are no regular file one memory keeps (read when it is built).
 SKIPPED_ENTRIES_REMEMBERED = 1024
 

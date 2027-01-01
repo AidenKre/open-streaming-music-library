@@ -407,13 +407,14 @@ def test_a_waiting_archive_writes_each_line_once_when_one_of_its_songs_went_in(
     folder.pass_time(LOOK_INTERVAL_S)
 
     assert folder.attempts == [("album.tar", ImportOutcome.MOVE_FAILED)] * 3
+    kept = f"The archive album.tar of user {owner} was kept: {{}} of 2 files could not be imported."
     assert _warnings(caplog) == sorted(
         [
             f'Art of "a.mp3" of user {owner} is not an image this server can read; the track is '
             "imported without it and its art is read again at the next start",
             f"archive kept: album.tar of user {owner} (move_failed)",
-            "Archive kept: 1 of 2 files could not be imported.",
-            *["Archive kept: 2 of 2 files could not be imported."] * held_back,
+            kept.format(1),
+            *[kept.format(2)] * held_back,
             *["import of a file raised OSError"] * (1 + held_back),
         ]
     )
