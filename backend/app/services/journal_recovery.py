@@ -55,6 +55,11 @@ from app.services.track_locks import TrackLocks
 logger = logging.getLogger("app.services.track_editor")
 
 
+def kept_row_subject(database: Database, entry: dict, music_library_dir: Path) -> str:
+    """The end of a line about a kept row: its file, its person and what waits."""
+    raise NotImplementedError
+
+
 def finish_track_journal_rows(
     library: Library,
     uuid_id: str,
