@@ -84,8 +84,7 @@ def make_pipeline(
         return added
 
     def compute_identity(path: Path, codec_hint: str | None) -> AudioIdentity:
-        # The options the import runs under (its slot),
-        # with this hash's own kill registry and job id.
+        # The options the import runs under, with this hash's own kill registry and job id.
         job_id = object()  # unique per call: concurrent ingests never share a kill flag
         try:
             with metadata.probe_registration() as current:

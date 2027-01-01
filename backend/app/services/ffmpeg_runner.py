@@ -174,9 +174,9 @@ class ToolOptions:
 
     The runners read ``registry`` and ``job_id`` (both given: the process is
     registered so ``registry.kill(job_id)`` ends it) and ``at_low_priority``.
-    The command builders read ``input_format`` (the
-    demuxer forced for staged upload bytes: ``media_input.ffmpeg_input_args``
-    and ``fpcalc_input_args``); the runners never add it to a command.
+    The command builders read ``input_format`` (the demuxer forced for staged
+    upload bytes: ``media_input.ffmpeg_input_args`` and ``fpcalc_input_args``);
+    the runners never add it to a command.
 
     ``held`` is what the start runs under. With the switch on
     (``require_held``) a start without one is refused. ``low_priority`` asks for
