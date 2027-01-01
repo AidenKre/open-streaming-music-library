@@ -22,6 +22,7 @@ from app.database.database import Database
 from app.services.audio_identity import AudioIdentity, ExactAudioHash
 from app.services.duplicate_detection import TrackRef, find_duplicates
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import mark_pairs, pair, plant_pair
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.rows import must
 
@@ -44,13 +45,7 @@ def _twins(db: OwnedTestDatabase, music: Path) -> list[str]:
         path = music / f"{name}.flac"
         path.write_bytes(b"audio")
         uuids.append(add_track(db, path, identity=dict(CURRENT)))
-    a, b = sorted(uuids)
-    sql(
-        db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank,"
-        " sort_score, matcher_version, detected_at) VALUES (?, ?, ?, 'exact', 0, 1.0, 'm1', 0)",
-        (db.owner_id, a, b),
-    )
+    plant_pair(db, *uuids)
     return uuids
 
 
@@ -132,7 +127,7 @@ def test_after_an_audio_change_a_dismissed_pair_stays_dismissed(
     db: OwnedTestDatabase, music: Path, reason: str
 ) -> None:
     _original, changed = _twins(db, music)
-    sql(db, "UPDATE track_duplicate_candidates SET status = 'dismissed', status_changed_at = 5")
+    mark_pairs(db, "dismissed", status_changed_at=5)
 
     AUDIO_CHANGED[reason](db, changed)
 
@@ -159,14 +154,7 @@ def test_a_lossy_conversion_ends_the_exact_pair_but_no_dismissed_one(
 ) -> None:
     converted, _ = _twins(db, tmp_path)
     third = add_track(db, tmp_path / "third.flac", identity=dict(CURRENT))
-    a, b = sorted((converted, third))
-    sql(
-        db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank,"
-        " sort_score, matcher_version, detected_at, status)"
-        " VALUES (?, ?, ?, 'exact', 0, 1.0, 'm1', 0, 'dismissed')",
-        (db.owner_id, a, b),
-    )
+    plant_pair(db, converted, third, status="dismissed")
     mp3 = AudioIdentity(
         exact=ExactAudioHash("pcm_sha256", "f" * 64, 44100, 2, None),
         tool_versions="ffmpeg 8.1",
@@ -176,4 +164,6 @@ def test_a_lossy_conversion_ends_the_exact_pair_but_no_dismissed_one(
     assert db.write_conversion_identity(converted, mp3, owner_id=db.owner_id)
 
     pairs = sql(db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")
-    assert [(p["uuid_a"], p["uuid_b"], p["status"]) for p in pairs] == [(a, b, "dismissed")]
+    assert [(p["uuid_a"], p["uuid_b"], p["status"]) for p in pairs] == [
+        (*pair(converted, third), "dismissed")
+    ]

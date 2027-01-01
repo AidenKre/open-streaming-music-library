@@ -31,6 +31,7 @@ from app.models.history import HistoryEvent
 from app.services.encoder_coordinator import PrefetchOutcome
 from tests.auth_helpers import create_session
 from tests.conftest import AppClient, ConfigureApp, bearer
+from tests.duplicate_rows import mark_pairs, pair, plant_pair
 from tests.owned_database import add_test_user
 from tests.rows import MARKER, track_of
 from tests.track_removal import delete_track
@@ -931,19 +932,6 @@ def _list_deletions_after(w: World) -> None:
 # ── Duplicate pairs ────────────────────────────────────────────────────
 
 
-def _plant_pair(w: World, owner_id: int, a: str, b: str) -> tuple[str, str]:
-    from tests.identity_worker_fixtures import sql
-
-    ua, ub = sorted((a, b))
-    sql(
-        w.db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-        "sort_score, matcher_version, detected_at) VALUES (?, ?, ?, 'exact', 0, 1.0, 'm', 1)",
-        (owner_id, ua, ub),
-    )
-    return ua, ub
-
-
 def _second_track(w: World, owner_id: int, name: str) -> str:
     from tests.identity_worker_fixtures import add_track
 
@@ -952,8 +940,10 @@ def _second_track(w: World, owner_id: int, name: str) -> str:
 
 def _duplicate_pairs(w: World) -> tuple[tuple[str, str], tuple[str, str]]:
     """sam's pair and alex's pair; returns (sams, mine)."""
-    sams = _plant_pair(w, w.sam_id, w.theirs.uuid_id, _second_track(w, w.sam_id, "sams-copy"))
-    mine = _plant_pair(w, w.alex_id, w.mine.uuid_id, _second_track(w, w.alex_id, "my-copy"))
+    sams = pair(w.theirs.uuid_id, _second_track(w, w.sam_id, "sams-copy"))
+    mine = pair(w.mine.uuid_id, _second_track(w, w.alex_id, "my-copy"))
+    plant_pair(w.db, *sams)
+    plant_pair(w.db, *mine)
     return sams, mine
 
 
@@ -973,10 +963,8 @@ def _list_duplicates_after(w: World) -> None:
 def _set_pair_status(w: World, action: str, status_before: str) -> None:
     # sam's pair named by alex answers byte-for-byte like an unknown pair and is untouched;
     # so does a pair of one of alex's tracks with one of sam's.
-    from tests.identity_worker_fixtures import sql
-
     sams, mine = _duplicate_pairs(w)
-    sql(w.db, "UPDATE track_duplicate_candidates SET status = ?", (status_before,))
+    mark_pairs(w.db, status_before)
     path = f"/tracks/duplicates/{action}"
     unknown = w.request(
         "POST", path, json={"uuid_a": UNKNOWN_UPLOAD, "uuid_b": UNKNOWN_UPLOAD[:-2] + "fe"}

@@ -30,6 +30,7 @@ from app.services.duplicate_detection import (
     find_duplicates,
 )
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import pair, plant_pair, stored_pairs
 from tests.fingerprint_fixtures import ALGO, BASE, fp_track
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, sql
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
@@ -66,26 +67,8 @@ def track(
     return add_track(db, f"/m/{name}.flac", owner_id=owner_id, identity=hashed(**identity))
 
 
-def pair(a: str, b: str) -> tuple[str, ...]:
-    return tuple(sorted((a, b)))
-
-
-def candidates(db: OwnedTestDatabase) -> dict[tuple[str, str], str]:
-    return {
-        (r["uuid_a"], r["uuid_b"]): r["status"]
-        for r in sql(db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")
-    }
-
-
-def seed_pair(db: OwnedTestDatabase, a: str, b: str, status: str = "open") -> None:
-    ua, ub = pair(a, b)
-    sql(
-        db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-        "sort_score, matcher_version, detected_at, status) "
-        "VALUES (?, ?, ?, 'exact', 0, 1.0, 'm', 1, ?)",
-        (db.owner_id, ua, ub, status),
-    )
+def statuses(db: OwnedTestDatabase) -> dict[tuple[str, str], str]:
+    return {key: row["status"] for key, row in stored_pairs(db).items()}
 
 
 # --- the view itself --------------------------------------------------------------------------
@@ -210,15 +193,15 @@ def test_a_pair_with_a_pending_member_cannot_be_dismissed_or_restored(
 ) -> None:
     a = track(db, "a")
     b = track(db, "b")
-    seed_pair(db, a, b)
+    plant_pair(db, a, b)
 
     mark_pending_deletion(db.context.database_path, b)
     assert db.set_duplicate_candidate_status(b, a, "dismissed", owner_id=db.owner_id) is False
-    assert candidates(db) == {pair(a, b): "open"}
+    assert statuses(db) == {pair(a, b): "open"}
 
     clear_pending_deletion(db.context.database_path, b)
     assert db.set_duplicate_candidate_status(b, a, "dismissed", owner_id=db.owner_id) is True
-    assert candidates(db) == {pair(a, b): "dismissed"}
+    assert statuses(db) == {pair(a, b): "dismissed"}
 
 
 def _store(db: OwnedTestDatabase, subject: str, matches: list[DuplicateMatch]) -> bool:
@@ -250,11 +233,11 @@ def test_the_store_never_pairs_a_subject_with_a_pending_partner(db: OwnedTestDat
 
     mark_pending_deletion(db.context.database_path, partner)
     assert _store(db, subject, [_exact(partner)]) is True
-    assert candidates(db) == {}
+    assert statuses(db) == {}
 
     clear_pending_deletion(db.context.database_path, partner)
     assert _store(db, subject, [_exact(partner)]) is True
-    assert candidates(db) == {pair(subject, partner): "open"}
+    assert statuses(db) == {pair(subject, partner): "open"}
 
 
 def test_the_store_does_not_judge_an_open_pair_by_a_pending_partner(db: OwnedTestDatabase) -> None:
@@ -262,15 +245,15 @@ def test_the_store_does_not_judge_an_open_pair_by_a_pending_partner(db: OwnedTes
     pair is kept; once it is live again, the mismatch removes the pair."""
     subject = track(db, "subject", digest=DIGEST_A)
     partner = track(db, "partner", digest=DIGEST_B)
-    seed_pair(db, subject, partner)
+    plant_pair(db, subject, partner)
 
     mark_pending_deletion(db.context.database_path, partner)
     assert _store(db, subject, []) is True
-    assert candidates(db) == {pair(subject, partner): "open"}
+    assert statuses(db) == {pair(subject, partner): "open"}
 
     clear_pending_deletion(db.context.database_path, partner)
     assert _store(db, subject, []) is True
-    assert candidates(db) == {}
+    assert statuses(db) == {}
 
 
 def test_keep_both_never_seeds_a_pair_with_a_pending_partner(db: OwnedTestDatabase) -> None:
@@ -292,11 +275,11 @@ def test_keep_both_never_seeds_a_pair_with_a_pending_partner(db: OwnedTestDataba
 
     mark_pending_deletion(db.context.database_path, old)
     assert seed() == 0
-    assert candidates(db) == {}
+    assert statuses(db) == {}
 
     clear_pending_deletion(db.context.database_path, old)
     assert seed() == 1
-    assert candidates(db) == {pair(new, old): "dismissed"}
+    assert statuses(db) == {pair(new, old): "dismissed"}
 
 
 # --- the "is this library track still live" check ----------------------------------------------
@@ -385,12 +368,12 @@ def test_the_store_discards_a_result_for_a_pending_subject(db: OwnedTestDatabase
 
     mark_pending_deletion(db.context.database_path, subject)
     assert _store(db, subject, [_exact(partner)]) is False
-    assert candidates(db) == {}
+    assert statuses(db) == {}
     assert sql(db, "SELECT * FROM track_audio_identity WHERE uuid_id = ?", (subject,)) == before
 
     clear_pending_deletion(db.context.database_path, subject)
     assert _store(db, subject, [_exact(partner)]) is True
-    assert candidates(db) == {pair(subject, partner): "open"}
+    assert statuses(db) == {pair(subject, partner): "open"}
 
 
 # --- the identity worker never hashes or matches a pending track -------------------------------

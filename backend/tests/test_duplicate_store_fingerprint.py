@@ -21,6 +21,7 @@ import pytest
 from app.database.database import Database
 from app.services.duplicate_detection import DuplicateMatch, TrackRef
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import pair, plant_pair, stored_pairs
 from tests.fingerprint_fixtures import ALGO, fp_track
 from tests.identity_matching_test_helpers import drain as _drain
 from tests.identity_matching_test_helpers import mark_stale
@@ -37,35 +38,6 @@ class _Partner(TypedDict, total=False):
     state: str
     items: Sequence[int] | None
     algorithm: str
-
-
-def pair(a: str, b: str) -> tuple[str, ...]:
-    return tuple(sorted((a, b)))
-
-
-def candidates(db: OwnedTestDatabase) -> dict[tuple[str, ...], dict]:
-    return {
-        (r["uuid_a"], r["uuid_b"]): r for r in sql(db, "SELECT * FROM track_duplicate_candidates")
-    }
-
-
-def seed(
-    db: OwnedTestDatabase,
-    a: str,
-    b: str,
-    *,
-    kind: str = "fingerprint",
-    status: str = "open",
-    band_rank: int = 1,
-    score: float = 0.95,
-) -> None:
-    ua, ub = pair(a, b)
-    sql(
-        db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-        "sort_score, matcher_version, detected_at, status) VALUES (?, ?, ?, ?, ?, ?, 'old', 1, ?)",
-        (db.owner_id, ua, ub, kind, band_rank, score, status),
-    )
 
 
 def store(
@@ -88,6 +60,11 @@ def store(
     return db.store_duplicate_candidates(uuid_id, **kwargs)
 
 
+def seed_prints(db: OwnedTestDatabase, a: str, b: str, *, status: str = "open") -> None:
+    """A stored pair the prints found: strong, just over the line."""
+    plant_pair(db, a, b, kind="fingerprint", band_rank=1, score=0.95, status=status)
+
+
 def fp(
     uuid_id: str, band: Literal["exact", "strong", "possible"] = "strong", score: float = 0.97
 ) -> DuplicateMatch:
@@ -108,22 +85,22 @@ def test_an_open_fingerprint_pair_is_removed_when_both_prints_are_current_and_no
     db: OwnedTestDatabase,
 ) -> None:
     x, y = subject_and_partner(db)
-    seed(db, x, y)
+    seed_prints(db, x, y)
 
     assert store(db, x) is True
 
-    assert candidates(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_a_fingerprint_pair_that_still_matches_is_updated_not_removed(
     db: OwnedTestDatabase,
 ) -> None:
     x, y = subject_and_partner(db)
-    seed(db, x, y, band_rank=1, score=0.95)
+    seed_prints(db, x, y)
 
     store(db, x, [fp(y, "possible", 0.86)])
 
-    row = candidates(db)[pair(x, y)]
+    row = stored_pairs(db)[pair(x, y)]
     assert (row["kind"], row["band_rank"], row["sort_score"], row["status"]) == (
         "fingerprint",
         2,
@@ -146,32 +123,32 @@ def test_a_fingerprint_pair_survives_a_partner_whose_print_was_not_compared(
     db: OwnedTestDatabase, partner: _Partner
 ) -> None:
     x, y = subject_and_partner(db, **partner)
-    seed(db, x, y)
+    seed_prints(db, x, y)
 
     store(db, x)
 
-    assert pair(x, y) in candidates(db)
+    assert pair(x, y) in stored_pairs(db)
 
 
 def test_a_fingerprint_pair_survives_a_partner_with_no_identity_row(db: OwnedTestDatabase) -> None:
     x = fp_track(db, "x")
     sql(db, "UPDATE track_audio_identity SET match_state = 'pending'")
     y = add_track(db, "/m/y.flac", identity={"_none": True})
-    seed(db, x, y)
+    seed_prints(db, x, y)
 
     store(db, x)
 
-    assert pair(x, y) in candidates(db)
+    assert pair(x, y) in stored_pairs(db)
 
 
 def test_a_fingerprint_pair_survives_a_partner_that_is_not_live(db: OwnedTestDatabase) -> None:
     x, y = subject_and_partner(db)
-    seed(db, x, y)
+    seed_prints(db, x, y)
     mark_pending_deletion(db.context.database_path, y)
 
     store(db, x)
 
-    assert pair(x, y) in candidates(db)
+    assert pair(x, y) in stored_pairs(db)
 
 
 @pytest.mark.parametrize("state", ["low_information", "too_short", "unavailable", "failed"])
@@ -180,20 +157,20 @@ def test_nothing_is_removed_while_the_subjects_own_print_is_not_current(
 ) -> None:
     x, y = subject_and_partner(db)
     set_identity(db, x, fp_state=state)
-    seed(db, x, y)
+    seed_prints(db, x, y)
 
     store(db, x)
 
-    assert pair(x, y) in candidates(db)
+    assert pair(x, y) in stored_pairs(db)
 
 
 def test_a_dismissed_fingerprint_pair_is_never_removed(db: OwnedTestDatabase) -> None:
     x, y = subject_and_partner(db)
-    seed(db, x, y, status="dismissed")
+    seed_prints(db, x, y, status="dismissed")
 
     store(db, x)
 
-    assert candidates(db)[pair(x, y)]["status"] == "dismissed"
+    assert stored_pairs(db)[pair(x, y)]["status"] == "dismissed"
 
 
 def test_an_exact_pair_is_not_judged_by_the_fingerprint_layer(db: OwnedTestDatabase) -> None:
@@ -201,22 +178,22 @@ def test_an_exact_pair_is_not_judged_by_the_fingerprint_layer(db: OwnedTestDatab
     x = fp_track(db, "x", digest="ab" * 32)
     y = fp_track(db, "y", digest="ab" * 32)
     sql(db, "UPDATE track_audio_identity SET match_state = 'pending'")
-    seed(db, x, y, kind="exact", band_rank=0, score=1.0)
+    plant_pair(db, x, y)
 
     store(db, x, [DuplicateMatch(TrackRef(y), "exact", "exact", None)])
 
-    assert candidates(db)[pair(x, y)]["kind"] == "exact"
+    assert stored_pairs(db)[pair(x, y)]["kind"] == "exact"
 
 
 def test_an_exact_pair_whose_audio_changed_but_prints_match_becomes_a_fingerprint_pair(
     db: OwnedTestDatabase,
 ) -> None:
     x, y = subject_and_partner(db)  # different digests, same print
-    seed(db, x, y, kind="exact", band_rank=0, score=1.0)
+    plant_pair(db, x, y)
 
     store(db, x, [fp(y, "strong", 0.97)])
 
-    row = candidates(db)[pair(x, y)]
+    row = stored_pairs(db)[pair(x, y)]
     assert (row["kind"], row["band_rank"], row["sort_score"]) == ("fingerprint", 1, 0.97)
 
 
@@ -224,12 +201,12 @@ def test_a_store_whose_print_state_changed_since_the_read_is_discarded(
     db: OwnedTestDatabase,
 ) -> None:
     x, y = subject_and_partner(db)
-    seed(db, x, y)
+    seed_prints(db, x, y)
 
     assert store(db, x, fp_state="pending") is False
 
     assert must(identity(db, x))["match_state"] == "pending"
-    assert pair(x, y) in candidates(db)
+    assert pair(x, y) in stored_pairs(db)
 
 
 def test_the_fingerprint_partner_read_looks_up_this_tracks_pairs_only(
@@ -263,7 +240,7 @@ def _exact_pair_then_convert(
     x, y = (add_track(db, p, identity={"fp_state": fp_state}) for p in paths.values())
     worker = make_worker(db, matcher_version=V1, fingerprinter=fingerprinter)
     _drain(worker)
-    assert candidates(db)[pair(x, y)]["kind"] == "exact"
+    assert stored_pairs(db)[pair(x, y)]["kind"] == "exact"
     # y re-encoded to MP3: new bytes in place, then the conversion writer's mark.
     paths["y"].write_bytes(b"mp3-of-the-same-audio")
     mark_stale(db, y, "conversion")
@@ -276,7 +253,7 @@ def test_converting_one_member_to_mp3_turns_the_exact_pair_into_a_fingerprint_pa
 ) -> None:
     x, y = _exact_pair_then_convert(db, music, FakeFingerprinter())
 
-    row = candidates(db)[pair(x, y)]
+    row = stored_pairs(db)[pair(x, y)]
     assert (row["kind"], row["band_rank"], row["sort_score"], row["status"]) == (
         "fingerprint",
         1,
@@ -290,4 +267,4 @@ def test_converting_one_member_to_mp3_without_a_fingerprinter_removes_the_pair(
 ) -> None:
     _exact_pair_then_convert(db, music, None)
 
-    assert candidates(db) == {}
+    assert stored_pairs(db) == {}

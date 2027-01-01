@@ -22,6 +22,7 @@ from app.services.pipeline import make_pipeline
 from app.services.track_locks import TrackLocks
 from tests import name_clash_rig
 from tests.conftest import ConfigureApp
+from tests.duplicate_rows import plant_pair
 from tests.identity_worker_fixtures import set_identity, sql
 from tests.import_startup_fixtures import admin_pipeline
 from tests.name_clash_rig import META, ImportRig
@@ -120,13 +121,7 @@ def test_putting_the_file_back_keeps_what_is_known_about_its_audio(rig: LostRig)
     rig.seed_track("other.flac", b"one|tags")
     lost = rig.lose("song.flac", b"one|tags")
     set_identity(rig.db, lost.uuid_id, fp_state="current")
-    a, b = sorted(t.uuid_id for t in rig.tracks())
-    sql(
-        rig.db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank,"
-        " sort_score, matcher_version, detected_at) VALUES (?, ?, ?, 'exact', 0, 1.0, 'm1', 0)",
-        (rig.db.owner_id, a, b),
-    )
+    plant_pair(rig.db, *(t.uuid_id for t in rig.tracks()))
     known = (
         "SELECT exact_digest, fp_state FROM track_audio_identity WHERE uuid_id = ?",
         (lost.uuid_id,),

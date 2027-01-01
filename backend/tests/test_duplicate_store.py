@@ -29,6 +29,7 @@ from app.services.duplicate_detection import (
     find_duplicates,
 )
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import pair, plant_pair, stored_pairs
 from tests.identity_worker_fixtures import (
     DIGEST_A,
     DIGEST_B,
@@ -36,7 +37,6 @@ from tests.identity_worker_fixtures import (
     add_track,
     identity,
     set_identity,
-    sql,
 )
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
@@ -87,51 +87,6 @@ def track(
 
 def exact(uuid_id: str) -> DuplicateMatch:
     return DuplicateMatch(subject=TrackRef(uuid_id), kind="exact", band="exact", score=None)
-
-
-def pair(a: str, b: str) -> tuple[str, ...]:
-    return tuple(sorted((a, b)))
-
-
-def candidates(db: OwnedTestDatabase) -> dict[tuple[str, ...], dict]:
-    return {
-        (r["uuid_a"], r["uuid_b"]): r for r in sql(db, "SELECT * FROM track_duplicate_candidates")
-    }
-
-
-def seed_pair(
-    db: OwnedTestDatabase,
-    a: str,
-    b: str,
-    *,
-    status: str = "open",
-    kind: str = "exact",
-    owner_id: int | None = None,
-    band_rank: int = 0,
-    score: float | None = 1.0,
-    version: str = "old",
-    detected_at: int = 1,
-    status_changed_at: int | None = None,
-) -> None:
-    ua, ub = pair(a, b)
-    sql(
-        db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-        "sort_score, matcher_version, detected_at, status, status_changed_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            owner_id or db.owner_id,
-            ua,
-            ub,
-            kind,
-            band_rank,
-            score,
-            version,
-            detected_at,
-            status,
-            status_changed_at,
-        ),
-    )
 
 
 def store(
@@ -191,8 +146,8 @@ def test_a_match_is_stored_in_canonical_order_and_the_track_is_marked_matched(
 
     assert store(db, x, [exact(y)]) is True
 
-    assert set(candidates(db)) == {pair(x, y)}
-    stored = candidates(db)[pair(x, y)]
+    assert set(stored_pairs(db)) == {pair(x, y)}
+    stored = stored_pairs(db)[pair(x, y)]
     assert stored["uuid_a"] < stored["uuid_b"]
     assert {
         k: stored[k]
@@ -225,13 +180,13 @@ def test_either_side_finds_the_same_single_row(db: OwnedTestDatabase) -> None:
     store(db, x, [exact(y)])
     store(db, y, [exact(x)])
 
-    assert list(candidates(db)) == [pair(x, y)]
+    assert list(stored_pairs(db)) == [pair(x, y)]
 
 
 def test_an_existing_row_is_updated_but_its_status_never_changes(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y")
-    seed_pair(
+    plant_pair(
         db,
         x,
         y,
@@ -239,14 +194,13 @@ def test_an_existing_row_is_updated_but_its_status_never_changes(db: OwnedTestDa
         kind="fingerprint",
         band_rank=1,
         score=0.93,
-        version="old",
         detected_at=5,
         status_changed_at=7,
     )
 
     store(db, x, [exact(y)])
 
-    stored = candidates(db)[pair(x, y)]
+    stored = stored_pairs(db)[pair(x, y)]
     assert {k: stored[k] for k in ("kind", "band_rank", "sort_score", "matcher_version")} == {
         "kind": "exact",
         "band_rank": 0,
@@ -270,7 +224,7 @@ def test_a_partner_deleted_between_find_and_upsert_is_skipped(db: OwnedTestDatab
     assert db.delete_track(y) is True
     assert store(db, x, matches) is True
 
-    assert set(candidates(db)) == {pair(x, z)}
+    assert set(stored_pairs(db)) == {pair(x, z)}
     assert must(identity(db, x))["match_state"] == "current"
 
 
@@ -281,7 +235,7 @@ def test_a_partner_of_another_owner_is_never_paired(db: OwnedTestDatabase) -> No
 
     assert store(db, x, [exact(his)]) is True
 
-    assert candidates(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_the_schema_itself_rejects_a_cross_owner_pair(db: OwnedTestDatabase) -> None:
@@ -310,7 +264,7 @@ def test_staged_matches_are_not_stored(db: OwnedTestDatabase) -> None:
 
     assert store(db, x, [staged]) is True
 
-    assert candidates(db) == {}
+    assert stored_pairs(db) == {}
 
 
 # --- deletion: only compared-and-unmatched, both current, live partners ------------------------
@@ -321,21 +275,21 @@ def test_an_open_pair_is_removed_when_both_are_current_and_no_longer_match(
 ) -> None:
     x = track(db, "x")
     y = track(db, "y", digest=DIGEST_B)  # Y was re-encoded since the pair was found
-    seed_pair(db, x, y)
+    plant_pair(db, x, y)
 
     store(db, x, [])
 
-    assert candidates(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_a_partner_on_another_kind_is_compared_and_unmatched(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y", kind=KIND_PACKETS)  # converted to MP3, no fingerprinter
-    seed_pair(db, x, y)
+    plant_pair(db, x, y)
 
     store(db, x, [])
 
-    assert candidates(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_a_partner_that_still_matches_is_kept_even_if_the_caller_left_it_out(
@@ -343,11 +297,11 @@ def test_a_partner_that_still_matches_is_kept_even_if_the_caller_left_it_out(
 ) -> None:
     x = track(db, "x")
     y = track(db, "y")
-    seed_pair(db, x, y)
+    plant_pair(db, x, y)
 
     store(db, x, [])
 
-    assert set(candidates(db)) == {pair(x, y)}
+    assert set(stored_pairs(db)) == {pair(x, y)}
 
 
 @pytest.mark.parametrize(
@@ -365,21 +319,21 @@ def test_a_pair_survives_a_partner_that_is_not_current(
 ) -> None:
     x = track(db, "x")
     y = track(db, "y", **partner)
-    seed_pair(db, x, y)
+    plant_pair(db, x, y)
 
     store(db, x, [])
 
-    assert set(candidates(db)) == {pair(x, y)}
+    assert set(stored_pairs(db)) == {pair(x, y)}
 
 
 def test_a_pair_survives_a_partner_with_no_identity_row(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = add_track(db, "/m/y.flac", identity={"_none": True})
-    seed_pair(db, x, y)
+    plant_pair(db, x, y)
 
     store(db, x, [])
 
-    assert set(candidates(db)) == {pair(x, y)}
+    assert set(stored_pairs(db)) == {pair(x, y)}
 
 
 @pytest.mark.parametrize("state", ["failed", "unsupported"])
@@ -388,61 +342,61 @@ def test_nothing_is_removed_while_the_subject_itself_is_not_current(
 ) -> None:
     x = track(db, "x", state=state, digest=None)
     y = track(db, "y", digest=DIGEST_B)
-    seed_pair(db, x, y)
+    plant_pair(db, x, y)
 
     assert store(db, x, []) is True
 
-    assert set(candidates(db)) == {pair(x, y)}
+    assert set(stored_pairs(db)) == {pair(x, y)}
     assert must(identity(db, x))["match_state"] == "current"
 
 
 def test_a_dismissed_pair_is_never_removed(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y", digest=DIGEST_B)
-    seed_pair(db, x, y, status="dismissed")
+    plant_pair(db, x, y, status="dismissed")
 
     store(db, x, [])
 
-    assert candidates(db)[pair(x, y)]["status"] == "dismissed"
+    assert stored_pairs(db)[pair(x, y)]["status"] == "dismissed"
 
 
 def test_a_fingerprint_pair_is_not_judged_by_the_exact_layer(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y", digest=DIGEST_B)
-    seed_pair(db, x, y, kind="fingerprint", band_rank=1, score=0.95)
+    plant_pair(db, x, y, kind="fingerprint", band_rank=1, score=0.95)
 
     store(db, x, [])
 
-    assert set(candidates(db)) == {pair(x, y)}
+    assert set(stored_pairs(db)) == {pair(x, y)}
 
 
 def test_a_pair_whose_partner_is_not_live_is_kept(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y", digest=DIGEST_B)
-    seed_pair(db, x, y)
+    plant_pair(db, x, y)
     mark_pending_deletion(db.context.database_path, y)
 
     store(db, x, [])
 
-    assert set(candidates(db)) == {pair(x, y)}
+    assert set(stored_pairs(db)) == {pair(x, y)}
 
 
 def test_pairs_not_involving_the_track_are_untouched(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y", digest=DIGEST_B)
     z = track(db, "z", digest=DIGEST_A)
-    seed_pair(db, y, z)  # stale on purpose: only Y's or Z's own refresh may judge it
+    plant_pair(db, y, z)  # stale on purpose: only Y's or Z's own refresh may judge it
 
     store(db, x, [exact(z)])
 
-    assert set(candidates(db)) == {pair(y, z), pair(x, z)}
+    assert set(stored_pairs(db)) == {pair(y, z), pair(x, z)}
 
 
 # --- the compare-and-set ---------------------------------------------------------------------
 
 
 def _unchanged(db: OwnedTestDatabase, x: str, y: str) -> None:
-    assert candidates(db) == {}
+    assert stored_pairs(db) == {}
     assert must(identity(db, x))["match_state"] == "pending"
     assert must(identity(db, x))["matcher_version"] is None
 
@@ -470,7 +424,7 @@ def test_an_already_matched_row_is_not_rewritten(db: OwnedTestDatabase) -> None:
     y = track(db, "y")
 
     assert store(db, x, [exact(y)], version=V2) is False
-    assert candidates(db) == {}
+    assert stored_pairs(db) == {}
     assert must(identity(db, x))["matcher_version"] == V1
 
 

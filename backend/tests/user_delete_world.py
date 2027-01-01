@@ -9,7 +9,6 @@ Everything lives under the test's ``tmp_path`` (see ``cli_fixtures``).
 
 import sqlite3
 import uuid as uuidlib
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -24,6 +23,7 @@ from app.models.history import HistoryEvent
 from app.services.user_delete import DeletePaths
 from tests.auth_helpers import create_session
 from tests.cli_fixtures import ADMIN, add_track, add_user, cli_settings, open_server_database, sql
+from tests.duplicate_rows import plant_pair
 from tests.track_removal import delete_track
 
 # Per-user rows, written independently of the production delete code.
@@ -155,17 +155,6 @@ def _per_user_rows(world: World, uid: int, track_uuid: str, name: str) -> None:
         "(uuid_id, backend, algorithm, duration_s, item_count, data) "
         "VALUES (?, 'fpcalc', 'chromaprint-2', 30.0, 1, X'01000000')",
         (track_uuid,),
-    )
-
-
-def _candidate_pair(world: World, uid: int, uuids: Iterable[str]) -> None:
-    uuid_a, uuid_b = sorted(uuids)
-    sql(
-        world.db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, "
-        "band_rank, sort_score, matcher_version, detected_at) "
-        "VALUES (?, ?, ?, 'exact', 0, 1.0, 'm1', 0)",
-        (uid, uuid_a, uuid_b),
     )
 
 
@@ -354,7 +343,7 @@ def build_world(settings: Settings) -> World:
     _deletion_rows(world, world.sam, gone.uuid_id)
     assert delete_track(lib, gone.uuid_id)  # leaves a tombstone
     world.sam_uuids = [lucky.uuid_id, zebra.uuid_id]
-    _candidate_pair(world, world.sam, world.sam_uuids)
+    plant_pair(world.db, *world.sam_uuids)
     _per_user_rows(world, world.sam, lucky.uuid_id, "sam")
     _upload_rows(world, world.sam, lucky.uuid_id)
     _lastfm_rows(world, world.sam, "sam")
@@ -375,7 +364,7 @@ def build_world(settings: Settings) -> World:
     assert delete_track(Library(db, world.alex), a_gone.uuid_id)
     a_gone.file_path.unlink()  # delete_track removes rows only
     world.alex_uuids = [a_lucky.uuid_id, a_kid.uuid_id]
-    _candidate_pair(world, world.alex, world.alex_uuids)
+    plant_pair(world.db, *world.alex_uuids)
     _per_user_rows(world, world.alex, a_lucky.uuid_id, "alex")
     _upload_rows(world, world.alex, a_lucky.uuid_id)
     _lastfm_rows(world, world.alex, "alex")

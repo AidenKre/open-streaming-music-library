@@ -26,6 +26,7 @@ from app.services.fingerprinter import pack_fingerprint
 from app.services.identity_worker import reconcile_audio_identity
 from tests.conftest import ConfigureApp
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import plant_pair
 from tests.identity_worker_fakes import FakeFingerprinter
 from tests.identity_worker_fixtures import add_track, identity, sql
 from tests.rows import must
@@ -197,14 +198,7 @@ def test_a_too_short_row_has_no_blob_so_its_print_is_computed_again(db: OwnedTes
 def test_an_open_pair_goes_when_its_print_becomes_low_information(db: OwnedTestDatabase) -> None:
     x, mid = printed(db, MID, "current"), printed(db, MID, "current")
     settled_at(db, BASE)
-    a, b = min(x, mid), max(x, mid)
-    sql(
-        db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, "
-        "band_rank, sort_score, matcher_version, detected_at) VALUES (?, ?, ?, "
-        "'fingerprint', 1, 0.99, 'v', 0)",
-        (db.owner_id, a, b),
-    )
+    plant_pair(db, x, mid, kind="fingerprint", band_rank=1, score=0.99)
 
     reconcile(db, replace(BASE, min_diversity=0.25))
 

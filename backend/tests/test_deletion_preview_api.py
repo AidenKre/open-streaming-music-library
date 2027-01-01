@@ -26,6 +26,7 @@ from app.models import Track, TrackMetaData
 from tests.chmod_denial import without_access
 from tests.conftest import AppClient, OpenAppClient
 from tests.deletion_world import dump
+from tests.duplicate_rows import plant_pair
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
@@ -600,18 +601,7 @@ def test_possible_duplicates_and_the_preview_give_the_same_answer(
     build, expected = CASES[case]
     track = build(me, tmp_path)
     partner = _add(me, tmp_path, "Partner")
-    a, b = sorted((track.uuid_id, partner.uuid_id))
-    conn = sqlite3.connect(me.unbound_database.context.database_path)
-    try:
-        conn.execute(
-            "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-            "sort_score, matcher_version, detected_at, status) VALUES (?, ?, ?, 'exact', 0, 1.0, "
-            "'m', 100, 'open')",
-            (me.owner_id, a, b),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    plant_pair(me.unbound_database, track.uuid_id, partner.uuid_id)
 
     [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
     [pair] = client.get("/tracks/duplicates").json()["pairs"]

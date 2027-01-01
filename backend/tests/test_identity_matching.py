@@ -19,6 +19,7 @@ from app.database.database import Database
 from app.services.duplicate_detection import DuplicateMatch
 from app.services.identity_worker import AudioIdentityWorker
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import forget_pairs, mark_pairs
 from tests.identity_matching_test_helpers import mark_stale
 from tests.identity_worker_fakes import T0, FakeClock, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
@@ -221,7 +222,7 @@ def test_a_dismissed_pair_survives_recompute(db: OwnedTestDatabase, music: Path)
     y = copy(db, music, "y")
     worker = worker_for(db)
     drain(worker)
-    sql(db, "UPDATE track_duplicate_candidates SET status = 'dismissed', status_changed_at = 5")
+    mark_pairs(db, "dismissed", status_changed_at=5)
     mark_stale(db, x, "conversion")
     mark_stale(db, y, "tag_write")
 
@@ -312,7 +313,7 @@ def test_a_match_raced_by_a_writer_is_discarded_and_redone(
     worker = worker_for(db)
     while worker.process_one().outcome == "written":
         pass  # both exact layers written; the first match step already ran
-    sql(db, "DELETE FROM track_duplicate_candidates")
+    forget_pairs(db)
     sql(db, "UPDATE track_audio_identity SET match_state = 'pending'")
 
     real_find: Callable[..., tuple[DuplicateMatch, ...]] = db.find_duplicates_for_track

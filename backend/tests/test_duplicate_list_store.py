@@ -7,56 +7,27 @@
   deletion is not listed; each member carries its track summary, with an
   unknown audio property left null.
 
-Pairs are planted with plain SQL and the expected order is built here in
-Python, never from the production query.
+Pairs are planted with plain SQL and the expected order is built in Python,
+never from the production query.
 """
 
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 
 import pytest
 
 from app.library import Library
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import Key, all_pairs, expected_order, plant_pair, plant_tiers
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
-
-Key = tuple[int, float, str, str]
 
 
 def tracks(
     db: OwnedTestDatabase, count: int, owner_id: int | None = None, prefix: str = "t"
 ) -> list[str]:
     return [add_track(db, f"/m/{prefix}{i}.flac", owner_id=owner_id) for i in range(count)]
-
-
-def plant(
-    db: OwnedTestDatabase,
-    a: str,
-    b: str,
-    *,
-    kind: str = "exact",
-    band_rank: int = 0,
-    score: float = 1.0,
-    status: str = "open",
-    owner_id: int | None = None,
-    detected_at: int = 100,
-) -> Key:
-    ua, ub = sorted((a, b))
-    sql(
-        db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-        "sort_score, matcher_version, detected_at, status) VALUES (?, ?, ?, ?, ?, ?, 'm', ?, ?)",
-        (owner_id or db.owner_id, ua, ub, kind, band_rank, score, detected_at, status),
-    )
-    return (band_rank, score, ua, ub)
-
-
-def expected_order(keys: Iterable[Key]) -> list[Key]:
-    """The expected order, written independently: band ascending, score
-    descending, then the canonical uuids ascending."""
-    return sorted(keys, key=lambda k: (k[0], -k[1], k[2], k[3]))
 
 
 def key_of(row: dict) -> Key:
@@ -82,24 +53,6 @@ def traverse(
     raise AssertionError("the traversal never ended")
 
 
-def all_pairs(uuids: list[str]) -> list[tuple[str, str]]:
-    return [(a, b) for i, a in enumerate(uuids) for b in uuids[i + 1 :]]
-
-
-def planted_tiers(db: OwnedTestDatabase) -> list[Key]:
-    """More than 25 exact pairs at an equal sort_score (1.0), fingerprint pairs
-    tied at 0.95 and 0.9 in band 1, and tied at 0.7 in band 2."""
-    pairs = all_pairs(tracks(db, 12))  # 66 pairs
-    keys = []
-    for a, b in pairs[:30]:
-        keys.append(plant(db, a, b))
-    for i, (a, b) in enumerate(pairs[30:50]):
-        keys.append(plant(db, a, b, kind="fingerprint", band_rank=1, score=0.95 if i % 2 else 0.9))
-    for a, b in pairs[50:]:
-        keys.append(plant(db, a, b, kind="fingerprint", band_rank=2, score=0.7))
-    return keys
-
-
 # --- order and keyset ------------------------------------------------------------------------
 
 
@@ -107,7 +60,7 @@ def planted_tiers(db: OwnedTestDatabase) -> list[Key]:
 def test_tied_pairs_are_traversed_completely_in_the_spec_order(
     db: OwnedTestDatabase, limit: int
 ) -> None:
-    keys = planted_tiers(db)
+    keys = plant_tiers(db, tracks(db, 12))
 
     seen = traverse(db, limit=limit)
 
@@ -116,7 +69,7 @@ def test_tied_pairs_are_traversed_completely_in_the_spec_order(
 
 
 def test_a_page_starting_inside_a_tie_continues_with_the_next_uuids(db: OwnedTestDatabase) -> None:
-    keys = expected_order(planted_tiers(db))
+    keys = expected_order(plant_tiers(db, tracks(db, 12)))
     # Start after the 26th exact pair: the tie at band 0, score 1.0 continues.
     rows = db.list_duplicate_candidates(status="open", after=keys[25], limit=10)
 
@@ -125,8 +78,8 @@ def test_a_page_starting_inside_a_tie_continues_with_the_next_uuids(db: OwnedTes
 
 def test_only_the_asked_status_is_listed(db: OwnedTestDatabase) -> None:
     a, b, c = tracks(db, 3)
-    open_key = plant(db, a, b)
-    dismissed_key = plant(db, a, c, status="dismissed")
+    open_key = plant_pair(db, a, b)
+    dismissed_key = plant_pair(db, a, c, status="dismissed")
 
     assert traverse(db, status="open") == [open_key]
     assert traverse(db, status="dismissed") == [dismissed_key]
@@ -137,9 +90,9 @@ def test_another_owners_pairs_are_never_listed_and_their_keys_are_no_handle(
 ) -> None:
     sam = add_test_user(db, "sam")
     theirs = tracks(db, 4, owner_id=sam, prefix="s")
-    their_keys = [plant(db, a, b, owner_id=sam) for a, b in all_pairs(theirs)]
+    their_keys = [plant_pair(db, a, b) for a, b in all_pairs(theirs)]
     mine = tracks(db, 3)
-    my_keys = [plant(db, a, b) for a, b in all_pairs(mine)]
+    my_keys = [plant_pair(db, a, b) for a, b in all_pairs(mine)]
 
     assert traverse(db) == expected_order(my_keys)
     assert traverse(db, owner_id=sam) == expected_order(their_keys)
@@ -152,7 +105,7 @@ def test_another_owners_pairs_are_never_listed_and_their_keys_are_no_handle(
 
 def test_a_library_lists_its_owners_pairs(db: OwnedTestDatabase) -> None:
     a, b = tracks(db, 2)
-    key = plant(db, a, b)
+    key = plant_pair(db, a, b)
 
     rows = Library(db, db.owner_id).list_duplicate_candidates(status="open", after=None, limit=5)
 
@@ -166,9 +119,9 @@ def test_a_pair_with_a_member_pending_deletion_is_hidden_until_the_deletion_roll
     db: OwnedTestDatabase,
 ) -> None:
     a, b, c = tracks(db, 3)
-    ab = plant(db, a, b)
-    bc = plant(db, b, c, kind="fingerprint", band_rank=1, score=0.9)
-    ac = plant(db, a, c)
+    ab = plant_pair(db, a, b)
+    bc = plant_pair(db, b, c, kind="fingerprint", band_rank=1, score=0.9)
+    ac = plant_pair(db, a, c)
 
     mark_pending_deletion(db.context.database_path, b)
     assert traverse(db) == [ac]
@@ -199,7 +152,7 @@ def test_a_row_carries_the_pair_and_both_track_summaries_with_unknowns_left_null
     )
     sql(db, "UPDATE tracks SET revision = 41, created_at = 1700000000 WHERE uuid_id = ?", (full,))
     sql(db, "UPDATE tracks SET revision = 42, created_at = 1700000500 WHERE uuid_id = ?", (bare,))
-    plant(db, full, bare, kind="fingerprint", band_rank=1, score=0.93, detected_at=1700000999)
+    plant_pair(db, full, bare, kind="fingerprint", band_rank=1, score=0.93, detected_at=1700000999)
 
     [row] = db.list_duplicate_candidates(status="open", after=None, limit=5)
 
@@ -253,7 +206,7 @@ def test_a_row_carries_the_pair_and_both_track_summaries_with_unknowns_left_null
 def test_a_deep_page_seeks_through_idx_tdc_list(
     db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    keys = expected_order(planted_tiers(db))
+    keys = expected_order(plant_tiers(db, tracks(db, 12)))
     statements = []
     real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
 
@@ -290,11 +243,11 @@ def test_a_deep_page_seeks_through_idx_tdc_list(
 
 def test_counts_are_per_band_and_status_with_real_zeros(db: OwnedTestDatabase) -> None:
     a, b, c, d = tracks(db, 4)
-    plant(db, a, b)
-    plant(db, a, c)
-    plant(db, a, d, status="dismissed")
-    plant(db, b, c, kind="fingerprint", band_rank=1, score=0.9, status="dismissed")
-    plant(db, b, d, kind="fingerprint", band_rank=1, score=0.95, status="dismissed")
+    plant_pair(db, a, b)
+    plant_pair(db, a, c)
+    plant_pair(db, a, d, status="dismissed")
+    plant_pair(db, b, c, kind="fingerprint", band_rank=1, score=0.9, status="dismissed")
+    plant_pair(db, b, d, kind="fingerprint", band_rank=1, score=0.95, status="dismissed")
 
     assert db.count_duplicate_candidates() == {
         "exact": {"open": 2, "dismissed": 1},
@@ -306,11 +259,11 @@ def test_counts_are_per_band_and_status_with_real_zeros(db: OwnedTestDatabase) -
 def test_counts_leave_out_pending_deletion_pairs_and_other_owners(db: OwnedTestDatabase) -> None:
     sam = add_test_user(db, "sam")
     s1, s2 = tracks(db, 2, owner_id=sam, prefix="s")
-    plant(db, s1, s2, owner_id=sam)
+    plant_pair(db, s1, s2)
     a, b, c = tracks(db, 3)
-    plant(db, a, b)
-    plant(db, b, c, kind="fingerprint", band_rank=2, score=0.7)
-    plant(db, a, c, status="dismissed")
+    plant_pair(db, a, b)
+    plant_pair(db, b, c, kind="fingerprint", band_rank=2, score=0.7)
+    plant_pair(db, a, c, status="dismissed")
 
     mark_pending_deletion(db.context.database_path, b)
     assert db.count_duplicate_candidates() == {

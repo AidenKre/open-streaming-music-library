@@ -16,6 +16,7 @@ from app.services.duplicate_detection import MatcherParams, matcher_version
 from app.services.identity_worker import reconcile_audio_identity
 from tests.conftest import ConfigureApp
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import mark_pairs
 from tests.identity_worker_fakes import TOOLS, make_worker
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.owned_database import add_test_user
@@ -134,7 +135,7 @@ def test_a_dismissed_pair_survives_the_rematch(db: OwnedTestDatabase, tmp_path: 
     worker = make_worker(db, matcher_version="v1")
     for _ in range(10):
         worker.process_one()
-    sql(db, "UPDATE track_duplicate_candidates SET status = 'dismissed', status_changed_at = 9")
+    mark_pairs(db, "dismissed", status_changed_at=9)
 
     _reconcile(db, "v2")
     worker = make_worker(db, matcher_version="v2")

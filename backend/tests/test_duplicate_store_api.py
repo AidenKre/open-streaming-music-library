@@ -17,7 +17,8 @@ import pytest
 from app.database.database import Database
 from app.library import Library
 from tests.database_fixtures import OwnedTestDatabase
-from tests.identity_worker_fixtures import DIGEST_A, add_track, sql
+from tests.duplicate_rows import pair, plant_pair, stored_pairs
+from tests.identity_worker_fixtures import DIGEST_A, add_track
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
 
@@ -34,34 +35,6 @@ def track(
     }
     values.update(identity_values)
     return add_track(db, f"/m/{name}.flac", owner_id=owner_id, identity=values)
-
-
-def pair(a: str, b: str) -> tuple[str, ...]:
-    return tuple(sorted((a, b)))
-
-
-def rows(db: OwnedTestDatabase) -> dict[tuple[str, ...], dict]:
-    return {
-        (r["uuid_a"], r["uuid_b"]): r for r in sql(db, "SELECT * FROM track_duplicate_candidates")
-    }
-
-
-def seed_open(
-    db: OwnedTestDatabase,
-    a: str,
-    b: str,
-    owner_id: int | None = None,
-    kind: str = "exact",
-    band_rank: int = 0,
-    score: float = 1.0,
-) -> None:
-    ua, ub = pair(a, b)
-    sql(
-        db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-        "sort_score, matcher_version, detected_at) VALUES (?, ?, ?, ?, ?, ?, 'v', 1)",
-        (owner_id or db.owner_id, ua, ub, kind, band_rank, score),
-    )
 
 
 def seed_dismissed(db: OwnedTestDatabase, uuid_id: str, partners: list[str]) -> int:
@@ -87,7 +60,7 @@ def test_keep_both_seeds_dismissed_exact_pairs_in_canonical_order(db: OwnedTestD
 
     seed_dismissed(db, new, [a, b])
 
-    stored = rows(db)
+    stored = stored_pairs(db)
     assert set(stored) == {pair(new, a), pair(new, b)}
     for r in stored.values():
         assert r["uuid_a"] < r["uuid_b"]
@@ -107,11 +80,11 @@ def test_keep_both_dismisses_an_existing_open_pair_and_keeps_its_match_data(
 ) -> None:
     new = track(db, "new")
     a = track(db, "a")
-    seed_open(db, new, a, kind="fingerprint", band_rank=1, score=0.95)
+    plant_pair(db, new, a, kind="fingerprint", band_rank=1, score=0.95)
 
     seed_dismissed(db, new, [a])
 
-    r = rows(db)[pair(new, a)]
+    r = stored_pairs(db)[pair(new, a)]
     assert (r["status"], r["kind"], r["band_rank"], r["sort_score"]) == (
         "dismissed",
         "fingerprint",
@@ -128,7 +101,7 @@ def test_keep_both_skips_other_owners_unknown_and_self(db: OwnedTestDatabase) ->
 
     seed_dismissed(db, new, [his, "00000000-0000-4000-8000-00000000dead", new])
 
-    assert rows(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_keep_both_skips_a_partner_that_is_not_live(db: OwnedTestDatabase) -> None:
@@ -138,7 +111,7 @@ def test_keep_both_skips_a_partner_that_is_not_live(db: OwnedTestDatabase) -> No
 
     seed_dismissed(db, new, [gone])
 
-    assert rows(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_keep_both_for_an_unknown_subject_changes_nothing(db: OwnedTestDatabase) -> None:
@@ -146,7 +119,7 @@ def test_keep_both_for_an_unknown_subject_changes_nothing(db: OwnedTestDatabase)
 
     seed_dismissed(db, "00000000-0000-4000-8000-00000000dead", [a])
 
-    assert rows(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_keep_both_rolls_back_with_the_callers_transaction(db: OwnedTestDatabase) -> None:
@@ -160,7 +133,7 @@ def test_keep_both_rolls_back_with_the_callers_transaction(db: OwnedTestDatabase
     finally:
         conn.close()
 
-    assert rows(db) == {}
+    assert stored_pairs(db) == {}
 
 
 # --- set_duplicate_candidate_status ----------------------------------------------------------
@@ -170,37 +143,36 @@ def test_keep_both_rolls_back_with_the_callers_transaction(db: OwnedTestDatabase
 def test_dismiss_and_restore_by_either_order(db: OwnedTestDatabase, order: str) -> None:
     a = track(db, "a")
     b = track(db, "b")
-    seed_open(db, a, b)
+    plant_pair(db, a, b)
     first, second = (a, b) if order == "ab" else (b, a)
 
     assert db.set_duplicate_candidate_status(first, second, "dismissed") is True
-    r = rows(db)[pair(a, b)]
+    r = stored_pairs(db)[pair(a, b)]
     assert r["status"] == "dismissed"
     assert r["status_changed_at"] is not None
 
     assert db.set_duplicate_candidate_status(second, first, "open") is True
-    assert rows(db)[pair(a, b)]["status"] == "open"
+    assert stored_pairs(db)[pair(a, b)]["status"] == "open"
 
 
 def test_setting_the_same_status_again_is_found_and_changes_nothing(db: OwnedTestDatabase) -> None:
     a = track(db, "a")
     b = track(db, "b")
-    seed_open(db, a, b)
-    sql(db, "UPDATE track_duplicate_candidates SET status = 'dismissed', status_changed_at = 5")
+    plant_pair(db, a, b, status="dismissed", status_changed_at=5)
 
     assert db.set_duplicate_candidate_status(a, b, "dismissed") is True
-    assert rows(db)[pair(a, b)]["status_changed_at"] == 5
+    assert stored_pairs(db)[pair(a, b)]["status_changed_at"] == 5
 
 
 def test_another_owners_pair_is_not_found_and_unchanged(db: OwnedTestDatabase) -> None:
     bob = add_test_user(db, "bob")
     a = track(db, "a", owner_id=bob)
     b = track(db, "b", owner_id=bob)
-    seed_open(db, a, b, owner_id=bob)
-    before = rows(db)
+    plant_pair(db, a, b)
+    before = stored_pairs(db)
 
     assert db.set_duplicate_candidate_status(a, b, "dismissed", owner_id=db.owner_id) is False
-    assert rows(db) == before
+    assert stored_pairs(db) == before
 
 
 def test_an_unknown_pair_is_not_found(db: OwnedTestDatabase) -> None:
@@ -208,28 +180,28 @@ def test_an_unknown_pair_is_not_found(db: OwnedTestDatabase) -> None:
     b = track(db, "b")
 
     assert db.set_duplicate_candidate_status(a, b, "dismissed") is False
-    assert rows(db) == {}
+    assert stored_pairs(db) == {}
 
 
 def test_a_pair_with_a_partner_that_is_not_live_is_not_found(db: OwnedTestDatabase) -> None:
     a = track(db, "a")
     b = track(db, "b")
-    seed_open(db, a, b)
+    plant_pair(db, a, b)
     mark_pending_deletion(db.context.database_path, b)
 
     assert db.set_duplicate_candidate_status(a, b, "dismissed") is False
-    assert rows(db)[pair(a, b)]["status"] == "open"
+    assert stored_pairs(db)[pair(a, b)]["status"] == "open"
 
 
 @pytest.mark.parametrize("status", ["closed", "", None, "OPEN"])
 def test_an_unknown_status_is_rejected(db: OwnedTestDatabase, status: str | None) -> None:
     a = track(db, "a")
     b = track(db, "b")
-    seed_open(db, a, b)
+    plant_pair(db, a, b)
 
     with pytest.raises(ValueError):
         db.set_duplicate_candidate_status(a, b, status)
-    assert rows(db)[pair(a, b)]["status"] == "open"
+    assert stored_pairs(db)[pair(a, b)]["status"] == "open"
 
 
 def test_the_library_binding_exposes_the_store_api_for_its_owner_only(
@@ -238,7 +210,7 @@ def test_the_library_binding_exposes_the_store_api_for_its_owner_only(
     bob = add_test_user(db, "bob")
     a = track(db, "a")
     b = track(db, "b")
-    seed_open(db, a, b)
+    plant_pair(db, a, b)
 
     assert Library(db, bob).set_duplicate_candidate_status(a, b, "dismissed") is False
     assert Library(db, db.owner_id).set_duplicate_candidate_status(a, b, "dismissed") is True

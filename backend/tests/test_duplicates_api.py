@@ -1,13 +1,13 @@
 """The duplicates API.
 
-Pairs are planted with plain SQL for the app's master admin (the client's
-user); expected orders and shapes are written out here, never derived from
+Pairs are planted with plain SQL, mostly for the app's master admin (the
+client's user); expected orders and shapes are written out here, never derived from
 the production code.
 """
 
 import base64
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,6 +17,15 @@ from fastapi.routing import APIRoute
 
 from app.services.audio_identity import KIND_PCM
 from tests.conftest import AppClient
+from tests.duplicate_rows import (
+    Key,
+    expected_order,
+    mark_pairs,
+    plant_pair,
+    plant_tiers,
+    stored_pair,
+    stored_pairs,
+)
 from tests.identity_worker_fakes import FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.owned_database import add_test_user
@@ -24,7 +33,6 @@ from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
 
 BANDS = {0: "exact", 1: "strong", 2: "possible"}
-Key = tuple[int, float, str, str]
 
 
 class Lib:
@@ -48,28 +56,6 @@ class Lib:
             path.write_bytes(b"not really flac")
         return add_track(self.db, path, owner_id=owner or self.owner)
 
-    def plant(
-        self,
-        a: str,
-        b: str,
-        *,
-        kind: str = "exact",
-        band_rank: int = 0,
-        score: float = 1.0,
-        status: str = "open",
-        owner: int | None = None,
-        detected_at: int = 100,
-    ) -> Key:
-        ua, ub = sorted((a, b))
-        sql(
-            self.db,
-            "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, "
-            "band_rank, sort_score, matcher_version, detected_at, status) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'm', ?, ?)",
-            (owner or self.owner, ua, ub, kind, band_rank, score, detected_at, status),
-        )
-        return (band_rank, score, ua, ub)
-
 
 @pytest.fixture
 def lib(app_client: AppClient, tmp_path: Path) -> Lib:
@@ -88,10 +74,10 @@ def module_app_seed(
     def seed(client: AppClient) -> None:
         lib = Lib(client, tmp_path_factory.mktemp("duplicates-seed"))
         seeded["lib"] = lib
-        seeded["tiers"] = planted_tiers(lib)
+        seeded["tiers"] = plant_tiers(lib.db, [lib.track() for _ in range(12)])
         a, b = lib.track(), lib.track()
         # The pair is listed too, so its key is part of everything the list holds.
-        seeded["tiers"].append(lib.plant(a, b))
+        seeded["tiers"].append(plant_pair(lib.db, a, b))
         seeded["pair"] = (a, b)
 
     return seed
@@ -101,14 +87,6 @@ def module_app_seed(
 def shared(module_app_client: AppClient, seeded: dict) -> Lib:
     """The module's seeded app, for tests that only read it or are refused."""
     return seeded["lib"]
-
-
-def all_pairs(uuids: list[str]) -> list[tuple[str, str]]:
-    return [(a, b) for i, a in enumerate(uuids) for b in uuids[i + 1 :]]
-
-
-def expected_order(keys: Iterable[Key]) -> list[Key]:
-    return sorted(keys, key=lambda k: (k[0], -k[1], k[2], k[3]))
 
 
 def wire_key(pair: dict) -> Key:
@@ -145,19 +123,6 @@ def traverse(client: AppClient, limit: int, status: str | None = None) -> list[l
     raise AssertionError("the traversal never ended")
 
 
-def planted_tiers(lib: Lib) -> list[Key]:
-    """More than 25 exact pairs at sort_score 1.0, fingerprint pairs tied at
-    0.95 and 0.9 in band 1 and at 0.7 in band 2."""
-    pairs = all_pairs([lib.track() for _ in range(12)])  # 66 pairs
-    keys = [lib.plant(a, b) for a, b in pairs[:30]]
-    keys += [
-        lib.plant(a, b, kind="fingerprint", band_rank=1, score=0.95 if i % 2 else 0.9)
-        for i, (a, b) in enumerate(pairs[30:50])
-    ]
-    keys += [lib.plant(a, b, kind="fingerprint", band_rank=2, score=0.7) for a, b in pairs[50:]]
-    return keys
-
-
 # --- GET /tracks/duplicates ---------------------------------------------------------------------
 
 
@@ -190,9 +155,13 @@ def test_the_default_page_is_25_open_pairs_with_a_next_cursor_of_the_keyset_only
 
 def test_exact_and_fingerprint_rows_report_kind_band_and_score_as_stored(lib: Lib) -> None:
     t = [lib.track() for _ in range(4)]
-    lib.plant(t[0], t[1], detected_at=1700000001)
-    lib.plant(t[0], t[2], kind="fingerprint", band_rank=1, score=0.93, detected_at=1700000002)
-    lib.plant(t[0], t[3], kind="fingerprint", band_rank=2, score=0.61, detected_at=1700000003)
+    plant_pair(lib.db, t[0], t[1], detected_at=1700000001)
+    plant_pair(
+        lib.db, t[0], t[2], kind="fingerprint", band_rank=1, score=0.93, detected_at=1700000002
+    )
+    plant_pair(
+        lib.db, t[0], t[3], kind="fingerprint", band_rank=2, score=0.61, detected_at=1700000003
+    )
 
     pairs = lib.client.get("/tracks/duplicates").json()["pairs"]
 
@@ -224,7 +193,7 @@ def test_a_pair_carries_both_track_summaries_with_unknowns_null_and_no_path(lib:
         "UPDATE tracks SET revision = 42, created_at = 1700000500 WHERE uuid_id = ?",
         (missing,),
     )
-    lib.plant(present, missing)
+    plant_pair(lib.db, present, missing)
 
     r = lib.client.get("/tracks/duplicates")
 
@@ -303,7 +272,7 @@ def test_a_symlinked_master_is_unknown(lib: Lib) -> None:
     path = lib.tmp_path / "music" / lib.db.get_user(lib.owner)["library_folder"] / "t1.flac"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.symlink_to(outside)
-    lib.plant(linked, other)
+    plant_pair(lib.db, linked, other)
 
     by_uuid = _copies(lib)
 
@@ -325,7 +294,7 @@ def test_a_master_under_a_symlinked_folder_is_unknown(lib: Lib) -> None:
     linked = add_track(lib.db, _root(lib) / "Sub" / "real.flac", owner_id=lib.owner)
     assert (_root(lib) / "Sub" / "real.flac").exists()
     other = lib.track(on_disk=True)
-    lib.plant(linked, other)
+    plant_pair(lib.db, linked, other)
 
     by_uuid = _copies(lib)
 
@@ -337,7 +306,7 @@ def test_a_directory_where_the_master_should_be_is_unknown(lib: Lib) -> None:
     folder = lib.track()  # t1.flac
     (_root(lib) / "t1.flac").mkdir(parents=True)
     other = lib.track(on_disk=True)
-    lib.plant(folder, other)
+    plant_pair(lib.db, folder, other)
 
     by_uuid = _copies(lib)
 
@@ -351,7 +320,7 @@ def test_a_master_outside_the_owners_root_is_unknown(lib: Lib) -> None:
     stray.write_bytes(b"stray bytes")
     outside = add_track(lib.db, stray, owner_id=lib.owner)
     other = lib.track(on_disk=True)
-    lib.plant(outside, other)
+    plant_pair(lib.db, outside, other)
 
     by_uuid = _copies(lib)
 
@@ -363,7 +332,7 @@ def test_a_library_root_that_is_not_there_makes_every_copy_unknown(lib: Lib) -> 
     """An unmounted library volume: the files may be intact, so no copy is
     reported missing."""
     a, b = lib.track(), lib.track()
-    lib.plant(a, b)
+    plant_pair(lib.db, a, b)
     assert not _root(lib).exists()
 
     by_uuid = _copies(lib)
@@ -373,7 +342,7 @@ def test_a_library_root_that_is_not_there_makes_every_copy_unknown(lib: Lib) -> 
 
 def test_a_library_root_that_is_a_file_makes_every_copy_unknown(lib: Lib) -> None:
     a, b = lib.track(), lib.track()
-    lib.plant(a, b)
+    plant_pair(lib.db, a, b)
     _root(lib).parent.mkdir(parents=True, exist_ok=True)
     _root(lib).write_bytes(b"not a folder")
 
@@ -385,7 +354,7 @@ def test_a_library_root_that_is_a_file_makes_every_copy_unknown(lib: Lib) -> Non
 def test_a_master_really_gone_from_a_present_root_is_missing(lib: Lib) -> None:
     gone = lib.track()
     other = lib.track(on_disk=True)  # the root exists
-    lib.plant(gone, other)
+    plant_pair(lib.db, gone, other)
 
     by_uuid = _copies(lib)
 
@@ -395,8 +364,8 @@ def test_a_master_really_gone_from_a_present_root_is_missing(lib: Lib) -> None:
 
 def test_the_status_filter_lists_dismissed_pairs(lib: Lib) -> None:
     a, b, c = (lib.track() for _ in range(3))
-    lib.plant(a, b)
-    dismissed = lib.plant(a, c, status="dismissed")
+    plant_pair(lib.db, a, b)
+    dismissed = plant_pair(lib.db, a, c, status="dismissed")
 
     pages = traverse(lib.client, 25, status="dismissed")
 
@@ -406,8 +375,8 @@ def test_the_status_filter_lists_dismissed_pairs(lib: Lib) -> None:
 
 def test_a_pair_with_a_member_pending_deletion_is_not_listed(lib: Lib) -> None:
     a, b, c = (lib.track() for _ in range(3))
-    lib.plant(a, b)
-    kept = lib.plant(a, c)
+    plant_pair(lib.db, a, b)
+    kept = plant_pair(lib.db, a, c)
 
     mark_pending_deletion(lib.db.context.database_path, b)
 
@@ -416,7 +385,7 @@ def test_a_pair_with_a_member_pending_deletion_is_not_listed(lib: Lib) -> None:
 
 def test_the_list_works_with_the_delete_switch_off(lib: Lib) -> None:
     assert lib.client.app.state.settings.library_delete_enabled is False
-    key = lib.plant(lib.track(), lib.track())
+    key = plant_pair(lib.db, lib.track(), lib.track())
 
     r = lib.client.get("/tracks/duplicates")
 
@@ -492,9 +461,9 @@ def summary(lib: Lib) -> dict:
 
 def test_the_summary_counts_pairs_per_band_and_status_with_real_zeros(lib: Lib) -> None:
     t = [lib.track() for _ in range(4)]
-    lib.plant(t[0], t[1])
-    lib.plant(t[0], t[2], status="dismissed")
-    lib.plant(t[0], t[3], kind="fingerprint", band_rank=2, score=0.7)
+    plant_pair(lib.db, t[0], t[1])
+    plant_pair(lib.db, t[0], t[2], status="dismissed")
+    plant_pair(lib.db, t[0], t[3], kind="fingerprint", band_rank=2, score=0.7)
 
     assert summary(lib)["bands"] == {
         "exact": {"open": 1, "dismissed": 1},
@@ -546,10 +515,10 @@ def test_with_a_fingerprinter_the_summary_names_it(lib: Lib) -> None:
 def test_the_summary_leaves_out_pending_deletion_tracks_and_other_users(lib: Lib) -> None:
     sam = add_test_user(lib.db, "sam")
     s1, s2 = lib.track(owner=sam), lib.track(owner=sam)
-    lib.plant(s1, s2, owner=sam)
+    plant_pair(lib.db, s1, s2)
     a, b, c = (lib.track() for _ in range(3))
-    lib.plant(a, b)
-    lib.plant(a, c, status="dismissed")
+    plant_pair(lib.db, a, b)
+    plant_pair(lib.db, a, c, status="dismissed")
 
     mark_pending_deletion(lib.db.context.database_path, b)
     body = summary(lib)
@@ -573,14 +542,8 @@ UNKNOWN_B = "00000000-0000-4000-8000-0000000000b2"
 
 
 def stored(lib: Lib, a: str, b: str) -> dict:
-    ua, ub = sorted((a, b))
-    [row] = sql(
-        lib.db,
-        "SELECT status, status_changed_at FROM track_duplicate_candidates "
-        "WHERE uuid_a = ? AND uuid_b = ?",
-        (ua, ub),
-    )
-    return row
+    row = must(stored_pair(lib.db, a, b))
+    return {k: row[k] for k in ("status", "status_changed_at")}
 
 
 def post(lib: Lib, action: str, a: str, b: str) -> httpx.Response:
@@ -589,7 +552,7 @@ def post(lib: Lib, action: str, a: str, b: str) -> httpx.Response:
 
 def test_dismiss_takes_the_pair_in_reverse_order_and_is_idempotent(lib: Lib) -> None:
     a, b = lib.track(), lib.track()
-    lib.plant(a, b)
+    plant_pair(lib.db, a, b)
     lo, hi = sorted((a, b))
 
     first = post(lib, "dismiss", hi, lo)
@@ -599,12 +562,7 @@ def test_dismiss_takes_the_pair_in_reverse_order_and_is_idempotent(lib: Lib) -> 
     changed = stored(lib, a, b)
     assert changed["status"] == "dismissed" and changed["status_changed_at"] is not None
     # Back-date the change: a rewrite in the same second would keep the time.
-    sql(
-        lib.db,
-        "UPDATE track_duplicate_candidates SET status_changed_at = 1 "
-        "WHERE uuid_a = ? AND uuid_b = ?",
-        (lo, hi),
-    )
+    mark_pairs(lib.db, "dismissed", status_changed_at=1)
     changed = stored(lib, a, b)
     again = post(lib, "dismiss", lo, hi)
     assert (again.status_code, again.json()) == (200, first.json())
@@ -616,7 +574,7 @@ def test_dismiss_takes_the_pair_in_reverse_order_and_is_idempotent(lib: Lib) -> 
 
 def test_restore_reopens_a_dismissed_pair_and_is_idempotent(lib: Lib) -> None:
     a, b = lib.track(), lib.track()
-    lib.plant(a, b, status="dismissed")
+    plant_pair(lib.db, a, b, status="dismissed")
     lo, hi = sorted((a, b))
 
     for _ in range(2):
@@ -661,14 +619,8 @@ def match_states(lib: Lib, *uuids: str) -> list[str]:
 
 
 def candidate(lib: Lib, a: str, b: str) -> dict | None:
-    ua, ub = sorted((a, b))
-    rows = sql(
-        lib.db,
-        "SELECT kind, band_rank, status FROM track_duplicate_candidates "
-        "WHERE uuid_a = ? AND uuid_b = ?",
-        (ua, ub),
-    )
-    return rows[0] if rows else None
+    row = stored_pair(lib.db, a, b)
+    return row and {k: row[k] for k in ("kind", "band_rank", "status")}
 
 
 def run_identity_worker(lib: Lib) -> None:
@@ -688,7 +640,7 @@ def test_a_pair_restored_after_one_track_changed_is_removed_once_the_worker_has_
 ) -> None:
     a = settled(lib, "a", b"the same audio")
     b = settled(lib, "b", b"the same audio")
-    lib.plant(a, b, status="dismissed")
+    plant_pair(lib.db, a, b, status="dismissed")
     # A conversion changes b's audio while the pair is dismissed: the worker
     # hashes b again and keeps the dismissed pair with its old type.
     (_root(lib) / "b.flac").write_bytes(b"converted audio")
@@ -713,7 +665,7 @@ def test_a_restored_pair_that_still_matches_keeps_its_type_after_the_worker_has_
 ) -> None:
     a = settled(lib, "a", b"the same audio")
     b = settled(lib, "b", b"the same audio")
-    lib.plant(a, b, status="dismissed")
+    plant_pair(lib.db, a, b, status="dismissed")
 
     assert post(lib, "restore", a, b).status_code == 200
     assert match_states(lib, a, b) == ["pending", "pending"]
@@ -742,7 +694,8 @@ def test_a_restored_pair_whose_track_is_no_longer_comparable_is_removed(
     a = settled(lib, "a", b"the same audio")
     # A print pair is between two different encodings; an exact pair between equal audio.
     b = settled(lib, "b", b"the same audio" if kind == "exact" else b"another encoding")
-    lib.plant(
+    plant_pair(
+        lib.db,
         a,
         b,
         kind=kind,
@@ -761,7 +714,7 @@ def test_a_restored_pair_whose_track_is_no_longer_comparable_is_removed(
 def test_only_a_restore_that_reopens_the_pair_sends_it_back_to_matching(lib: Lib) -> None:
     a = settled(lib, "a", b"x")
     b = settled(lib, "b", b"x")
-    lib.plant(a, b)  # already open
+    plant_pair(lib.db, a, b)  # already open
     woken(lib)
 
     assert post(lib, "restore", a, b).status_code == 200  # no change
@@ -787,7 +740,7 @@ def test_restoring_another_users_pair_changes_none_of_their_matching(lib: Lib) -
         owner_id=sam,
         identity={"exact_state": "current", "match_state": "current"},
     )
-    lib.plant(s1, s2, owner=sam, status="dismissed")
+    plant_pair(lib.db, s1, s2, status="dismissed")
     woken(lib)
 
     assert post(lib, "restore", s1, s2).status_code == 404
@@ -798,7 +751,7 @@ def test_restoring_another_users_pair_changes_none_of_their_matching(lib: Lib) -
 
 def test_uppercase_uuids_name_the_same_pair(lib: Lib) -> None:
     a, b = lib.track(), lib.track()
-    lib.plant(a, b)
+    plant_pair(lib.db, a, b)
 
     r = post(lib, "dismiss", a.upper(), b.upper())
 
@@ -810,9 +763,9 @@ def test_uppercase_uuids_name_the_same_pair(lib: Lib) -> None:
 def test_a_missing_unknown_foreign_or_pending_pair_answers_one_404(lib: Lib, action: str) -> None:
     sam = add_test_user(lib.db, "sam")
     s1, s2 = lib.track(owner=sam), lib.track(owner=sam)
-    lib.plant(s1, s2, owner=sam, status="dismissed" if action == "restore" else "open")
+    plant_pair(lib.db, s1, s2, status="dismissed" if action == "restore" else "open")
     a, b, c, d = (lib.track() for _ in range(4))  # a/b: no pair; c/d: pending member
-    lib.plant(c, d, status="dismissed" if action == "restore" else "open")
+    plant_pair(lib.db, c, d, status="dismissed" if action == "restore" else "open")
     mark_pending_deletion(lib.db.context.database_path, d)
     before = stored(lib, s1, s2), stored(lib, c, d)
 
@@ -857,7 +810,7 @@ def test_a_malformed_body_is_422(
 def test_dismiss_and_restore_work_with_the_delete_switch_off(lib: Lib) -> None:
     assert lib.client.app.state.settings.library_delete_enabled is False
     a, b = lib.track(), lib.track()
-    lib.plant(a, b)
+    plant_pair(lib.db, a, b)
 
     assert post(lib, "dismiss", a, b).status_code == 200
     assert post(lib, "restore", a, b).status_code == 200
@@ -868,7 +821,7 @@ def test_dismiss_and_restore_work_with_the_delete_switch_off(lib: Lib) -> None:
 
 def _pair_body(lib: Lib, size: int) -> bytes:
     a, b = lib.track(), lib.track()
-    lib.plant(a, b)
+    plant_pair(lib.db, a, b)
     return _sized_body((a, b), size)
 
 
@@ -894,14 +847,14 @@ def test_a_body_over_64_kib_without_content_length_is_413_and_changes_nothing(
 ) -> None:
     lib = shared
     raw = _sized_body(seeded["pair"], 64 * 1024 + 1)
-    before = sql(lib.db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")
+    before = stored_pairs(lib.db)
 
     r = lib.client.post(
         route, content=iter([raw[:1000], raw[1000:]]), headers={"Content-Type": "application/json"}
     )
 
     assert r.status_code == 413
-    assert sql(lib.db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates") == before
+    assert stored_pairs(lib.db) == before
 
 
 # The other two pairings of size and framing.
@@ -924,12 +877,12 @@ def test_a_declared_length_over_64_kib_is_413_and_changes_nothing(
 ) -> None:
     lib = shared
     raw = _sized_body(seeded["pair"], 64 * 1024 + 1)
-    before = sql(lib.db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")
+    before = stored_pairs(lib.db)
 
     r = lib.client.post(route, content=raw, headers={"Content-Type": "application/json"})
 
     assert r.status_code == 413
-    assert sql(lib.db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates") == before
+    assert stored_pairs(lib.db) == before
 
 
 @pytest.mark.parametrize(

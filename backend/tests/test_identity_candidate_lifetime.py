@@ -17,6 +17,7 @@ import pytest
 from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactUnavailable
 from app.services.fingerprinter import FingerprintFailure, RawFingerprint, pack_fingerprint
 from tests.database_fixtures import OwnedTestDatabase
+from tests.duplicate_rows import mark_pairs
 from tests.fingerprint_fixtures import ALGO, BASE
 from tests.identity_matching_test_helpers import drain
 from tests.identity_worker_fakes import (
@@ -122,7 +123,7 @@ def test_a_dismissed_fingerprint_pair_is_kept(
 ) -> None:
     x, y = printed(db, music, "x"), printed(db, music, "y")
     drain(make_worker(db, matcher_version=V1))
-    sql(db, "UPDATE track_duplicate_candidates SET status = 'dismissed'")
+    mark_pairs(db, "dismissed")
 
     result, extra = NOT_COMPARABLE_PRINTS[state]
     refingerprint(db, y, **extra)
@@ -264,7 +265,7 @@ def test_an_open_exact_pair_goes_when_the_exact_layer_settles_not_comparable(
 def test_a_dismissed_exact_pair_is_kept(db: OwnedTestDatabase, music: Path, state: str) -> None:
     x, y = copy(db, music, "x"), copy(db, music, "y")
     drain(make_worker(db, matcher_version=V1))
-    sql(db, "UPDATE track_duplicate_candidates SET status = 'dismissed'")
+    mark_pairs(db, "dismissed")
 
     result, extra = NOT_COMPARABLE_EXACT[state]
     reexact(db, y, **extra)
@@ -375,7 +376,7 @@ def test_a_writer_that_stores_an_unsupported_exact_layer_drops_only_open_exact_p
     x, y = copy(db, music, "x"), copy(db, music, "y")
     drain(make_worker(db, matcher_version=V1))
     assert must(pair(db, x, y))["kind"] == "exact"
-    sql(db, "UPDATE track_duplicate_candidates SET status = ?", (status,))
+    mark_pairs(db, status)
 
     with db._connection(commit=True, immediate=True) as conn:
         WRITERS[writer](conn, y)
