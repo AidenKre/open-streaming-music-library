@@ -33,7 +33,7 @@ mixin _DownloadStateQueries on _$AppDatabase {
   }
 
   /// Live list of downloaded tracks that are stale ([staleDownloadPredicate])
-  /// -- filtered in SQL so the always-on banner watch doesn't map every
+  /// -- filtered in SQL so the always-on watch doesn't map every
   /// downloaded track on each emission.
   Stream<List<QueryRow>> watchStaleDownloads() {
     return customSelect(

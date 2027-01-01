@@ -50,7 +50,7 @@ typedef _OwnEdit = ({String uuid, int? from, int to});
 
 mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// A tombstoned track can never accept its unsent edits: resolve the
-  /// `pending`/`conflicted` ones as rejected (visible in the banner), without
+  /// `pending`/`conflicted` ones as rejected (shown until dismissed), without
   /// sending anything. Rows already rejected keep their own reason;
   /// `take_server` rows are untouched. The track leaves every unsettled batch
   /// of which no request may have been saved; a batch without a track left is

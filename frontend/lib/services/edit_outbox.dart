@@ -706,7 +706,7 @@ class EditOutbox implements LossReporter {
     }
   }
 
-  /// Dismiss a rejected edit from the banner/sheet.
+  /// Dismiss a rejected edit from the sheet.
   Future<void> dismissRejected(int entryId) async {
     final token = await _captureToken();
     // Only while the row is still `rejected`: a sheet can stay open while its
@@ -777,8 +777,8 @@ final conflictedEditsProvider = StreamProvider<List<PendingEdit>>((ref) {
   return ref.watch(editOutboxProvider).watchConflicts();
 });
 
-/// Live list of permanently rejected edits for the banner sheet (visible with
-/// their reason until dismissed).
+/// Live list of permanently rejected edits for the sheet of edit issues
+/// (visible with their reason until dismissed).
 final rejectedEditsProvider = StreamProvider<List<PendingEdit>>((ref) {
   return ref.watch(editOutboxProvider).watchRejected();
 });
