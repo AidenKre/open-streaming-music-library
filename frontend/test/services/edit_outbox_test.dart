@@ -23,7 +23,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
-import '../helpers/stamped_server.dart' show seedTrackRow;
+import '../helpers/stamped_server.dart' show savedEditAnswer, seedTrackRow;
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
@@ -204,7 +204,7 @@ class _HeldGate extends ServerBindingGate {
 }
 
 http.Response _ok() => http.Response(
-  jsonEncode({'uuid_id': 'u1', 'revision': 6, 'master_written': false}),
+  jsonEncode(savedEditAnswer('u1', 6)),
   200,
   headers: {'content-type': 'application/json'},
 );
@@ -656,11 +656,7 @@ void main() {
           if (body['base_revision'] != serverRev) return _conflict(serverRev);
           serverRev += 1;
           return http.Response(
-            jsonEncode({
-              'uuid_id': 'u1',
-              'revision': serverRev,
-              'master_written': false,
-            }),
+            jsonEncode(savedEditAnswer('u1', serverRev)),
             200,
             headers: {'content-type': 'application/json'},
           );
@@ -1724,11 +1720,7 @@ void main() {
           serverRev += 1;
           serverTitle = body['title'] as String;
           return http.Response(
-            jsonEncode({
-              'uuid_id': 'u1',
-              'revision': serverRev,
-              'master_written': false,
-            }),
+            jsonEncode(savedEditAnswer('u1', serverRev)),
             200,
             headers: {'content-type': 'application/json'},
           );

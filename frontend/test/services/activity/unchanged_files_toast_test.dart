@@ -87,8 +87,8 @@ void _toldTests(_App app, _Server on) {
 }
 
 void _untoldTests(_App app, _Server on) {
-  test('nothing is said of a file that is written, now or later, of an edit of '
-      'the library alone, or when the server does not say', () async {
+  test('nothing is said of a file that is written, now or later, or of an edit '
+      'of the library alone', () async {
     final (h, server) = (app(), on());
     server.writtenLater.add('a');
     await _editFile(h, 'a', {'title': 'Later'});
@@ -97,12 +97,6 @@ void _untoldTests(_App app, _Server on) {
     await h.outbox.flush();
     server.tracks['c']!.codec = 'wav';
     await h.editTrack('c', {'title': 'Library'});
-    await h.outbox.flush();
-    server.patches.answerOnce((
-      200,
-      {'uuid_id': 's', 'revision': 9, 'master_written': false},
-    ));
-    await _editFile(h, 's', {'title': 'Not said'});
     await h.outbox.flush();
     expect(await h.entries(), isEmpty);
 

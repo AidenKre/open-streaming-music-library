@@ -510,8 +510,7 @@ class EditOutbox implements LossReporter {
   }
 
   /// Returns whether [row] is saved in the library only, though the person
-  /// wanted its file changed too. An answer that does not say so is no reason
-  /// to think it.
+  /// wanted its file changed too.
   Future<bool> _flushOne(PendingEdit row, String bindingToken) async {
     final writeMode = EditWriteMode.fromWire(row.writeMode);
     try {
@@ -526,8 +525,8 @@ class EditOutbox implements LossReporter {
         () => db.settleTrackEdit(row, revision: saved.revision),
       );
       return writeMode == EditWriteMode.dbAndMaster &&
-          saved.isFileWritten == false &&
-          saved.isFilePending == false;
+          !saved.isFileWritten &&
+          !saved.isFileWritePending;
     } on ApiException catch (e) {
       await _recordRefusal(row, e, bindingToken);
       return false;

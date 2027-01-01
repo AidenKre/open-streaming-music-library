@@ -77,6 +77,7 @@ void _patchRequestTests() {
             'uuid_id': 'uuid-1',
             'revision': 8,
             'master_written': false,
+            'master_pending': true,
           }),
           200,
         );
@@ -114,6 +115,7 @@ void _patchRequestTests() {
     );
     expect(saved.revision, 8);
     expect(saved.isFileWritten, isFalse);
+    expect(saved.isFileWritePending, isTrue);
     final headers = requests.first.headers;
     expect(headers['Accept'], 'application/json');
     expect(headers['Content-Type'], startsWith('application/json'));
@@ -137,13 +139,19 @@ void _patchAnswerTests() {
         'master_written': true,
         'master_pending': false,
       }),
-      (revision: 8, isFileWritten: true, isFilePending: false),
+      (revision: 8, isFileWritten: true, isFileWritePending: false),
     );
-    expect(await answered({'uuid_id': 'uuid-1', 'revision': 9}), (
-      revision: 9,
-      isFileWritten: null,
-      isFilePending: null,
-    ));
+  });
+
+  test('an answer to the edit of a track that does not tell of its file is '
+      'none', () async {
+    for (final told in ['master_written', 'master_pending']) {
+      await expectLater(
+        answered({'uuid_id': 'uuid-1', 'revision': 8, told: false}),
+        throwsFormatException,
+        reason: 'only $told',
+      );
+    }
   });
 
   test('an answer to the edit of a track without a whole number as its '
@@ -399,7 +407,12 @@ void main() {
           if (bodies.length == 1) throw const SocketException('reset');
           if (bodies.length == 2) return Response('busy', 503);
           return Response(
-            jsonEncode({'uuid_id': 'uuid-1', 'revision': 2}),
+            jsonEncode({
+              'uuid_id': 'uuid-1',
+              'revision': 2,
+              'master_written': false,
+              'master_pending': false,
+            }),
             200,
           );
         }),

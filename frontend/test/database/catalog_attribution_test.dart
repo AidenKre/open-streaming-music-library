@@ -33,6 +33,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/stamped_server.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_sync_service.dart';
@@ -109,8 +110,7 @@ void main() {
     pages = {};
     serverTracks = {};
     rev = 0;
-    onPatch = (_) =>
-        _json({'uuid_id': 'u1', 'revision': 99, 'master_written': false});
+    onPatch = (_) => _json(savedEditAnswer('u1', 99));
     api = testApiClient(
       'http://test',
       MockClient((req) async {
