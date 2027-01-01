@@ -103,8 +103,8 @@ class World:
     owner: int
 
 
-def _plant(path: Path, state: int | str | Path | None, content: bytes, tmp: Path) -> None:
-    if state in (0, None):
+def _plant(path: Path, state: int | str | Path, content: bytes, tmp: Path) -> None:
+    if state == 0:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     if state == 1:
@@ -158,7 +158,7 @@ class WorldArgs(TypedDict, total=False):
     o: int | str
     n: int | str
     t: int | str
-    x: int | str | None
+    x: int | str
     temp_recorded: bool
     claim: tuple[str, ...]
     contents: dict[str, bytes]
@@ -173,7 +173,7 @@ def world(
     o: int | str = 0,
     n: int | str = 0,
     t: int | str = 0,
-    x: int | str | None = None,
+    x: int | str = 0,
     temp_recorded: bool = True,
     claim: tuple[str, ...] = (),
     contents: dict[str, bytes] | None = None,
@@ -319,7 +319,7 @@ def _regular_files(tmp: Path) -> dict[Path, bytes]:
 
 @dataclass
 class Expect:
-    db: object = None  # label of the track's final path; "same" = unchanged
+    db: str | None = None  # label of the track's final path; None = no track
     present: dict = field(default_factory=dict)  # label -> expected bytes at that path
     tracks: tuple = ()  # labels whose file became a new track
     deleted: dict = field(default_factory=dict)  # planted bytes -> rule ("a", "b" or "c")
@@ -332,15 +332,12 @@ def check(
     w: World,
     e: Expect,
     before_files: dict[Path, bytes],
-    before_db_path: str | None,
     before_columns: tuple[str, float, int] | None,
 ) -> None:
     """The table's end state and its three invariants."""
     p = w.paths
     # where the track points
-    if e.db == "same":
-        assert _db_path(w) == before_db_path
-    elif e.db is None:
+    if e.db is None:
         assert _db_path(w) is None
     else:
         assert _db_path(w) == str(p[e.db])
@@ -397,10 +394,9 @@ def settle(
 ) -> World:
     w = world(tmp_path, **kwargs)
     before_files = dict(_regular_files(w.tmp).items())
-    before_db_path = _db_path(w)
-    before_columns = _columns(w) if before_db_path is not None else None
+    before_columns = _columns(w) if _db_path(w) is not None else None
     run(w, caplog)
-    check(w, expect, before_files, before_db_path, before_columns)
+    check(w, expect, before_files, before_columns)
     return w
 
 

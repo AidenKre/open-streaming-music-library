@@ -169,13 +169,15 @@ class TestTagWriter:
 
         [write] = tag_tools.writes
         cmd = write["cmd"]
-        assert cmd[cmd.index("-i") : cmd.index("-movflags")] == [
+        assert cmd[cmd.index("-i") :] == [
             *("-i", str(src)),
             *("-map", "0", "-c", "copy", "-map_metadata", "0"),
             *("-metadata", "title=New Title"),
             *("-metadata", "artist="),
+            *("-movflags", "+faststart"),
+            str(dest),
         ]
-        assert cmd[-1] == str(dest) and write["output_path"] == dest
+        assert write["output_path"] == dest
 
     def test_corrupt_source_raises(self, tmp_path: Path, tag_tools: _TagTools) -> None:
         bogus = tmp_path / "notaudio.m4a"

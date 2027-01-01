@@ -73,7 +73,7 @@ def test_a_row_waits_while_one_of_its_files_cannot_be_examined(
     assert (_regular_files(tmp_path), _state(w)) == (files, state)
 
     run(w)
-    check(w, expect, files, state[1], state[2])
+    check(w, expect, files, state[2])
 
 
 def test_a_row_waits_while_the_file_a_track_is_a_link_to_cannot_be_examined(
@@ -89,7 +89,7 @@ def test_a_row_waits_while_the_file_a_track_is_a_link_to_cannot_be_examined(
 
     run(w)
     expect = Expect(db="N", present={"O": A_OLD}, tracks=("O",), left=("N",))
-    check(w, expect, files, state[1], state[2])
+    check(w, expect, files, state[2])
 
 
 def test_a_row_waits_while_the_copy_an_earlier_start_placed_cannot_be_examined(
@@ -106,7 +106,7 @@ def test_a_row_waits_while_the_copy_an_earlier_start_placed_cannot_be_examined(
     assert (_regular_files(tmp_path), _state(w)) == (files, state)
 
     run(w)
-    check(w, Expect(db="R", present={"R": A_TEMP}, columns="A"), files, state[1], state[2])
+    check(w, Expect(db="R", present={"R": A_TEMP}, columns="A"), files, state[2])
 
 
 def test_a_staged_copy_is_not_put_in_place_while_the_library_folder_is_away(
@@ -123,4 +123,4 @@ def test_a_staged_copy_is_not_put_in_place_while_the_library_folder_is_away(
     assert (_regular_files(tmp_path), _state(w)) == (files, state)
 
     run(w)
-    check(w, Expect(db="N", present={"N": A_NEW}, deleted={A_TEMP: "b"}), files, state[1], state[2])
+    check(w, Expect(db="N", present={"N": A_NEW}, deleted={A_TEMP: "b"}), files, state[2])
