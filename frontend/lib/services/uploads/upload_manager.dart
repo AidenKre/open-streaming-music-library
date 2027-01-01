@@ -1291,10 +1291,9 @@ class UploadManager {
     // Writes only over a failed upload or a duplicate conflict: a Cancel
     // tapped while the request was in flight (the row now `cancelling`) is
     // never overwritten. A row reading `review_ready` is written over only
-    // when the server held a duplicate conflict at the start (a fresh read
-    // does not mirror one review state over the other, so the row may lag);
-    // a truly review-ready row is never written over. True when the row took
-    // the answer.
+    // when the server held a duplicate conflict at the start (the row may lag
+    // behind it); a truly review-ready row is never written over. True when
+    // the row took the answer.
     final writable = current.state == UploadItemState.duplicateConflict
         ? {UploadItemState.failed, ...UploadStateGroup.reviewable.states}
         : const {UploadItemState.failed, UploadItemState.duplicateConflict};
@@ -2121,7 +2120,8 @@ class UploadManager {
 
   /// Lists the user's batches and items on the server and adopts the ones
   /// this device has no intent for (no source: never transferred from here);
-  /// a known ready row takes an ended state. Clears [_adoptPending] on success.
+  /// a known row in one of [_entryStates] takes the server's state. Clears
+  /// [_adoptPending] on success.
   /// The batch list is read through the poll's summaries; a batch's item
   /// pages are read only when no row here is of that batch or its counts on
   /// the server differ from those of its rows here.
@@ -2155,6 +2155,11 @@ class UploadManager {
             batch.stateCounts.keys.every(_isEnded)) {
           continue;
         }
+        final before = await _intents.statesBeforeRead(
+          token,
+          batch.batchUuid,
+          _entryStates,
+        );
         await for (final items in uploadItemPages(
           _api,
           batch.batchUuid,
@@ -2162,7 +2167,7 @@ class UploadManager {
         )) {
           _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
           await _intents.adoptListedItems(token, items);
-          await _intents.mirrorServerStates(token, items);
+          await _intents.takeListed(token, items, before: before);
         }
       }
       // Only a complete list can tell that a batch was left out; the next
@@ -2218,10 +2223,9 @@ class UploadManager {
   }
 
   /// Reads the item pages of the batches that hold an item in a state the
-  /// server changes on its own, and stores each such item's new state. Also
-  /// reads the batches of rows waiting for another device (their stored
-  /// state is left to the mirror rule), to tell whether it is sending them.
-  /// The failed rows of a batch it reads follow the mirror rule too.
+  /// server changes on its own, or one waiting for another device (to tell
+  /// whether it is sending it), and stores the new states of their rows in
+  /// one of [_batchRowStates].
   Future<_StepResult> _pollStatuses(
     String token, {
     Set<String>? only,
@@ -2251,13 +2255,17 @@ class UploadManager {
     UploadItemState.onOtherDevice,
   };
 
-  /// The states of the rows a read of the poll follows by the mirror rule.
-  static const _mirroredStates = {
-    UploadItemState.onOtherDevice,
-    UploadItemState.failed,
+  /// The states of the rows of a batch that the poll moves on.
+  static final _batchRowStates = {
+    ..._polledStates,
+    ...UploadIntentStore.followedStates,
   };
 
-  static final _batchRowStates = {..._polledStates, ..._mirroredStates};
+  /// The states of the rows that a page entry moves on.
+  static final _entryStates = {
+    ...UploadIntentStore.followedStates,
+    UploadItemState.expanded,
+  };
 
   Future<_StepResult> _readStatuses(
     String token, {
@@ -2311,17 +2319,11 @@ class UploadManager {
     };
     _StepResult? retry;
     for (final batch in batches) {
-      final local = <String, UploadIntentRecord>{};
-      final mirrored = <String, UploadIntentRecord>{};
-      for (final i in await _intents.forBatches(token, {
+      final before = await _intents.statesBeforeRead(
+        token,
         batch,
-      }, _batchRowStates)) {
-        if (_mirroredStates.contains(i.state)) {
-          mirrored[i.itemUuid] = i;
-        } else {
-          local[i.itemUuid] = i;
-        }
-      }
+        _batchRowStates,
+      );
       try {
         await for (final items in uploadItemPages(
           _api,
@@ -2330,35 +2332,27 @@ class UploadManager {
         )) {
           _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
           await _intents.adoptListedItems(token, items);
-          // A waiting row whose file arrived takes the server's state.
-          await _intents.mirrorServerStates(token, [
-            for (final item in items)
-              if (mirrored.containsKey(item.itemUuid)) item,
-          ]);
-          for (final item in items) {
-            final intent = local[item.itemUuid];
-            if (intent == null ||
-                (intent.lastState == item.rawState &&
-                    intent.lastErrorCode == item.error?.code)) {
-              continue;
-            }
-            await _intents.takeServerState(
-              token,
-              item,
-              onlyIfStateIn: UploadStateGroup.serverDriven.states,
-            );
-            // A row that left the server's hands may have ended after the
-            // list was read: the list is read once more.
-            if (!UploadStateGroup.serverDriven.contains(item.state)) {
-              _polling.listAgain();
-            }
+          await _intents.takeListed(
+            token,
+            items,
+            before: before,
+            sendsAgain: true,
+          );
+          // A row that left the server's hands may have ended after the list
+          // was read: the list is read once more.
+          const withServer = UploadStateGroup.serverDriven;
+          if (items.any(
+            (item) =>
+                withServer.states.contains(before[item.itemUuid]) &&
+                !withServer.contains(item.state),
+          )) {
+            _polling.listAgain();
           }
         }
         _polling.itemsRead(batch);
       } catch (e) {
         if (await _endIfBatchForgotten(token, e, [
-          ...local.keys,
-          ...mirrored.keys,
+          ...before.keys,
         ], onlyIfStateIn: _polledStates)) {
           continue;
         }

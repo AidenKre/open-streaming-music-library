@@ -365,80 +365,83 @@ class UploadIntentStore {
     );
   }
 
-  static final followedStates = <UploadItemState>{};
+  /// The states of the rows that every read of the server's files moves on.
+  /// A read adds unpacked archives, or rows the server works on, by itself.
+  static final followedStates = {
+    ...UploadStateGroup.reviewable.states,
+    UploadItemState.onOtherDevice,
+    UploadItemState.failed,
+  };
 
+  /// The state of each row of [batchUuid] that is in one of [states]: read
+  /// before the server is asked, for [takeListed].
   Future<Map<String, UploadItemState>> statesBeforeRead(
     String bindingToken,
     String batchUuid,
     Set<UploadItemState> states,
-  ) => throw UnimplementedError();
+  ) async => {
+    for (final row in await forBatches(bindingToken, {batchUuid}, states))
+      row.itemUuid: row.state,
+  };
 
+  /// Takes what the server [listed] into the rows that are still in the state
+  /// [before] gives them, theirs when the read began: an answer older than a
+  /// change here writes nothing. With [sendsAgain], a row the server works on
+  /// may go back to waiting for its bytes, which the caller then sends.
   Future<void> takeListed(
     String bindingToken,
     List<UploadItem> listed, {
     required Map<String, UploadItemState> before,
     bool sendsAgain = false,
-  }) => throw UnimplementedError();
-
-  /// Takes a fresh server read over into the rows it may overwrite. A row
-  /// waiting for another device or failed takes any state that does not wait
-  /// for bytes. A reviewable row takes only an ended state or `failed` (reads
-  /// are not ordered against local writes), an unpacked archive only an ended
-  /// one. A failed row also takes a newer reason or Retry flag, but keeps a
-  /// reason that the app or a refused Retry gave it.
-  Future<void> mirrorServerStates(
-    String bindingToken,
-    List<UploadItem> items,
-  ) => _binding.runFenced(bindingToken, () async {
-    for (final item in items) {
-      final ended = UploadStateGroup.ended.contains(item.state);
-      final failedAgain = item.state == UploadItemState.failed;
-      final waitsForBytes = UploadStateGroup.awaitingOrReceivingBytes.contains(
-        item.state,
-      );
-      final overwritable = {
-        if (ended || failedAgain) ...UploadStateGroup.reviewable.states,
-        if (ended) UploadItemState.expanded,
-        if (!waitsForBytes) ...{
-          UploadItemState.onOtherDevice,
-          UploadItemState.failed,
-        },
-      }.difference({item.state});
-      if (overwritable.isEmpty) continue;
+  }) => _binding.runFenced(bindingToken, () async {
+    for (final item in listed) {
+      final was = before[item.itemUuid];
+      if (was == null || !_mayTake(was, item.state, sendsAgain: sendsAgain)) {
+        continue;
+      }
       final said = _serverSaid(item);
+      // The server's cancelled after the app's own cancel of a refused file
+      // is not a cancel the person made.
+      final keptReasons = switch ((was, item.state)) {
+        (.failed, .cancelled) => appCancelledCodes,
+        (.failed, .failed) => [...appCancelledCodes, archiveChildrenHeldCode],
+        _ => const <String>[],
+      };
       await (_db.update(_db.uploadIntents)..where((t) {
-            final failed = t.lastState.equals(UploadItemState.failed.wireName);
-            Expression<bool> holds(List<String> codes) =>
-                failed &
-                coalesce([t.lastErrorCode.isIn(codes), const Constant(false)]);
-            var takes = t.lastState.isIn(overwritable.wireNames);
-            // The server's cancelled after the app's own cancel of a refused
-            // file is not a cancel the person made.
-            if (item.state == UploadItemState.cancelled) {
-              takes = takes & holds(appCancelledCodes).not();
-            }
-            if (failedAgain) {
-              final agrees =
-                  t.lastErrorCode.equalsNullable(said.lastErrorCode.value) &
-                  t.lastErrorRetryable.equalsNullable(
-                    said.lastErrorRetryable.value,
-                  );
-              takes =
-                  takes |
-                  failed &
-                      holds([
-                        ...appCancelledCodes,
-                        archiveChildrenHeldCode,
-                      ]).not() &
-                      coalesce([agrees, const Constant(false)]).not();
-            }
+            final keeps = t.lastErrorCode.isIn(keptReasons);
+            final agrees =
+                t.lastState.equals(item.rawState) &
+                t.lastErrorCode.equalsNullable(said.lastErrorCode.value) &
+                t.lastErrorRetryable.equalsNullable(
+                  said.lastErrorRetryable.value,
+                );
             return t.itemUuid.equals(item.itemUuid) &
                 t.localBindingId.equals(bindingToken) &
-                takes;
+                t.lastState.equals(was.wireName) &
+                coalesce([keeps | agrees, const Constant(false)]).not();
           }))
           .write(said.copyWith(updatedAt: Value(_clock.nowUtcMs())));
     }
   });
+
+  /// Whether a row in the state [was] may take the server's state [now]. In
+  /// its own state it takes a newer reason or Retry flag, but not in review,
+  /// where the reason is that of a refused answer.
+  static bool _mayTake(
+    UploadItemState was,
+    UploadItemState now, {
+    required bool sendsAgain,
+  }) {
+    if (was == UploadItemState.expanded) {
+      return UploadStateGroup.ended.contains(now);
+    }
+    final withServer = UploadStateGroup.serverDriven.contains(was);
+    if (!withServer && !followedStates.contains(was)) return false;
+    if (UploadStateGroup.awaitingOrReceivingBytes.contains(now)) {
+      return withServer && sendsAgain;
+    }
+    return was != now || !UploadStateGroup.reviewable.contains(was);
+  }
 
   /// Writes the present values (an explicit `Value(null)` clears a column)
   /// and `updated_at` to the rows, in one fenced transaction. With

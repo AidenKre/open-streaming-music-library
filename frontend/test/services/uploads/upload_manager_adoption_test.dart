@@ -5,8 +5,8 @@
 // reviewed, committed and cancelled through the existing paths. Nothing is
 // adopted on a cached feature block, before the binding is verified, or from
 // another server instance. Known rows are left to their own paths, except that
-// an ended state is mirrored over a local `review_ready` /
-// `duplicate_conflict`.
+// one in review, failed, unpacked or waiting for another device takes the
+// server's state.
 import 'dart:async';
 import 'dart:convert';
 
@@ -785,7 +785,7 @@ void main() {
         expect(
           (await row('x'))!['last_state'],
           'on_other_device',
-          reason: 'the stored state is the mirror rule\'s, unchanged',
+          reason: 'a file still arriving changes no stored state',
         );
       },
     );
@@ -803,8 +803,8 @@ void main() {
       },
     );
 
-    // The poll that reads a waiting row's batch also applies the mirror rule,
-    // so a file that arrived is never told to be added again.
+    // The poll that reads a waiting row's batch also moves that row on, so a
+    // file that arrived is never told to be added again.
     test('a waiting row whose file arrived takes the server state at the '
         'next poll', () async {
       await h.verify();
