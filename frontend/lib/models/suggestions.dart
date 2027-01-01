@@ -15,7 +15,7 @@ const Duration rediscoverMinAge = Duration(days: 14);
 const Duration recentArtistWindow = Duration(days: 30);
 
 /// Maximum Rediscover tracks.
-const int suggestionCap = 20;
+const int rediscoverCap = 20;
 
 /// Maximum artists taken into More from your artists.
 const int artistCap = 10;
@@ -173,7 +173,7 @@ Suggestions selectSuggestions(
 
   return Suggestions(
     rediscover: List.unmodifiable(
-      rediscover.take(suggestionCap).map((c) => c.track),
+      rediscover.take(rediscoverCap).map((c) => c.track),
     ),
     moreFromArtists: List.unmodifiable(interleaved),
   );

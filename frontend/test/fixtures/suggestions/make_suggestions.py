@@ -23,17 +23,19 @@ Rules applied:
   [now - 30 days, now); rank their seconds in that window DESC, qualified
   plays in that window DESC, artist id ASC;
 - artist candidates: resolvable catalog tracks of the artist with zero
-  qualified counted listens in all time, ordered by title trimmed and
-  lower-cased (unknown title last), then uuid;
+  qualified counted listens in all time, ordered by title (trimmed, without
+  accents, in any case; unknown title last), then uuid;
 - selection: drop the current track and, with the Downloaded filter, every
   track without a usable download, before any cap; Rediscover takes 20;
   artists without an eligible candidate are dropped, then 10 are taken, two
   candidates each, interleaved (all firsts in artist rank, then all
-  seconds), capped at 20.
+  seconds).
 """
 
 import json
 import math
+import re
+import unicodedata
 from datetime import datetime, timezone
 
 UTC = timezone.utc
@@ -234,7 +236,6 @@ for uuid, t in BY_UUID.items():
     rediscover.append({
         "uuid": uuid,
         "micros": sum(micros(e["seconds"]) for e in mine),
-        "qualifiedPlays": len(q),
         "lastQualifiedAtMs": last,
         "downloaded": t["downloaded"],
     })
@@ -262,10 +263,16 @@ artists.sort(key=lambda r: (-r["micros"], -r["qualifiedPlays"],
                             r["artistId"]))
 
 
+def order_text(title):
+    letters = unicodedata.normalize("NFD", title.strip())
+    plain = re.sub("[\u0300-\u036f]", "", letters)
+    return unicodedata.normalize("NFC", plain).lower().replace("ς", "σ")
+
+
 def title_key(c):
     t = c["title"]
-    return (1, "", c["uuid"]) if t is None else (0, t.strip().lower(),
-                                                  c["uuid"])
+    return ((1, "", c["uuid"]) if t is None
+            else (0, order_text(t), c["uuid"]))
 
 
 def select(current, downloaded_only):
@@ -281,7 +288,7 @@ def select(current, downloaded_only):
             picks.append([c["uuid"] for c in cands[:2]])
     picks = picks[:10]
     more = [p[0] for p in picks] + [p[1] for p in picks if len(p) > 1]
-    return {"rediscover": rd, "moreFromArtists": more[:20]}
+    return {"rediscover": rd, "moreFromArtists": more}
 
 
 CASES = [

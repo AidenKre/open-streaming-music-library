@@ -1689,196 +1689,168 @@
    {
     "uuid": "rd01",
     "micros": 990000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1776254400000,
     "downloaded": false
    },
    {
     "uuid": "rd02",
     "micros": 980000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1776168000000,
     "downloaded": false
    },
    {
     "uuid": "rd03",
     "micros": 970000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1776081600000,
     "downloaded": true
    },
    {
     "uuid": "rd04",
     "micros": 960000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775995200000,
     "downloaded": false
    },
    {
     "uuid": "rd06",
     "micros": 950000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775908799999,
     "downloaded": false
    },
    {
     "uuid": "rd05",
     "micros": 950000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775908800000,
     "downloaded": false
    },
    {
     "uuid": "rd07",
     "micros": 930000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775736000000,
     "downloaded": false
    },
    {
     "uuid": "rd08",
     "micros": 930000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775736000000,
     "downloaded": false
    },
    {
     "uuid": "rd09",
     "micros": 910000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775563200000,
     "downloaded": false
    },
    {
     "uuid": "rd10",
     "micros": 900000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775476800000,
     "downloaded": false
    },
    {
     "uuid": "rd11",
     "micros": 890000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775390400000,
     "downloaded": false
    },
    {
     "uuid": "rd12",
     "micros": 880000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775304000000,
     "downloaded": false
    },
    {
     "uuid": "rd13",
     "micros": 870000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775217600000,
     "downloaded": false
    },
    {
     "uuid": "rd14",
     "micros": 860000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775131200000,
     "downloaded": false
    },
    {
     "uuid": "rd15",
     "micros": 850000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1775044800000,
     "downloaded": false
    },
    {
     "uuid": "rd16",
     "micros": 840000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1774958400000,
     "downloaded": false
    },
    {
     "uuid": "rd17",
     "micros": 830000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1774872000000,
     "downloaded": false
    },
    {
     "uuid": "rd18",
     "micros": 820000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1774785600000,
     "downloaded": false
    },
    {
     "uuid": "rd19",
     "micros": 810000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1774699200000,
     "downloaded": false
    },
    {
     "uuid": "rd20",
     "micros": 800000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1774612800000,
     "downloaded": false
    },
    {
     "uuid": "rd21",
     "micros": 790000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1774526400000,
     "downloaded": false
    },
    {
     "uuid": "rd22",
     "micros": 780000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1774440000000,
     "downloaded": true
    },
    {
     "uuid": "rd23",
     "micros": 770000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1774353600000,
     "downloaded": true
    },
    {
     "uuid": "rd24",
     "micros": 760000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1774267200000,
     "downloaded": false
    },
    {
     "uuid": "rd-at14",
     "micros": 200000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1780315200000,
     "downloaded": true
    },
    {
     "uuid": "rd-skip",
     "micros": 130000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1778155200000,
     "downloaded": false
    },
    {
     "uuid": "rd-future",
     "micros": 120000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1778155200000,
     "downloaded": false
    },
    {
     "uuid": "rd-unk",
     "micros": 60000000,
-    "qualifiedPlays": 2,
     "lastQualifiedAtMs": 1777291200000,
     "downloaded": false
    }
