@@ -344,8 +344,7 @@ class _FrontendState extends ConsumerState<Frontend>
     // This `true → false` transition is the *only* firing of
     // `networkRecovered`, which is what keeps the reset carve-out working: a
     // local reset cancels health polling via `cancelOfflinePolling()` WITHOUT
-    // flipping the flag, so this listener never runs mid-wipe. See
-    // `_OfflineExitResettable` in `local_reset_service.dart`.
+    // flipping the flag, so this listener never runs in the middle of one.
     ref.listen<bool>(offlineModeProvider, (prev, next) {
       if (prev == true && next == false) {
         unawaited(

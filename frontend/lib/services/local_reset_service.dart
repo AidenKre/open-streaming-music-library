@@ -34,18 +34,18 @@ import 'package:riverpod/riverpod.dart';
 
 /// Coordinates a full local reset of frontend-owned state in three steps:
 ///
-///  1. **Fence** (first, awaited): bump the in-memory [generation]
-///     synchronously, then delete the binding row so every in-flight
-///     durable write becomes a no-op. If the delete fails, the reset aborts
-///     with [LocalResetAbortedException] before quiesce or wipe.
+///  1. **Fence** (first, awaited): bump the in-memory [generation] and
+///     cancel the offline health check synchronously, then delete the binding
+///     row so every in-flight durable write becomes a no-op. If the delete
+///     fails, the reset aborts with [LocalResetAbortedException] before
+///     quiesce or wipe.
 ///  2. **Quiesce** (best effort, bounded by [quiesceTimeout] each): the
 ///     [localQuiescablesProvider] participants, in list order, stop timers
 ///     and settle in-flight work. Failures and timeouts are reported but
 ///     never block the wipe: the fence already protects the new store.
-///  3. **Wipe**: [localResettablesProvider] sorted by descending
-///     [LocalResettable.resetPriority], each step inside its own try/catch
-///     so a failure in one subsystem cannot strand the rest in a
-///     half-reset state.
+///  3. **Wipe**: the [localResettablesProvider] steps, in list order, each
+///     inside its own try/catch so a failure in one subsystem cannot strand
+///     the rest in a half-reset state.
 ///
 /// A durable `resetPending` flag is saved before the fence and cleared only
 /// once every wipe step succeeded. A reset the app was killed in, or whose
@@ -56,7 +56,8 @@ import 'package:riverpod/riverpod.dart';
 /// Quiesce and wipe failures are aggregated into one [LocalResetException].
 /// A new subsystem joins with an entry in [localQuiescablesProvider], and by
 /// implementing [LocalResettable] (or adding a thin adapter) and registering
-/// in [localResettablesProvider] — no edits to this class required.
+/// at its place in [localResettablesProvider] — no edits to this class
+/// required.
 class LocalResetService {
   LocalResetService(
     this._ref, {
@@ -117,13 +118,10 @@ class LocalResetService {
   static const resetPendingKey = 'resetPending';
 
   /// A reset started and has not finished its wipe (killed, or a wipe step
-  /// failed): [completePendingReset] must run before anything binds. The
-  /// app only ever saves `true`, so a value of another type also means a
-  /// reset was started.
+  /// failed): [completePendingReset] must run before anything binds.
   Future<bool> hasPendingReset() async {
     final prefs = await _ref.read(sharedPreferencesProvider.future);
-    final marker = prefs.get(resetPendingKey);
-    return marker is bool ? marker : marker != null;
+    return prefs.containsKey(resetPendingKey);
   }
 
   /// Whether the session token may be sent to the revoke target: the app is
@@ -155,10 +153,9 @@ class LocalResetService {
   Future<void> reset() async {
     final verified = _gateVerified();
     final revoker = _takeRevoker(verified);
-    // 1. Fence. The generation bump happens before the first await. The
-    // pending marker is saved first: a kill from here on is finished by the
-    // next launch.
-    _generation++;
+    // 1. Fence. The pending marker is saved first: a kill from here on is
+    // finished by the next launch.
+    _begin();
     try {
       final prefs = await _ref.read(sharedPreferencesProvider.future);
       if (!await prefs.setBool(resetPendingKey, true)) {
@@ -266,7 +263,7 @@ class LocalResetService {
   /// that writes unfenced rows would break this. Clears the marker only when
   /// the whole wipe succeeds; throws like [reset] otherwise.
   Future<void> completePendingReset() async {
-    _generation++;
+    _begin();
     try {
       await _fence();
     } catch (e) {
@@ -278,6 +275,14 @@ class LocalResetService {
     if (failures.isNotEmpty) {
       throw LocalResetException(failures);
     }
+  }
+
+  /// What a reset does before its first await. The health check is cancelled
+  /// and offline mode kept: going online would start a sync and the paused
+  /// downloads in the middle of the reset.
+  void _begin() {
+    _generation++;
+    _ref.read(offlineModeProvider.notifier).cancelOfflinePolling();
   }
 
   /// The fence: deletes the binding row. A database of another schema
@@ -351,7 +356,14 @@ class LocalResetService {
         throw StateError('the reset marker could not be cleared');
       }
     } catch (e, st) {
-      failures.add(LocalResetFailure(LocalResetService, e, st));
+      failures.add(
+        LocalResetFailure(
+          LocalResetService,
+          e,
+          st,
+          kind: ResetFailureKind.marker,
+        ),
+      );
     }
   }
 }
@@ -379,30 +391,22 @@ enum ResetFailureKind {
 /// parsing strings.
 class LocalResetFailure {
   LocalResetFailure(
-    Type this.subsystem,
+    Type subsystem,
     this.error,
     this.stackTrace, {
+    this.kind = ResetFailureKind.wipe,
     this.participant,
-  }) : step = '$subsystem',
-       quiesce = false;
+  }) : step = '$subsystem';
 
   /// The [Quiescable] named [step] failed to stop or timed out.
   LocalResetFailure.quiesce(this.step, this.error, this.stackTrace)
-    : subsystem = null,
-      participant = null,
-      quiesce = true;
+    : kind = ResetFailureKind.stop,
+      participant = null;
 
-  ResetFailureKind get kind => throw UnimplementedError();
+  final ResetFailureKind kind;
 
   /// What the report calls the step that failed.
   final String step;
-
-  /// A quiesce step failed or timed out: the wipe still ran, and the fence
-  /// keeps its late work out of the new store, so nothing was left behind.
-  final bool quiesce;
-
-  /// Null for a quiesce step, which has only its name.
-  final Type? subsystem;
 
   /// The participant that failed, when known (lets callers ask what was
   /// left behind, e.g. whether the database wipe failed).
@@ -426,7 +430,8 @@ class LocalResetException implements Exception {
   /// Every failure is a stopping (quiesce) step: every other step ran (for a
   /// reset, the wipe; the fence keeps late work out of the new store), so
   /// nothing was left behind. True for an empty list.
-  bool get quiesceOnly => failures.every((f) => f.quiesce);
+  bool get quiesceOnly =>
+      failures.every((f) => f.kind == ResetFailureKind.stop);
 
   /// A step other than stopping failed, so something may be left behind or
   /// undone: a wipe step, the fence, the reset marker, a log-out's token
@@ -454,10 +459,10 @@ class LocalResetAbortedException implements Exception {
   String toString() => 'LocalResetAbortedException: fence failed ($cause)';
 }
 
-/// Quiesce participants, run in THIS order (no priority sort) after the
-/// fence and before the wipe. Playback goes first and closes its admission at
-/// once, so no later participant gets new work from it. Submissions go last:
-/// uploads and deletions send through them.
+/// Quiesce participants, run in THIS order after the fence and before the
+/// wipe. Playback goes first and closes its admission at once, so no later
+/// participant gets new work from it. Submissions go last: uploads and
+/// deletions send through them.
 final localQuiescablesProvider = Provider<List<Quiescable>>((ref) {
   /// Stops the service of [provider] if there is one; never builds it for
   /// that.
@@ -538,49 +543,25 @@ final localResetServiceProvider = Provider<LocalResetService>((ref) {
 
 /// Subsystems registered for the full local-reset flow. Each entry is
 /// either a class that implements [LocalResettable] directly (e.g.
-/// [DownloadManager]) or a small adapter for stateless / third-party
-/// reset steps (offline polling stop, SharedPreferences clear). The
-/// [CredentialStore] is a participant too.
-/// Playback is not wiped here: it is quiesced first
+/// [DownloadManager]) or a small adapter for a third-party store
+/// (SharedPreferences). Playback is not wiped here: it is quiesced first
 /// ([localQuiescablesProvider]).
 ///
-/// Order in this list does not matter — [LocalResetService] sorts by
-/// priority. Keeping the list flat (vs. spreading registration across
-/// providers) makes the full set of reset steps greppable from one place.
+/// Run in THIS order: files before the database rows that name them, the
+/// preferences and the sign-in last.
 final localResettablesProvider = Provider<List<LocalResettable>>((ref) {
   return <LocalResettable>[
-    _OfflineExitResettable(ref),
     ref.read(downloadManagerProvider),
     ref.read(localCoverArtStoreProvider),
     ref.read(coverArtCacheProvider),
+    ?ref.read(sessionEventLogFileProvider),
     ref.read(databaseProvider),
     _PrefsClearResettable(ref),
     ref.read(credentialStoreProvider),
-    ?ref.read(sessionEventLogFileProvider),
   ];
 });
 
-// ── Adapters ────────────────────────────────────────────────────────────
-//
-// Adapters wrap reset steps whose owning class would not otherwise know
-// about [LocalResettable] (Riverpod notifiers accessed via [Ref], the
-// third-party SharedPreferences, the scope rebuild replaces the transport URL).
-// Direct implementors live on the subsystem class itself.
-
-class _OfflineExitResettable implements LocalResettable {
-  _OfflineExitResettable(this._ref);
-  final Ref _ref;
-
-  @override
-  Future<void> resetLocalState() async {
-    // Cancel the health-poll timer without publishing an offline→online
-    // transition. A normal `exitOffline()` here would trigger the app-level
-    // recovery listener (sync + resume downloads) against state that is
-    // mid-wipe — see comment on [OfflineModeNotifier.cancelOfflinePolling].
-    _ref.read(offlineModeProvider.notifier).cancelOfflinePolling();
-  }
-}
-
+/// The third-party preferences as a step of the reset.
 class _PrefsClearResettable implements LocalResettable {
   _PrefsClearResettable(this._ref);
   final Ref _ref;

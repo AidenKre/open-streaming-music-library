@@ -47,7 +47,7 @@ class _PendingResetCheck {
     LocalResetAbortedException() => 'fence_failed',
     // Every wipe step ran; only the marker could not be cleared.
     LocalResetException(:final failures)
-        when failures.every((f) => f.subsystem == LocalResetService) =>
+        when failures.every((f) => f.kind == ResetFailureKind.marker) =>
       'marker_not_cleared',
     LocalResetException(databaseKept: true) => 'database_wipe_failed',
     LocalResetException() => 'wipe_failed',
@@ -102,23 +102,26 @@ class _SessionResets {
       return (failure: e, aborted: false);
     } catch (e, st) {
       final failure = LocalResetException([
-        LocalResetFailure(LocalResetService, e, st),
+        LocalResetFailure(
+          LocalResetService,
+          e,
+          st,
+          kind: ResetFailureKind.fence,
+        ),
       ]);
-      _logFailedSteps(failure, aborted: true);
+      _logFailedSteps(failure);
       return (failure: failure, aborted: true);
     }
   }
 
-  /// One session-log line per failed step: its name, whether it was the
-  /// fence ([aborted]: nothing was stopped or wiped), a stopping or a wipe
-  /// step, and the error's type. Never the error's text (it may name a
-  /// path); the dialog shows a fixed sentence.
-  void _logFailedSteps(LocalResetException failure, {bool aborted = false}) {
+  /// One session-log line per failed step: its name, its kind and the error's
+  /// type. Never the error's text (it may name a path); the dialog shows a
+  /// fixed sentence.
+  void _logFailedSteps(LocalResetException failure) {
     final log = _ref.read(sessionEventLogProvider);
     for (final f in failure.failures) {
-      final kind = aborted ? 'fence' : (f.quiesce ? 'stop' : 'wipe');
       log(
-        'Reset step failed: step=${f.step} kind=$kind '
+        'Reset step failed: step=${f.step} kind=${f.kind.name} '
         'error=${f.error.runtimeType}',
       );
     }
@@ -218,7 +221,7 @@ abstract final class ResetIncompleteNotice {
   static String? messageFor(LocalResetException? failure) {
     if (failure == null || failure.quiesceOnly) return null;
     if (SignInNotSavedFailure.noticeFor(failure) != null) return null;
-    final rest = failure.failures.where((f) => !f.quiesce);
+    final rest = failure.failures.where((f) => f.kind != ResetFailureKind.stop);
     return rest.every((f) => f.error is DownloadsLeftByReset)
         ? downloadsLeftByResetMessage
         : generic;
@@ -240,7 +243,7 @@ final class SignInNotSavedFailure extends LocalResetFailure {
   static String? noticeFor(LocalResetException? failure) {
     if (failure == null || failure.quiesceOnly) return null;
     return failure.failures.every(
-          (f) => f.quiesce || f is SignInNotSavedFailure,
+          (f) => f.kind == ResetFailureKind.stop || f is SignInNotSavedFailure,
         )
         ? message
         : null;

@@ -49,6 +49,8 @@ class _ListUnwritable extends Fake implements SharedPreferences {
   @override
   bool? getBool(String key) => _real.getBool(key);
   @override
+  bool containsKey(String key) => _real.containsKey(key);
+  @override
   String? getString(String key) => _real.getString(key);
   @override
   Set<String> getKeys() => _real.getKeys();
