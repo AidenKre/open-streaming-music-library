@@ -16,14 +16,14 @@ export 'package:frontend/ui/home/home_sections.dart' show RailEngagement;
 
 /// One item of a feed rail (a presentation type kept in ui/).
 /// Every entity has a stable key — (type, backend identity), so artist 7
-/// and album 7 never collide — and its [LibraryScope]: menu actions
+/// and album 7 never collide — and its [ItemScope]: menu actions
 /// come from `LibraryActions` for that scope, never from the visible label.
 sealed class FeedEntity {
   const FeedEntity();
 
   Key get key;
 
-  LibraryScope get scope;
+  ItemScope get scope;
 }
 
 final class ArtistEntity extends FeedEntity {
@@ -34,7 +34,7 @@ final class ArtistEntity extends FeedEntity {
   Key get key => ValueKey('artist:${artist.id}');
 
   @override
-  LibraryScope get scope => ArtistScope(artistId: artist.id);
+  ItemScope get scope => ArtistScope(artistId: artist.id);
 }
 
 final class AlbumEntity extends FeedEntity {
@@ -45,7 +45,7 @@ final class AlbumEntity extends FeedEntity {
   Key get key => ValueKey('album:${album.id}');
 
   @override
-  LibraryScope get scope =>
+  ItemScope get scope =>
       AlbumScope(artistId: album.artistId, albumId: album.id);
 }
 
@@ -57,7 +57,7 @@ final class TrackEntity extends FeedEntity {
   Key get key => ValueKey('track:${track.uuidId}');
 
   @override
-  LibraryScope get scope => TrackScope(track);
+  ItemScope get scope => TrackScope(track);
 }
 
 /// The feed entity for a read model (`TrackUI` / `AlbumUI` / `ArtistUI`);

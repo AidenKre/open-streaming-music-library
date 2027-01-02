@@ -111,7 +111,7 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
     Future<PlaybackOutcome> Function(LibraryActionControls actions) action,
   ) => unawaited(_runner.run(action));
 
-  void _play(LibraryScope scope) {
+  void _play(ItemScope scope) {
     switch (subject) {
       case LibraryItemSubject(:final downloadedOnly):
         _start(

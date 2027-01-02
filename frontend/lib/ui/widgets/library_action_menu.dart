@@ -61,7 +61,7 @@ final class LibraryMenuDownload extends LibraryMenuEntry {
 /// (`library_routes.dart`), shown only when supplied. Surface-specific rows
 /// (Convert, Cancel conversion) come in through [extraActions], last.
 List<LibraryMenuEntry> buildLibraryActionMenu(
-  LibraryScope scope,
+  ItemScope scope,
   PlaybackAvailability availability, {
   required LibraryActionControls actions,
   VoidCallback? onGetInfo,

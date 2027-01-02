@@ -332,7 +332,7 @@ class ScenarioLibraryActions implements LibraryActionControls {
 
   @override
   Future<PlaybackOutcome> play(
-    LibraryScope scope, {
+    ItemScope scope, {
     bool downloadedOnly = false,
   }) async => _started;
 
@@ -349,17 +349,19 @@ class ScenarioLibraryActions implements LibraryActionControls {
   ) async {
     final tracks = TracksScope(await readPicked());
     return switch (start) {
-      PickedStart.play => play(tracks),
-      PickedStart.playNext => playNext(tracks),
-      PickedStart.addToQueue => addToQueue(tracks),
+      PickedStart.play => _started,
+      PickedStart.playNext => _playsNext(tracks),
+      PickedStart.addToQueue => _addedToQueue(tracks),
     };
   }
 
   @override
   Future<PlaybackOutcome> playNext(
-    LibraryScope scope, {
+    ItemScope scope, {
     bool downloadedOnly = false,
-  }) async {
+  }) async => _playsNext(scope);
+
+  Accepted _playsNext(LibraryScope scope) {
     final tracks = _items.tracksOf(scope);
     return Accepted(
       1,
@@ -376,9 +378,11 @@ class ScenarioLibraryActions implements LibraryActionControls {
 
   @override
   Future<PlaybackOutcome> addToQueue(
-    LibraryScope scope, {
+    ItemScope scope, {
     bool downloadedOnly = false,
-  }) async {
+  }) async => _addedToQueue(scope);
+
+  Accepted _addedToQueue(LibraryScope scope) {
     final tracks = _items.tracksOf(scope);
     return Accepted(
       1,

@@ -29,23 +29,23 @@ enum PickedStart { play, playNext, addToQueue }
 /// The library's play, queue, download and delete actions on a
 /// [LibraryScope]. They hold no state and do not navigate.
 ///
-/// The play and queue actions on a scope find its tracks with
+/// The play and queue actions find the tracks of an item or of a pick with
 /// `BrowseRepository.getTracksForScope`, passing only whether streams are
 /// unavailable now (offline, or the server check failed), and return the
 /// outcome of `PlaybackRequests.submit`. Each takes its place in the order of
 /// requests when it is called, before its tracks are read. Play and Shuffle
-/// replace the queue with an album or artist, and Play also with a picked list
-/// or one track; Play Next and Add to Queue enqueue any scope. With
-/// `downloadedOnly` these four take only what is on this device, online too.
+/// replace the queue with an album or artist, and Play also with one track;
+/// Play Next and Add to Queue enqueue any item. With `downloadedOnly` these
+/// four take only what is on this device, online too. [startPicked] is the one
+/// way to start tracks that the user has picked.
 abstract interface class LibraryActionControls {
-  Future<PlaybackOutcome> playNext(LibraryScope scope, {bool downloadedOnly});
+  Future<PlaybackOutcome> playNext(ItemScope scope, {bool downloadedOnly});
 
-  Future<PlaybackOutcome> addToQueue(LibraryScope scope, {bool downloadedOnly});
+  Future<PlaybackOutcome> addToQueue(ItemScope scope, {bool downloadedOnly});
 
-  /// Starts the tracks that [readPicked] gives, in its order, as [play],
-  /// [playNext] or [addToQueue] does with a [TracksScope]. They are read only
-  /// once this request has its place, so a newer one or a Stop meanwhile
-  /// stands.
+  /// Plays the tracks that [readPicked] gives, in its order and never shuffled,
+  /// in place of the queue, or adds them to it. They are read only once this
+  /// request has its place, so a newer one or a Stop meanwhile stands.
   Future<PlaybackOutcome> startPicked(
     PickedStart start,
     Future<List<TrackUI>> Function() readPicked,
@@ -58,9 +58,9 @@ abstract interface class LibraryActionControls {
   Future<void> undoPlayNext(PlayNextReceipt receipt);
 
   /// Replace the queue with an album or artist [scope] in its canonical
-  /// order, or with a picked [TracksScope] in the order given; a [TrackScope]
-  /// is a picked list of one (shuffle off for the new session).
-  Future<PlaybackOutcome> play(LibraryScope scope, {bool downloadedOnly});
+  /// order; a [TrackScope] is a picked list of one (shuffle off for the new
+  /// session).
+  Future<PlaybackOutcome> play(ItemScope scope, {bool downloadedOnly});
 
   /// Replace the queue with [collection] from a random member, followed by a
   /// random permutation of the rest.
@@ -119,13 +119,13 @@ class LibraryActions implements LibraryActionControls {
 
   @override
   Future<PlaybackOutcome> playNext(
-    LibraryScope scope, {
+    ItemScope scope, {
     bool downloadedOnly = false,
   }) => _enqueue(scope, EnqueuePosition.next, downloadedOnly: downloadedOnly);
 
   @override
   Future<PlaybackOutcome> addToQueue(
-    LibraryScope scope, {
+    ItemScope scope, {
     bool downloadedOnly = false,
   }) => _enqueue(scope, EnqueuePosition.end, downloadedOnly: downloadedOnly);
 
@@ -178,13 +178,13 @@ class LibraryActions implements LibraryActionControls {
 
   @override
   Future<PlaybackOutcome> play(
-    LibraryScope scope, {
+    ItemScope scope, {
     bool downloadedOnly = false,
   }) => _submitMembers(
     scope,
     PlayOnceRead.new,
     (uuids, intent) => switch (scope) {
-      TracksScope() || TrackScope() => PlaySelection(uuids, intent: intent),
+      TrackScope() => PlaySelection(uuids, intent: intent),
       final CollectionScope collection => PlayCollection(
         collection,
         uuids,
@@ -212,7 +212,7 @@ class LibraryActions implements LibraryActionControls {
   );
 
   Future<PlaybackOutcome> _enqueue(
-    LibraryScope scope,
+    ItemScope scope,
     EnqueuePosition position, {
     required bool downloadedOnly,
   }) => _submitMembers(
@@ -223,15 +223,14 @@ class LibraryActions implements LibraryActionControls {
   );
 
   /// [_submitRead] of a [scope] that is known at the press. An ended session
-  /// and a pick of nothing are [RejectedEmpty] without submitting.
+  /// is [RejectedEmpty] without submitting.
   Future<PlaybackOutcome> _submitMembers<T extends PlaybackRequest>(
-    LibraryScope scope,
+    ItemScope scope,
     ReadFirst<T> Function(Future<T> Function() read) whenRead,
     T Function(List<String> uuids, HistoryIntent? intent) build, {
     required bool downloadedOnly,
   }) async {
-    final isEmptyPick = scope is TracksScope && scope.tracks.isEmpty;
-    if (!_ref.mounted || isEmptyPick) return const RejectedEmpty();
+    if (!_ref.mounted) return const RejectedEmpty();
     final browse = _ref.read(browseRepositoryProvider);
     return _submitRead(
       ({required downloadedOnly}) =>
@@ -555,8 +554,12 @@ const removeFromQueueFailedMessage =
 
 /// Shown when a Download went through. What it queued waits its turn, so none
 /// may have started yet.
-String downloadResultMessage(DownloadResult result) =>
-    throw UnimplementedError();
+String downloadResultMessage(DownloadResult result) => switch (result) {
+  (queued: 1, underWay: _) => 'Download queued.',
+  (queued: > 1, underWay: _) => 'Downloads queued.',
+  (queued: _, underWay: > 0) => 'Already downloading.',
+  _ => 'Already on this device.',
+};
 
 /// Shown when a library menu's Download did not go through. It
 /// fails only on a local fault of unknown cause, or when the library has none

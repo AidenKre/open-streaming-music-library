@@ -58,7 +58,7 @@ extension HoverAction on ItemActionKind {
   /// other kind.
   Future<PlaybackOutcome> Function(
     LibraryActionControls actions,
-    LibraryScope scope, {
+    ItemScope scope, {
     bool downloadedOnly,
   })?
   get enqueue => switch (this) {

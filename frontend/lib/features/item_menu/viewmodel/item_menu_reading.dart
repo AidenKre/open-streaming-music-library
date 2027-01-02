@@ -166,10 +166,13 @@ ItemMenuReading _watchArtist(
   );
 }
 
-ItemMenuFacts _collectionFacts(Ref ref, LibraryScope scope, int? downloaded) =>
-    ItemMenuFacts(
-      availability: ref.watch(playbackAvailabilityProvider(scope)),
-      downloadedCount: downloaded,
-      offersConvert: false,
-      isOffline: ref.watch(offlineModeProvider),
-    );
+ItemMenuFacts _collectionFacts(
+  Ref ref,
+  CollectionScope scope,
+  int? downloaded,
+) => ItemMenuFacts(
+  availability: ref.watch(playbackAvailabilityProvider(scope)),
+  downloadedCount: downloaded,
+  offersConvert: false,
+  isOffline: ref.watch(offlineModeProvider),
+);

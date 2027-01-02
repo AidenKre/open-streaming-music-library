@@ -309,19 +309,19 @@ final artistDownloadCountsProvider = Provider.autoDispose
       (ref, artistId) => _countsOf(ref.watch(_artistCountsProvider(artistId))),
     );
 
-/// Whether [LibraryScope] can play/queue now and what its download actions
+/// Whether an [ItemScope] can play/queue now and what its download actions
 /// offer: the one enablement predicate of a scope; that of a whole list is
 /// [canPlayListProvider].
 ///
 /// Album/artist scopes read the counts that their cards show. Unknown is not
 /// zero: while they load, or when the library has no track of the scope, the
 /// result is `unknown`.
-/// Track scopes are computed from the rows' own download state.
+/// A track scope is computed from the row's own download state.
 ///
 /// Auto-dispose and keyed by value-equal scopes, so rebuilt cards reuse one
 /// element instead of leaking one per rebuild.
 final playbackAvailabilityProvider = Provider.autoDispose
-    .family<PlaybackAvailability, LibraryScope>((ref, scope) {
+    .family<PlaybackAvailability, ItemScope>((ref, scope) {
       // Under a failed server check a track that is not downloaded shows what
       // it shows offline.
       final offline = ref.watch(streamsUnavailableNowProvider);
@@ -335,10 +335,6 @@ final playbackAvailabilityProvider = Provider.autoDispose
           return ref.watch(codecSupportProvider).availabilityOf([
             track,
           ], offline: offline);
-        case TracksScope(:final tracks):
-          return ref
-              .watch(codecSupportProvider)
-              .availabilityOf(tracks, offline: offline);
       }
       if (counts == null) return PlaybackAvailability.unknown(offline: offline);
       final codecs = ref.watch(codecSupportProvider);
