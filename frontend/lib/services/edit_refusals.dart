@@ -71,6 +71,8 @@ EditRefusal editRefusalOf(ApiException e, {CollectionScope? collection}) =>
       ),
       (409, 'revision_conflict') => const EditInConflict(),
       (409, 'unexpected_artist_merge') => const EditWouldMerge(),
+      // The edit goes after the next sign-in, which is asked for elsewhere.
+      (401, _) => const EditWaits(null),
       // A full disk may have room again without the person, but they have to
       // know meanwhile.
       (507, _) => EditWaits(e.serverSentence),

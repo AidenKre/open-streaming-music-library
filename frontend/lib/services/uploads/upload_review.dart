@@ -109,7 +109,7 @@ class UploadReview {
   };
 
   /// Stores what the server said of [items] in their local intents, as
-  /// `mirrorReviewStates` does, and moves on those of [checking], as they were
+  /// `mirrorServerStates` does, and moves on those of [checking], as they were
   /// when the read began. One that changed since keeps its state: the read can
   /// be older than the change.
   Future<void> _storeStates(
@@ -117,8 +117,7 @@ class UploadReview {
     List<UploadItem> items,
     Map<String, UploadItemState> checking,
   ) async {
-    await _intents.storeRetryable(token, items);
-    await _intents.mirrorReviewStates(token, items);
+    await _intents.mirrorServerStates(token, items);
     for (final item in items) {
       final before = checking[item.itemUuid];
       if (before == null ||
@@ -126,13 +125,7 @@ class UploadReview {
           UploadStateGroup.awaitingOrReceivingBytes.contains(item.state)) {
         continue;
       }
-      await _intents.update(
-        token,
-        [item.itemUuid],
-        lastState: Value(item.rawState),
-        lastErrorCode: Value(item.error?.code),
-        onlyIfStateIn: {before},
-      );
+      await _intents.takeServerState(token, item, onlyIfStateIn: {before});
     }
   }
 

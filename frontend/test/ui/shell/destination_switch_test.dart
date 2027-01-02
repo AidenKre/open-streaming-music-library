@@ -2,6 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/get_info/get_info.dart';
+import 'package:frontend/features/recently_added/recently_added.dart';
+import 'package:frontend/features/recently_played/recently_played.dart';
+import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
+import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/upload_review/upload_review.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
@@ -12,10 +16,9 @@ import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/feed/see_all_recents_page.dart';
-import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/frame_top_bar.dart';
 
 import '../../architecture/layering_rules.dart';
 import '../../helpers/pump_app.dart';
@@ -96,35 +99,49 @@ void _libraryPages() {
 }
 
 void _listPages() {
-  group('old list pages', () {
-    test('recently played and its See all carry the Downloaded value', () {
-      bool downloaded(Destination d) =>
-          (pageOf(d) as SeeAllRecentsPage).initialDownloaded;
+  group('list pages', () {
+    test('recently played and its See all of each kind carry the Downloaded '
+        'value', () {
+      RecentlyPlayedPagePlace place(Destination destination) =>
+          (pageOf(destination) as RecentlyPlayedPage).place;
 
-      expect(downloaded(const OpenRecentlyPlayed()), isFalse);
-      expect(
-        downloaded(const OpenRecentlyPlayed(downloadedOnly: true)),
-        isTrue,
-      );
-      const kind = RecentlyPlayedSeeAll(MediaKind.tracks);
-      expect(downloaded(const OpenSeeAll(kind)), isFalse);
-      expect(downloaded(const OpenSeeAll(kind, downloadedOnly: true)), isTrue);
-    });
-
-    test('recently added, which has no old page, opens the tracks', () {
-      for (final destination in const [
-        OpenRecentlyAdded(),
-        OpenSeeAll(RecentlyAddedSeeAll(MediaKind.albums)),
-      ]) {
-        expect(pageOf(destination), isA<TracksBrowsePage>());
+      for (final isOn in [false, true]) {
+        expect(
+          place(OpenRecentlyPlayed(downloadedOnly: isOn)),
+          RecentlyPlayedOverview(downloadedOnly: isOn),
+        );
+        for (final kind in MediaKind.values) {
+          expect(
+            place(OpenSeeAll(RecentlyPlayedSeeAll(kind), downloadedOnly: isOn)),
+            RecentlyPlayedFullList(kind, downloadedOnly: isOn),
+          );
+        }
       }
     });
 
-    test('statistics and a ranking open the old statistics page', () {
-      expect(pageOf(const OpenStats()), isA<ListeningStatsPage>());
+    test('recently added opens its page, a kind of it at its tab, with the '
+        'Downloaded filter as asked', () {
+      const albums = RecentlyAddedSeeAll(MediaKind.albums);
+      for (final (destination, tab, isDownloadedOnly) in const [
+        (OpenRecentlyAdded(), null, false),
+        (OpenRecentlyAdded(downloadedOnly: true), null, true),
+        (OpenSeeAll(albums), MediaKind.albums, false),
+        (OpenSeeAll(albums, downloadedOnly: true), MediaKind.albums, true),
+      ]) {
+        final answer = answerTo(destination) as OpensPage;
+        final page = answer.page as RecentlyAddedPage;
+        expect((page.tab, page.downloadedOnly), (tab, isDownloadedOnly));
+        // The page has no bar of its own.
+        expect(answer.topBar, FrameTopBar.wideOnly);
+      }
+    });
+
+    test('statistics open their page, and a ranking the page of its kind and '
+        'period', () {
+      expect(pageOf(const OpenStats()), isA<StatsPage>());
       for (final kind in ItemKind.values) {
         final ranking = OpenRanking(kind, const LocalAllTimeRange());
-        expect(pageOf(ranking), isA<ListeningStatsPage>());
+        expect((pageOf(ranking) as RankingPage).destination, ranking);
       }
     });
   });

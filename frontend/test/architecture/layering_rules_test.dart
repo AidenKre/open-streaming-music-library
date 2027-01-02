@@ -456,21 +456,21 @@ void _stateTypesTests() {
   });
 
   test('a plain model in a state holds no type of the model either', () {
-    const recap = 'models/annual_recap.dart';
+    const summary = 'models/yearly_summary.dart';
 
     expect(
       _offences({
         _viewModel:
-            "import 'package:frontend/$recap';"
-            "${_viewModelOf('Album', state: 'AnnualRecap')}",
-        recap:
+            "import 'package:frontend/$summary';"
+            "${_viewModelOf('Album', state: 'YearlySummary')}",
+        summary:
             "import '../repositories/history_snapshot.dart';"
-            'class AnnualRecap { final HistorySnapshotToken token; }',
+            'class YearlySummary { final HistorySnapshotToken token; }',
         'repositories/history_snapshot.dart': 'class HistorySnapshotToken {}',
       }),
       [
-        '$recap keeps HistorySnapshotToken of '
-            'repositories/history_snapshot.dart in AnnualRecap',
+        '$summary keeps HistorySnapshotToken of '
+            'repositories/history_snapshot.dart in YearlySummary',
       ],
     );
   });
@@ -982,7 +982,7 @@ export 'parts/cover.dart';
 void _lowerLayerTests() {
   test('the model imports neither ui/ nor features/', () {
     const forbidden = [
-      'ui/login_page.dart',
+      'ui/queue_page.dart',
       'features/album/album.dart',
       'main.dart',
     ];
@@ -1182,7 +1182,7 @@ void _scenarioTests() {
   test('only the scenario code imports the scenario code', () {
     const scenarioCode = ['scenarios/runner.dart', 'scenario_main.dart'];
 
-    for (final file in ['main.dart', 'ui/login_page.dart', 'services/a.dart']) {
+    for (final file in ['main.dart', 'ui/queue_page.dart', 'services/a.dart']) {
       expect(
         _offences({file: _importing(scenarioCode)}),
         containsAll([
@@ -1193,7 +1193,7 @@ void _scenarioTests() {
     expect(
       _offences({
         'scenario_main.dart': _importing(['scenarios/runner.dart']),
-        'scenarios/runner.dart': _importing(['ui/login_page.dart']),
+        'scenarios/runner.dart': _importing(['ui/queue_page.dart']),
       }),
       isEmpty,
     );
@@ -1271,6 +1271,7 @@ void _soleImporterTests() {
     'package:audio_service/audio_service.dart',
     'package:url_launcher/url_launcher.dart',
     'services/external_browser.dart',
+    'services/external_links.dart',
     'package:flutter_riverpod/legacy.dart',
   ];
   final imports = [
@@ -1347,7 +1348,7 @@ void _shellTests() {
     const frame = 'ui/shell/app_frame.dart';
     const insets = 'ui/shell/shell_chrome.dart';
 
-    for (final file in ['ui/startup_gate.dart', 'ui/session/a_host.dart']) {
+    for (final file in ['ui/queue_page.dart', 'ui/session/a_host.dart']) {
       expect(
         _offences({
           file: _importing([frame, insets]),
@@ -1385,7 +1386,7 @@ void _oldPageTests() {
     }
   });
 
-  test('the old session and uploads pages import no model internals', () {
+  test('the old session pages import no model internals', () {
     const forbidden = [
       'services/x.dart',
       'api/x.dart',
@@ -1393,28 +1394,10 @@ void _oldPageTests() {
       'database/x.dart',
     ];
 
-    for (final page in ['ui/login_page.dart', 'ui/uploads/uploads_page.dart']) {
-      expect(_offences({page: _importing(forbidden)}), [
-        for (final target in forbidden) '$page imports $target',
-      ]);
-    }
-    expect(
-      _offences({
-        'ui/uploads/uploads_page.dart': _importing(uploadsPlainValues),
-      }),
-      isEmpty,
-    );
-  });
-
-  test('the old uploads controllers do not import dart:io', () {
-    for (final controller in oldUploadsControllers) {
-      expect(
-        _offences({
-          controller: "import 'dart:io'; class A extends ChangeNotifier {}",
-        }),
-        ['$controller imports dart:io'],
-      );
-    }
+    final page = oldSessionViews.first;
+    expect(_offences({page: _importing(forbidden)}), [
+      for (final target in forbidden) '$page imports $target',
+    ]);
   });
 }
 
@@ -1450,13 +1433,7 @@ void _libTests() {
   test('every file the table names exists', () {
     expect(
       appSources.files.keys,
-      containsAll({
-        libraryQueries,
-        ...modelCommands,
-        ...oldSessionViews,
-        ...oldUploadsControllers,
-        ...uploadsPlainValues,
-      }),
+      containsAll({libraryQueries, ...modelCommands, ...oldSessionViews}),
     );
   });
 

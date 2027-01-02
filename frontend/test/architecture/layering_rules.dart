@@ -489,10 +489,6 @@ final List<Rule> _scenarioRules = [
 /// The pages from before `features/`; they go with those pages.
 List<Rule> _oldPageRules(SourceTree lib) {
   final oldViews = Layer.files('the old views', oldViewFiles(lib));
-  final oldUploadsViews = Layer(
-    'the old uploads views',
-    (target) => oldViews.holds(target) && target.startsWith('ui/uploads/'),
-  );
 
   return [
     LayerRule(
@@ -504,21 +500,6 @@ List<Rule> _oldPageRules(SourceTree lib) {
       Layer.files('the old session views', oldSessionViews),
       mayImport: [Layer.anythingBut(_modelInternals)],
       because: 'the session views reach the model only through SessionControls',
-    ),
-    LayerRule(
-      oldUploadsViews,
-      mayImport: [
-        Layer.anythingBut(_modelInternals),
-        Layer.files('plain values', uploadsPlainValues),
-      ],
-      because: 'the uploads views reach the model only through UploadsControls',
-    ),
-    LayerRule(
-      Layer.files('the old uploads controllers', oldUploadsControllers),
-      mayImport: [
-        Layer.anythingBut(Layer.files('files on disk', ['dart:io'])),
-      ],
-      because: 'the uploads controllers leave I/O to the model',
     ),
   ];
 }
@@ -556,8 +537,13 @@ const soleImporters = [
     because: 'the app opens links through ExternalBrowser',
   ),
   (
-    importers: {'services/lastfm/lastfm_links.dart'},
+    importers: {'services/external_links.dart'},
     target: 'services/external_browser.dart',
+    because: 'the app opens links through ExternalLinks',
+  ),
+  (
+    importers: {'services/lastfm/lastfm_links.dart'},
+    target: 'services/external_links.dart',
     because: 'the only links the app opens are the checked Last.fm ones',
   ),
   (
@@ -690,21 +676,7 @@ const modelCommands = {
 };
 
 const oldSessionViews = {
-  'ui/server_address_page.dart',
-  'ui/login_page.dart',
-  'ui/create_account_page.dart',
-  'ui/startup_gate.dart',
   'ui/session/session_host.dart',
   'ui/widgets/server_blocked_banner.dart',
   'ui/settings/credential_storage_diagnostics_view.dart',
-};
-
-const oldUploadsControllers = {'ui/uploads/uploads_controller.dart'};
-
-/// Services the uploads views may import: values and constants, no I/O.
-const uploadsPlainValues = {
-  'services/uploads/uploads_overview.dart',
-  'services/uploads/upload_zip_children.dart',
-  'services/uploads/upload_folder_walk.dart',
-  'services/uploads/upload_cancel_text.dart',
 };

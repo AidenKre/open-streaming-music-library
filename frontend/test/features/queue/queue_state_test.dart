@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart' show TrackmetadataCompanion;
 import 'package:frontend/features/queue/queue_viewmodel.dart';
+import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/playback/audio_state.dart' show ShuffleSlice;
 
 import 'queue_harness.dart';
@@ -11,6 +12,7 @@ void main() {
   _headingTests();
   _headTests();
   _positionTests();
+  _waitingTests();
 }
 
 void _rowTests() {
@@ -212,5 +214,54 @@ void _positionTests() {
     h.goOffline();
     await h.container.pump();
     expect(seen, hasLength(1));
+  });
+}
+
+void _waitingTests() {
+  test('a stored queue that is not shown is named while offline, and only '
+      'then', () async {
+    final h = await QueueHarness.create(songs: 6);
+    await h.play(at: 6, source: 'artist', artistId: 3);
+    final id = (await h.showsRead()).queueId;
+    expect(id, h.sessionId);
+
+    // A queue that plays waits for nothing, also with no track to come.
+    h.goOffline();
+    final last = await h.shows(
+      (state) => state.status == const EmptyStatus(),
+      placement: QueuePlacement.player,
+    );
+    await pumpEventQueue(times: 100);
+    expect(last.queueId, id);
+    expect(h.listen(QueuePlacement.player).waitingFrom, isNull);
+    h.goOnline();
+
+    h.stop();
+    h.goOffline();
+    final waiting = await h.shows((state) => state.waitingFrom != null);
+    expect(waiting.waitingFrom?.name, 'Bo');
+    expect((waiting.status, waiting.queueId), (const EmptyStatus(), null));
+
+    h.goOnline();
+    await h.shows((state) => state.waitingFrom == null);
+
+    h.goOffline();
+    await h.shows((state) => state.waitingFrom != null);
+    await h.queue.deactivateAll();
+    await h.shows((state) => state.waitingFrom == null);
+
+    await h.queue.activateSession(h.sessionId);
+    await h.shows((state) => state.waitingFrom != null);
+    await h.db.delete(h.db.queueSessionItems).go();
+    await h.shows((state) => state.waitingFrom == null);
+  });
+
+  test('another queue has another id', () async {
+    final h = await QueueHarness.create(songs: 6);
+    await h.play(at: 2);
+    final first = (await h.showsRead()).queueId;
+    await h.play(at: 1, albumId: 8, source: 'album');
+    final next = await h.shows((state) => state.queueId != first);
+    expect(next.queueId, h.sessionId);
   });
 }

@@ -61,7 +61,7 @@ const sundayFirst = 'en_US';
 /// | Cy 2   | Air 22  | a1 'Fog'           |
 /// | Di 1   | Kelp 21 | k1 'Haze'          |
 class StatsHarness extends LibraryHarness {
-  StatsHarness._(this._listens, this._locale, this.clock, bool offline)
+  StatsHarness.over(this._listens, this._locale, this.clock, bool offline)
     : super(offline: offline);
 
   /// It is Thursday 3 December 2026, 10:30, unless [now] says otherwise.
@@ -72,7 +72,7 @@ class StatsHarness extends LibraryHarness {
     bool offline = false,
   }) async {
     SharedPreferences.setMockInitialValues({});
-    final harness = StatsHarness._(
+    final harness = StatsHarness.over(
       listens,
       locale,
       FakeClock(startUtcMs: now ?? winter(2026, 12, 3, 10, 30)),

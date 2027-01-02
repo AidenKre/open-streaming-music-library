@@ -103,8 +103,7 @@ class _OverLimit extends Notifier<Map<String, int>> {
     return {
       for (final MapEntry(:key, :value) in (stateOrNull ?? const {}).entries)
         if (!listed.contains(key)) key: value,
-      for (final run in runs)
-        if (_overLimitOf(run) case final files?) _idOf(run): files,
+      for (final run in runs) _idOf(run): ?_overLimitOf(run),
     };
   }
 }

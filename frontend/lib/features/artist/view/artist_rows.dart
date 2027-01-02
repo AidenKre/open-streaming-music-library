@@ -1,15 +1,16 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/artist/artist_viewmodel.dart';
-import 'package:frontend/features/artist/view/artist_words.dart';
-import 'package:frontend/features/artist/view/single_card.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
+import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/ui/common/card.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/row_action.dart';
+import 'package:frontend/ui/common/single_card.dart';
 import 'package:frontend/ui/common/track_row.dart';
 
 /// The key of the row or card of the item [id] in [section].
@@ -78,7 +79,14 @@ extension ArtistRows on ArtistState {
     required bool hasMore,
   }) => SingleCard(
     single,
-    otherArtist: _otherArtistOf(single),
+    facts: [
+      ?_otherArtistOf(single),
+      if (single.year case final year?) '$year',
+      if (single.length case final length?)
+        formatTrackDuration(
+          length.inMilliseconds / Duration.millisecondsPerSecond,
+        ),
+    ],
     actions: actionsOf(single, commands),
     alwaysShowsMore: alwaysShowsRowMenu,
     onTap: (id) => commands.tapTrack(.singles, id),
@@ -104,7 +112,7 @@ extension ArtistRows on ArtistState {
     final isSingle = section == .singles;
     final names = joinKnownFacts([
       _otherArtistOf(track),
-      track.albumText,
+      albumOrSingle(track.album),
       if (isSingle && isWide) 'no album',
     ]);
     return TrackRow(

@@ -107,7 +107,10 @@ void _boundaryTests() {
   });
 
   test('every view is found, and the controllers are not views', () {
-    expect(_views, containsAll(['ui/startup_gate.dart', 'ui/login_page.dart']));
+    expect(
+      _views,
+      containsAll(['ui/settings_page.dart', 'ui/search_page.dart']),
+    );
     expect(_views, isNot(contains('ui/session_controller.dart')));
   });
 
@@ -118,46 +121,5 @@ void _boundaryTests() {
           if (RegExp('\\b$name\\b').hasMatch(_source(file))) '$file: $name',
     ];
     expect(offenders, isEmpty);
-  });
-
-  test('the uploads views name no provider of the uploads model', () {
-    final views = _views.where((path) => path.startsWith('ui/uploads/'));
-    expect(views, contains('ui/uploads/uploads_page.dart'));
-    const modelProviders = [
-      'uploadManagerProvider',
-      'uploadsApiProvider',
-      'uploadSourcePickerProvider',
-      'uploadsVisibilityProvider',
-      'uploadReviewIntentsProvider',
-      'uploadStateCountsProvider',
-      'uploadIntentStoreProvider',
-      'uploadZipChildrenProvider',
-      'uploadsOverviewProvider',
-      'uploadOtherDeviceSendingProvider',
-    ];
-    for (final name in modelProviders) {
-      expect(_declaredInLib(name), isTrue, reason: name);
-    }
-    final offenders = [
-      for (final file in views)
-        for (final name in modelProviders)
-          if (RegExp('\\b$name\\b').hasMatch(_source(file))) '$file: $name',
-    ];
-    expect(offenders, isEmpty);
-  });
-
-  test('the uploads controller does no I/O of its own', () {
-    final source = _source('ui/uploads/uploads_controller.dart');
-    const names = [
-      'uploadsApiProvider',
-      'apiClientProvider',
-      'databaseProvider',
-      'uploadIntentStoreProvider',
-      'FileUploadSource.open',
-    ];
-    _expectNamedThingsExist(names);
-    for (final forbidden in names) {
-      expect(source.contains(forbidden), isFalse, reason: forbidden);
-    }
   });
 }

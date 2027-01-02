@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/features/album/view/album_facts.dart';
-import 'package:frontend/features/album/view/album_facts_line.dart';
 import 'package:frontend/features/album/view/album_head_parts.dart';
 import 'package:frontend/features/album/view/album_wide_measures.dart';
+import 'package:frontend/ui/common/facts_line.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_head_line.dart';
@@ -89,7 +89,7 @@ class AlbumCompactHead extends StatelessWidget {
         crossAxisAlignment: .stretch,
         spacing: 4,
         children: [
-          AlbumFactsLine([...header.collectionFacts, ...header.fileFacts]),
+          FactsLine([...header.collectionFacts, ...header.fileFacts]),
           const AlbumFactsEnd(height: 4),
         ],
       ),

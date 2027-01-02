@@ -1,5 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:riverpod/riverpod.dart';
+
+/// What a confirm deletes, for a question that lists it: [lead] above the
+/// [rows], and below them the [note] of what stays.
+typedef Deletions = ({String lead, List<String> rows, String note});
 
 /// A yes-or-no question, as view model state.
 @immutable
@@ -7,6 +13,7 @@ final class ConfirmPrompt {
   const ConfirmPrompt({
     required this.title,
     required this.body,
+    this.deletes,
     this.warning,
     required this.confirmLabel,
     this.destructive = false,
@@ -16,6 +23,11 @@ final class ConfirmPrompt {
 
   final String title;
   final String body;
+
+  /// The list of what the confirm deletes. [body] then stands between its rows
+  /// and its note, and is empty where there is nothing more to say; null for
+  /// none.
+  final Deletions? deletes;
 
   /// The sentence that must not be missed, such as that the answer cannot be
   /// undone. It stands out below [body] and stays in sight while a long [body]
@@ -41,6 +53,20 @@ abstract interface class PromptCommands {
   /// Closes [prompt], then calls its cancel. Does nothing unless it is the
   /// active one.
   void cancel(ConfirmPrompt prompt);
+}
+
+/// Takes the answer to a question: whether the user confirmed it.
+typedef PromptAnswer = void Function(bool isConfirmed);
+
+/// Publishes the prompt that [promptFor] builds and gives its answer, false
+/// also when another prompt replaces it.
+Future<bool> askPrompt(
+  PromptCommands prompts,
+  ConfirmPrompt Function(PromptAnswer onAnswer) promptFor,
+) {
+  final answer = Completer<bool>();
+  prompts.publish(promptFor(answer.complete));
+  return answer.future;
 }
 
 class ActivePrompt extends Notifier<ConfirmPrompt?> implements PromptCommands {

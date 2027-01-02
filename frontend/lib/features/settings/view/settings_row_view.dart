@@ -5,6 +5,7 @@ import 'package:frontend/features/settings/view/settings_row_texts.dart';
 import 'package:frontend/features/settings/view/settings_switch.dart';
 import 'package:frontend/features/settings/view/settings_value_row.dart';
 import 'package:frontend/ui/common/buttons_beside_texts.dart';
+import 'package:frontend/ui/common/connection_word.dart';
 import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -64,7 +65,7 @@ class SettingsRowView extends StatelessWidget {
           ),
         );
       case ActionControl(label: null, value: null):
-        return _action(control, subtitle);
+        return _action(control, subtitle, isWide: isWide);
       case ActionControl(:final label, :final value):
         return _beside(
           _texts(
@@ -85,6 +86,9 @@ class SettingsRowView extends StatelessWidget {
         );
       case ValueControl():
         return _value(control, isWide: isWide);
+      case ServerControl(:final address, :final isOnline):
+        final connection = ConnectionWord.wordFor(isOnline: isOnline);
+        return _texts([?address, connection], isWide: isWide);
     }
   }
 
@@ -184,21 +188,30 @@ class SettingsRowView extends StatelessWidget {
   );
 
   /// An action that has nothing to show is its button.
-  Widget _action(ActionControl control, String? subtitle) => ConstrainedBox(
-    constraints: _room,
-    child: Column(
-      crossAxisAlignment: .start,
-      children: [
-        Button(
-          label: row.title,
-          enabled: control.lockedReason == null,
-          isBusy: control.isRunning,
-          onTap: () => commands.press(row.id),
-        ),
-        if (subtitle != null) SettingsRowNote(subtitle, searched: searched),
-        if (control.lockedReason case final reason?) ReasonLine(reason),
-        if (control.failure case final failure?) StatusLine.failed(failure),
-      ],
+  Widget _action(
+    ActionControl control,
+    String? subtitle, {
+    required bool isWide,
+  }) => Padding(
+    // On a phone it stands as far from the rows around it as a button that is
+    // below the texts of its row.
+    padding: EdgeInsets.symmetric(vertical: isWide ? 0 : _besidePhoneAction),
+    child: ConstrainedBox(
+      constraints: _room,
+      child: Column(
+        crossAxisAlignment: .start,
+        children: [
+          Button(
+            label: row.title,
+            enabled: control.lockedReason == null,
+            isBusy: control.isRunning,
+            onTap: () => commands.press(row.id),
+          ),
+          if (subtitle != null) SettingsRowNote(subtitle, searched: searched),
+          if (control.lockedReason case final reason?) ReasonLine(reason),
+          if (control.failure case final failure?) StatusLine.failed(failure),
+        ],
+      ),
     ),
   );
 
@@ -233,6 +246,7 @@ class SettingsRowView extends StatelessWidget {
 }
 
 const _aboveTitle = 2.0;
+const _besidePhoneAction = 6.0;
 const _change = 'Change';
 
 /// 'Change' or another [label], on a wide layout in a frame.

@@ -5,22 +5,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/session_controller.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/counting_browse.dart';
+import '../../helpers/fake_session_service.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_credentials.dart';
@@ -52,6 +55,9 @@ class SignedInStage {
       harness = await BrowseHarness.create(_db);
       _wasShown = false;
       session = FakeSessionControls();
+      service = FakeSessionService(
+        start: const SessionStart(SessionStartKind.online),
+      );
       browse = CountingBrowse();
       suggestions = FakeHomeSuggestionsControls();
     });
@@ -89,6 +95,9 @@ class SignedInStage {
   late BrowseHarness harness;
   late bool _wasShown;
   late FakeSessionControls session;
+
+  /// The session behind [signInGate].
+  late FakeSessionService service;
   late CountingBrowse browse;
   late FakeHomeSuggestionsControls suggestions;
 
@@ -102,6 +111,20 @@ class SignedInStage {
         artist: 'Zed Artist $i',
         albumId: 100 + i,
         album: 'Zed Album $i',
+      ),
+  ]);
+
+  /// 'Long Album' (30) of 'Long Artist' (3), higher than any window.
+  Future<void> addLongAlbum() => seedLibrary(_db, [
+    for (var i = 1; i <= 40; i++)
+      SeedTrack(
+        uuid: 'l$i',
+        title: 'Long Song $i',
+        artistId: 3,
+        artist: 'Long Artist',
+        albumId: 30,
+        album: 'Long Album',
+        trackNumber: i,
       ),
   ]);
 
@@ -149,7 +172,8 @@ class SignedInStage {
         ),
       ),
       credentialStoreTestOverride(),
-      sessionControlsProvider.overrideWithValue(session),
+      session.asOverride,
+      sessionServiceProvider.overrideWithValue(service),
       browseControlsProvider.overrideWithValue(browse),
       homeSuggestionsControlsProvider.overrideWithValue(suggestions),
       ...overrides,
@@ -165,6 +189,10 @@ class SignedInStage {
   Future<TrackUI> song(WidgetTester tester, String uuid) async =>
       (await tester.runAsync(() => BrowseRepository(_db).getTrack(uuid)))!;
 }
+
+/// Opens a page with an `AppBar` of its own, that of the tracks, on the shown
+/// tab.
+const oldPageOnTab = OpenGetInfo(TracksScope([]));
 
 /// Draws what has changed, and the end of the motion to it, also on a page
 /// that never stops moving.

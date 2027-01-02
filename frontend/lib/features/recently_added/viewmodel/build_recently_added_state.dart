@@ -9,7 +9,6 @@ import 'package:frontend/models/recently_added_item.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
-import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_sync_status.dart';
 
 /// The state of a page or section from what the model says ([reading]).
@@ -23,12 +22,9 @@ RecentlyAddedState buildRecentlyAddedState(
   moreStatus: _moreStatus(reading),
   count: reading.count,
   isDownloadedOnly: reading.isDownloadedOnly,
-  canPlay: reading.canPlay ?? false,
-  playOffReason: playOffReasonOfList(
-    isOffline: reading.isOffline,
-    onlyDownloadsPlay: reading.onlyDownloadsPlay,
-    canPlay: reading.canPlay,
-  ),
+  alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
+  canPlay: reading.play.canPlay,
+  playOffReason: reading.play.offReason,
   isBusy: isBusy,
   syncLine: reading.syncLine,
   canRefresh: !reading.isOffline,
@@ -80,7 +76,7 @@ RecentlyAddedContent _content(RecentlyAddedReading reading) {
   List<RecentlyAddedRow<R>> rowsOf<R extends LibraryRow>(MediaKind kind) => [
     for (final item in reading.lists[kind]!.rows.items)
       if (_row(item, reading) case final R row)
-        RecentlyAddedRow(row, added: _added(item, reading.nowUtcMs)),
+        RecentlyAddedRow(row, when: _when(item, reading.nowUtcMs)),
   ];
   if (tab != null) {
     return RecentlyAddedList(kind: tab, sort: sort, rows: rowsOf(tab));
@@ -94,8 +90,8 @@ RecentlyAddedContent _content(RecentlyAddedReading reading) {
 }
 
 /// The library has the times in seconds.
-String _added(RecentlyAddedItem item, int nowUtcMs) =>
-    'Added ${howLongAgo(item.addedAt * 1000, nowUtcMs: nowUtcMs)}';
+String _when(RecentlyAddedItem item, int nowUtcMs) =>
+    howLongAgo(item.addedAt * 1000, nowUtcMs: nowUtcMs);
 
 LibraryRow _row(RecentlyAddedItem added, RecentlyAddedReading reading) {
   final id = added.item.id;

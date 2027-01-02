@@ -7,7 +7,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
-import 'dart:io' show Directory, FileSystemException;
+import 'dart:io' show Directory;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart'
@@ -42,6 +42,7 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/uploads/forgotten_uploads.dart';
 import 'package:frontend/services/uploads/transfer_executor.dart';
+import 'package:frontend/services/uploads/upload_allocation.dart';
 import 'package:frontend/services/uploads/upload_anyway.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
@@ -339,7 +340,7 @@ class UploadManager {
       final created = await _runs.create(
         token,
         kind: UploadRunKind.files,
-        label: selectedFilesLabel,
+        label: filesRunLabel([for (final s in sources) s.displayName]),
         autoImport: autoImport,
         filesFound: sources.length,
         bytesFound: sources.fold<int>(0, (n, s) => n + s.length),
@@ -548,8 +549,9 @@ class UploadManager {
   }
 
   /// Walks the run's folder again, unless [walked], and prepares what it
-  /// holds. A folder that cannot be listed sends the run to `needs_folder`.
-  /// False when the run was not prepared.
+  /// holds. A folder that cannot be listed, in whole or in part, or that holds
+  /// no audio file that can be read, sends the run to `needs_folder`. False
+  /// when the run was not prepared.
   Future<bool> _walkAndPrepare(
     String token,
     UploadPreparation preparation,
@@ -569,50 +571,62 @@ class UploadManager {
         return false;
       }
       if (stopped()) return false;
+      // Nobody is there to be told what would drop out of the upload.
+      if (walk.audioFiles.isEmpty || walk.unreadableFolders > 0) {
+        await _runEnds.preparationBrokeOff(token, run);
+        return false;
+      }
       await _runs.update(
         token,
         run.runId,
-        filesFound: Value(walk.audioFiles.length),
+        filesFound: Value(walk.filesOfUpload),
         bytesFound: Value(walk.bytesFound),
       );
     }
     final (:sources, :unreadable) = await walk.openAll(open: _openWalked);
-    await preparation.run(run, sources, unreadable: unreadable, resumed: true);
+    await preparation.run(
+      run,
+      sources,
+      unreadable: [...walk.unreadablePaths, ...unreadable],
+      resumed: true,
+    );
     return true;
   }
 
-  /// Continues a run waiting for its folder when [pickedPath] is that
-  /// folder: walks the run's own `root_path` again, sets the run
-  /// `preparing` and resumes its preparation (not awaited). The walk; null, and
-  /// nothing changes, when the folder differs or the run does not wait for
-  /// it. A folder that cannot be listed throws [UploadSourceUnavailable] and
-  /// the run keeps waiting; throws [UploadsUnavailable] as [addFolder] does.
-  /// [onProgress] is told the audio files found so far, as [walkFolder] does.
-  /// A walk ended by [stopped] changes nothing: null, and the run keeps
-  /// waiting for its folder.
+  /// Continues a run waiting for its folder when [pickedPath] is that folder:
+  /// walks the run's own `root_path` again, sets the run `preparing` and
+  /// resumes its preparation (not awaited). The walk, whose unreadable files
+  /// are those the run does not hold; null, and nothing changes, when the
+  /// folder differs or the run does not wait for it. A folder that cannot be
+  /// listed throws [UploadSourceUnavailable] and the run keeps waiting; throws
+  /// [UploadsUnavailable] as [addFolder] does. [onProgress] is as for
+  /// [walkFolder]. A walk without audio files changes nothing, and so does one
+  /// ended by [stopped], which gives null.
   Future<FolderWalkResult?> continueFolderRun(
     String runId,
     String pickedPath, {
     bool Function()? stopped,
     void Function(int audioFound)? onProgress,
   }) async {
+    bool isStopped() => isClosed || (stopped?.call() ?? false);
     final token = await _signIn();
     final run = await _runs.find(token, runId);
     final root = run?.rootPath;
     if (run == null ||
         root == null ||
         run.state != UploadRunState.needsFolder ||
-        !_sameFolder(pickedPath, root)) {
+        !isSameFolder(pickedPath, root)) {
       return null;
     }
     final limits = (await _feature())?.block.limits;
     if (limits == null) throw const UploadsUnavailable();
     final walk = await walkFolder(
       root,
-      stopped: () => isClosed || (stopped?.call() ?? false),
+      stopped: isStopped,
       onProgress: onProgress,
     );
-    if (isClosed || (stopped?.call() ?? false)) return null;
+    if (isStopped()) return null;
+    if (walk.audioFiles.isEmpty) return walk;
     return _withRunsLock(() async {
       final now = await _runs.find(token, runId);
       if (now == null ||
@@ -621,50 +635,45 @@ class UploadManager {
         return null;
       }
       // A Stop pressed while the lock was awaited still writes nothing.
-      if (isClosed || (stopped?.call() ?? false)) return null;
+      if (isStopped()) return null;
+      final leftOut = await _notHeld(token, runId, walk.unreadablePaths);
       await _runEnds.continueWithFolder(
         token,
         runId,
-        filesFound: walk.audioFiles.length,
+        filesFound: walk.filesOfUpload,
         bytesFound: walk.bytesFound,
       );
       _limitedRuns.remove(runId);
       _ownRuns.add(runId);
       _resumeFolderRun(token, limits, now, walked: walk);
-      return walk;
+      return walk.withUnreadable(leftOut);
     });
   }
 
-  /// The two folders are one: each resolved through its links, then
-  /// compared exactly; as given when either cannot be resolved.
-  static bool _sameFolder(String picked, String root) {
-    String? resolved(String path) {
-      try {
-        return Directory(path).resolveSymbolicLinksSync();
-      } on FileSystemException {
-        return null;
-      }
-    }
+  /// Those of [paths] the run holds no file of.
+  Future<List<String>> _notHeld(
+    String token,
+    String runId,
+    List<String> paths,
+  ) async => [
+    for (final path in paths)
+      if (await _intents.findInRunByPath(token, runId, path) == null) path,
+  ];
 
-    final a = resolved(picked);
-    final b = resolved(root);
-    return a == null || b == null ? picked == root : a == b;
-  }
-
-  /// Cancels a run that is `preparing`, `sending` or `needs_folder`: its
-  /// preparation stops, and its stored batches whose allocation was never
-  /// sent are not allocated (their files end `cancelled`: the server never
-  /// had them; for a run waiting for its folder their stored batch records
-  /// go with them). Files the server holds whose bytes it has not received
-  /// (queued, uploading, waiting to be picked again) are marked `cancelling`
-  /// in the same write, and the server is told by the path that tells it
-  /// for a row's Cancel; files whose bytes the server has (being checked,
-  /// held for review, failed, imported) are kept. A run in any other state
-  /// is left as it is.
+  /// Cancels a run that is `preparing`, `sending`, `needs_folder` or
+  /// `stopped_at_limit`, which keeps that state: its preparation stops, and its
+  /// stored batches whose allocation was never sent are not allocated (their
+  /// files end `cancelled`: the server never had them; for a run waiting for
+  /// its folder their stored batch records go with them). Files the server
+  /// holds whose bytes it has not received (queued, uploading, waiting to be
+  /// picked again) are marked `cancelling` in the same write, and the server is
+  /// told by the path that tells it for a row's Cancel; files whose bytes the
+  /// server has (being checked, held for review, failed, imported) are kept. A
+  /// run in any other state is left as it is.
   ///
-  /// From the press until the cancel is written no transfer of the run
-  /// starts; a preparation the press stopped waits for the write and, when
-  /// the write failed, goes on.
+  /// From the press until the cancel is written no transfer of the run starts;
+  /// a preparation the press stopped waits for the write and, when the write
+  /// failed, goes on.
   Future<void> cancelRun(String runId) async {
     if (isClosed) return;
     final held = _runsBeingCancelled.add(runId);
@@ -709,12 +718,7 @@ class UploadManager {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) return;
     final run = await _runs.find(token, runId);
-    if (run == null ||
-        (run.state != UploadRunState.preparing &&
-            run.state != UploadRunState.sending &&
-            run.state != UploadRunState.needsFolder)) {
-      return;
-    }
+    if (run == null || !UploadRunState.cancellable.contains(run.state)) return;
     // No batch of a run waiting for its folder is allocated before the pick.
     final waitsForFolder = run.state == UploadRunState.needsFolder;
     _cancelledRuns.add(runId);
@@ -734,9 +738,7 @@ class UploadManager {
         // preparation was awaited keeps its state and its line.
         final current = await _runs.find(token, runId);
         if (current == null ||
-            (current.state != UploadRunState.preparing &&
-                current.state != UploadRunState.sending &&
-                current.state != UploadRunState.needsFolder)) {
+            !UploadRunState.cancellable.contains(current.state)) {
           return const <UploadIntentRecord>[];
         }
         final notSent = <String, List<UploadIntentRecord>>{};
@@ -828,7 +830,9 @@ class UploadManager {
         if (waitsForFolder) {
           await _intents.dropUnallocated(token, runId, spare: _allocatingBatch);
         }
-        await _runs.update(token, runId, state: UploadRunState.cancelled);
+        if (current.state != UploadRunState.stoppedAtLimit) {
+          await _runs.update(token, runId, state: UploadRunState.cancelled);
+        }
         return moved;
       });
     } catch (_) {
@@ -943,8 +947,8 @@ class UploadManager {
   /// `preparing` walks it again and its preparation continues; with no uploads
   /// block to take the limits from, the next pass looks again. Where the
   /// restart dropped access to the folder, a `folder` run left `preparing`, or
-  /// `sending` with files that need their bytes from here, waits for the
-  /// folder to be picked.
+  /// `sending` or `stopped_at_limit` with files that need their bytes from
+  /// here, waits for the folder to be picked.
   Future<void> _endLostPreparations() =>
       _lostPreparations ??= _withRunsLock(() async {
         try {
@@ -963,16 +967,12 @@ class UploadManager {
             }
             if (!canReadFolders &&
                 run.kind == UploadRunKind.folder &&
-                run.state == UploadRunState.sending) {
+                UploadRunState.sendingFiles.contains(run.state)) {
               counts ??= await _intents.runCounts(token);
               final byState = counts[run.runId] ?? const {};
               final needed = UploadStateGroup.needsBytesHere.states;
               if (needed.any((s) => (byState[s] ?? 0) > 0)) {
-                await _runs.update(
-                  token,
-                  run.runId,
-                  state: UploadRunState.needsFolder,
-                );
+                await _runEnds.awaitFolder(token, run, byState);
               }
               continue;
             }
@@ -1300,16 +1300,16 @@ class UploadManager {
         : const {UploadItemState.failed, UploadItemState.duplicateConflict};
     Future<bool> store(UploadItem item) async {
       final (took, reopened) = await _binding.runFenced(token, () async {
-        await _intents.update(
-          token,
-          [itemUuid],
-          lastState: Value(item.rawState),
-          lastErrorCode: Value(item.error?.code),
-          transferOperationUuid: item.state == UploadItemState.allocated
-              ? Value(_newUuid())
-              : const Value.absent(),
-          onlyIfStateIn: writable,
-        );
+        // Before the state, which may leave [writable].
+        if (item.state == UploadItemState.allocated) {
+          await _intents.update(
+            token,
+            [itemUuid],
+            transferOperationUuid: Value(_newUuid()),
+            onlyIfStateIn: writable,
+          );
+        }
+        await _intents.takeServerState(token, item, onlyIfStateIn: writable);
         final took =
             (await _intents.find(token, itemUuid))?.lastState == item.rawState;
         final runId = intent.runId;
@@ -1353,8 +1353,7 @@ class UploadManager {
           ? null
           : switch (e.errorCode) {
               'upload_item_not_retryable' => RetryOutcome.notRetryable,
-              'upload_archive_children_held' =>
-                RetryOutcome.archiveChildrenHeld,
+              archiveChildrenHeldCode => RetryOutcome.archiveChildrenHeld,
               'upload_review_version_conflict' => RetryOutcome.changed,
               _ => null,
             };
@@ -1373,12 +1372,11 @@ class UploadManager {
       }
       if (outcome == RetryOutcome.archiveChildrenHeld) {
         // The row keeps the reason, so it reads the sentence and offers no
-        // Retry: the server's own flag (the failed archive was retryable) is
-        // replaced, or it would win over the code.
+        // Retry, though the server flags the failed archive retryable.
         await _intents.update(
           token,
           [itemUuid],
-          lastErrorCode: const Value('upload_archive_children_held'),
+          lastErrorCode: const Value(archiveChildrenHeldCode),
           lastErrorRetryable: const Value(false),
           onlyIfStateIn: const {UploadItemState.failed},
         );
@@ -2050,13 +2048,10 @@ class UploadManager {
                 intent.itemUuid,
                 abortTrigger: _closing.future,
               );
-              await _intents.update(
+              await _intents.takeServerState(
                 token,
-                [intent.itemUuid],
-                lastState: Value(item.rawState),
-                lastErrorCode: Value(
-                  code == 'review_stale' ? item.error?.code ?? code : code,
-                ),
+                item,
+                code: code == 'review_stale' ? item.error?.code ?? code : code,
                 // A Cancel tapped during the read is never written over.
                 onlyIfStateIn: UploadStateGroup.reviewable.states,
               );
@@ -2167,8 +2162,7 @@ class UploadManager {
         )) {
           _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
           await _intents.adoptListedItems(token, items);
-          await _intents.storeRetryable(token, items);
-          await _intents.mirrorReviewStates(token, items);
+          await _intents.mirrorServerStates(token, items);
         }
       }
       // Only a complete list can tell that a batch was left out; the next
@@ -2227,6 +2221,7 @@ class UploadManager {
   /// server changes on its own, and stores each such item's new state. Also
   /// reads the batches of rows waiting for another device (their stored
   /// state is left to the mirror rule), to tell whether it is sending them.
+  /// The failed rows of a batch it reads follow the mirror rule too.
   Future<_StepResult> _pollStatuses(
     String token, {
     Set<String>? only,
@@ -2255,6 +2250,14 @@ class UploadManager {
     ...UploadStateGroup.serverDriven.states,
     UploadItemState.onOtherDevice,
   };
+
+  /// The states of the rows a read of the poll follows by the mirror rule.
+  static const _mirroredStates = {
+    UploadItemState.onOtherDevice,
+    UploadItemState.failed,
+  };
+
+  static final _batchRowStates = {..._polledStates, ..._mirroredStates};
 
   Future<_StepResult> _readStatuses(
     String token, {
@@ -2309,12 +2312,12 @@ class UploadManager {
     _StepResult? retry;
     for (final batch in batches) {
       final local = <String, UploadIntentRecord>{};
-      final waiting = <String, UploadIntentRecord>{};
+      final mirrored = <String, UploadIntentRecord>{};
       for (final i in await _intents.forBatches(token, {
         batch,
-      }, _polledStates)) {
-        if (i.state == UploadItemState.onOtherDevice) {
-          waiting[i.itemUuid] = i;
+      }, _batchRowStates)) {
+        if (_mirroredStates.contains(i.state)) {
+          mirrored[i.itemUuid] = i;
         } else {
           local[i.itemUuid] = i;
         }
@@ -2326,12 +2329,11 @@ class UploadManager {
           abortTrigger: _closing.future,
         )) {
           _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
-          await _intents.adoptListedChildren(token, items);
-          await _intents.storeRetryable(token, items);
+          await _intents.adoptListedItems(token, items);
           // A waiting row whose file arrived takes the server's state.
-          await _intents.mirrorReviewStates(token, [
+          await _intents.mirrorServerStates(token, [
             for (final item in items)
-              if (waiting.containsKey(item.itemUuid)) item,
+              if (mirrored.containsKey(item.itemUuid)) item,
           ]);
           for (final item in items) {
             final intent = local[item.itemUuid];
@@ -2340,11 +2342,9 @@ class UploadManager {
                     intent.lastErrorCode == item.error?.code)) {
               continue;
             }
-            await _intents.update(
+            await _intents.takeServerState(
               token,
-              [item.itemUuid],
-              lastState: Value(item.rawState),
-              lastErrorCode: Value(item.error?.code),
+              item,
               onlyIfStateIn: UploadStateGroup.serverDriven.states,
             );
             // A row that left the server's hands may have ended after the
@@ -2358,7 +2358,7 @@ class UploadManager {
       } catch (e) {
         if (await _endIfBatchForgotten(token, e, [
           ...local.keys,
-          ...waiting.keys,
+          ...mirrored.keys,
         ], onlyIfStateIn: _polledStates)) {
           continue;
         }
@@ -2520,11 +2520,9 @@ class UploadManager {
         // cancel: the user's `cancelling` stays and is never undone.
         const sendable = UploadStateGroup.awaitingOrReceivingBytes;
         if (sendable.contains(item.state)) continue;
-        await _intents.update(
+        await _intents.takeServerState(
           token,
-          [intent.itemUuid],
-          lastState: Value(item.rawState),
-          lastErrorCode: Value(item.error?.code),
+          item,
           onlyIfStateIn: const {cancelling},
         );
         if (accepted) _polling.changedHere(intent.batchUuid);

@@ -2,27 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/recently_played/recently_played.dart';
+import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
-import 'package:frontend/services/history/history_diagnostics.dart';
+import 'package:frontend/repositories/history_snapshot.dart';
+import 'package:frontend/repositories/recently_played_repository.dart';
+import 'package:frontend/repositories/recents_snapshot_pager.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/feed/feed.dart';
-import 'package:frontend/ui/feed/see_all_recents_controller.dart';
-import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
-import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
-import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
-import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/search_page.dart';
 
 import '../../helpers/fake_home_controls.dart';
+import '../../helpers/fake_recents_pager.dart' show CaptureCall, FakePager;
 import '../../helpers/pump_app.dart';
 import '../../helpers/signed_in_app.dart';
-import '../fake_listening_stats_controls.dart';
-import '../fake_see_all_recents_controls.dart';
-import '../listening_stats/stats_page_harness.dart' show sevenDays;
 import '../shell/signed_in_stage.dart';
 
 late SignedInStage _stage;
@@ -54,6 +53,43 @@ Future<void> _tapAlbum(WidgetTester tester) async {
   await tester.tap(name);
 }
 
+/// Answers at once: the look of a page that loads never comes to rest.
+class _PlayedAlbumPager extends FakePager {
+  @override
+  Future<HistorySnapshotToken> capture({
+    required bool downloadedOnly,
+    MediaKind? kind,
+  }) async =>
+      tokenFor(CaptureCall((downloadedOnly: downloadedOnly, kind: kind)));
+
+  @override
+  Future<SnapshotPageResult<ResolvedRecent, RecentRef>> page(
+    HistorySnapshotToken token,
+    RecentRef? after,
+    int limit, {
+    bool withPlays = false,
+  }) async => const SnapshotPage([
+    ResolvedRecent(
+      ref: RecentRef(
+        type: ItemKind.album,
+        ref: '20',
+        occurredAt: 1,
+        eventUuid: 'e1',
+      ),
+      entity: _album,
+    ),
+  ], null);
+}
+
+/// The page of the played albums, of which [_album] is the only one.
+_Opener _playedAlbums() => (
+  page: const RecentlyPlayedPage(place: RecentlyPlayedFullList(.albums)),
+  overrides: [
+    recentsSnapshotPagerProvider.overrideWithValue(_PlayedAlbumPager()),
+  ],
+  open: _tapAlbum,
+);
+
 final _openers = <String, _Opener Function()>{
   'the Albums page': () =>
       (page: const AlbumsBrowsePage(), overrides: const [], open: _tapAlbum),
@@ -80,43 +116,7 @@ final _openers = <String, _Opener Function()>{
     ],
     open: _tapAlbum,
   ),
-  'See all recents': () => (
-    page: const SeeAllRecentsPage(initialDownloaded: false),
-    overrides: [
-      seeAllRecentsControllerFactoryProvider.overrideWithValue(
-        ({required initialDownloaded}) =>
-            FakeSeeAllRecentsControls()
-              ..show(entities: const [AlbumEntity(_album)]),
-      ),
-    ],
-    open: _tapAlbum,
-  ),
-  'Listening stats': () => (
-    page: const ListeningStatsPage(),
-    overrides: [
-      listeningStatsControllerFactoryProvider.overrideWithValue(
-        () => FakeListeningStatsControls()
-          ..lists = const StatsTopLists(
-            tracks: [],
-            artists: [],
-            albums: [
-              StatsRankedCard(
-                entity: AlbumEntity(_album),
-                rank: 1,
-                listeningSeconds: 3600,
-                qualifiedPlays: 4,
-                unavailable: false,
-              ),
-            ],
-          )
-          ..show(StatsReady(sevenDays(), hasHistory: true, pendingListens: 0)),
-      ),
-      historyDiagnosticsProvider.overrideWith(
-        (_) => const Stream<HistoryDiagnostics>.empty(),
-      ),
-    ],
-    open: _tapAlbum,
-  ),
+  'all albums that were played': _playedAlbums,
   'the effects queue': () => (
     page: const Scaffold(),
     overrides: const [],

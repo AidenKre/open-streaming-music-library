@@ -41,6 +41,14 @@ Map<String, dynamic> _remote(
   reviewVersion: version,
 );
 
+/// Gives the failed row `u-2` a reason the server flags retryable.
+Future<void> _retryableFailure(UploadHarness h) => h.store.update(
+  h.token,
+  ['u-2'],
+  lastErrorCode: const Value('probe_timeout'),
+  lastErrorRetryable: const Value(true),
+);
+
 void main() {
   late UploadHarness h;
   late ValueNotifier<bool> visible;
@@ -548,7 +556,7 @@ void main() {
   // server is still waiting for, stays failed with its Retry.
   group('a failed or unpacked row follows the server on page entry', () {
     /// This device's file u-2 (batch u-1) ends in [localState]; a failed one
-    /// carries a retryable error code.
+    /// is flagged retryable.
     Future<void> local(String localState) async {
       await h.verify();
       await h.manager.addFiles([await h.file('a.flac', 'abc')]);
@@ -556,9 +564,7 @@ void main() {
       h.api.openPuts.single.complete(state: localState, batchUuid: 'u-1');
       await h.pump();
       if (localState == 'failed') {
-        await h.store.update(h.token, [
-          'u-2',
-        ], lastErrorCode: const Value('probe_timeout'));
+        await _retryableFailure(h);
       }
       expect((await row('u-2'))!['last_state'], localState);
     }
@@ -1161,7 +1167,7 @@ void main() {
 
       expect((await row('x'))!['last_state'], 'on_other_device');
       final loss = UploadLossReporter(intents: h.store, binding: h.binding);
-      expect(await loss.pendingLossSummary(), '1 upload not yet sent');
+      expect(await loss.pendingLosses(), ['1 upload not yet sent']);
     });
 
     test('an interrupted transfer from elsewhere is adopted as waiting for '
@@ -1199,7 +1205,7 @@ void main() {
       expect((await row('x'))!['last_state'], 'allocated');
 
       final loss = UploadLossReporter(intents: h.store, binding: h.binding);
-      expect(await loss.pendingLossSummary(), '1 upload not yet sent');
+      expect(await loss.pendingLosses(), ['1 upload not yet sent']);
     });
 
     test('is not counted as an unsent upload of this device', () async {
@@ -1207,7 +1213,7 @@ void main() {
       server([_remote('x', state: 'allocated', version: 0)]);
       await enter();
       final loss = UploadLossReporter(intents: h.store, binding: h.binding);
-      expect(await loss.pendingLossSummary(), isNull);
+      expect(await loss.pendingLosses(), isEmpty);
     });
   });
 

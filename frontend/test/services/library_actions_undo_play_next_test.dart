@@ -70,7 +70,7 @@ void _failureTests() {
     expect(queue.state.queue.totalCount, 5);
     const failed = ToastMessage("Couldn't undo. The tracks stay in the queue.");
     expect(queuedToasts(queue.container), [failed]);
-    expect(queue.loggedErrors, hasLength(1));
+    expect(queue.failures.errors, hasLength(1));
 
     await queue.allowRemovals();
     await actions.undoPlayNext(receipt);

@@ -17,6 +17,7 @@ final class RecentlyAddedState extends ValueEqual {
     required this.moreStatus,
     required this.count,
     required this.isDownloadedOnly,
+    required this.alwaysShowsRowMenu,
     required this.canPlay,
     required this.playOffReason,
     required this.isBusy,
@@ -45,6 +46,9 @@ final class RecentlyAddedState extends ValueEqual {
   /// Whether the Downloaded filter is on.
   final bool isDownloadedOnly;
 
+  /// Whether the '...' of an item does not wait for a pointer over the item.
+  final bool alwaysShowsRowMenu;
+
   /// Whether Play and Shuffle are on.
   final bool canPlay;
 
@@ -59,6 +63,11 @@ final class RecentlyAddedState extends ValueEqual {
   final SyncLine syncLine;
   final bool canRefresh;
 
+  /// How many of the tracks of [album] the page lists, plays and queues. Null
+  /// while that is not known.
+  int? trackCountOf(LibraryAlbumRow album) =>
+      isDownloadedOnly ? album.savedCounts?.saved : album.savedCounts?.total;
+
   @override
   List<Object?> get fields => [
     status,
@@ -66,6 +75,7 @@ final class RecentlyAddedState extends ValueEqual {
     moreStatus,
     count,
     isDownloadedOnly,
+    alwaysShowsRowMenu,
     canPlay,
     playOffReason,
     isBusy,
@@ -127,13 +137,17 @@ final class RecentlyAddedList extends RecentlyAddedContent {
 
 /// A row and when it was added. Of an artist, the library row has no facts.
 final class RecentlyAddedRow<R extends LibraryRow> extends ValueEqual {
-  const RecentlyAddedRow(this.row, {required this.added});
+  const RecentlyAddedRow(this.row, {required this.when});
 
   final R row;
 
-  /// 'Added last week'; for an artist or album, when its newest track was.
-  final String added;
+  /// How long ago it was added, 'last week'; for an artist or album, when its
+  /// newest track was.
+  final String when;
+
+  /// 'Added last week'.
+  String get added => 'Added $when';
 
   @override
-  List<Object?> get fields => [row, added];
+  List<Object?> get fields => [row, when];
 }

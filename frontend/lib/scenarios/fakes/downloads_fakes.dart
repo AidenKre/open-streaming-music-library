@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/models/downloads_usage.dart';
@@ -7,6 +5,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
+import 'package:frontend/scenarios/fakes/watched_value.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download/download_queue.dart';
@@ -33,9 +32,9 @@ class ScenarioDownloads implements DownloadManager {
     ),
     this.volumeBytes,
   }) : _queue = queue ?? DownloadQueue(),
-       _changed = _Told(changed),
-       _damaged = _Told(damaged),
-       _usage = _Told(usage) {
+       _changed = WatchedValue(changed),
+       _damaged = WatchedValue(damaged),
+       _usage = WatchedValue(usage) {
     _queue.addAll([
       for (final MapEntry(key: track, value: status) in jobs.entries)
         DownloadJob(track: track, quality: _quality, status: status),
@@ -50,9 +49,9 @@ class ScenarioDownloads implements DownloadManager {
   /// Null while the device does not say.
   final int? volumeBytes;
   final DownloadQueue _queue;
-  final _Told<List<TrackUI>> _changed;
-  final _Told<List<TrackUI>> _damaged;
-  final _Told<DownloadsUsage> _usage;
+  final WatchedValue<List<TrackUI>> _changed;
+  final WatchedValue<List<TrackUI>> _damaged;
+  final WatchedValue<DownloadsUsage> _usage;
 
   /// The quality that is set for new downloads from here on.
   set defaultQuality(String value) => _default.value = value;
@@ -162,27 +161,7 @@ class ScenarioDownloads implements DownloadManager {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// A value that tells its listeners each new one, as a watch of the database
-/// does.
-class _Told<T> {
-  _Told(this._value);
-
-  T _value;
-  final _changes = StreamController<T>.broadcast();
-
-  T get value => _value;
-  set value(T value) {
-    _value = value;
-    _changes.add(value);
-  }
-
-  Stream<T> watch() => Stream.multi((listener) {
-    listener.add(_value);
-    listener.onCancel = _changes.stream.listen(listener.add).cancel;
-  });
-}
-
-extension on _Told<List<TrackUI>> {
+extension on WatchedValue<List<TrackUI>> {
   void remove(Set<String> ids) => value = [
     for (final track in value)
       if (!ids.contains(track.uuidId)) track,
