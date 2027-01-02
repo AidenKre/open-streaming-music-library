@@ -71,7 +71,6 @@ void _renderTests() {
         page: 'switches_$theme',
         state: 'held',
         widths: const [390],
-        height: 360,
         builder: (_) => _sheet(tokens),
         beforeCapture: _hold,
       );
