@@ -424,10 +424,7 @@ def test_a_placed_file_the_server_cannot_read_is_unknown_not_damaged(
     open says nothing about its content and is left for the next start."""
     commit = world.crash_at(point)
     row = journal(world.db, commit)
-    assert (
-        row["digest_check"] in ("verified", "computed", "changed")
-        and row["exact_state"] == "current"
-    )
+    assert row["digest_check"] in ("verified", "computed") and row["exact_state"] == "current"
     target = Path(row["work_path"] if point == "before_link" else row["final_path"])
     placed = target.read_bytes()
     exact = FakeExact()
@@ -500,10 +497,10 @@ def test_a_link_that_cannot_be_examined_is_left_for_the_next_start(
 # source, never "unknown" (which would hold the item in ``committing`` for
 # ever). Errors of the tool, the run or the filesystem stay unknown.
 BAD_STORED_DATA = [
-    ("final_metadata", "{}"),  # KeyError: no codec
-    ("final_metadata", "not json"),  # ValueError (JSONDecodeError)
-    ("final_metadata", None),  # TypeError: a NULL column
-    ("final_metadata", "[1]"),  # TypeError: not an object
+    ("final_metadata", "{}"),  # TypeError: no codec
+    ("final_metadata", "not json"),  # ValueError: not JSON
+    ("final_metadata", None),  # ValueError: a NULL column
+    ("final_metadata", "[1]"),  # ValueError: not an object
     ("exact_digest", ""),  # ValueError: a malformed current identity
 ]
 
