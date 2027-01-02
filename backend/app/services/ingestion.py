@@ -53,7 +53,7 @@ from app.services.import_outcome import (
 )
 from app.services.metadata import (
     SHORT_PROBE_MAX_STDOUT_BYTES,
-    ProbeUnavailable,  # re-exported: ingestion.ProbeUnavailable
+    ProbeUnavailable,
     confirmed_probe,
     probe_registration,
     probe_timeout,
@@ -66,7 +66,6 @@ from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
 
 logger = logging.getLogger(__name__)
 
-_Identity = FileIdentity | None
 _Stop = Callable[[], bool] | None
 
 IMPORTED_DIR_NAME = ".imported"
@@ -161,7 +160,7 @@ class Ingestor:
         # set-aside failed, for a reason that may pass.
         self._set_aside_due: dict = {}
         # A kept archive's songs that have a final answer (by their place): not offered again.
-        self._answered: dict[_Identity, dict[Path, ImportOutcome]] = {}
+        self._answered: dict[FileIdentity, dict[Path, ImportOutcome]] = {}
 
     def ingest(self, file_path: Path, *, imported_dir: Path) -> ImportOutcome:
         """The outcome of one attempt to import ``file_path``; the watcher
@@ -207,7 +206,7 @@ class Ingestor:
         return outcome
 
     @staticmethod
-    def _set_aside_loose(file_path: Path, imported_dir: Path, identity: _Identity) -> bool:
+    def _set_aside_loose(file_path: Path, imported_dir: Path, identity: FileIdentity) -> bool:
         """True when the refused loose file was moved to ``imported_dir``; a move
         that is refused, or a file that changed, leaves it where it is."""
         try:
@@ -736,14 +735,14 @@ def _errno_name(e: OSError) -> str:
     return (None if e.errno is None else errno.errorcode.get(e.errno)) or type(e).__name__
 
 
-def move_to_imported(file_path: Path, imported_dir: Path, expected: _Identity) -> Path:
+def move_to_imported(file_path: Path, imported_dir: Path, expected: FileIdentity) -> Path:
     """Move a handled file into imported_dir without overwriting anything,
     only if it is still the file of identity ``expected``."""
     with _imported_lock:
         return _move_to_imported(file_path, imported_dir, expected)
 
 
-def _move_to_imported(file_path: Path, imported_dir: Path, expected: _Identity) -> Path:
+def _move_to_imported(file_path: Path, imported_dir: Path, expected: FileIdentity) -> Path:
     # The file is taken from its folder opened once (a link there is
     # followed: the identity proves the entry), so a folder on the way swapped
     # for a link later cannot hand over another file of the same name.
@@ -757,7 +756,7 @@ def _move_to_imported(file_path: Path, imported_dir: Path, expected: _Identity) 
         os.close(source)
 
 
-def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Identity) -> Path:
+def _move_from_folder(source: int, name: str, imported_dir: Path, expected: FileIdentity) -> Path:
     if imported_dir.is_symlink():
         raise SetAsideRefused("ELOOP")
     try:

@@ -24,6 +24,7 @@ from app.services import import_archive, upload_zip
 from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry, ToolOptions
 from app.services.import_outcome import AttemptNote, ImportOutcome, attempt_note, file_identity
 from app.services.ingestion import Ingestor
+from app.services.metadata import ProbeUnavailable
 from app.services.organizer import Organizer
 from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent
 from app.services.upload_zip import ArchiveLimits, ArchivePlan
@@ -85,7 +86,7 @@ class TestDoesMusicPassQuickCheck:
         # ffprobe that cannot run is environmental, not a verdict on the file.
         with (
             patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError),
-            pytest.raises(ingestion.ProbeUnavailable),
+            pytest.raises(ProbeUnavailable),
         ):
             ingestion.does_music_pass_quick_check(Path("song.mp3"))
 
@@ -169,7 +170,7 @@ class TestTheQuickCheckReadsExitsLikeTheSharedRule:
                 autospec=True,
                 return_value=CaptureResult(returncode=-signal.SIGKILL, stdout=b"", stderr=""),
             ),
-            pytest.raises(ingestion.ProbeUnavailable),
+            pytest.raises(ProbeUnavailable),
         ):
             ingestion.does_music_pass_quick_check(Path("song.mp3"))
 
@@ -193,7 +194,7 @@ class TestTheQuickCheckReadsExitsLikeTheSharedRule:
                 autospec=True,
                 side_effect=OSError(errno.EMFILE, "Too many open files"),
             ),
-            pytest.raises(ingestion.ProbeUnavailable),
+            pytest.raises(ProbeUnavailable),
         ):
             ingestion.does_music_pass_quick_check(Path("song.mp3"))
 
@@ -931,7 +932,7 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
 
         def quick_check(path: Path) -> bool:
             if Path(path).name == "a.mp3":
-                raise ingestion.ProbeUnavailable("ffprobe timed out")
+                raise ProbeUnavailable("ffprobe timed out")
             return True
 
         with (
@@ -1153,7 +1154,8 @@ def test_two_same_named_archives_set_aside_at_once_are_both_kept(tmp_path: Path)
     ):
         threads = [
             threading.Thread(
-                target=ingestion.move_to_imported, args=(archive, imported, file_identity(archive))
+                target=ingestion.move_to_imported,
+                args=(archive, imported, must(file_identity(archive))),
             )
             for archive in (first, second)
         ]
@@ -1182,7 +1184,7 @@ class TestTheNumberedSetAsideNameFits:
         (imported / name).write_bytes(b"first")
         archive = TestHandledArchiveIsSetAside._zip(tmp_path / "in" / name, **{"a.mp3": "a"})
 
-        target = ingestion.move_to_imported(archive, imported, file_identity(archive))
+        target = ingestion.move_to_imported(archive, imported, must(file_identity(archive)))
 
         assert target.name.endswith("-2.zip")
         assert len(target.name.encode()) <= 255
@@ -2131,7 +2133,7 @@ class TestTheIngestProbesAreBounded:
 
     def test_a_hung_quick_check_is_unavailable_for_now_within_the_bound(self) -> None:
         runner = self._timing_out(ingestion)
-        with pytest.raises(ingestion.ProbeUnavailable) as raised:
+        with pytest.raises(ProbeUnavailable) as raised:
             ingestion.does_music_pass_quick_check(self.song)
 
         assert [call["timeout_s"] for _, call in runner.calls] == [self.SHARED_BOUND_S]
@@ -2679,7 +2681,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         with (
             patch(
                 "app.services.ingestion.does_music_pass_quick_check",
-                side_effect=ingestion.ProbeUnavailable("ffprobe timed out"),
+                side_effect=ProbeUnavailable("ffprobe timed out"),
             ),
             caplog.at_level(logging.INFO),
         ):
@@ -2705,7 +2707,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         with (
             patch(
                 "app.services.ingestion.does_music_pass_quick_check",
-                side_effect=ingestion.ProbeUnavailable("ffprobe timed out"),
+                side_effect=ProbeUnavailable("ffprobe timed out"),
             ),
             caplog.at_level(logging.INFO),
         ):
@@ -2729,7 +2731,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
             with (
                 patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError),
                 caplog.at_level(logging.INFO),
-                pytest.raises(ingestion.ProbeUnavailable),
+                pytest.raises(ProbeUnavailable),
             ):
                 ingestion.does_music_pass_quick_check(Path("song.mp3"))
         finally:
@@ -2766,7 +2768,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
             with (
                 patch(
                     "app.services.organizer.get_track_metadata",
-                    side_effect=ingestion.ProbeUnavailable("ffprobe timed out"),
+                    side_effect=ProbeUnavailable("ffprobe timed out"),
                 ),
                 caplog.at_level(logging.INFO),
             ):
@@ -3039,7 +3041,7 @@ class TestARerunArchiveMeetsItsOwnEarlierImports:
 
         def metadata(file_path: Path) -> TrackMetaData:
             if Path(file_path).name == unavailable:
-                raise ingestion.ProbeUnavailable("ffprobe did not finish")
+                raise ProbeUnavailable("ffprobe did not finish")
             return META
 
         with (

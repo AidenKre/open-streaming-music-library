@@ -39,6 +39,7 @@ from app.services.import_outcome import (
     file_identity,
     file_signature,
 )
+from app.services.metadata import ProbeUnavailable
 from app.services.waiting_work import LOOK_INTERVAL_S, RoomNeeded, WaitingWork
 from tests.conftest import VirtualWait
 from tests.import_stand_ins import plain_unpacker
@@ -1137,7 +1138,7 @@ def test_a_file_waiting_for_its_tool_is_logged_once_per_version(
     monkeypatch.setattr(
         ingestion,
         "does_music_pass_quick_check",
-        MagicMock(side_effect=ingestion.ProbeUnavailable("ffprobe timed out")),
+        MagicMock(side_effect=ProbeUnavailable("ffprobe timed out")),
     )
     ingestor = ingestion.Ingestor(
         ingestion.IngestorContext(

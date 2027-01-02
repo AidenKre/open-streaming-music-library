@@ -516,7 +516,7 @@ class ArchiveUnpacker:
         self._ledger = ledger  # None: no reservation (unit tests only)
         self._limits = limits
         self._chunk_size = chunk_size
-        self._refused: dict[Path, tuple[FileIdentity | None, ArchiveLimits, str]] = {}
+        self._refused: dict[Path, tuple[FileIdentity, ArchiveLimits, str]] = {}
         self._walks: dict[Path, _TarWalk] = {}
 
     @property
@@ -528,7 +528,7 @@ class ArchiveUnpacker:
         limits: the caller can skip it without reading it."""
         return self._known(archive, file_identity(archive), self._limits()) is not None
 
-    def remember_kept(self, archive: Path, identity: FileIdentity | None, code: str) -> None:
+    def remember_kept(self, archive: Path, identity: FileIdentity, code: str) -> None:
         """Remembers an archive kept in its folder after its unpack because it
         could not be set aside: ``remembered`` answers True while it and the
         limits are unchanged, so it is not unpacked again in this run."""
@@ -584,21 +584,16 @@ class ArchiveUnpacker:
         workspace_dir: Path,
         *,
         should_stop: Callable[[], bool],
-        expected: FileIdentity | None = None,
+        expected: FileIdentity,
     ) -> Iterator[Unpacked]:
+        """``expected``: the file the caller looked at; another one is not read."""
         limits = self._limits()
-        identity = file_identity(archive)
-        code = self._known(archive, identity, limits)
+        code = self._known(archive, expected, limits)
         if code is not None:
             raise ArchiveRefused(code, remembered=True)
         # The caller holds an unpack slot around this copy (``unpack_slot``).
         folder, files, other_audio = self._unpack(
-            archive,
-            identity,
-            limits,
-            workspace_dir,
-            should_stop,
-            expected if expected is not None else identity,
+            archive, expected, limits, workspace_dir, should_stop
         )
         try:
             self._refused.pop(archive, None)
@@ -609,11 +604,10 @@ class ArchiveUnpacker:
     def _unpack(
         self,
         archive: Path,
-        identity: FileIdentity | None,
+        expected: FileIdentity,
         limits: ArchiveLimits,
         workspace_dir: Path,
         should_stop: Callable[[], bool],
-        expected: FileIdentity | None,
     ) -> tuple[Path, tuple[Path, ...], int]:
         """Inspect, reserve, copy: ``(folder, files, other_audio)``. The
         reservation covers the copy only and is released when it ends: once
@@ -631,14 +625,10 @@ class ArchiveUnpacker:
             # Environmental: tried again later, not remembered.
             if is_retryable_read_error(exc):
                 raise ArchiveWriteFailed("read_failed") from None
-            raise self._refuse(archive, identity, limits, "invalid") from None
+            raise self._refuse(archive, expected, limits, "invalid") from None
         with source:
             st = os.fstat(source.fileno())
-            if (
-                expected is None
-                or not stat.S_ISREG(st.st_mode)
-                or (st.st_dev, st.st_ino) != tuple(expected[:2])
-            ):
+            if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != tuple(expected[:2]):
                 raise ArchiveChanged()
             walked = self._walks.pop(archive, None)
             if walked is not None and walked.key != _walk_key(st, limits):
@@ -648,7 +638,7 @@ class ArchiveUnpacker:
             except ValidationFailed as exc:
                 if exc.error.retryable:  # environmental, never remembered
                     raise ArchiveWriteFailed("read_failed") from None
-                raise self._refuse(archive, identity, limits, _code(exc)) from None
+                raise self._refuse(archive, expected, limits, _code(exc)) from None
             reservation = folder = None
             nbytes = 0  # before the estimate: only the floor is asked about later
             try:
@@ -672,15 +662,15 @@ class ArchiveUnpacker:
                     folder.mkdir()
                     files = self._copy(source, plan, folder, limits, nbytes, should_stop)
                 except ValidationFailed as exc:
-                    raise self._refuse(archive, identity, limits, _code(exc)) from None
+                    raise self._refuse(archive, expected, limits, _code(exc)) from None
                 except (FileExistsError, NotADirectoryError, IsADirectoryError, PathEscapesRoot):
-                    raise self._refuse(archive, identity, limits, "invalid") from None
+                    raise self._refuse(archive, expected, limits, "invalid") from None
                 except OSError as exc:
                     if exc.errno in _UNWRITABLE_NAME:
-                        raise self._refuse(archive, identity, limits, "invalid") from None
+                        raise self._refuse(archive, expected, limits, "invalid") from None
                     # a folder holds no more subfolders: no retry changes that
                     if exc.errno == errno.EMLINK:
-                        raise self._refuse(archive, identity, limits, "too_many_members") from None
+                        raise self._refuse(archive, expected, limits, "too_many_members") from None
                     if is_disk_full(exc):
                         raise ArchiveNoSpace(
                             "disk_full", room=self._room(workspace_dir, nbytes)
@@ -702,7 +692,7 @@ class ArchiveUnpacker:
         )
 
     def _refuse(
-        self, archive: Path, identity: FileIdentity | None, limits: ArchiveLimits, code: str
+        self, archive: Path, identity: FileIdentity, limits: ArchiveLimits, code: str
     ) -> ArchiveRefused:
         self._refused[archive] = (identity, limits, code)
         return ArchiveRefused(code)

@@ -21,6 +21,7 @@ from app.services.upload_validation import UploadValidationWorker, ValidationFai
 from app.services.upload_zip import Member, copy_declared_member
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.import_stand_ins import unpack_as_seen
 from tests.owned_database import add_test_user
 from tests.upload_validation_fixtures import FakeProbe, item_row, source_rows
 from tests.upload_zip_fixtures import (
@@ -345,7 +346,7 @@ def test_both_kinds_reach_the_copy_through_the_one_function_that_computes_the_ca
     (tmp_path / "in").mkdir()
     archive = build_zip(tmp_path / "in" / "album.zip", album())
     unpacker = ArchiveUnpacker(owner_id=None, ledger=None, limits=tiny_limits, chunk_size=7)
-    with unpacker.unpack(archive, tmp_path / "workspace", should_stop=lambda: False):
+    with unpack_as_seen(unpacker, archive, tmp_path / "workspace", should_stop=lambda: False):
         pass
     assert [name for name, _, _ in seen["import"]] == ["disc2/01.flac", "disc1/02.flac"]
     assert [written for _, _, written in seen["import"]] == [0, len(B)]

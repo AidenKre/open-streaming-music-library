@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.models import TrackMetaData
-from app.services import audio_identity, ingestion
+from app.services import audio_identity
 from app.services.file_watcher import FileWatcher
 from app.services.import_archive import ArchiveUnpacker
 from app.services.import_outcome import ImportOutcome
@@ -23,16 +23,14 @@ from tests.conftest import acquire_on_own_thread
 from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
 from tests.test_work_pool import _Clock as _PoolClock
+
+# Reason: an autouse fixture applies by being imported.
+from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 from tests.upload_zip_fixtures import tiny_limits
 from tests.watched_folder import replace_with_twin
 
 OPERATOR = "app.operator"
 CODECS = {".m4a": "aac", ".flac": "flac", ".mp3": "mp3"}
-
-
-@pytest.fixture(autouse=True)
-def _whole_songs(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
 
 
 def _archive(tmp_path: Path, *names: str) -> Path:
@@ -177,7 +175,8 @@ def test_a_stop_while_the_flac_song_waits_for_the_wide_place_keeps_the_archive(
 
 def test_a_replaced_archive_is_left_in_place_and_tried_again(tmp_path: Path) -> None:
     """Replaced by another file of the same bytes and date: once while its songs
-    are copied out, once while its last song is imported."""
+    are copied out, once while its last song is imported. With no file left at its name
+    an attempt is tried again too."""
     archive = _archive(tmp_path, "a.mp3", "b.mp3")
     imported = archive.parent / ".imported"
     swap_when: list[str] = ["copying"]
@@ -212,6 +211,7 @@ def test_a_replaced_archive_is_left_in_place_and_tried_again(tmp_path: Path) -> 
 
     assert ingestor.ingest(archive, imported_dir=imported) is ImportOutcome.IMPORTED
     assert not archive.exists() and (imported / "album.zip").exists()
+    assert ingestor.ingest(archive, imported_dir=imported) is ImportOutcome.CHANGED
 
 
 def test_two_restarts_import_nothing_again_from_an_archive_with_a_song_not_imported(

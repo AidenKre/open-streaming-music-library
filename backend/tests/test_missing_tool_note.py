@@ -9,6 +9,7 @@ import pytest
 from app.services import ingestion, metadata
 from app.services.ffmpeg_runner import COULD_NOT_START, NOT_FOUND, FfmpegError
 from app.services.import_outcome import AttemptNote, attempt_note
+from app.services.metadata import ProbeUnavailable
 from tests.tool_stand_ins import CaptureRunner
 
 SONG = Path("song.mp3")
@@ -23,7 +24,7 @@ def note() -> Iterator[AttemptNote]:
 
 
 def _quick_check() -> None:
-    with pytest.raises(ingestion.ProbeUnavailable):
+    with pytest.raises(ProbeUnavailable):
         ingestion.does_music_pass_quick_check(SONG)
 
 

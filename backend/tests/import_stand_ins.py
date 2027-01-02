@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +36,9 @@ import pytest
 from app.services import audio_identity, ingestion, metadata
 from app.services.audio_identity import ExactAudioHash
 from app.services.ffmpeg_runner import NO_OPTIONS, CaptureResult, ToolOptions, run_capture
-from app.services.import_archive import ArchiveUnpacker, default_limits
+from app.services.import_archive import ArchiveUnpacker, Unpacked, default_limits
+from app.services.import_outcome import file_identity
+from tests.rows import must
 from tests.tool_call_capture import tool_call
 
 MARKER = b"ID3 test:"
@@ -66,6 +70,18 @@ def write_import_mp3(path: Path | str, title: str | None = None) -> Path:
 def plain_unpacker() -> ArchiveUnpacker:
     """An unpacker of no owner that reserves no storage, with the default limits."""
     return ArchiveUnpacker(owner_id=None, ledger=None, limits=default_limits)
+
+
+def unpack_as_seen(
+    unpacker: ArchiveUnpacker,
+    archive: Path,
+    workspace: Path,
+    *,
+    should_stop: Callable[[], bool],
+) -> AbstractContextManager[Unpacked]:
+    """``unpack`` of the file now at ``archive``, looked at first as the import does."""
+    seen = must(file_identity(archive))
+    return unpacker.unpack(archive, workspace, should_stop=should_stop, expected=seen)
 
 
 def _read(path: Path | str) -> bytes | None:

@@ -45,6 +45,7 @@ from tests.archive_builders import write_rar, write_tar
 from tests.conftest import ConfigureApp
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.import_stand_ins import unpack_as_seen
 from tests.import_startup_fixtures import WATCH, _drain_imports, admin_pipeline
 from tests.owned_database import add_test_user
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
@@ -141,7 +142,7 @@ def test_more_audio_files_than_the_old_cap_are_unpacked(
     path = build_zip(tmp_path / "many.zip", [Entry(f"{i:04}.mp3", b"x") for i in range(1001)])
     unpacker = ArchiveUnpacker(owner_id=owner, ledger=None, limits=_defaults)
 
-    with unpacker.unpack(path, tmp_path / "ws", should_stop=lambda: False) as unpacked:
+    with unpack_as_seen(unpacker, path, tmp_path / "ws", should_stop=lambda: False) as unpacked:
         assert len(unpacked.files) == 1001
 
 
@@ -241,7 +242,7 @@ def test_the_reservation_covers_a_block_and_an_entry_per_file(
             rows.extend(sql(db, "SELECT purpose, bytes FROM storage_reservations"))
         return False
 
-    with unpacker.unpack(path, tmp_path / "ws", should_stop=during_the_copy):
+    with unpack_as_seen(unpacker, path, tmp_path / "ws", should_stop=during_the_copy):
         pass
 
     assert rows == [{"purpose": IMPORT_UNPACK, "bytes": _disk_cost(0, 1, 5000)}]
@@ -331,7 +332,7 @@ def test_a_member_writing_more_than_it_declared_is_stopped_and_nothing_is_left(
 
     with (
         pytest.raises(ArchiveRefused) as ei,
-        unpacker.unpack(path, tmp_path / "ws", should_stop=lambda: False),
+        unpack_as_seen(unpacker, path, tmp_path / "ws", should_stop=lambda: False),
     ):
         pytest.fail("unpacked beyond its declared size")
 
@@ -471,7 +472,7 @@ def test_r2_1_each_member_is_unpacked_into_a_folder_of_its_own(
     path = build_zip(tmp_path / "a.zip", [Entry(f"{deep}/{i}.mp3", b"x") for i in range(3)])
     unpacker = ArchiveUnpacker(owner_id=owner, ledger=None, limits=_defaults)
 
-    with unpacker.unpack(path, tmp_path / "ws", should_stop=lambda: False) as unpacked:
+    with unpack_as_seen(unpacker, path, tmp_path / "ws", should_stop=lambda: False) as unpacked:
         folders = [p for p in unpacked.folder.rglob("*") if p.is_dir()]
         assert len(folders) == 3
         assert [f.name for f in unpacked.files] == ["0.mp3", "1.mp3", "2.mp3"]
@@ -505,7 +506,7 @@ def test_r2_4_at_most_two_archives_are_inspected_and_copied_at_once(
             with (
                 pytest.raises(ArchiveStopped),
                 import_archive.unpack_slot(lambda: True),
-                unpacker.unpack(second, tmp_path / "ws", should_stop=lambda: True),
+                unpack_as_seen(unpacker, second, tmp_path / "ws", should_stop=lambda: True),
             ):
                 pytest.fail("a second unpack ran while the only slot was taken")
             waited.append(True)
@@ -514,8 +515,8 @@ def test_r2_4_at_most_two_archives_are_inspected_and_copied_at_once(
     # The caller holds the slot around the copy (the ingest's archive job).
     with contextlib.ExitStack() as copying:
         copying.enter_context(import_archive.unpack_slot(lambda: False))
-        with unpacker.unpack(
-            first, tmp_path / "ws", should_stop=while_the_first_copies
+        with unpack_as_seen(
+            unpacker, first, tmp_path / "ws", should_stop=while_the_first_copies
         ) as unpacked:
             copying.close()
             assert [f.read_bytes() for f in unpacked.files] == [b"a" * 100]
@@ -523,7 +524,9 @@ def test_r2_4_at_most_two_archives_are_inspected_and_copied_at_once(
             # members runs outside it.
             with (
                 import_archive.unpack_slot(lambda: False),
-                unpacker.unpack(second, tmp_path / "ws", should_stop=lambda: False) as again,
+                unpack_as_seen(
+                    unpacker, second, tmp_path / "ws", should_stop=lambda: False
+                ) as again,
             ):
                 assert [f.read_bytes() for f in again.files] == [b"b"]
 
@@ -553,7 +556,7 @@ def test_r2_7_the_disk_cost_uses_the_disks_block_size(
             seen.append(sql(db, "SELECT bytes FROM storage_reservations"))
         return False
 
-    with unpacker.unpack(path, tmp_path / "ws", should_stop=look):
+    with unpack_as_seen(unpacker, path, tmp_path / "ws", should_stop=look):
         pass
 
     assert seen == [[{"bytes": 3 * 128 * 1024}]]

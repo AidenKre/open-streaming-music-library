@@ -12,6 +12,7 @@ import pytest
 from app.services import ingestion
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
+from app.services.metadata import ProbeUnavailable
 from tests.import_stand_ins import plain_unpacker
 from tests.import_startup_fixtures import _MARKER
 from tests.name_clash_rig import Rig
@@ -77,7 +78,7 @@ def test_a_song_deleted_while_its_archive_waits_for_another_does_not_come_back(
 
     def second_song_unreadable(path: Path) -> bool:
         if path.name == "2.mp3":
-            raise ingestion.ProbeUnavailable("ffprobe timed out")
+            raise ProbeUnavailable("ffprobe timed out")
         return True
 
     with monkeypatch.context() as slow:
