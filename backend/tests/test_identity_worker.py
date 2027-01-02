@@ -10,7 +10,6 @@ test.
 
 import logging
 import os
-import sqlite3
 from pathlib import Path
 from typing import NoReturn
 
@@ -41,17 +40,13 @@ from tests.identity_worker_fixtures import (
     sql,
 )
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 
 def _file(music: Path, name: str, content: bytes = b"audio-1") -> Path:
     path = music / name
     path.write_bytes(content)
     return path
-
-
-def _stat(path: Path) -> dict[str, int]:
-    st = os.stat(path)
-    return {"stat_size": st.st_size, "stat_mtime_ns": st.st_mtime_ns, "stat_inode": st.st_ino}
 
 
 def _revision(db: OwnedTestDatabase, uuid_id: str) -> int:
@@ -112,7 +107,9 @@ def test_a_pending_exact_layer_is_computed_and_written_current(
         "tool_versions": TOOLS,
         "generation": 4,
     }
-    assert {k: row[k] for k in ("stat_size", "stat_mtime_ns", "stat_inode")} == _stat(path)
+    assert sql(db, "SELECT file_size FROM tracks WHERE uuid_id = ?", (uuid_id,)) == [
+        {"file_size": len(b"audio-1")}
+    ]
     # match_state stays pending until the matching step; the fingerprint is not
     # touched.
     assert (row["match_state"], row["fp_state"]) == ("pending", "unavailable")
@@ -508,7 +505,7 @@ class _ReconcileDatabase(Database):
         pass
 
     def insert_missing_identity_rows(self, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     def set_fingerprint_availability(self, *args: object, **kwargs: object) -> int:
         return 0

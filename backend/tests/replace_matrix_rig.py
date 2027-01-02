@@ -9,7 +9,7 @@ reads the result back with plain SQL and plain file reads.
 
 What is real: ``TrackEditor``, ``ConversionOrchestrator``, ``Database``, the file
 helpers, the track locks, the storage ledger, ``reconcile_journal`` (start-up),
-``reconcile_conversion_jobs``, ``finish_kept_journal_rows`` (the idle pass) and
+``reconcile_conversion_jobs``, ``finish_kept_journal_rows`` (the regular pass) and
 the fence of the next edit or conversion.
 
 What is faked, and only that: the media tools. A file's bytes are
@@ -85,6 +85,7 @@ from app.services.conversion import (
     reconcile_conversion_jobs,
 )
 from app.services.encoded_cache import evict_track_caches
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.keyed_locks import KeyedLocks
 from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, AudioReading
 from app.services.storage_ledger import StorageLedger
@@ -93,7 +94,6 @@ from app.services.track_editor import (
     MasterWriteError,
     PendingOldMasters,
     TrackEditor,
-    finish_kept_journal_rows,
     reconcile_journal,
 )
 from app.services.track_locks import TrackLocks
@@ -309,7 +309,7 @@ BYSTANDERS = {
 # Database methods that change the database (each call is a step) ...
 DB_WRITES = frozenset(
     {
-        "insert_journal_entry",
+        "insert_journal_entries",
         "delete_journal_entry",
         "apply_track_metadata_edit",
         "complete_conversion_job",
@@ -329,8 +329,7 @@ DB_WRITES = frozenset(
         "make_durable",
     }
 )
-# ... and methods that only read, or whose writes the rig records elsewhere
-# (the storage ledger's rows are recorded as ledger steps).
+# ... and methods that only read, or whose writes are recorded elsewhere (as ledger steps).
 DB_READS = frozenset(
     {
         "get_track_by_uuid",
@@ -338,6 +337,7 @@ DB_READS = frozenset(
         "get_track_file",
         "is_pending_deletion",
         "list_journal_entries",
+        "get_journal_entry",
         "has_journal_entry_for_uuid",
         "get_user",
         "get_conversion_job",
@@ -689,7 +689,7 @@ class _ReserveArgs(_CheckArgs, total=False):
     subject_ref: str | None
 
 
-class RecordingLedger:
+class RecordingLedger(StorageLedger):
     """The real storage ledger; a reservation taken or given back is a step."""
 
     def __init__(self, real: StorageLedger, recorder: Recorder) -> None:
@@ -988,8 +988,8 @@ class World:
     # --- what a test compares ---
 
     def bumps(self) -> int:
-        """How many times the track's revision was bumped since the world was
-        built (no other track's revision ever changes)."""
+        """How many revision numbers were taken up to the track's own since the
+        world was built (no other track's revision ever changes)."""
         revision = must(self.track())["revision"]
         return 0 if revision == self.revision0 else revision - self.counter0
 
@@ -1027,8 +1027,7 @@ class World:
         self.boots += 1
         if self.db is not None:
             self.db._real.close()  # the previous process's held connection
-        # A new process has its own folder locks: a writer frozen inside a move
-        # still holds the old ones.
+        # A new process has its own folder locks; a writer frozen in a move holds the old ones.
         self.patch.setattr(file_ops, "_directory_locks", KeyedLocks())
         self.db = RecordingDatabase(
             Database(DatabaseContext(database_path=self.database_path, init_sql_path=INIT_SQL)),
@@ -1057,6 +1056,7 @@ class World:
             database=self.db,
             music_library_dir=self.music,
             staging_dir=self.staging,
+            cover_art_dir=self.music / "cover_art",
             track_locks=self.locks,
             encoder_coordinator=self.coordinator,
             cache=self.cache,
@@ -1144,8 +1144,8 @@ class World:
         assert self.orchestrator.cancel(self.library(), job_id)
         return "accepted"
 
-    def idle_pass(self) -> int:
-        """The identity worker's idle pass over kept journal rows."""
+    def regular_pass(self) -> int:
+        """The journal finisher's pass over kept journal rows."""
         return finish_kept_journal_rows(
             self.db,
             self.music,
@@ -1413,7 +1413,7 @@ DB_ONLY = "db_only"  # an edit: the catalog has the new tags, the file still the
 @dataclass(frozen=True)
 class Expect:
     outcome: str
-    bumps: int  # how often the track's revision was bumped
+    bumps: int  # the revision numbers taken up to the track's own
     identity: str  # "kept" as it was | "stale" marked for re-hashing | "written" by the conversion
     job: tuple | None = None  # (status, error text), text ANY_TEXT for "some text"
     title: str | None = None  # the title of a next edit that was applied
@@ -1480,11 +1480,11 @@ def _check_safe(world: World, titles: Iterable[str]) -> None:
     if identity["exact_state"] == "current" and identity != world.identity0:
         assert identity["exact_digest"] == digest_of(audio_of(data)), identity
     for _level, text in world.recorder.operator_lines:
-        # The unsettled-swap line names its file and user and no other line names a file.
-        named = re.sub(
-            r'^conversion of "song\.\w+" of user \d+: the swap of its new file', "", text
-        )
-        assert str(world.tmp) not in text and "song." not in named, text
+        # The unsettled-swap line and the journal recoveries' lines name files; no other does.
+        journal = text.startswith(("journal entry ", "a conversion's unfinished record"))
+        rest = re.sub(r'"(owner|other)/[^"]*"', "", text) if journal else text
+        rest = re.sub(r'^conversion of "song\.\w+" of user \d+: the swap of its new file', "", rest)
+        assert str(world.tmp) not in text and "song." not in rest, text
     # Wherever the writer or recovery left the track, its row's folded path is
     # the fold of its path (the unique index and the path lookups read it).
     assert stale_path_rows(world.database_path) == []
@@ -1626,13 +1626,13 @@ RUNTIME_PATHS = ("edit", "conversion", "idle")
 
 def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) -> tuple:
     """One runtime recovery path over the rows the writer left: the same track's
-    next edit that writes the file, its next conversion request, or the idle
+    next edit that writes the file, its next conversion request, or the regular
     pass. ``held`` says the rows must wait for the next start: then the edit and
     the request are refused and every row stays. Otherwise the edit and the
-    request are accepted with no row left, and the idle pass finishes exactly
+    request are accepted with no row left, and the regular pass finishes exactly
     the rows whose staged copy is gone, and an in-place edit's row (it replays
-    the staged copy). Returns (the rows were finished by the
-    running server, a next edit was applied)."""
+    the staged copy). Returns (the rows were finished by the running server, the revision
+    numbers a next edit took: its own, and one per file of an earlier edit it put in place)."""
     rows = world.journal()
     finishable = [
         r
@@ -1640,14 +1640,14 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
         if r["intent"] == "inplace" or not (r["temp_path"] and Path(r["temp_path"]).exists())
     ]
     world.recorder.begin(f"runtime {path}")
-    finished, edited = False, False
+    finished, edited = False, 0
     if path == "edit":
         answer = world.next_edit()
         if held:
             assert isinstance(answer, MasterWriteError), answer
         else:
             assert isinstance(answer, int), answer
-            finished = edited = True
+            finished, edited = True, 1 + sum(r["intent"] == "inplace" for r in rows)
     elif path == "conversion":
         answer = world.next_conversion()
         if held:
@@ -1664,7 +1664,7 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
             finished = True
     else:
         assert path == "idle"
-        count = world.idle_pass()
+        count = world.regular_pass()
         assert count == (0 if held else len(finishable)), (count, finishable)
         finished = not held and finishable == rows
         if not held:
@@ -1683,7 +1683,7 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
         for r in world.journal()
         if r["intent"] == "inplace" or not (r["temp_path"] and Path(r["temp_path"]).exists())
     ]
-    assert world.idle_pass() == (0 if held else len(left)), "the second idle pass"
+    assert world.regular_pass() == (0 if held else len(left)), "the second regular pass"
     if held or not left:
         after = world.snapshot()
         assert after == before, [(k, before[k], after[k]) for k in before if before[k] != after[k]]

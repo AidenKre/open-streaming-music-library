@@ -27,12 +27,12 @@ class _Loss implements LossReporter {
   _Loss(this.summary);
   final String? summary;
   @override
-  Future<String?> pendingLossSummary() async => summary;
+  Future<List<String>> pendingLosses() async => [?summary];
 }
 
 class _BrokenLoss implements LossReporter {
   @override
-  Future<String?> pendingLossSummary() async => throw StateError('db locked');
+  Future<List<String>> pendingLosses() async => throw StateError('db locked');
 }
 
 void main() {
@@ -171,7 +171,7 @@ void main() {
     expect(log, ['quiesce:stuck', 'quiesce:next', 'wipe:db']);
   });
 
-  test('branch audit: failures carry their stage (quiesce vs wipe)', () async {
+  test('failures carry their stage (quiesce vs wipe)', () async {
     final c = container(
       quiescables: [
         RecordingQuiescable(
@@ -195,7 +195,7 @@ void main() {
     ]);
   });
 
-  test('branch audit (5A.0 m1): after the fence the gate stops handing out '
+  test('after the fence the gate stops handing out '
       'the verified token', () async {
     final c = container(quiescables: [], gate: true);
     final gate = c.read(serverBindingGateProvider);

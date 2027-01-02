@@ -75,7 +75,7 @@ def test_a_queued_prefetch_of_a_live_track_encodes_it(client: AppClient, tmp_pat
     c = _recording_coordinator(client, calls)
     uuid_id, master = _add(client, tmp_path)
 
-    c._prefetch_one(uuid_id, "128", None)
+    c._prefetch_one(uuid_id, "128")
 
     assert calls == [master]
     assert client.app.state.encoded_cache.has(uuid_id, "128")
@@ -89,7 +89,7 @@ def test_a_queued_prefetch_skips_a_track_pending_deletion(
     uuid_id, _ = _add(client, tmp_path)
     mark_pending_deletion(_db_path(client), uuid_id)
 
-    c._prefetch_one(uuid_id, "128", None)
+    c._prefetch_one(uuid_id, "128")
 
     assert calls == []
     assert not client.app.state.encoded_cache.has(uuid_id, "128")
@@ -101,7 +101,7 @@ def test_a_queued_prefetch_skips_a_tombstoned_track(client: AppClient, tmp_path:
     uuid_id, _ = _add(client, tmp_path)
     assert delete_track(client.app.state.admin_library, uuid_id)
 
-    c._prefetch_one(uuid_id, "128", None)
+    c._prefetch_one(uuid_id, "128")
 
     assert calls == []
 

@@ -271,7 +271,7 @@ class TestStdoutCap:
         )
         assert result.returncode == 0
         assert result.stdout == b"done"
-        assert 0 < len(result.stderr) <= 256 * 1024
+        assert len(result.stderr) == 64 * 1024
 
 
 @pytest.mark.integration
@@ -796,7 +796,8 @@ class TestLowPriority:
             options=ToolOptions(low_priority=True),
         )
         assert result.returncode == 0
-        assert int(result.stdout) == min(19, parent + 10)
+        lowest = 20 if sys.platform == "darwin" else 19
+        assert int(result.stdout) == min(lowest, parent + 10)
 
 
 class TestReviewFindings:
