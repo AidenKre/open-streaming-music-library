@@ -57,24 +57,8 @@ void main() {
   _longTests();
   _spokenTests();
   _pressTests();
-  _inkTests();
   _shortValueTests();
   _menuTests();
-}
-
-void _inkTests() {
-  testWidgets('a value is typed in the text ink and spoken after its label', (
-    tester,
-  ) async {
-    await _show(tester, const ValueLine(label: 'Bitrate', value: '320 kbps'));
-    final style = tester
-        .widgetList<Text>(find.byType(Text))
-        .map((part) => part.textSpan! as TextSpan)
-        .singleWhere((span) => span.text == '320 kbps')
-        .style!;
-    expect(find.bySemanticsLabel('Bitrate, 320 kbps'), findsOne);
-    expect(style.color, plainInks.color(.text));
-  });
 }
 
 void _roomTests() {

@@ -32,15 +32,14 @@ Future<void> _press(WidgetTester tester, String name) async {
   await tester.pump();
 }
 
-List<bool> _enabled(WidgetTester tester, String label) => [
-  for (final button in tester.widgetList<Button>(buttonNamed(label)))
-    button.enabled,
+List<bool> _enabled(WidgetTester tester, Finder buttons) => [
+  for (final button in tester.widgetList<Button>(buttons)) button.enabled,
 ];
 
 void _deletionTests() {
   for (final window in [compactWindow, wideWindow]) {
     final width = window.width;
-    testWidgets('Delete this copy is off on both copies with its sentence '
+    testWidgets('Delete is off on both copies with its sentence '
         'under each, $width wide', (tester) async {
       for (final sentence in ['Deleting', 'Deleted']) {
         final commands = await showDuplicates(
@@ -48,10 +47,10 @@ void _deletionTests() {
           width: width,
           copies: copyState(canDelete: false, deleteStatus: sentence),
         );
-        expect(_enabled(tester, 'Delete this copy'), [false, false]);
+        expect(_enabled(tester, deleteButtons), [false, false]);
         expect(find.text(sentence), findsNWidgets(2));
-        await _press(tester, 'button Delete this copy, $_nameA');
-        await _press(tester, 'button Delete this copy, $_nameB');
+        await _press(tester, 'button Delete $_nameA');
+        await _press(tester, 'button Delete $_nameB');
         expect(commands.calls, isEmpty);
       }
     });
@@ -64,9 +63,9 @@ void _deletionTests() {
         width: width,
         copies: copyState(deleteStatus: sentence),
       );
-      expect(_enabled(tester, 'Delete this copy'), [true, true]);
+      expect(_enabled(tester, deleteButtons), [true, true]);
       expect(find.text(sentence), findsNWidgets(2));
-      await _press(tester, 'button Delete this copy, $_nameB');
+      await _press(tester, 'button Delete $_nameB');
       expect(commands.calls, ['delete b']);
 
       await showDuplicates(
@@ -74,7 +73,7 @@ void _deletionTests() {
         width: width,
         copies: copyState(offersDelete: false, deleteStatus: 'Deleted'),
       );
-      expect(buttonNamed('Delete this copy'), findsNothing);
+      expect(deleteButtons, findsNothing);
       expect(linesReading(tester, 'Deleted'), hasLength(2));
     });
   }
@@ -90,8 +89,8 @@ void _copyTests() {
         width: width,
         copies: copyState(previewed: 'a'),
       );
-      await _press(tester, 'button Delete this copy, $_nameA');
-      await _press(tester, 'button Delete this copy, $_nameB');
+      await _press(tester, 'button Delete $_nameA');
+      await _press(tester, 'button Delete $_nameB');
       await _press(tester, 'button Edit tags, $_nameA');
       await _press(tester, 'button Edit tags, $_nameB');
       await _press(tester, 'button Pause $_nameA');
@@ -115,8 +114,8 @@ void _copyTests() {
       final [a, b] = [
         for (var i = 0; i < 2; i++) tester.getRect(copyPanels.at(i)),
       ];
-      final deleteA = placesOf(tester, 'button Delete this copy, $_nameA');
-      final deleteB = placesOf(tester, 'button Delete this copy, $_nameB');
+      final deleteA = placesOf(tester, 'button Delete $_nameA');
+      final deleteB = placesOf(tester, 'button Delete $_nameB');
       if (window == compactWindow) {
         final decide = placesOf(tester, 'button Not duplicates').single;
         expect(deleteA.single.top, deleteB.single.top);
@@ -161,8 +160,8 @@ void _copyTests() {
       containsAll([
         'button Play copy A, $name',
         'button Play copy B, $name',
-        'button Delete this copy, copy A, $name',
-        'button Delete this copy, copy B, $name',
+        'button Delete copy A, $name',
+        'button Delete copy B, $name',
         'button Edit tags, copy A, $name',
       ]),
     );
@@ -261,7 +260,7 @@ void _listTests() {
         width: width,
         state: duplicatesState(isOffline: true),
       );
-      expect(_enabled(tester, 'Not duplicates'), [false]);
+      expect(_enabled(tester, buttonNamed('Not duplicates')), [false]);
     });
   }
 
@@ -295,30 +294,28 @@ const _flacLine = 'FLAC · 16 bit · 44.1 kHz';
 const _mp3Line = 'MP3 · 320 kbps · 44.1 kHz';
 
 void _factTests() {
-  testWidgets(
-    'each copy lists its format, its bitrate and its size, with the day '
-    'it was added beside Edit tags, compact',
-    (tester) async {
-      await showDuplicates(tester, width: compactWindow.width);
-      expect(_linesOfPanel(tester, 0), [
-        ('Format', _flacLine),
-        ('Bitrate', '900 kbps'),
-        ('Size', '27 MB'),
-      ]);
-      expect(_linesOfPanel(tester, 1), [
-        ('Format', _mp3Line),
-        ('Size', '9.1 MB'),
-      ]);
-      expect(_inPanel(0, 'Added 3 Dec 2026'), findsOneWidget);
-      expect(_inPanel(1, 'Added 1 Dec 2026'), findsOneWidget);
-    },
-  );
+  testWidgets('each copy lists its format and its size, with the day '
+      'it was added beside Edit tags, compact', (tester) async {
+    await showDuplicates(tester, width: compactWindow.width);
+    expect(_linesOfPanel(tester, 0), [
+      ('Format', _flacLine),
+      ('Size', '27 MB'),
+    ]);
+    expect(_linesOfPanel(tester, 1), [
+      ('Format', _mp3Line),
+      ('Size', '9.1 MB'),
+    ]);
+    // Its format line has no room for the bitrate.
+    expect(_inPanel(0, 'COPY A  ·  900 KBPS'), findsOneWidget);
+    expect(_inPanel(1, 'COPY B'), findsOneWidget);
+    expect(_inPanel(0, 'Added 3 Dec 2026'), findsOneWidget);
+    expect(_inPanel(1, 'Added 1 Dec 2026'), findsOneWidget);
+  });
 
   testWidgets('wide lists the day a copy was added as a row', (tester) async {
     await showDuplicates(tester, width: wideWindow.width);
     expect(_linesOfPanel(tester, 0), [
       ('Format', _flacLine),
-      ('Bitrate', '900 kbps'),
       ('Size', '27 MB'),
       ('Added', '3 Dec 2026'),
     ]);

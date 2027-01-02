@@ -144,14 +144,14 @@ void _expectCompact(WidgetTester tester) {
   expect((panel.left, panel.width), (10.0, 370.0));
   _expectInPanel(
     tester,
-    lines: const {'COPY A': 12, 'Format': 84, 'Size': 110},
+    lines: const {'COPY A · 900 KBPS': 12, 'Format': 84, 'Size': 110},
     round: const Offset(12, 32),
   );
   final b = tester.getRect(copyPanels.last);
   expect(b.top, closeTo(420 + _thirdHeadLine, 4));
   final [deleteA, deleteB] = [
     for (final letter in ['A, Glass Harbour, FLAC', 'B, Glass Harbour, MP3'])
-      tester.getRect(_named('Delete this copy, copy $letter')),
+      tester.getRect(_named('Delete copy $letter')),
   ];
   expect(deleteA.top, deleteB.top);
   expect(deleteA.top, closeTo(604 + _thirdHeadLine, 4));
@@ -180,7 +180,7 @@ void _expectWide(WidgetTester tester) {
   );
   _expectInPanel(
     tester,
-    lines: const {'COPY A': 72, 'Format': 180, 'Size': 224},
+    lines: const {'COPY A · 900 KBPS': 72, 'Format': 180, 'Size': 224},
     round: const Offset(26, 108),
   );
   final decide = tester.getRect(buttonNamed('Not duplicates'));
@@ -335,7 +335,7 @@ void _copyStateTests() {
             findsWidgets,
           );
           if (name == 'no_delete') {
-            expect(buttonNamed('Delete this copy'), findsNothing);
+            expect(deleteButtons, findsNothing);
           }
           if (name == 'unknown_size') {
             expect(find.text('Size', skipOffstage: false), findsNothing);

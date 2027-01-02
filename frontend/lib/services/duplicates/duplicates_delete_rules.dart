@@ -1,4 +1,4 @@
-// The "Possible duplicates" rules of "Delete this copy".
+// The "Possible duplicates" rules of deleting a copy.
 // When it is blocked (the other copy may be the last) and what a pair's
 // deletion status says. Model code: nothing from ui/.
 import 'package:frontend/models/dto/library_tools_dtos.dart';

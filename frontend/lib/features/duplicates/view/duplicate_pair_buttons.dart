@@ -93,7 +93,7 @@ class DuplicatePairButtons extends StatelessWidget {
   }
 }
 
-/// 'Delete this copy' of [copy], and how a deletion of the pair stands. The
+/// Deletes [copy], and says how a deletion of the pair stands. The
 /// button is left out where deleting is not offered; the sentence is not.
 class DeleteCopyButton extends ConsumerWidget {
   const DeleteCopyButton(
@@ -121,8 +121,8 @@ class DeleteCopyButton extends ConsumerWidget {
         minWidth: DuplicatesMeasures.deleteWidth,
       ),
       child: Button(
-        label: 'Delete this copy',
-        spokenLabel: 'Delete this copy, ${letter.spoken(copy)}',
+        label: 'Delete copy ${letter.letter}',
+        spokenLabel: 'Delete ${letter.spoken(copy)}',
         kind: .destructive,
         enabled: canDelete,
         onTap: () => ref.read(copyActionsCommandsProvider).pressDelete(copy.id),

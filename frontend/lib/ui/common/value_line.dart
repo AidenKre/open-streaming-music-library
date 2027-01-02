@@ -135,15 +135,14 @@ class ValueLine extends StatelessWidget {
       '${hasBullet ? bullet : ''}${[?number, label].join('  ')}',
       .textMuted,
     );
-    TextSpan typedValue(String text) => typed(text, .text);
     final dotsFrom = typedWidth(context, start) + _besideDots;
     double dotsToBefore(TextSpan end) =>
         width - typedWidth(context, end) - _besideDots;
-    var end = typedValue(value);
+    var end = typed(value, .text);
     var dotsTo = dotsToBefore(end);
     if (dotsTo - dotsFrom < _leastDots) {
       if (shortValue case final shortValue?) {
-        end = typedValue(shortValue);
+        end = typed(shortValue, .text);
         dotsTo = dotsToBefore(end);
       }
     }

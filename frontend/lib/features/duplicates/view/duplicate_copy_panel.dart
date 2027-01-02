@@ -96,9 +96,18 @@ class DuplicateCopyPanel extends ConsumerWidget {
     );
   }
 
-  Widget _caption() => SpacedCapitals('Copy ${letter.letter}', ink: letter.ink);
+  /// The letter, and the bitrate where the format line gives the bit depth in
+  /// its place.
+  Widget _caption() => SpacedCapitals(
+    joinKnownFacts([
+      'Copy ${letter.letter}',
+      if (copy.bitrateKbps case final kbps? when track?.bitDepth != null)
+        formatBitrate(kbps),
+    ])!,
+    ink: letter.ink,
+  );
 
-  /// The letter, and the track where the two copies differ in name.
+  /// The caption, and the track where the two copies differ in name.
   Widget _compactName(BuildContext context) {
     final osml = context.osml;
     return Padding(
@@ -193,9 +202,6 @@ class DuplicateCopyPanel extends ConsumerWidget {
         spacing: measures.betweenFacts,
         children: [
           ValueLine(label: 'Format', value: format),
-          // Where the format line gives the bit depth in its place.
-          if (copy.bitrateKbps case final kbps? when track?.bitDepth != null)
-            ValueLine(label: 'Bitrate', value: formatBitrate(kbps)),
           if (track?.masterSizeBytes case final bytes?)
             ValueLine(label: 'Size', value: formatBytesBriefly(bytes)),
           for (final fact in copy.differences)

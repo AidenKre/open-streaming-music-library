@@ -11,6 +11,7 @@ import 'package:frontend/models/duplicate_pair_status.dart';
 import 'package:frontend/models/duplicates_header.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/design/box.dart';
+import 'package:frontend/ui/design/button.dart';
 
 import '../../../helpers/fake_covers.dart';
 import '../../../helpers/osml_app.dart';
@@ -275,6 +276,11 @@ List<Rect> linesReading(WidgetTester tester, String text) => [
 ];
 
 /// The panels of the copies, A first.
+/// 'Delete copy A' and 'Delete copy B'.
+final deleteButtons = find.byWidgetPredicate(
+  (part) => part is Button && part.label.startsWith('Delete copy '),
+);
+
 Finder get copyPanels => find.descendant(
   of: find.byType(DuplicatesPage),
   matching: find.byWidgetPredicate((part) => part is Box && part.filled),

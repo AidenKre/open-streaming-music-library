@@ -7,9 +7,8 @@ import 'package:frontend/ui/design/button.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../scenarios/scenario_harness.dart';
-import '../../ui/design/buttons.dart' show buttonNamed;
 import '../../ui/design/print_piece.dart' show targetsOf;
-import 'view/duplicates_page_stage.dart' show compactWindow;
+import 'view/duplicates_page_stage.dart' show compactWindow, deleteButtons;
 
 void main() {
   setUpAll(loadAppFonts);
@@ -84,9 +83,7 @@ void _deletingTests() {
         tester,
         'duplicates_deleting',
         () => [
-          for (final button in tester.widgetList<Button>(
-            buttonNamed('Delete this copy'),
-          ))
+          for (final button in tester.widgetList<Button>(deleteButtons))
             button.enabled ? 'on' : 'off',
           '${find.text('Sending to the server').evaluate().length}',
         ].join(' '),
