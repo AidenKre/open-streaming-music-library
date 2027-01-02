@@ -29,16 +29,15 @@ class _SignInFlow {
   /// The sign-in awaiting the user's confirmed reset (a user switch or a
   /// different server). Memory only: never persisted until the reset
   /// succeeds.
-  _HeldSignIn? _pendingSignIn;
+  _HeldSignIn? _held;
 
-  /// The URL the held sign-in was made on; null when nothing is held.
-  String? get heldUrl => _pendingSignIn?.url;
+  bool get isHolding => _held != null;
 
   /// Hands the held sign-in over and forgets it, in one step. Null when
   /// nothing is held.
   _HeldSignIn? takeHeld() {
-    final held = _pendingSignIn;
-    _pendingSignIn = null;
+    final held = _held;
+    _held = null;
     return held;
   }
 
@@ -83,18 +82,11 @@ class _SignInFlow {
     Future<AuthSession> Function(AuthApi api) authenticate,
   ) async {
     // A sign-in still held from an earlier attempt is revoked and dropped.
-    await cancelPendingSignIn();
+    await cancelHeldSignIn();
     final (:url, :failure) = await _signInAddress();
     if (url == null) return SignInFailed(failure);
-    switch (await _resetCheck.completePendingReset()) {
-      case _PendingResetFailed(:final message):
-        return SignInFailed(message);
-      case _PendingResetUnknown():
-        return const SignInFailed(settingsUnreadableMessage);
-      case null:
-      case _PendingResetDone():
-        break;
-    }
+    final pendingReset = await _resetCheck.completePendingReset();
+    if (pendingReset.refusal case final message?) return SignInFailed(message);
     final AuthSession session;
     final authApi = AuthApi(_ref.read(unauthenticatedApiClientProvider)(url));
     try {
@@ -149,8 +141,8 @@ class _SignInFlow {
     }
     // Held in one step, with no await before it: another sign-in reaching
     // this point at the same time is replaced and revoked, never dropped.
-    final replaced = _pendingSignIn;
-    _pendingSignIn = held;
+    final replaced = _held;
+    _held = held;
     if (replaced != null) await revokeSignIn(replaced);
     if (sameInstance) return SignInNeedsUserSwitch(session.user.username);
     return SignInDifferentServer(url);
@@ -214,11 +206,9 @@ class _SignInFlow {
 
   /// The user cancelled the sheet: revoke the held session (best effort),
   /// discard it, and change nothing else. A no-op when nothing is held.
-  Future<void> cancelPendingSignIn() async {
-    final held = _pendingSignIn;
-    if (held == null) return;
-    _pendingSignIn = null;
-    await revokeSignIn(held);
+  Future<void> cancelHeldSignIn() async {
+    final held = takeHeld();
+    if (held != null) await revokeSignIn(held);
   }
 }
 

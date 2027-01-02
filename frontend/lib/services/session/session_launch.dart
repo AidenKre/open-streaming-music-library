@@ -112,15 +112,18 @@ class _SessionLaunch {
     await _closeGateToRefusedAddress();
     // A reset that never finished its wipe is finished first, before the
     // saved URL creates a binding row on top of the old store.
-    final pending = await _resetCheck.completePendingReset();
-    switch (pending) {
-      case null:
+    final pendingReset = await _resetCheck.completePendingReset();
+    switch (pendingReset) {
+      case .none:
         break;
-      case _PendingResetDone():
+      case .finished:
         return const SessionStart(SessionStartKind.resetFinished);
-      case _PendingResetFailed(:final message):
-        return SessionStart(SessionStartKind.serverAddress, error: message);
-      case _PendingResetUnknown():
+      case .notFinished:
+        return SessionStart(
+          SessionStartKind.serverAddress,
+          error: pendingReset.refusal,
+        );
+      case .unreadable:
         throw _PendingResetUnreadable();
     }
     final prefs = await _ref.read(sharedPreferencesProvider.future);

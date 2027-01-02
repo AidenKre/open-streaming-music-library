@@ -1,23 +1,34 @@
 part of '../session_service.dart';
 
+/// Whether an interrupted reset still blocks, after the try to finish it.
+enum _PendingReset {
+  none,
+  finished,
+  notFinished(
+    'An earlier reset could not finish clearing local data, so no server '
+    'can be connected yet. Connecting tries again.',
+  ),
+
+  /// The marker could not be read: nothing was finished or skipped, and the
+  /// next attempt asks again.
+  unreadable(settingsUnreadableMessage);
+
+  const _PendingReset([this.refusal]);
+
+  /// What the user is told instead of going on; null when nothing blocks.
+  final String? refusal;
+}
+
 /// The question launch, connect and sign-in each ask before anything binds:
 /// is a reset that never finished its wipe still pending? If so it is
-/// finished first. The callers switch on all four answers (see
-/// [_PendingReset]); none may go on when the answer is failed or unknown.
+/// finished first.
 class _PendingResetCheck {
   _PendingResetCheck(this._ref);
 
   final Ref _ref;
 
-  /// Shown when an earlier reset could not finish clearing local data.
-  static const _pendingResetNotFinished =
-      'An earlier reset could not finish clearing local data, so no server '
-      'can be connected yet. Connecting tries again.';
-
-  /// Finishes an interrupted reset, if there is one: null when
-  /// none was pending; [_PendingResetUnknown] when the marker could not be
-  /// read (nothing was finished or skipped: the next attempt asks again).
-  Future<_PendingReset?> completePendingReset() async {
+  /// Finishes an interrupted reset, if there is one.
+  Future<_PendingReset> completePendingReset() async {
     final resets = _ref.read(localResetServiceProvider);
     final bool pending;
     try {
@@ -26,17 +37,18 @@ class _PendingResetCheck {
       _ref.read(sessionEventLogProvider)(
         'Pending reset not checked: reason=marker_unreadable',
       );
-      return const _PendingResetUnknown();
+      return .unreadable;
     }
-    if (!pending) return null;
+    if (!pending) return .none;
     try {
       await resets.completePendingReset();
-      return const _PendingResetDone();
-    } catch (e) {
+      return .finished;
+    } catch (e, st) {
+      _logFailedSteps(_ref, _failedSteps(e, st));
       _ref.read(sessionEventLogProvider)(
         'Pending reset not finished: reason=${_notFinishedReason(e)}',
       );
-      return const _PendingResetFailed(_pendingResetNotFinished);
+      return .notFinished;
     }
   }
 
@@ -55,18 +67,6 @@ class _PendingResetCheck {
   };
 }
 
-sealed class _PendingReset {
-  const _PendingReset();
-}
-
-final class _PendingResetDone extends _PendingReset {
-  const _PendingResetDone();
-}
-
-final class _PendingResetUnknown extends _PendingReset {
-  const _PendingResetUnknown();
-}
-
 /// Thrown by [SessionService.resumeSavedSession] when the reset marker could
 /// not be read; the controller shows the launch-fault screen.
 class _PendingResetUnreadable implements Exception {
@@ -74,14 +74,36 @@ class _PendingResetUnreadable implements Exception {
   String toString() => 'the reset marker could not be read';
 }
 
-final class _PendingResetFailed extends _PendingReset {
-  const _PendingResetFailed(this.message);
-  final String message;
+/// The steps that failed in a reset that threw [error]. Anything but a
+/// [LocalResetException] counts as the fence: nothing may be assumed wiped.
+LocalResetException _failedSteps(Object error, StackTrace stackTrace) =>
+    error is LocalResetException
+    ? error
+    : LocalResetException([
+        LocalResetFailure(
+          LocalResetService,
+          error,
+          stackTrace,
+          kind: ResetFailureKind.fence,
+        ),
+      ]);
+
+/// One session-log line per failed step: its name, its kind and the error's
+/// type. Never the error's text (it may name a path); the user sees a fixed
+/// sentence.
+void _logFailedSteps(Ref ref, LocalResetException failure) {
+  final log = ref.read(sessionEventLogProvider);
+  for (final f in failure.failures) {
+    log(
+      'Reset step failed: step=${f.step} kind=${f.kind.name} '
+      'error=${f.error.runtimeType}',
+    );
+  }
 }
 
 /// The resets a user asks for, and what each may save afterwards. Every
 /// place in this library that judges a reset's result is in this file:
-/// [_reset] makes the `aborted` flag; [confirmPendingSignIn] and
+/// [_reset] makes the `aborted` flag; [confirmHeldSignIn] and
 /// [resetForNewServer] read it together with the [LocalResetException]
 /// getters; [SignInNotSavedFailure.noticeFor] picks the notice. Log-out and
 /// the "will be lost" counts shown before a reset or a log-out are here too.
@@ -97,33 +119,10 @@ class _SessionResets {
     try {
       await _ref.read(localResetServiceProvider).reset();
       return (failure: null, aborted: false);
-    } on LocalResetException catch (e) {
-      _logFailedSteps(e);
-      return (failure: e, aborted: false);
     } catch (e, st) {
-      final failure = LocalResetException([
-        LocalResetFailure(
-          LocalResetService,
-          e,
-          st,
-          kind: ResetFailureKind.fence,
-        ),
-      ]);
-      _logFailedSteps(failure);
-      return (failure: failure, aborted: true);
-    }
-  }
-
-  /// One session-log line per failed step: its name, its kind and the error's
-  /// type. Never the error's text (it may name a path); the dialog shows a
-  /// fixed sentence.
-  void _logFailedSteps(LocalResetException failure) {
-    final log = _ref.read(sessionEventLogProvider);
-    for (final f in failure.failures) {
-      log(
-        'Reset step failed: step=${f.step} kind=${f.kind.name} '
-        'error=${f.error.runtimeType}',
-      );
+      final failure = _failedSteps(e, st);
+      _logFailedSteps(_ref, failure);
+      return (failure: failure, aborted: e is! LocalResetException);
     }
   }
 
@@ -138,8 +137,8 @@ class _SessionResets {
   /// wipe too (the fence held), unless the database wipe failed; an aborted
   /// reset saves nothing.
   Future<LocalResetException?> resetForNewServer(String url) async {
-    // A sign-in held for this URL is the different-server sheet's confirm.
-    if (_signInFlow.heldUrl == url) return confirmPendingSignIn();
+    // With a sign-in held, this is the confirm of the different-server sheet.
+    if (_signInFlow.isHolding) return confirmHeldSignIn();
     final (:failure, :aborted) = await _reset();
     // A failed database wipe leaves the old catalog and cursors behind:
     // binding the next server to them would mix libraries, so back to login.
@@ -164,7 +163,7 @@ class _SessionResets {
   /// failures do not count). The rebuild is the finished-reset path's, not
   /// this method's. When nothing is persisted the held session is revoked.
   /// Null failure when nothing was held or the reset was clean.
-  Future<LocalResetException?> confirmPendingSignIn() async {
+  Future<LocalResetException?> confirmHeldSignIn() async {
     final held = _signInFlow.takeHeld();
     if (held == null) return null;
     final (:failure, :aborted) = await _reset();
@@ -210,7 +209,7 @@ class _SessionResets {
 }
 
 /// The "Reset incomplete" dialog's sentence: never a failure's own text. The
-/// steps that failed are in the session log ([_SessionResets._reset]).
+/// steps that failed are in the session log ([_logFailedSteps]).
 abstract final class ResetIncompleteNotice {
   static const generic = 'Some local data could not be cleared.';
 

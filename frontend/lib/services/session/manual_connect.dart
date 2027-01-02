@@ -35,18 +35,11 @@ class _ManualConnect {
       return const ConnectFailed(httpsRequiredMessage);
     }
     // A held sign-in belongs to the old server choice: revoke and drop it.
-    await _signInFlow.cancelPendingSignIn();
+    await _signInFlow.cancelHeldSignIn();
     // A reset the launch could not finish blocks every login until its
     // wipe succeeds: no server may adopt the old store.
-    switch (await _resetCheck.completePendingReset()) {
-      case _PendingResetFailed(:final message):
-        return ConnectFailed(message);
-      case _PendingResetUnknown():
-        return const ConnectFailed(settingsUnreadableMessage);
-      case null:
-      case _PendingResetDone():
-        break;
-    }
+    final pendingReset = await _resetCheck.completePendingReset();
+    if (pendingReset.refusal case final message?) return ConnectFailed(message);
     final outcome = await _atFirstAnswering<ConnectOutcome>(_ref, usable, (
       api,
       redirects,
