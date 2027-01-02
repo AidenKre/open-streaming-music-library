@@ -9,7 +9,6 @@ from sqlite3 import Connection
 from typing import TYPE_CHECKING, Any
 
 from app.database.identity_states import (
-    EXACT_NOT_COMPARABLE_STATES,
     FINGERPRINT_NOT_COMPARABLE_STATES,
     IDENTITY_COLUMNS,
     STALE_REASONS,
@@ -80,16 +79,14 @@ class IdentityWrites:
         *,
         fingerprinter_present: bool,
     ) -> None:
-        """Transaction primitive: (re)write a track's audio-identity row on the caller's
+        """Transaction primitive: write a new track's audio-identity row on the caller's
         connection (never opens, commits or closes one). A computed ``failed`` hash
         and a missing identity are both stored as ``exact_state='pending'`` with
         every identity value NULL (unknown, not failed); the worker retries. A
         precomputed print (``identity.fingerprint`` is a ``FingerprintIdentity``,
         e.g. an upload's staged identity) is stored in the same transaction through
         ``_write_fingerprint_in``; otherwise fp_state is 'pending' with a
-        fingerprinter, else 'unavailable'. match_state is 'pending' either way.
-        A track written as exact 'unsupported' loses its open exact pairs in the
-        same transaction (it can no longer be compared; dismissed pairs stay)."""
+        fingerprinter, else 'unavailable'. match_state is 'pending' either way."""
         # app.services imports this module
         from app.services.audio_identity import FingerprintIdentity, fingerprint_to_columns
 
@@ -102,13 +99,9 @@ class IdentityWrites:
             # Reason: Column names are the keys of the identity column dict built in code; values
             # are bound.
             f"INSERT INTO track_audio_identity (uuid_id, generation, {', '.join(names)}) "  # noqa: S608
-            f"VALUES (?, 1, {', '.join('?' * len(names))}) "
-            f"ON CONFLICT(uuid_id) DO UPDATE SET generation = generation + 1, "
-            f"{', '.join(f'{n} = excluded.{n}' for n in names)}",
+            f"VALUES (?, 1, {', '.join('?' * len(names))})",
             (uuid_id, *values.values()),
         )
-        if values["exact_state"] in EXACT_NOT_COMPARABLE_STATES:
-            IdentityWrites._drop_open_pairs_in(conn, uuid_id, "exact")
         if identity is not None and isinstance(identity.fingerprint, FingerprintIdentity):
             IdentityWrites._write_fingerprint_in(
                 conn, uuid_id, fingerprint_to_columns(identity.fingerprint)

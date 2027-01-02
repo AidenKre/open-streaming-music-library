@@ -23,8 +23,9 @@ from app.database.database import Database
 from app.database.track_writes import JournalRow
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from tests.conftest import ConfigureApp
-from tests.identity_worker_fixtures import add_track
+from tests.identity_worker_fixtures import add_track, identity
 from tests.recovery_steps import capture_steps
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 
 
@@ -206,10 +207,13 @@ def test_every_recovery_step_runs_twice_with_the_same_result(
     nested_temp.write_bytes(b"nested")
     unrelated = staging / "notes.txt"
     unrelated.write_bytes(b"not a temp")
-    # A track with no identity row yet.
+    # A track whose master was missing and is back.
     (root / "other.flac").write_bytes(b"other bytes")
-    no_identity_uuid = add_track(
-        database, root / "other.flac", owner_id=owner, identity={"_none": True}
+    back_uuid = add_track(
+        database,
+        root / "other.flac",
+        owner_id=owner,
+        identity={"exact_state": "failed", "failure_reason": "master_missing"},
     )
     # Encodes made from the pre-conversion bytes.
     data = tmp_path / "data"
@@ -243,7 +247,7 @@ def test_every_recovery_step_runs_twice_with_the_same_result(
     first = _snapshot(db_path, music)
     assert first["rows"]["edit_journal"] == []
     assert first["rows"]["conversion_jobs"] == [(1, "failed", "Interrupted by a server restart.")]
-    assert no_identity_uuid in {row[0] for row in first["rows"]["identity"]}
+    assert must(identity(database, back_uuid))["exact_state"] == "pending"
 
     # The second run of the same steps changes nothing.
     real_run(steps)

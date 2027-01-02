@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger("app.database.database")
 
 MATCHER_VERSION_SETTING = "matcher_version"
-FINGERPRINT_DURATION_RULE_SETTING = "fingerprint_duration_rule"
 FINGERPRINT_CLASSIFIER_VERSION_SETTING = "fingerprint_classifier_version"
 
 
@@ -800,18 +799,6 @@ class IdentityPart(DatabaseCore):
         if owner_id is not ANY_OWNER:
             raise TypeError(f"{method} requires owner_id=ANY_OWNER")
 
-    def insert_missing_identity_rows(self, *, fingerprinter_present: bool, owner_id: Owner) -> int:
-        """A pending, priority-0 identity row for every track lacking one."""
-        self._require_any_owner("insert_missing_identity_rows", owner_id)
-        with self._connection(commit=True, immediate=True) as conn:
-            return conn.execute(
-                "INSERT INTO track_audio_identity "
-                "(uuid_id, exact_state, fp_state, match_state, priority) "
-                "SELECT uuid_id, 'pending', ?, 'pending', 0 FROM tracks t WHERE NOT EXISTS "
-                "(SELECT 1 FROM track_audio_identity i WHERE i.uuid_id = t.uuid_id)",
-                ("pending" if fingerprinter_present else "unavailable",),
-            ).rowcount
-
     # attempts / next_attempt_at / failure_reason belong to the fingerprint layer only
     # while the exact layer is settled; otherwise they are the exact layer's.
     _FP_OWNS_ATTEMPTS = "exact_state IN ('current', 'unsupported')"
@@ -925,36 +912,6 @@ class IdentityPart(DatabaseCore):
             conn.execute(
                 "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
                 (MATCHER_VERSION_SETTING, matcher_version),
-            )
-            return count
-
-    def requeue_unknown_duration_prints(self, rule_version: str, *, owner_id: Owner) -> int:
-        """Retry prints that gave up with ``duration_unknown`` when the duration
-        rule version changed (reconcile).
-
-        If ``app_settings`` already holds ``rule_version`` this does nothing and
-        returns 0. Otherwise, in one transaction, those rows go back to
-        ``fp_state='pending'`` with attempts, backoff and failure reason cleared
-        (``match_state`` and the exact columns are untouched) and the version is
-        stored. Returns the number of rows requeued.
-        """
-        self._require_any_owner("requeue_unknown_duration_prints", owner_id)
-        with self._connection(commit=True, immediate=True) as conn:
-            row = conn.execute(
-                "SELECT value FROM app_settings WHERE key = ?", (FINGERPRINT_DURATION_RULE_SETTING,)
-            ).fetchone()
-            if row is not None and row[0] == rule_version:
-                return 0
-            count = conn.execute(
-                # Reason: Constant SQL from class constants only.
-                "UPDATE track_audio_identity SET fp_state = 'pending', attempts = 0, "  # noqa: S608
-                "next_attempt_at = NULL, failure_reason = NULL "
-                "WHERE failure_reason = 'duration_unknown' AND fp_state IN ('failed', 'pending') "
-                f"AND {self._FP_OWNS_ATTEMPTS}"
-            ).rowcount
-            conn.execute(
-                "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
-                (FINGERPRINT_DURATION_RULE_SETTING, rule_version),
             )
             return count
 

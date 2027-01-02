@@ -732,15 +732,15 @@ def reconcile_audio_identity(
     fingerprint_algorithm: str | None = None,
     classifier_params: MatcherParams | None = None,
 ) -> None:
-    """Startup reconcile: idempotent and non-fatal. Inserts missing
-    rows, sets fingerprint availability and re-queues prints of another
-    algorithm, retries failed rows after a tool-version change, and retries
-    master_missing rows whose master is back. When ``matcher_version`` is given
-    and differs from the stored one, every row is re-queued for matching (no
-    decoding); None leaves matching alone. When ``classifier_params`` is given,
-    stored prints are reclassified if the item or diversity minimum changed, with
-    or without a fingerprinter (matching re-runs only for rows whose class
-    changed). Each part runs on its own."""
+    """Startup reconcile: idempotent and non-fatal. Sets fingerprint
+    availability and re-queues prints of another algorithm, retries failed rows
+    after a tool-version change, and retries master_missing rows whose master is
+    back. When ``matcher_version`` is given and differs from the stored one,
+    every row is re-queued for matching (no decoding); None leaves matching
+    alone. When ``classifier_params`` is given, stored prints are reclassified if
+    the item or diversity minimum changed, with or without a fingerprinter
+    (matching re-runs only for rows whose class changed). Each part runs on its
+    own."""
     failed: set[str] = set()  # a part that raised is told apart from one that was skipped
 
     def part[T](key: str, what: str, call: Callable[[], T]) -> T | None:
@@ -766,14 +766,7 @@ def reconcile_audio_identity(
             for i in range(0, len(back), batch_size)
         )
 
-    realgorithm = reclassified = reset = rule_requeued = requeued = None
-    inserted = part(
-        "inserted",
-        "inserting missing rows",
-        lambda: database.insert_missing_identity_rows(
-            fingerprinter_present=fingerprinter_present, owner_id=ANY_OWNER
-        ),
-    )
+    realgorithm = reclassified = reset = requeued = None
     availability = part(
         "availability",
         "fingerprint availability",
@@ -813,14 +806,6 @@ def reconcile_audio_identity(
                 tool_versions, owner_id=ANY_OWNER, fingerprint=fingerprinter_present
             ),
         )
-    if fingerprinter_present:
-        rule_requeued = part(
-            "rule_requeued",
-            "re-queueing duration_unknown prints",
-            lambda: database.requeue_unknown_duration_prints(
-                audio_identity.FINGERPRINT_DURATION_RULE, owner_id=ANY_OWNER
-            ),
-        )
     if matcher_version is not None:
         requeued = part(
             "requeued",
@@ -829,14 +814,12 @@ def reconcile_audio_identity(
         )
     revived = part("revived", "master_missing sweep", revive)
     parts = (
-        ("inserted", inserted, "rows inserted"),
         ("availability", availability, "fingerprint availability changes"),
         ("realgorithm", realgorithm, "prints re-queued for a new algorithm"),
         ("reset", reset, "failed rows reset"),
         ("revived", revived, "missing masters back"),
         ("requeued", requeued, "rows re-queued for matching"),
         ("reclassified", reclassified, "prints reclassified"),
-        ("rule_requeued", rule_requeued, "prints re-queued for the new duration rule"),
     )
     operator_logger.info(
         "identity reconcile: %s",

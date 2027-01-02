@@ -407,7 +407,9 @@ def test_the_fingerprint_reconcile_primitives_take_any_owner_only(db: OwnedTestD
 def test_a_failing_fingerprint_transition_never_stops_startup(
     db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    uuid_id = add_track(db, "/m/a.flac", identity={"_none": True})
+    uuid_id = add_track(
+        db, "/m/a.flac", identity={"exact_state": "failed", "tool_versions": "ffmpeg 8.1"}
+    )
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("disk on fire")
@@ -418,7 +420,7 @@ def test_a_failing_fingerprint_transition_never_stops_startup(
     _reconcile(db, present=True)  # does not raise
     assert "fingerprint availability failed: RuntimeError" in caplog.text
     assert "re-queueing fingerprints failed: RuntimeError" in caplog.text
-    assert identity(db, uuid_id) is not None  # the other parts still ran
+    assert must(identity(db, uuid_id))["exact_state"] == "pending"  # the other parts still ran
 
 
 # --- an unreadable file (exact layer failed) never strands its print as pending -------------------

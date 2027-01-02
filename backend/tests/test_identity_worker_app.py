@@ -13,7 +13,6 @@ so other app tests never race a background writer; these tests turn it on.
 
 import sqlite3
 import threading
-import uuid as uuid_mod
 from collections.abc import Callable
 from concurrent.futures import Future
 from pathlib import Path
@@ -28,31 +27,10 @@ from app.services.ffmpeg_runner import FfmpegProcessRegistry
 from app.services.identity_wakeup import IdentityWakeup
 from app.services.identity_worker import AudioIdentityWorker
 from tests.conftest import ConfigureApp
-from tests.rows import must
-from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.worker_app_fixtures import _lock_is_held
 
 ON = {"ENABLE_IDENTITY_WORKER": "true"}
 ON_WATCH = {**ON, "ENABLE_FILE_WATCHER": "true"}
-
-
-def _add_track_without_identity(db_path: Path, file_path: Path | str, owner_id: int) -> str:
-    uuid_id = str(uuid_mod.uuid4())
-    conn = sqlite3.connect(db_path)
-    try:
-        track_id = conn.execute(
-            f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
-            (uuid_id, *path_values(file_path), owner_id),
-        ).lastrowid
-        conn.execute(
-            "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) "
-            "VALUES (?, ?, 'flac', 0)",
-            (track_id, uuid_id),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    return uuid_id
 
 
 def _identity(db_path: Path, uuid_id: str) -> dict[str, Any] | None:
@@ -106,21 +84,6 @@ def test_the_app_starts_one_identity_worker_per_core_on_one_shared_state(
 def test_the_worker_is_off_when_disabled(configure_app: ConfigureApp) -> None:
     with TestClient(configure_app().app) as c:
         assert getattr(c.app.state, "identity_worker", None) is None
-
-
-def test_startup_gives_a_track_without_an_identity_row_one(
-    configure_app: ConfigureApp, tmp_path: Path
-) -> None:
-    with TestClient(configure_app().app) as c:
-        db_path = c.app.state.database.context.database_path
-        owner = c.app.state.admin_user_id
-    uuid_id = _add_track_without_identity(db_path, tmp_path / "music" / "gone.flac", owner)
-
-    with TestClient(configure_app().app):
-        pass
-
-    row = must(_identity(db_path, uuid_id))
-    assert (row["exact_state"], row["priority"], row["fp_state"]) == ("pending", 0, "unavailable")
 
 
 def test_the_reconcile_follows_the_conversion_reconcile_and_precedes_the_worker(
