@@ -23,7 +23,7 @@ void _runTests() {
         ['Late Rain II'],
         ['Late Rain II', 'Pause this file'],
         ['Low Hour'],
-        ['“low-hour.flac” was imported'],
+        ['Late Rain II', '“low-hour.flac” was imported'],
       ],
     ),
     (

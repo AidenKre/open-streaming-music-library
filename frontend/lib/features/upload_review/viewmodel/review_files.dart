@@ -53,7 +53,11 @@ class ReviewFiles {
 
   /// The next file after the one on screen that still needs a decision, from
   /// the end on to the start; null without another one.
-  String? get nextToReview => throw UnimplementedError();
+  String? get nextToReview => _order
+      .skip(_position + 1)
+      .followedBy(_order.take(_position))
+      .where((uuid) => UploadStateGroup.reviewable.contains(_lastStates[uuid]!))
+      .firstOrNull;
 
   /// All batches: those that the review has, and those that its run got since.
   Set<String> batchesIn(UploadsOverview? overview) => {

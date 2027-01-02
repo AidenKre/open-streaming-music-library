@@ -11,7 +11,8 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// The review of an upload with its real view model.
 ///
 /// - `upload_review_import`: a changed title, the switch, the preview, and the
-///   import, after which the next file is shown.
+///   import of the second file, after which the review is back at the first,
+///   which still waits.
 /// - `upload_review_duplicates`: both answers about a possible duplicate.
 /// - `upload_review_failed`: the files cannot be read, and then they are.
 List<Scenario> uploadReviewScenarios() => const [

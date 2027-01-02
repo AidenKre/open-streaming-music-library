@@ -27,7 +27,6 @@ import 'package:frontend/services/field_suggester.dart';
 import 'package:frontend/services/library_refresh.dart';
 import 'package:frontend/services/operations/durable_submission.dart'
     show SubmissionConflict;
-import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
@@ -88,11 +87,10 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
     endPreviewOnLeaving(ref, opened, () => _preview.closeOwn(state.previews));
     listenForArrivals(ref, opened, () => unawaited(_readAll()));
     ref.listen(uploadReviewReadingProvider(opened), (_, reading) {
-      final wasBlocked = _reading.blocked != ServerBlockedReason.none;
-      if (wasBlocked && reading.blocked == ServerBlockedReason.none) {
-        _reader.failure = _reader.failure?.afterBlock();
-      }
+      final wasOff = _reading.overview?.networkActionsEnabled == false;
       _reading = reading;
+      final isBack = wasOff && reading.overview?.networkActionsEnabled == true;
+      if (isBack && _reader.failure != null) unawaited(_readAll());
       _show();
     });
     _reading = ref.read(uploadReviewReadingProvider(opened));
@@ -163,12 +161,8 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
       ),
     );
     _show();
-    _move(1);
-  }
-
-  void _move(int step) {
-    final uuid = _files.neighbour(step);
-    if (uuid != null) unawaited(_goTo(uuid));
+    final next = _files.nextToReview;
+    if (next != null) unawaited(_goTo(next));
   }
 
   /// The file on screen stays until the edits of [uuid] are read. The server is
@@ -270,7 +264,8 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
 
   void _pressMove(int step) {
     if (_notice != null) _say(null);
-    _move(step);
+    final uuid = _files.neighbour(step);
+    if (uuid != null) unawaited(_goTo(uuid));
   }
 
   @override

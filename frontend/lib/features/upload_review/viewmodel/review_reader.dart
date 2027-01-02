@@ -93,12 +93,13 @@ class ReviewReader {
     _onRead();
     final batches = files.batchesIn(overview);
     final keep = files.uuids;
-    final list = <UploadItem>[];
+    final List<UploadItem> list;
     try {
-      for (final batch in batches) {
-        list.addAll(await _review.snapshot(batch, keep: keep));
-        if (!_ref.mounted) return null;
-      }
+      final answers = await Future.wait([
+        for (final batch in batches) _review.snapshot(batch, keep: keep),
+      ]);
+      if (!_ref.mounted) return null;
+      list = [for (final items in answers) ...items];
     } catch (error) {
       if (files.isRead) return reviewActionFailedText(error);
       if (_ref.mounted && read == _lastReadAll) {
