@@ -436,8 +436,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         if (_superseded(generation)) return;
         // The playlist itself was set before the load failed.
         _applied = _seeded(handed);
-        // Reported as the load failure; the copy the plugin also put on its
-        // error stream (Android) is not re-reported at settle.
+        // Told as the load failure; the plugin's second copy (Android) is not.
         _heldFailure = null;
         _failedSinceLoad = true;
         _logError('Load failed', error);
