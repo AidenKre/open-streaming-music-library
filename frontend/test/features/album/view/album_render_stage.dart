@@ -62,8 +62,5 @@ Future<void> scrollToSlimHead(WidgetTester tester) async {
 }
 
 /// Puts a mouse over the row of the track [id], until the end of the test.
-Future<void> hoverAlbumRow(WidgetTester tester, String id) async {
-  final mouse = await mouseAt(tester, tester.getCenter(albumRowOf(id)));
-  addTearDown(mouse.removePointer);
-  await tester.pump();
-}
+Future<void> hoverAlbumRow(WidgetTester tester, String id) =>
+    hoverOver(tester, albumRowOf(id));

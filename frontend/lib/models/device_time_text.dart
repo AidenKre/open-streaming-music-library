@@ -56,6 +56,8 @@ final class DeviceTimeFormatter {
 
   String date(int utcMs) => _format('d MMM y', utcMs);
 
+  String dayAndMonth(int utcMs) => _format('d MMM', utcMs);
+
   String dateTime(int utcMs) => _format('d MMM y, h:mm a', utcMs);
 
   String _format(String pattern, int utcMs) =>

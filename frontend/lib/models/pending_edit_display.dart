@@ -20,10 +20,7 @@ String pendingEditsSummary({
 /// The sentences kept with unsent edits, each once, in the order they first
 /// appear.
 List<String> editSentences(Iterable<String?> reasons) => [
-  ...{
-    for (final reason in reasons)
-      if (reason != null) reason,
-  },
+  ...{for (final reason in reasons) ?reason},
 ];
 
 /// What a rename asks when another artist, [name], turns out to have the new

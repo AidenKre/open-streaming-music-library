@@ -243,7 +243,7 @@ void main() {
       availability: UploadsAvailability.available,
     ).rows.single;
     expect(row.statusText, isNot('Uploading'));
-    expect(row.statusText, 'Queued');
+    expect(row.statusText, 'Waiting');
     expect(row.detailText, 'The upload was interrupted. It will start again.');
     expect(row.sending, isFalse);
 

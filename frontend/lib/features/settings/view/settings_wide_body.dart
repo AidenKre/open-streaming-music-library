@@ -112,11 +112,7 @@ class _NamesColumn extends StatelessWidget {
           SizedBox(
             width: 272,
             child: ScrollingContent(
-              padding: const EdgeInsets.only(
-                left: _left,
-                top: _above,
-                right: _afterNames,
-              ),
+              padding: const EdgeInsets.only(left: _left, top: _above),
               child: _content(),
             ),
           ),
@@ -126,6 +122,21 @@ class _NamesColumn extends StatelessWidget {
   }
 
   Widget _content() => Column(
+    crossAxisAlignment: .stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(right: _afterNames),
+        child: _names(),
+      ),
+      if (serverRows case final serverRows?) ...[
+        const SizedBox(height: 9),
+        serverRows,
+        const SizedBox(height: 40),
+      ],
+    ],
+  );
+
+  Widget _names() => Column(
     crossAxisAlignment: .stretch,
     children: [
       const Display('Settings', step: .display),
@@ -139,17 +150,9 @@ class _NamesColumn extends StatelessWidget {
           isQuiet: places.marked == null,
           onPress: () => places.goTo(section),
         ),
-      if (serverRows case final serverRows?) ...[
+      if (serverRows != null) ...[
         const SizedBox(height: 2),
         const Rule(seed: 6),
-        const SizedBox(height: 6),
-        Builder(
-          builder: (context) => Padding(
-            padding: EdgeInsets.only(left: context.osml.space(.sm)),
-            child: serverRows,
-          ),
-        ),
-        const SizedBox(height: 40),
       ],
     ],
   );
@@ -173,7 +176,7 @@ class _SideLinePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) =>
       InkMarks(canvas, weight: FontWeight.w400)
         ..strikeLine(
-          const MarkLine(":.:'|:", gap: 9, size: 9.5, missing: 0.2),
+          MarkLine.sideEdge,
           Offset.zero,
           Offset(0, size.height),
           ink: ink,

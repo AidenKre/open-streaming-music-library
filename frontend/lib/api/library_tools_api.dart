@@ -122,8 +122,8 @@ class LibraryToolsApi implements DuplicateSummaryApi, DuplicatePairsApi {
     int? limit,
     bool unfinished = false,
   }) => {
-    if (status != null) 'status': status,
-    if (after != null) 'after': after,
+    'status': ?status,
+    'after': ?after,
     if (limit != null) 'limit': '$limit',
     if (unfinished) 'unfinished': 'true',
   };

@@ -12,11 +12,12 @@ import 'row_press.dart';
 /// its title and what else is known. What is not given is left out.
 ///
 /// It is as wide as the room it is given and as high as it needs. The [title]
-/// goes on in a second line and is cut with '…' after that.
+/// goes on in a second line, where it may, and is cut with '…' after the last.
 ///
 /// On a layout that is not compact it has its [actions] while it is hovered or
 /// the keyboard focus is in it: side by side along the lower edge of the cover,
-/// where the label 'Playing' gives way to them, or just above Play or Pause.
+/// where the label 'Playing' gives way to them, or just above Play or Pause. On
+/// a small cover without Play they stand below each other.
 /// '...' stands under the cover, at the right of what the card says, which
 /// gives way to it. Nothing else moves when they come. With a [tickBox] there
 /// is no button. A press on a button is not a tap on the card.
@@ -32,6 +33,7 @@ class Card extends StatelessWidget {
     required this.cover,
     this.coverSize,
     required this.title,
+    this.titleLines = 2,
     this.factLines = const [],
     this.isPlaying = false,
     this.download = const CollectionNotDownloaded(),
@@ -65,6 +67,9 @@ class Card extends StatelessWidget {
 
   /// As a person reads it: an album without a title has its stand-in here.
   final String title;
+
+  /// How many lines the [title] has at most.
+  final int titleLines;
 
   /// At most two lines, each as it is typed: 'Mira Velde', '5 albums · 7
   /// singles'. One that is too long is cut.

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/count_text.dart';
@@ -64,9 +62,13 @@ ConfirmPrompt discardChangesPrompt({required void Function() onConfirm}) =>
 
 /// Shows [fileWritePrompt] and gives the answer.
 Future<bool> askAboutFileWrite(PromptCommands prompts, {required int files}) =>
-    _answerTo(
+    askPrompt(
       prompts,
-      (yes, no) => fileWritePrompt(files: files, onConfirm: yes, onCancel: no),
+      (answer) => fileWritePrompt(
+        files: files,
+        onConfirm: () => answer(true),
+        onCancel: () => answer(false),
+      ),
     );
 
 /// Shows [mergePrompt] and gives the answer.
@@ -74,19 +76,12 @@ Future<bool> askAboutMerge(
   PromptCommands prompts,
   ArtistMergePreview merge, {
   required String oldName,
-}) => _answerTo(
+}) => askPrompt(
   prompts,
-  (yes, no) =>
-      mergePrompt(merge, oldName: oldName, onConfirm: yes, onCancel: no),
+  (answer) => mergePrompt(
+    merge,
+    oldName: oldName,
+    onConfirm: () => answer(true),
+    onCancel: () => answer(false),
+  ),
 );
-
-Future<bool> _answerTo(
-  PromptCommands prompts,
-  ConfirmPrompt Function(void Function() yes, void Function() no) promptOf,
-) {
-  final answer = Completer<bool>();
-  prompts.publish(
-    promptOf(() => answer.complete(true), () => answer.complete(false)),
-  );
-  return answer.future;
-}

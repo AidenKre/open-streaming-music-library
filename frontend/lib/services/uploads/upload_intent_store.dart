@@ -1,8 +1,8 @@
 // The local upload intents: batch, item and operation UUIDs, the source
 // descriptor, expected digest and length, the last state and error, and the
 // local_binding_id. Every write asserts the binding inside its transaction
-// (a late write after a reset is a no-op), and every read is for one
-// binding, so rows left by an earlier sign-in are never sent.
+// (a late write after a reset is a no-op), and every read but `lossCounts` is
+// for one binding, so rows left by an earlier sign-in are never sent.
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart'
     show
@@ -19,7 +19,8 @@ import 'package:drift/drift.dart'
         Selectable,
         SimpleSelectStatement,
         Value,
-        Variable;
+        Variable,
+        coalesce;
 import 'package:flutter/foundation.dart'
     show listEquals, mapEquals, visibleForTesting;
 import 'package:frontend/database/database.dart';
@@ -43,6 +44,27 @@ const storageLimitExceededCode = 'storage_limit_exceeded';
 
 /// The refusal of a file larger than its allocation.
 const uploadTooLargeCode = 'upload_too_large';
+
+/// The server refused to retry an archive while files of it are still held.
+const archiveChildrenHeldCode = 'upload_archive_children_held';
+
+/// The refusals the app ends a file with and cancels on the server itself.
+const appCancelledCodes = [
+  storageLimitExceededCode,
+  uploadTooLargeCode,
+  libraryPermissionDeniedCode,
+];
+
+/// What the server says about [item], as its row holds it. The Retry flag is
+/// only that of a failed item: the server also flags an `allocated` one after a
+/// dead transfer.
+UploadIntentsCompanion _serverSaid(UploadItem item) => UploadIntentsCompanion(
+  lastState: Value(item.rawState),
+  lastErrorCode: Value(item.error?.code),
+  lastErrorRetryable: Value(
+    item.state == UploadItemState.failed ? item.error?.retryable : null,
+  ),
+);
 
 class NewUploadIntent extends AnnouncedUpload {
   const NewUploadIntent({
@@ -240,32 +262,12 @@ class UploadIntentStore {
     return known;
   }
 
-  /// Adopts the listed items that are ZIP children of a local intent of this
-  /// binding and have no intent yet. Anything else listed is ignored.
-  Future<void> adoptListedChildren(
-    String bindingToken,
-    List<UploadItem> listed,
-  ) async {
-    final known = await _knownAmong(bindingToken, {
-      for (final i in listed) ...[i.itemUuid, ?i.parentItemUuid],
-    });
-    final children = [
-      for (final i in listed)
-        if (i.parentItemUuid != null &&
-            known.contains(i.parentItemUuid) &&
-            !known.contains(i.itemUuid))
-          i,
-    ];
-    if (children.isNotEmpty) await adoptChildren(bindingToken, children);
-  }
-
   /// Adopts every listed item this binding has no row for, when it is
   /// top-level or its parent is known (or adopted earlier in [listed]): work
-  /// staged on another device or before a reset. No source, so it
-  /// is never transferred from here. A listed item is always represented by
-  /// a row of this binding; a row of another binding is dead. A
-  /// finished top-level item (imported, duplicate, cancelled, expired) is not
-  /// adopted; one still waiting for its bytes is stored `on_other_device`.
+  /// staged on another device or before a reset. No source, so it is never
+  /// transferred from here. A finished top-level item (imported, duplicate,
+  /// cancelled, expired) is not adopted; one still waiting for its bytes is
+  /// stored `on_other_device`.
   Future<void> adoptListedItems(
     String bindingToken,
     List<UploadItem> listed,
@@ -315,6 +317,7 @@ class UploadIntentStore {
                   t.localBindingId.isNotIn(kept),
             ))
             .go();
+        final said = _serverSaid(c);
         await _db
             .into(_db.uploadIntents)
             .insert(
@@ -331,7 +334,8 @@ class UploadIntentStore {
                         UploadStateGroup.awaitingBytes.contains(c.state)
                     ? UploadItemState.onOtherDevice.wireName
                     : c.rawState,
-                lastErrorCode: Value(c.error?.code),
+                lastErrorCode: said.lastErrorCode,
+                lastErrorRetryable: said.lastErrorRetryable,
                 localBindingId: bindingToken,
                 createdAt: now,
                 updatedAt: now,
@@ -342,102 +346,82 @@ class UploadIntentStore {
     });
   }
 
-  /// The one mirror rule for a fresh server read: a row still
-  /// `review_ready`, `duplicate_conflict`, `on_other_device`, `failed` or
-  /// `expanded` locally takes
-  /// the state and error code of an item the server now reports differently.
-  /// A read that agrees never touches the row; submitted or committing rows
-  /// are never written, and an `on_other_device` row is not flipped back by a
-  /// read that still waits for bytes (allocated, receiving, transferring).
-  /// Over a reviewable row only an ended state (imported, duplicate,
-  /// cancelled, expired) or `failed` is mirrored, never one reviewable state
-  /// over the other (reads are not ordered against local writes). A `failed`
-  /// row takes any other state that does not wait for bytes (a retry, cancel
-  /// or expiry done elsewhere), never one that does: this device writes
-  /// `failed` over a refused send the server still waits for. Between
-  /// `failed` and a reviewable state the read that lands last wins, so a
-  /// late read (also one that began before a retry) is taken back by the
-  /// next read. An unpacked archive (`expanded`) takes only an ended state.
-  Future<void> mirrorReviewStates(
+  /// Writes what the server says about [item] to its row: state, error code
+  /// and Retry flag. [code] stands in for the item's own error code.
+  Future<void> takeServerState(
+    String bindingToken,
+    UploadItem item, {
+    Set<UploadItemState>? onlyIfStateIn,
+    String? code,
+  }) {
+    final said = _serverSaid(item);
+    return update(
+      bindingToken,
+      [item.itemUuid],
+      lastState: said.lastState,
+      lastErrorCode: code == null ? said.lastErrorCode : Value(code),
+      lastErrorRetryable: said.lastErrorRetryable,
+      onlyIfStateIn: onlyIfStateIn,
+    );
+  }
+
+  /// Takes a fresh server read over into the rows it may overwrite. A row
+  /// waiting for another device or failed takes any state that does not wait
+  /// for bytes. A reviewable row takes only an ended state or `failed` (reads
+  /// are not ordered against local writes), an unpacked archive only an ended
+  /// one. A failed row also takes a newer reason or Retry flag, but keeps a
+  /// reason that the app or a refused Retry gave it.
+  Future<void> mirrorServerStates(
     String bindingToken,
     List<UploadItem> items,
   ) => _binding.runFenced(bindingToken, () async {
     for (final item in items) {
       final ended = UploadStateGroup.ended.contains(item.state);
+      final failedAgain = item.state == UploadItemState.failed;
       final waitsForBytes = UploadStateGroup.awaitingOrReceivingBytes.contains(
         item.state,
       );
-      final from = {
-        if (ended || item.state == UploadItemState.failed)
-          ...UploadStateGroup.reviewable.states,
+      final overwritable = {
+        if (ended || failedAgain) ...UploadStateGroup.reviewable.states,
         if (ended) UploadItemState.expanded,
         if (!waitsForBytes) ...{
           UploadItemState.onOtherDevice,
           UploadItemState.failed,
         },
       }.difference({item.state});
-      if (from.isEmpty) continue;
-      // A file the app cancelled itself after a 413 or a permission refusal
-      // at content stays failed with its code: the server's cancelled is not
-      // a cancel the person made.
-      final keepsRefusal = item.state == UploadItemState.cancelled;
-      await (_db.update(_db.uploadIntents)..where(
-            (t) =>
-                t.itemUuid.equals(item.itemUuid) &
+      if (overwritable.isEmpty) continue;
+      final said = _serverSaid(item);
+      await (_db.update(_db.uploadIntents)..where((t) {
+            final failed = t.lastState.equals(UploadItemState.failed.wireName);
+            Expression<bool> holds(List<String> codes) =>
+                failed &
+                coalesce([t.lastErrorCode.isIn(codes), const Constant(false)]);
+            var takes = t.lastState.isIn(overwritable.wireNames);
+            // The server's cancelled after the app's own cancel of a refused
+            // file is not a cancel the person made.
+            if (item.state == UploadItemState.cancelled) {
+              takes = takes & holds(appCancelledCodes).not();
+            }
+            if (failedAgain) {
+              final agrees =
+                  t.lastErrorCode.equalsNullable(said.lastErrorCode.value) &
+                  t.lastErrorRetryable.equalsNullable(
+                    said.lastErrorRetryable.value,
+                  );
+              takes =
+                  takes |
+                  failed &
+                      holds([
+                        ...appCancelledCodes,
+                        archiveChildrenHeldCode,
+                      ]).not() &
+                      coalesce([agrees, const Constant(false)]).not();
+            }
+            return t.itemUuid.equals(item.itemUuid) &
                 t.localBindingId.equals(bindingToken) &
-                t.lastState.isIn(from.wireNames) &
-                (keepsRefusal
-                    ? (t.lastState.equals(UploadItemState.failed.wireName) &
-                              t.lastErrorCode.isNotNull() &
-                              t.lastErrorCode.isIn(const [
-                                storageLimitExceededCode,
-                                uploadTooLargeCode,
-                                libraryPermissionDeniedCode,
-                              ]))
-                          .not()
-                    : const Constant(true)),
-          ))
-          .write(
-            UploadIntentsCompanion(
-              lastState: Value(item.rawState),
-              lastErrorCode: Value(item.error?.code),
-              updatedAt: Value(_clock.nowUtcMs()),
-            ),
-          );
-    }
-  });
-
-  /// Stores the server's `retryable` flag of each listed item: the flag of
-  /// an item the server holds as `failed`, null for any other item (the
-  /// server also flags `allocated` items after a dead transfer; only a
-  /// failed item offers Retry). A row that already holds the value is not
-  /// written; nor is a failed row that holds `upload_archive_children_held`
-  /// (its Retry was refused and stays off until the archive is cancelled and
-  /// added again). One fenced transaction.
-  Future<void> storeRetryable(
-    String bindingToken,
-    Iterable<UploadItem> items,
-  ) => _binding.runFenced(bindingToken, () async {
-    for (final item in items) {
-      final flag = item.state == UploadItemState.failed
-          ? item.error?.retryable
-          : null;
-      await (_db.update(_db.uploadIntents)..where(
-            (t) =>
-                t.itemUuid.equals(item.itemUuid) &
-                t.localBindingId.equals(bindingToken) &
-                (flag == null
-                    ? t.lastErrorRetryable.isNotNull()
-                    : (t.lastErrorRetryable.isNull() |
-                              t.lastErrorRetryable.equals(!flag)) &
-                          // A refused Retry stays refused: the server
-                          // still flags the archive retryable.
-                          (t.lastErrorCode.isNull() |
-                              t.lastErrorCode
-                                  .equals('upload_archive_children_held')
-                                  .not())),
-          ))
-          .write(UploadIntentsCompanion(lastErrorRetryable: Value(flag)));
+                takes;
+          }))
+          .write(said.copyWith(updatedAt: Value(_clock.nowUtcMs())));
     }
   });
 
