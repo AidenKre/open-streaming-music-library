@@ -95,185 +95,190 @@ int _cancelsOf(UploadHarness h, String item) =>
 
 void main() {
   for (final pause in _Pause.values) {
-    test(
-      "with ${pause.what} a waiting row's Cancel is on and marks the file at "
-      'once; the server is told once when ${pause.back}, and the file is '
-      'never sent',
-      () async {
-        final h = await UploadHarness.create();
-        addTearDown(h.dispose);
-        h.feature = _oneAtATime;
-        await h.verify();
-        await h.manager.addFiles([
-          await h.file('a.flac', 'abc'),
-          await h.file('b.flac', 'abcd'),
-          await h.file('c.flac', 'abcde'),
-        ]);
-        await h.pump();
-        await _pause(h, pause);
-        expect((await h.states())['u-4'], 'allocated');
-        final sentBefore = [...h.api.calls];
-
-        final visibility = NotifierUploadsVisibility();
-        addTearDown(visibility.dispose);
-        final c = testContainer(
-          db: h.db,
-          gate: h.gate.gate,
-          offline: pause == _Pause.offline,
-          overrides: [
-            uploadManagerProvider.overrideWithValue(h.manager),
-            uploadsFeatureProvider.overrideWith((ref) async => _oneAtATime),
-            uploadsVisibilityProvider.overrideWithValue(visibility),
-          ],
-        );
-        final cancelled = h.store
-            .watchStateCounts(h.token)
-            .firstWhere(
-              (counts) => counts.containsKey(UploadItemState.cancelling),
-            );
-        final counted = Completer<void>();
-        c.listen(uploadsStateProvider, (_, state) {
-          if (state.rowCount == 3 && !counted.isCompleted) counted.complete();
-        }, fireImmediately: true);
-        await counted.future;
-        c.read(uploadsCommandsProvider).pressRowAction('u-4', .cancel);
-        await cancelled;
-        expect((await h.states())['u-4'], 'cancelling');
-        expect(h.api.calls, sentBefore, reason: 'nothing is sent while paused');
-
-        await _resume(h, pause);
-        await h.pump();
-        expect((await h.states())['u-4'], 'cancelled');
-        expect(_cancelsOf(h, 'u-4'), 1);
-
-        // The file being sent ends; the second is sent, the cancelled never.
-        h.api.openPuts.single.complete();
-        await h.pump();
-        expect(h.api.puts.map((p) => p.itemUuid), ['u-2', 'u-3']);
-        expect(_cancelsOf(h, 'u-4'), 1);
-      },
-    );
-
-    test('a file cancelled with ${pause.what} is not forgotten by a restart: '
-        'the server is told once when ${pause.back}', () async {
-      final h = await UploadHarness.create();
-      addTearDown(h.dispose);
-      h.feature = _oneAtATime;
-      await h.verify();
-      await h.manager.addFiles([
-        await h.file('a.flac', 'abc'),
-        await h.file('b.flac', 'abcd'),
-      ]);
-      await h.pump();
-      await _pause(h, pause);
-      expect(await h.states(), {'u-2': 'transferring', 'u-3': 'allocated'});
-      final sentBefore = [...h.api.calls];
-
-      await h.manager.cancel('u-3');
-      expect((await h.states())['u-3'], 'cancelling');
-
-      // The app restarts while still paused.
-      await h.manager.quiesce();
-      h.manager = h.build();
-      h.manager.start();
-      await h.pump();
-      expect(h.api.calls, sentBefore, reason: 'nothing is sent while paused');
-      expect((await h.states())['u-3'], 'cancelling');
-
-      await _resume(h, pause);
-      await h.pump();
-      expect(_cancelsOf(h, 'u-3'), 1);
-      expect((await h.states())['u-3'], 'cancelled');
-      expect(h.api.puts.where((p) => p.itemUuid == 'u-3'), isEmpty);
-    });
-
-    test(
-      'the file being sent when ${pause.what} is cancelled at once: its '
-      'send is aborted, a late answer of the server changes nothing, and '
-      'it ends cancelled once the server is told when ${pause.back}',
-      () async {
-        final h = await UploadHarness.create();
-        addTearDown(h.dispose);
-        h.feature = _oneAtATime;
-        await h.verify();
-        await h.manager.addFiles([
-          await h.file('a.flac', 'abc'),
-          await h.file('b.flac', 'abcd'),
-        ]);
-        await h.pump();
-        await _pause(h, pause);
-        expect(await h.states(), {'u-2': 'transferring', 'u-3': 'allocated'});
-        final inFlight = h.api.openPuts.single;
-        expect(inFlight.itemUuid, 'u-2');
-        final sentBefore = [...h.api.calls];
-
-        await h.manager.cancel('u-2');
-        await h.pump();
-        expect((await h.states())['u-2'], 'cancelling');
-        expect(
-          inFlight.aborted,
-          isTrue,
-          reason: 'the send of the cancelled file is ended at once',
-        );
-
-        // The server stored the body before the abort reached it.
-        inFlight.complete();
-        await h.pump();
-        expect((await h.states())['u-2'], 'cancelling');
-        expect(h.api.calls, sentBefore, reason: 'nothing is sent while paused');
-
-        await _resume(h, pause);
-        await h.pump();
-        expect((await h.states())['u-2'], 'cancelled');
-        expect(_cancelsOf(h, 'u-2'), 1);
-        // The slot is free at once: the next file is sent without a wait for
-        // the cancelled one's retry pace.
-        expect(h.api.puts.map((p) => p.itemUuid), ['u-2', 'u-3']);
-      },
-    );
-
-    test('the file being sent when ${pause.what} is cancelled at once: a '
-        'success of its send that arrives late changes nothing, and it ends '
-        'cancelled once the server is told when ${pause.back}', () async {
-      final h = await UploadHarness.create();
-      addTearDown(h.dispose);
-      // Runs before dispose: a send that ignores the abort must be settled
-      // for the manager to close, also when an expectation failed.
-      addTearDown(() {
-        for (final put in h.api.openPuts) {
-          put.complete();
-        }
-      });
-      h.api.putsIgnoreAbort = true;
-      h.feature = _oneAtATime;
-      await h.verify();
-      await h.manager.addFiles([
-        await h.file('a.flac', 'abc'),
-        await h.file('b.flac', 'abcd'),
-      ]);
-      await h.pump();
-      await _pause(h, pause);
-      expect(await h.states(), {'u-2': 'transferring', 'u-3': 'allocated'});
-      final inFlight = h.api.openPuts.single;
-      expect(inFlight.itemUuid, 'u-2');
-      final sentBefore = [...h.api.calls];
-
-      await h.manager.cancel('u-2');
-      await h.pump();
-      expect((await h.states())['u-2'], 'cancelling');
-
-      // The server stored the body before the abort reached it: the send
-      // ends in success after the cancel.
-      expect(inFlight.isSettled, isFalse);
-      inFlight.complete();
-      await h.pump();
-      expect((await h.states())['u-2'], 'cancelling');
-      expect(h.api.calls, sentBefore, reason: 'nothing is sent while paused');
-
-      await _resume(h, pause);
-      await h.pump();
-      expect((await h.states())['u-2'], 'cancelled');
-      expect(_cancelsOf(h, 'u-2'), 1);
-    });
+    _testWaitingRow(pause);
+    _testRestart(pause);
+    _testFileBeingSent(pause);
+    _testLateSuccess(pause);
   }
+}
+
+void _testWaitingRow(_Pause pause) {
+  test("with ${pause.what} a waiting row's Cancel is on and marks the file at "
+      'once; the server is told once when ${pause.back}, and the file is '
+      'never sent', () async {
+    final h = await UploadHarness.create();
+    addTearDown(h.dispose);
+    h.feature = _oneAtATime;
+    await h.verify();
+    await h.manager.addFiles([
+      await h.file('a.flac', 'abc'),
+      await h.file('b.flac', 'abcd'),
+      await h.file('c.flac', 'abcde'),
+    ]);
+    await h.pump();
+    await _pause(h, pause);
+    expect((await h.states())['u-4'], 'allocated');
+    final sentBefore = [...h.api.calls];
+
+    final visibility = NotifierUploadsVisibility();
+    addTearDown(visibility.dispose);
+    final c = testContainer(
+      db: h.db,
+      gate: h.gate.gate,
+      offline: pause == _Pause.offline,
+      overrides: [
+        uploadManagerProvider.overrideWithValue(h.manager),
+        uploadsFeatureProvider.overrideWith((ref) async => _oneAtATime),
+        uploadsVisibilityProvider.overrideWithValue(visibility),
+      ],
+    );
+    final cancelled = h.store
+        .watchStateCounts(h.token)
+        .firstWhere((counts) => counts.containsKey(UploadItemState.cancelling));
+    final counted = Completer<void>();
+    c.listen(uploadsStateProvider, (_, state) {
+      if (state.rowCount == 3 && !counted.isCompleted) counted.complete();
+    }, fireImmediately: true);
+    await counted.future;
+    c.read(uploadsCommandsProvider).pressRowAction('u-4', .cancel);
+    await cancelled;
+    expect((await h.states())['u-4'], 'cancelling');
+    expect(h.api.calls, sentBefore, reason: 'nothing is sent while paused');
+
+    await _resume(h, pause);
+    await h.pump();
+    expect((await h.states())['u-4'], 'cancelled');
+    expect(_cancelsOf(h, 'u-4'), 1);
+
+    // The file being sent ends; the second is sent, the cancelled never.
+    h.api.openPuts.single.complete();
+    await h.pump();
+    expect(h.api.puts.map((p) => p.itemUuid), ['u-2', 'u-3']);
+    expect(_cancelsOf(h, 'u-4'), 1);
+  });
+}
+
+void _testRestart(_Pause pause) {
+  test('a file cancelled with ${pause.what} is not forgotten by a restart: '
+      'the server is told once when ${pause.back}', () async {
+    final h = await UploadHarness.create();
+    addTearDown(h.dispose);
+    h.feature = _oneAtATime;
+    await h.verify();
+    await h.manager.addFiles([
+      await h.file('a.flac', 'abc'),
+      await h.file('b.flac', 'abcd'),
+    ]);
+    await h.pump();
+    await _pause(h, pause);
+    expect(await h.states(), {'u-2': 'transferring', 'u-3': 'allocated'});
+    final sentBefore = [...h.api.calls];
+
+    await h.manager.cancel('u-3');
+    expect((await h.states())['u-3'], 'cancelling');
+
+    // The app restarts while still paused.
+    await h.manager.quiesce();
+    h.manager = h.build();
+    h.manager.start();
+    await h.pump();
+    expect(h.api.calls, sentBefore, reason: 'nothing is sent while paused');
+    expect((await h.states())['u-3'], 'cancelling');
+
+    await _resume(h, pause);
+    await h.pump();
+    expect(_cancelsOf(h, 'u-3'), 1);
+    expect((await h.states())['u-3'], 'cancelled');
+    expect(h.api.puts.where((p) => p.itemUuid == 'u-3'), isEmpty);
+  });
+}
+
+void _testFileBeingSent(_Pause pause) {
+  test('the file being sent when ${pause.what} is cancelled at once: its '
+      'send is aborted, a late answer of the server changes nothing, and '
+      'it ends cancelled once the server is told when ${pause.back}', () async {
+    final h = await UploadHarness.create();
+    addTearDown(h.dispose);
+    h.feature = _oneAtATime;
+    await h.verify();
+    await h.manager.addFiles([
+      await h.file('a.flac', 'abc'),
+      await h.file('b.flac', 'abcd'),
+    ]);
+    await h.pump();
+    await _pause(h, pause);
+    expect(await h.states(), {'u-2': 'transferring', 'u-3': 'allocated'});
+    final inFlight = h.api.openPuts.single;
+    expect(inFlight.itemUuid, 'u-2');
+    final sentBefore = [...h.api.calls];
+
+    await h.manager.cancel('u-2');
+    await h.pump();
+    expect((await h.states())['u-2'], 'cancelling');
+    expect(
+      inFlight.aborted,
+      isTrue,
+      reason: 'the send of the cancelled file is ended at once',
+    );
+
+    // The server stored the body before the abort reached it.
+    inFlight.complete();
+    await h.pump();
+    expect((await h.states())['u-2'], 'cancelling');
+    expect(h.api.calls, sentBefore, reason: 'nothing is sent while paused');
+
+    await _resume(h, pause);
+    await h.pump();
+    expect((await h.states())['u-2'], 'cancelled');
+    expect(_cancelsOf(h, 'u-2'), 1);
+    // The slot is free at once: the next file is sent without a wait for
+    // the cancelled one's retry pace.
+    expect(h.api.puts.map((p) => p.itemUuid), ['u-2', 'u-3']);
+  });
+}
+
+void _testLateSuccess(_Pause pause) {
+  test('the file being sent when ${pause.what} is cancelled at once: a '
+      'success of its send that arrives late changes nothing, and it ends '
+      'cancelled once the server is told when ${pause.back}', () async {
+    final h = await UploadHarness.create();
+    addTearDown(h.dispose);
+    // Runs before dispose: a send that ignores the abort must be settled
+    // for the manager to close, also when an expectation failed.
+    addTearDown(() {
+      for (final put in h.api.openPuts) {
+        put.complete();
+      }
+    });
+    h.api.putsIgnoreAbort = true;
+    h.feature = _oneAtATime;
+    await h.verify();
+    await h.manager.addFiles([
+      await h.file('a.flac', 'abc'),
+      await h.file('b.flac', 'abcd'),
+    ]);
+    await h.pump();
+    await _pause(h, pause);
+    expect(await h.states(), {'u-2': 'transferring', 'u-3': 'allocated'});
+    final inFlight = h.api.openPuts.single;
+    expect(inFlight.itemUuid, 'u-2');
+    final sentBefore = [...h.api.calls];
+
+    await h.manager.cancel('u-2');
+    await h.pump();
+    expect((await h.states())['u-2'], 'cancelling');
+
+    // The server stored the body before the abort reached it: the send
+    // ends in success after the cancel.
+    expect(inFlight.isSettled, isFalse);
+    inFlight.complete();
+    await h.pump();
+    expect((await h.states())['u-2'], 'cancelling');
+    expect(h.api.calls, sentBefore, reason: 'nothing is sent while paused');
+
+    await _resume(h, pause);
+    await h.pump();
+    expect((await h.states())['u-2'], 'cancelled');
+    expect(_cancelsOf(h, 'u-2'), 1);
+  });
 }
