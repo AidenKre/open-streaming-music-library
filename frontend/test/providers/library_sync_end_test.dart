@@ -1,5 +1,5 @@
-// How the last library sync ended is one value, which each run of a library
-// sync replaces and nothing else touches.
+// How the last library sync ended is one value, which only a run of a library
+// sync that ends well or fails replaces.
 import 'dart:async';
 import 'dart:convert';
 

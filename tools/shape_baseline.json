@@ -871,7 +871,7 @@
  },
  "frontend/test/providers/track_sync_notifier_test.dart": {
   "<file>": {
-   "file-lines": 2899
+   "file-lines": 2535
   },
   "main": {
    "maximum-nesting-level": 6
