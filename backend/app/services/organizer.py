@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import logging
 import os
 import stat
@@ -72,6 +73,8 @@ from app.services.path_sanitize import (
 from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, needs_wide_decode
 
 logger = logging.getLogger(__name__)
+# For why an import ends: a file that is tried again repeats no line written with it.
+_tell_reason = functools.partial(tell_operator, own_logger=logger)
 
 _LIBRARY_FILE_UNREAD = "the file under this name cannot be checked now"
 
@@ -259,16 +262,13 @@ class Organizer:
             other_device = False
         if other_device:
             if importing_archive_members.get():
-                logger.warning(
-                    "could not move a file: MUSIC_LIBRARY_DIR/.import-unpack, "
-                    "where archives are unpacked,"
-                    " and the user's music folder are on different filesystems"
+                places = (
+                    "MUSIC_LIBRARY_DIR/.import-unpack, where archives are unpacked,"
+                    " and the user's music folder"
                 )
             else:
-                logger.warning(
-                    "could not move a file: the import folder and the music library are on "
-                    "different filesystems"
-                )
+                places = "the import folder and the music library"
+            _tell_reason("could not move a file: %s are on different filesystems", places)
             return ImportOutcome.MOVE_FAILED
         try:
             with (
@@ -408,9 +408,7 @@ class Organizer:
 
     @staticmethod
     def _tracks_not_read(e: DatabaseError) -> ImportOutcome:
-        logger.warning(
-            "import failed: the library's tracks could not be read: %s", type(e).__name__
-        )
+        _tell_reason("import failed: the library's tracks could not be read: %s", type(e).__name__)
         return ImportOutcome.DATABASE_ERROR
 
     def _move_and_add(
@@ -444,7 +442,7 @@ class Organizer:
             try:
                 forget = self.ctx.note_move(track)
             except DatabaseError as e:
-                logger.warning("import failed: the move was not noted: %s", type(e).__name__)
+                _tell_reason("import failed: the move was not noted: %s", type(e).__name__)
                 return ImportOutcome.DATABASE_ERROR
         if not self._move(file_path, destination_path, source):
             _take_back(forget)
@@ -505,7 +503,7 @@ class Organizer:
         except OSError as e:
             if left_its_path(file_path, source):
                 return ImportOutcome.CHANGED
-            logger.warning("could not write a file through to the disk: %s", type(e).__name__)
+            _tell_reason("could not write a file through to the disk: %s", type(e).__name__)
             return ImportOutcome.MOVE_FAILED
         return None
 
@@ -555,19 +553,21 @@ class Organizer:
                     art.result = self.ctx.add_cover_art(art.image, self.ctx.owner_id)
                     metadata = metadata.model_copy(update={"cover_art_id": art.result.cover_art_id})
             except (CoverArtTooLarge, ValueError) as e:
-                operator_logger.warning(
+                tell_operator(
                     'Art of "%s" of user %s %s; the track is imported without it',
                     escape_unprintable(file_path.name),
                     self.ctx.owner_id,
                     unusable_picture(e),
+                    own_logger=operator_logger,
                 )
             except DatabaseError as e:
-                operator_logger.warning(
+                tell_operator(
                     'Cover art of "%s" of user %s was not stored (%s); the track is '
                     "imported without it and its art is read again at the next start",
                     escape_unprintable(file_path.name),
                     self.ctx.owner_id,
                     type(e).__name__,
+                    own_logger=operator_logger,
                 )
         return metadata, art
 

@@ -91,13 +91,16 @@ void _resetQuestionTests() {
         final (auth, done) = await asked.ask();
         final question = await auth.question();
         expect(question.title, asked.title);
-        expect(
-          question.body,
-          contains(
-            '$_serversStay\n\nThese will be lost:\n2 unsent uploads\n'
-            'Some unsent changes could not be counted',
-          ),
-        );
+        const lost =
+            'These will be lost:\n2 unsent uploads\n'
+            'Some unsent changes could not be counted';
+        // A question that lists what is deleted says the rest after the list.
+        if (question.deletes case final deletes?) {
+          expect(deletes.note, endsWith(_serversStay));
+          expect(question.body, startsWith(lost));
+        } else {
+          expect(question.body, contains('$_serversStay\n\n$lost'));
+        }
         expect(question.destructive, isTrue);
         auth.cancel(question);
         await done;
@@ -170,12 +173,14 @@ void _logOutTests() {
       auth.service.logoutLosses = LogoutLosses.unknown;
       final first = auth.commands.logOut();
       var question = await auth.question();
-      expect(question.title, 'Log out and discard unsent changes?');
+      expect(question.title, 'Sign out and discard unsent changes?');
       expect(
         question.body,
         contains('Some unsent changes could not be counted.'),
       );
       expect(question.body, isNot(contains(_serversStay)));
+      expect(question.body, contains('If you sign out, this device stops'));
+      expect(question.confirmLabel, 'Sign out and discard');
       auth.cancel(question);
       await first;
       expect(auth.service.calls, isEmpty);

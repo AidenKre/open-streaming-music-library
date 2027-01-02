@@ -24,6 +24,8 @@ def test_the_kept_rows_line_says_when_the_move_was_refused_by_permission(
     run(w, caplog)
     run(w, caplog)
 
-    assert [m for m in caplog.messages if "kept" in m] == [f"{kept}: Permission denied", kept]
+    # What the kept row means for the song follows, the same each time.
+    told = [m.partition(";")[0] for m in caplog.messages if "kept" in m]
+    assert told == [f"{kept}: Permission denied", kept]
     assert len(_rows(w)) == 1
     assert w.paths["T"].read_bytes() == C_TEMP

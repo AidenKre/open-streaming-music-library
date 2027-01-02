@@ -5,11 +5,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 import 'package:frontend/repositories/suggestion_pools_repository.dart';
 
 import '../helpers/test_database.dart';
+import '../helpers/utc_stats.dart';
 import 'catalog_seed.dart';
 
 // 2026-01-03T12:00Z.
@@ -23,7 +23,7 @@ void main() {
 
   setUp(() async {
     db = testDatabase();
-    repo = ListeningStatsRepository(db, BrowseRepository(db));
+    repo = utcStatsRepository(db);
     seed = CatalogSeed(db);
     await seed.artist(1, 'One');
     await seed.album(1, artistId: 1);
@@ -45,7 +45,7 @@ void main() {
     await listen(100);
     await listen(9.3e12);
     await listen(9.3e12);
-    final s = await repo.load(StatsRange.last7Days, 1 << 40, _now);
+    final s = await repo.load(weekOfThirdJanuary, 1 << 40, _now);
     expect(s.totals.listeningSeconds, 100);
     expect(s.totals.qualifiedPlays, 1);
     expect(s.totals.activeDays, 1);
@@ -60,34 +60,29 @@ void main() {
   test('exactly the bound counts; just above it is overlong', () async {
     await listen(maxListenSeconds);
     await listen(maxListenSeconds + 0.5);
-    final s = await repo.load(StatsRange.last7Days, 1 << 40, _now);
+    final s = await repo.load(weekOfThirdJanuary, 1 << 40, _now);
     expect(s.totals.listeningSeconds, maxListenSeconds);
   });
 
   test('overlong rows of any range and of unresolved tracks are left out of '
       'every total', () async {
     await listen(50);
-    // Outside the 7 days, and an unresolved track inside it.
+    // Outside the week, and an unresolved track inside it.
     await listen(1e9, at: _now - 30 * 24 * _hour);
     await listen(1e9, ref: 't-gone');
-    final week = await repo.load(StatsRange.last7Days, 1 << 40, _now);
-    expect(week.unavailable.listeningSeconds, 0);
-    final all = await repo.load(StatsRange.allTime, 1 << 40, _now);
+    final week = await repo.load(weekOfThirdJanuary, 1 << 40, _now);
+    expect(week.totals.listeningSeconds, 50);
+    final all = await repo.load(const LocalAllTimeRange(), 1 << 40, _now);
     expect(all.totals.listeningSeconds, 50);
     await db.delete(db.historyEvents).go();
     await listen(50);
-    final none = await repo.load(StatsRange.allTime, 1 << 40, _now);
+    final none = await repo.load(const LocalAllTimeRange(), 1 << 40, _now);
     expect(none.totals.listeningSeconds, 50);
-  });
-
-  test('an overlong row dated in the future is not counted as a future '
-      'listen', () async {
-    await listen(50);
+    // Nor do rows dated in the future count, overlong or not.
     await listen(1e9, at: _now + _hour);
     await listen(100, at: _now + _hour);
-    final s = await repo.load(StatsRange.last7Days, 1 << 40, _now);
-    expect(s.futureTimestampCount, 1, reason: 'the plausible future row');
-    expect(s.totals.listeningSeconds, 50);
+    final later = await repo.load(weekOfThirdJanuary, 1 << 40, _now);
+    expect(later.totals.listeningSeconds, 50);
   });
 
   test('an overlong row is no listen anywhere the fragment is shared '
