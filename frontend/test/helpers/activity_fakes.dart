@@ -313,6 +313,7 @@ UploadsOverview uploadsInStates(Map<UploadItemState, int> byState) =>
 /// keeps. The server is [receiving] some more.
 UploadRunSummary uploadRun(
   String runId, {
+  String kind = UploadRunKind.folder,
   String label = 'Album',
   String state = UploadRunState.sending,
   int? filesFound,
@@ -322,6 +323,7 @@ UploadRunSummary uploadRun(
   int receiving = 0,
   int toPickAgain = 0,
   int imported = 0,
+  int forReview = 0,
   int? leftOut,
   int? alreadyOnServer,
   int? serverNeeds,
@@ -332,7 +334,7 @@ UploadRunSummary uploadRun(
   UploadRun(
     runId: runId,
     localBindingId: 'bind',
-    kind: UploadRunKind.folder,
+    kind: kind,
     label: label,
     rootPath: null,
     autoImport: false,
@@ -351,6 +353,7 @@ UploadRunSummary uploadRun(
     if (receiving > 0) UploadItemState.receiving: receiving,
     if (toPickAgain > 0) UploadItemState.needsReselect: toPickAgain,
     if (imported > 0) UploadItemState.imported: imported,
+    if (forReview > 0) UploadItemState.reviewReady: forReview,
   },
   tallyNeedBytes: serverNeeds,
   tallyKept: serverKeeps,

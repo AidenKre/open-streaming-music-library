@@ -53,7 +53,7 @@ const _offered = {
   'expanded': [UploadRowAction.showFiles],
   'cancelling': <UploadRowAction>[],
   'cancelled': [UploadRowAction.dismiss],
-  'expired': [UploadRowAction.dismiss],
+  'expired': [UploadRowAction.showFile, UploadRowAction.dismiss],
 };
 
 /// What stays on without the server.

@@ -13,7 +13,10 @@ final _parts = <String, List<Widget> Function(OsmlTokens osml)>{
   'colours': _colourRows,
   'spacing': _spacingRows,
   'type': (osml) => _typeRows(osml, OsmlType.values.take(_firstLarge)),
-  'largest_type': (osml) => _typeRows(osml, OsmlType.values.skip(_firstLarge)),
+  'large_type': (osml) =>
+      _typeRows(osml, OsmlType.values.sublist(_firstLarge, _firstLargest)),
+  'largest_type': (osml) =>
+      _typeRows(osml, OsmlType.values.skip(_firstLargest)),
 };
 
 /// The tokens of one part of the sheet, by name.
@@ -64,8 +67,10 @@ List<Widget> _colourRows(OsmlTokens osml) => [
     ),
 ];
 
-/// The steps from here on fill a screen of their own.
-final _firstLarge = OsmlType.displayEmpty.index;
+/// The steps from here on fill a screen of their own, and those from
+/// [_firstLargest] on another.
+final _firstLarge = OsmlType.displaySignIn.index;
+final _firstLargest = OsmlType.displayLarge.index;
 
 List<Widget> _typeRows(OsmlTokens osml, Iterable<OsmlType> steps) => [
   for (final step in steps) Text('${step.name} 0123', style: osml.type(step)),

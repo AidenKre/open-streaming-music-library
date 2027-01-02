@@ -84,7 +84,7 @@ class NowPlayingNotices:
             return len(self._by_owner)
 
 
-def now_playing_track(fields: Mapping[str, Any]) -> dict | None:
+def now_playing_track(fields: Mapping[str, Any]) -> dict[str, str | int] | None:
     track = lastfm_track_fields(fields)
     if track is None:
         return None

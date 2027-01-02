@@ -1,4 +1,5 @@
 import 'package:frontend/models/byte_text.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
 import 'package:frontend/models/feature_blocks.dart';
 
@@ -35,4 +36,22 @@ extension UploadStorageUse on UploadUsage {
       _ => null,
     };
   }
+}
+
+/// How many files wait to be checked by the server; null at 0
+/// and while the count is unknown.
+String? waitingToCheckText(UploadUsage? usage) {
+  final n = usage?.waitingToCheck;
+  if (n == null || n <= 0) return null;
+  return '${countText(n, '1 file', 'files')} waiting to be checked';
+}
+
+/// Said while the server holds its background work back and files wait to be
+/// checked; null otherwise and while either is unknown.
+String? serverBusyText(UploadUsage? usage) {
+  final waiting = usage?.waitingToCheck;
+  if (usage?.backgroundPaused != true || waiting == null || waiting <= 0) {
+    return null;
+  }
+  return 'The server is busy. Checking is slower until it is quieter.';
 }

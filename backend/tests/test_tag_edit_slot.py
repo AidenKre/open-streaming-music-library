@@ -461,8 +461,8 @@ def test_an_edit_that_cannot_change_the_file_answers_that_it_never_will(
 ) -> None:
     with open_app_client() as client:
         path = tmp_path / "music" / "admin" / "Art" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
         if codec == "pcm_s16le":
-            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"RIFF-not-really")
         track = _add_track(client, path, codec=codec)
 

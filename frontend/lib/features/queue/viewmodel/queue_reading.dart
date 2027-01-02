@@ -13,6 +13,7 @@ typedef QueueReading = ({
   int? followingCount,
   TracksToCome? toCome,
   QueueOrigin? origin,
+  QueueOrigin? waitingFrom,
   bool isShuffled,
 
   /// Whether only what is on this device plays.
@@ -30,6 +31,7 @@ final queueReadingProvider = Provider.autoDispose
         followingCount: ref.watch(queueFollowingCountProvider),
         toCome: ref.watch(tracksToComeProvider),
         origin: ref.watch(queueOriginProvider),
+        waitingFrom: ref.watch(waitingQueueOriginProvider),
         isShuffled: ref.watch(shuffleProvider),
         onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
         codecs: ref.watch(codecSupportProvider),

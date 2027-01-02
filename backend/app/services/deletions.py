@@ -4,7 +4,12 @@ import json
 from collections.abc import Iterable
 
 from app.core.api_errors import operation_conflict
-from app.core.deletion_states import ITEM_DETAIL_CODES, ITEM_ERROR_CODES, ItemDetailCode
+from app.core.deletion_states import (
+    DELETION_ITEM_OPEN_STATES,
+    ITEM_DETAIL_CODES,
+    ITEM_ERROR_CODES,
+    ItemDetailCode,
+)
 from app.core.invariant import not_none
 from app.core.keyset_cursor import decode_cursor, page_rows
 from app.core.permission_refusal import report_permission_refusal
@@ -89,7 +94,7 @@ def aggregate_status(statuses: Iterable[str]) -> JobStatus:
     statuses = list(statuses)
     if all(s == "pending" for s in statuses):
         return "pending"
-    if any(s in ("pending", "running") for s in statuses):
+    if any(s in DELETION_ITEM_OPEN_STATES for s in statuses):
         return "running"
     done = [s in ("deleted", "already_deleted") for s in statuses]
     if all(done):

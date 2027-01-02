@@ -7,6 +7,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
+import 'package:frontend/services/uploads/uploads_overview.dart';
 
 /// Writes how upload runs end: their preparation, their last file, and a stop
 /// at the storage limit, which a run whose folder is picked again leaves.
@@ -129,6 +130,27 @@ class UploadRunEnds {
         }
       }
     }
+  }
+
+  /// [run], whose files are [byState], waits for its folder. A stop at the
+  /// storage limit deleted files it had prepared, which the folder brings
+  /// again: they are not prepared now.
+  Future<void> awaitFolder(
+    String token,
+    UploadRun run,
+    Map<UploadItemState, int> byState,
+  ) {
+    final held = UploadRunSummary(run, byState).heldFiles;
+    final prepared = run.filesPrepared;
+    return _runs.update(
+      token,
+      run.runId,
+      state: UploadRunState.needsFolder,
+      filesPrepared:
+          run.state == UploadRunState.stoppedAtLimit && prepared != null
+          ? Value(min(prepared, held))
+          : const Value.absent(),
+    );
   }
 
   /// A `sending` run with no unfinished intent left is `done`.
