@@ -96,6 +96,10 @@ void _albumTests() {
           repository.watchAlbumSummary(album, downloadedArtFirst: false).first,
       () => repository.watchAlbumFileFacts([10]).first,
       () => repository.getTrackUuidsByAlbum([10], filters: const {}),
+      () => _db.getTracks(
+        albumId: 10,
+        orderBy: [OrderParameter(column: 'created_at', isAscending: false)],
+      ),
     ]) {
       _recorder.reset();
       await read();

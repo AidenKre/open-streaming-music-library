@@ -375,7 +375,8 @@ class BrowseRepository {
     );
   }
 
-  /// [getTrackUuidsByArtist] for albums, each with its own artist.
+  /// [getTrackUuidsByArtist] for albums, each in
+  /// [CollectionOrdering.albumTracks].
   Future<Map<int, List<String>>> getTrackUuidsByAlbum(
     List<int> albumIds, {
     required Set<LibraryFilter> filters,
