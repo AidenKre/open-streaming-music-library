@@ -96,27 +96,24 @@ void _answerTests() {
       });
     }
 
-    // `f`, the one download, is now a guest on album 30: artist 2 plays it
-    // and the album of artist 3 does not.
-    for (final (lists, downloaded) in [
-      (_artistLists, true),
-      (_albumLists, false),
-    ]) {
-      for (final MapEntry(key: name, value: capture) in lists.entries) {
-        test("$name with a download on another artist's album", () async {
-          await seedPlayableTaps(
-            await seedPlayableLibrary(_db, downloaded: {'f'}),
-          );
-          await (_db.update(_db.trackmetadata)
-                ..where((t) => t.uuidId.equals('f')))
-              .write(const TrackmetadataCompanion(artistId: Value(2)));
-          await _expectAnswer(capture, (any: true, downloaded: downloaded));
-        });
-      }
+    // `f`, the one download, has moved to artist 2 before its album 30.
+    for (final MapEntry(key: name, value: capture) in {
+      ..._artistLists,
+      ..._albumLists,
+    }.entries) {
+      test('$name with a download that has moved before its album', () async {
+        await seedPlayableTaps(
+          await seedPlayableLibrary(_db, downloaded: {'f'}),
+        );
+        await (_db.update(_db.trackmetadata)
+              ..where((t) => t.uuidId.equals('f')))
+            .write(const TrackmetadataCompanion(artistId: Value(2)));
+        await _expectAnswer(capture, (any: true, downloaded: true));
+      });
     }
 
-    test('recent downloaded albums with no download of their own '
-        'artist', () async {
+    test('recent downloaded albums with a download that has moved before its '
+        'album', () async {
       await seedPlayableTaps(await seedPlayableLibrary(_db, downloaded: {'b'}));
       await (_db.update(_db.trackmetadata)..where((t) => t.uuidId.equals('b')))
           .write(const TrackmetadataCompanion(artistId: Value(2)));
@@ -126,7 +123,7 @@ void _answerTests() {
           kinds: [MediaKind.albums],
           downloadedOnly: true,
         ),
-        (any: false, downloaded: false),
+        (any: true, downloaded: true),
       );
     });
   });

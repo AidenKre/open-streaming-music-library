@@ -4,6 +4,8 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/repositories/browse_repository.dart';
 
 import '../helpers/query_probes.dart';
 import '../helpers/test_database.dart';
@@ -26,6 +28,7 @@ void main() {
 
   _coverTests();
   _genreTests();
+  _albumTests();
 }
 
 /// The steps of the plan of the only statement since the last reset.
@@ -64,7 +67,7 @@ void _genreTests() {
           ...['idx_artist', 'idx_album_artist', 'idx_tm_artist_id'],
           ...['idx_tm_album_id', 'idx_tm_cover_art_id', 'idx_genre_nocase'],
           ...['idx_tm_library_queue_order', 'idx_tm_title_order'],
-          ...['idx_tm_artist_queue_order', 'idx_tm_album_queue_order'],
+          'idx_tm_artist_queue_order',
           'idx_queue_session_items_session_uuid',
         ]),
       );
@@ -80,4 +83,26 @@ void _genreTests() {
       expect(plan, isNot(contains(_fullScan)));
     },
   );
+}
+
+void _albumTests() {
+  test("an album's tracks and their file facts are read through the index "
+      'of the album', () async {
+    final repository = BrowseRepository(_db);
+    const album = AlbumScope(artistId: 1, albumId: 10);
+    for (final read in <Future<void> Function()>[
+      () => repository.watchTracks(album: album).first,
+      () =>
+          repository.watchAlbumSummary(album, downloadedArtFirst: false).first,
+      () => repository.watchAlbumFileFacts([10]).first,
+      () => repository.getTrackUuidsByAlbum([10], filters: const {}),
+    ]) {
+      _recorder.reset();
+      await read();
+
+      final plan = await _onlyPlan();
+      expect(plan, contains(contains('idx_tm_album_id (album_id=?)')));
+      expect(plan, isNot(contains(startsWith('SCAN tm'))));
+    }
+  });
 }

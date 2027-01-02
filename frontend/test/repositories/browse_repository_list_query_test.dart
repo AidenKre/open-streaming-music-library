@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -32,6 +33,7 @@ void main() {
   _narrowingTests();
   _pageTests();
   _artistOrderTests();
+  _movedAlbumOrderTests();
   _searchTests();
   _bestMatchTests();
   _liveCountTests();
@@ -430,17 +432,14 @@ void _pageTests() {
 }
 
 /// Artist 1: albums whose names and years sort differently, one of unknown
-/// year, single groupings of two years, a track on another artist's album and
-/// one on no album.
+/// year, single groupings of two years and a track on no album.
 Future<void> _seedArtistOrder() async {
   await _seed.artist(1, 'Cleo');
-  await _seed.artist(2, 'Abel');
   for (final (id, artist, name, year) in [
     (2, 1, 'Zulu', 2001),
     (3, 1, 'Middle', null),
     (5, 1, 'beta', 2012),
     (6, 1, 'Alpha', 2012),
-    (9, 2, 'Guests', 1990),
   ]) {
     await _seed.album(id, artistId: artist, name: name, year: year);
   }
@@ -449,7 +448,6 @@ Future<void> _seedArtistOrder() async {
   await _seed.album(8, artistId: 1, single: true);
   for (final (uuid, album, number) in [
     ('a', null, 1),
-    ('b', 9, 1),
     ('c', 8, 1),
     ('d', 4, 1),
     ('e', 7, 1),
@@ -474,7 +472,7 @@ void _artistOrderTests() {
 
     test('tracks by album are what playing the artist plays', () async {
       await _seedArtistOrder();
-      final expected = _letters('jihgfedcba');
+      final expected = _letters('jihgfedca');
 
       final query = ListQuery(
         kind: MediaKind.tracks,
@@ -489,6 +487,24 @@ void _artistOrderTests() {
       );
       expect(played.map((track) => track.uuidId), expected);
     });
+  });
+}
+
+void _movedAlbumOrderTests() {
+  test('an album that has moved to another artist before its songs keeps its '
+      'place by album, ahead of a song on no album', () async {
+    await _seedArtistOrder();
+    await _seed.artist(2, 'Abel');
+    await (_db.update(_db.albums)..where((a) => a.id.equals(6))).write(
+      const AlbumsCompanion(artistId: Value(2)),
+    );
+
+    final played = await _repo.getTracksForScope(
+      const ArtistScope(artistId: 1),
+      offline: false,
+    );
+
+    expect(played.map((track) => track.uuidId), _letters('jihgfedca'));
   });
 }
 

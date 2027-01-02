@@ -665,11 +665,11 @@ void main() {
       expect(uuids, {'1', '2'});
     });
 
-    test('throws when albumId is provided without artistId', () async {
-      expect(
-        () => db.getTracks(albumId: 1, orderBy: albumOrder, limit: 100),
-        throwsArgumentError,
-      );
+    test('filters by the album alone', () async {
+      await insertTrack(db, uuid: '1', artist: 'X', album: 'Kept');
+      await insertTrack(db, uuid: '2', artist: 'X', album: 'Other');
+      final rows = await db.getTracks(albumId: albumIdFor('X', 'Kept'));
+      expect(rows.map((r) => r.read<String>('uuid_id')), ['1']);
     });
   });
 

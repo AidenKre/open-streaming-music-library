@@ -72,22 +72,16 @@ void _factTests() {
     });
   });
 
-  test("the file facts of an album are those of its own artist's "
-      'tracks', () async {
-    await _seed.artist(2, 'Guest');
-    await _album(11, [('flac', 100)]);
-    await _album(10, []);
-    for (final album in [10, 11]) {
-      await _seed.track(
-        'guest-$album',
-        artistId: 2,
-        albumId: album,
-        codec: 'mp3',
-      );
-    }
+  test('the file facts of an album that has moved to another artist are still '
+      'those of all its songs', () async {
+    await _seed.artist(2, 'Bea');
+    await _album(11, [('flac', 100), ('flac', 20)]);
+    await (_db.update(_db.albums)..where((a) => a.id.equals(11))).write(
+      const AlbumsCompanion(artistId: Value(2)),
+    );
 
-    expect(await _repo.watchAlbumFileFacts([10, 11]).first, {
-      11: _facts('flac', 100),
+    expect(await _repo.watchAlbumFileFacts([11]).first, {
+      11: _facts('flac', 120),
     });
   });
 }

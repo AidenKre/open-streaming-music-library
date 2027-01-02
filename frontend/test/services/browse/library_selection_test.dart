@@ -470,16 +470,15 @@ void _goneTests() {
   );
 
   test(
-    'an album that the library lists only for the tracks of a guest stays '
-    'picked, with no tracks',
+    'an album that has moved to another artist before its songs is picked with '
+    'its tracks',
     withoutShortWaits(() async {
       final rig = await _Rig.create();
+      await (rig.db.update(rig.db.albums)
+            ..where((album) => album.id.equals(22)))
+          .write(const AlbumsCompanion(artistId: Value(3)));
       await rig.toggle(MediaKind.albums, 'Air');
       await rig.counts(1, 0);
-      await (rig.db.update(rig.db.trackmetadata)
-            ..where((track) => track.uuidId.equals('a1')))
-          .write(const TrackmetadataCompanion(artistId: Value(3)));
-      await rig.counts(0, 0);
       expect(rig.selection.idsOf(MediaKind.albums), {'22'});
     }),
   );

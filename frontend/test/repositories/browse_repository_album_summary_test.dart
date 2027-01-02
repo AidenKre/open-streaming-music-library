@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
@@ -30,7 +31,7 @@ void main() {
   _trackFactTests();
   _downloadFactTests();
   _watchTracksTests();
-  _otherArtistTests();
+  _movedAlbumTests();
   _liveTests();
 }
 
@@ -251,12 +252,17 @@ void _watchTracksTests() {
       await _download('b');
       await _download('c');
       await _download('d', damaged: true);
-      await _seed.artist(1, 'Guest');
-      await _seed.track('e', artistId: 1, albumId: 8, downloaded: true);
+      await _seed.track(
+        'e',
+        artistId: 3,
+        albumId: 8,
+        artistName: 'Ann feat. Guest',
+        downloaded: true,
+      );
       await _seed.album(2, artistId: 3, name: 'Damaged');
       await _seed.track('f', artistId: 3, albumId: 2, damaged: true);
 
-      for (final (albumId, count, downloaded) in [(8, 4, 2), (2, 1, 0)]) {
+      for (final (albumId, count, downloaded) in [(8, 5, 3), (2, 1, 0)]) {
         final album = AlbumScope(artistId: 3, albumId: albumId);
         final summary = await _summary(album);
         final tracks = await _repo.watchTracks(album: album).first;
@@ -273,33 +279,48 @@ void _watchTracksTests() {
   });
 }
 
-void _otherArtistTests() {
-  test('an album that got another artist is found by the artist it had, with '
-      'the tracks of the new one only', () async {
+void _movedAlbumTests() {
+  test('an album that has moved to another artist before its songs lists, '
+      'counts and plays all of them, a song with a guest too', () async {
     await _seed.artist(1, 'Bea');
-    await _seed.artist(2, 'Guest');
-    for (final (uuid, number) in [('b', 1), ('a', 2)]) {
-      await _track(uuid, number: number);
-    }
-    await _seed.track('c', artistId: 2, albumId: 8, trackNumber: 3);
-    Future<void> giveAlbumTo(int artistId) => _db
-        .update(_db.albums)
-        .write(AlbumsCompanion(artistId: Value(artistId)));
-    await giveAlbumTo(1);
-    await (_db.update(_db.trackmetadata)..where((t) => t.artistId.equals(3)))
-        .write(const TrackmetadataCompanion(artistId: Value(1)));
-
-    final whole = await _repo.getTracksForScope(_air, offline: false);
-    expect(_uuidsOf(whole), ['b', 'a']);
+    await _track('b', number: 1);
+    await _seed.track(
+      'a',
+      artistId: 3,
+      albumId: 8,
+      trackNumber: 2,
+      artistName: 'Ann feat. Cy',
+    );
+    await _download('c');
     final next = followStream(_repo.watchTracks(album: _air));
-    expect(_uuidsOf(await next()), ['b', 'a']);
+    expect(_uuidsOf(await next()), ['b', 'c', 'a']);
+
+    await _db
+        .update(_db.albums)
+        .write(const AlbumsCompanion(artistId: Value(1)));
+
+    final played = await _repo.getTracksForScope(_air, offline: false);
+    expect(_uuidsOf(played), ['b', 'c', 'a']);
+    final listed = await _repo.watchTracks(album: _air).first;
+    expect(_uuidsOf(listed), ['b', 'c', 'a']);
     final summary = await _summary();
-    expect(summary.trackCount, 2);
+    expect(summary.trackCount, 3);
+    expect(summary.downloadedCount, 1);
     expect(summary.album.artist, 'Bea');
     expect(summary.scope, const AlbumScope(artistId: 1, albumId: 8));
-
-    await giveAlbumTo(2);
-    expect(_uuidsOf(await next()), ['c'], reason: 'the row alone changed');
+    expect(await _repo.watchCount(ListQuery.album(_air)).first, 3);
+    expect(await _repo.getTrackUuidsByAlbum([8], filters: const {}), {
+      8: ['b', 'c', 'a'],
+    });
+    expect(
+      await _repo.hasTrackAmong(
+        artistIds: [],
+        albumIds: [8],
+        uuids: [],
+        filter: LibraryFilter.downloaded,
+      ),
+      isTrue,
+    );
   });
 }
 

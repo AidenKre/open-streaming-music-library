@@ -96,13 +96,13 @@ void _orderTests() {
 void _countedTests() {
   test('downloads by album count what the Downloaded view has: no damaged '
       'download, no track that is not downloaded, no single', () async {
-    await _seed.artist(2, 'Guest');
     await _album(11, 'Whole', [100]);
     await _seed.track('11-streamed', artistId: 1, albumId: 11);
     await _seed.track(
       '11-guest',
-      artistId: 2,
+      artistId: 1,
       albumId: 11,
+      artistName: 'artist-1 feat. Guest',
       downloaded: true,
       fileSize: 10,
     );

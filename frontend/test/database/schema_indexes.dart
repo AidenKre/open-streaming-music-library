@@ -13,7 +13,6 @@ const schemaIndexes = {
   'idx_tm_library_queue_order',
   'idx_tm_title_order',
   'idx_tm_artist_queue_order',
-  'idx_tm_album_queue_order',
   'idx_queue_session_items_session_uuid',
   'idx_pending_edits_uuid',
   'idx_pending_batch_tracks_uuid',

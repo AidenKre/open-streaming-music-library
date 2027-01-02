@@ -47,11 +47,10 @@ _Numbers _numbersOf(ArtistFacts facts) => (
   tracks: facts.trackCount,
 );
 
-/// Artist 3 has named albums, one of them only with a track of a guest, one
-/// without a track, and single groupings of two years; also a track on the
-/// guest's album and one on no album. Artist 2 has only singles, artist 1 is
-/// the guest, and artist 4 has nothing. The downloads are fewer in each kind,
-/// and one of them is damaged.
+/// Artist 3 has named albums, one of them only with a song with a guest, one
+/// without a track, and single groupings of two years; also a track on no
+/// album. Artist 1 has one album, artist 2 only singles, and artist 4 nothing.
+/// The downloads are fewer in each kind, and one of them is damaged.
 Future<void> _seedNumbers() async {
   for (final (id, name) in [(4, 'Abe'), (3, 'Bea'), (2, 'Cy'), (1, 'Dot')]) {
     await _seed.artist(id, name);
@@ -59,9 +58,9 @@ Future<void> _seedNumbers() async {
   for (final (id, artist, name) in [
     (39, 3, 'Air'),
     (38, 3, 'Earth'),
-    (37, 3, 'Only a guest'),
+    (37, 3, 'Only with a guest'),
     (36, 3, 'No track'),
-    (19, 1, 'Of the guest'),
+    (19, 1, 'Dawn'),
   ]) {
     await _seed.album(id, artistId: artist, name: name);
   }
@@ -76,11 +75,11 @@ Future<void> _seedNumbers() async {
     ('a', 3, 39, true, false),
     ('b', 3, 39, true, false),
     ('c', 3, 38, true, true),
-    ('d', 1, 37, true, false),
+    ('d', 3, 37, true, false),
     ('e', 3, 35, true, false),
     ('f', 3, 35, false, false),
     ('g', 3, 34, false, false),
-    ('h', 3, 19, false, false),
+    ('h', 1, 19, true, false),
     ('i', 3, null, true, false),
     ('j', 2, 29, true, false),
     ('k', 2, 29, false, false),
@@ -89,6 +88,7 @@ Future<void> _seedNumbers() async {
       uuid,
       artistId: artist,
       albumId: album,
+      artistName: uuid == 'd' ? 'Bea feat. Dot' : null,
       downloaded: downloaded,
       damaged: damaged,
     );
@@ -110,9 +110,9 @@ void _numberTests() {
       (
         LibraryFilter.downloaded,
         {
-          1: (albums: 0, singles: 0, tracks: 1),
+          1: (albums: 1, singles: 0, tracks: 1),
           2: (albums: 0, singles: 1, tracks: 1),
-          3: (albums: 2, singles: 1, tracks: 4),
+          3: (albums: 2, singles: 1, tracks: 5),
           4: (albums: 0, singles: 0, tracks: 0),
         },
       ),
