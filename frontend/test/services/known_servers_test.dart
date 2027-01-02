@@ -316,10 +316,7 @@ void _resetTests() {
       await c.read(knownServersProvider).record('https://old');
       await _holdSwitch(c);
       expect(await _addresses(c), ['https://old'], reason: 'still held');
-      expect(
-        await c.read(sessionServiceProvider).confirmPendingSignIn(),
-        isNull,
-      );
+      expect(await c.read(sessionServiceProvider).confirmHeldSignIn(), isNull);
       expect(await _addresses(c), ['https://new', 'https://old']);
     });
 
@@ -328,10 +325,7 @@ void _resetTests() {
       final prefs = _ListUnwritable(await _prefs());
       final c = _scope(preferences: prefs);
       await _holdSwitch(c);
-      expect(
-        await c.read(sessionServiceProvider).confirmPendingSignIn(),
-        isNull,
-      );
+      expect(await c.read(sessionServiceProvider).confirmHeldSignIn(), isNull);
       expect((await _store.read())?.sessionToken, 'secret-token');
       expect(
         (await ServerBindingRepository(_db).current())?.instanceId,

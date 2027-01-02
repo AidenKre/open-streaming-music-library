@@ -89,7 +89,7 @@ void _switchTests() {
     expect(app.question, 'Sign in as noor?');
     await press(tester, 'Remove and sign in');
     await tester.pumpAndSettle();
-    expect(app.service.calls, ['login noor', 'confirmPendingSignIn']);
+    expect(app.service.calls, ['login noor', 'confirmHeldSignIn']);
     expect(find.text('Could not save the sign-in on this device.'), findsOne);
     expect(app.isOpen, isFalse);
     await press(tester, 'OK');

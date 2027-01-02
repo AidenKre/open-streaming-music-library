@@ -174,8 +174,8 @@ class SessionService {
 
   /// The user confirmed the held sign-in's reset sheet
   /// ([_SessionResets.confirmPendingSignIn]).
-  Future<LocalResetException?> confirmPendingSignIn() =>
-      _resets.confirmPendingSignIn();
+  Future<LocalResetException?> confirmHeldSignIn() =>
+      throw UnimplementedError();
 
   /// Re-reads the saved URL and the stored credentials and rebuilds the
   /// scope: the retry for unreadable credentials.
@@ -204,7 +204,7 @@ class SessionService {
 
   /// The user cancelled the sheet: revoke the held session (best effort),
   /// discard it, and change nothing else. A no-op when nothing is held.
-  Future<void> cancelPendingSignIn() => _signInFlow.cancelPendingSignIn();
+  Future<void> cancelHeldSignIn() => throw UnimplementedError();
 
   /// The authenticated client got a 401; [servedBy] is the answer's server
   /// stamp. Who sent it decides between signed out and a

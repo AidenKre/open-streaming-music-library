@@ -471,7 +471,7 @@ void main() {
       final c = scope();
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');
-      final failure = await service.confirmPendingSignIn();
+      final failure = await service.confirmHeldSignIn();
       expect(failure, isNull);
       final wipeAt = _events.indexOf('wipe');
       final saveAt = _events.indexOf('store.save bob');
@@ -508,7 +508,7 @@ void main() {
       final c = scope();
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');
-      final failure = await service.confirmPendingSignIn();
+      final failure = await service.confirmHeldSignIn();
       expect(failure, isNotNull);
       expect(_events, isNot(contains('store.save bob')));
       expect(await store.read(), isNull);
@@ -529,7 +529,7 @@ void main() {
       final c = scope(repository: FailingFenceRepository(db));
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');
-      expect(await service.confirmPendingSignIn(), isNotNull);
+      expect(await service.confirmHeldSignIn(), isNotNull);
       expect(_events, isNot(contains('store.save bob')));
       expect(await store.read(), isNull);
       final row = (await repo().current())!;
@@ -571,7 +571,7 @@ void main() {
       final c = scope(disposeAtEnd: false);
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');
-      expect(await service.confirmPendingSignIn(), isNull);
+      expect(await service.confirmHeldSignIn(), isNull);
       c.dispose();
       await pumpEventQueue();
       expect(
@@ -627,7 +627,7 @@ void main() {
       expect(await first, isA<SignInNeedsUserSwitch>());
       answers[1].complete();
       expect(await second, isA<SignInNeedsUserSwitch>());
-      await service.cancelPendingSignIn();
+      await service.cancelHeldSignIn();
       expect(
         _events.where((e) => e.startsWith('POST /auth/logout')),
         unorderedEquals([
@@ -668,7 +668,7 @@ void main() {
         ['POST /auth/logout [Bearer tok-0]'],
         reason: 'the sign-in that is not held is revoked at once',
       );
-      await service.cancelPendingSignIn();
+      await service.cancelHeldSignIn();
       expect(
         _events.where((e) => e.startsWith('POST /auth/logout')),
         unorderedEquals([
@@ -749,7 +749,7 @@ void main() {
         _events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
         hasLength(1),
       );
-      await service.cancelPendingSignIn();
+      await service.cancelHeldSignIn();
       expect(
         _events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
         hasLength(1),
@@ -764,7 +764,7 @@ void main() {
       final c = scope(wipeSteps: [wipe, store, failingDb]);
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');
-      expect(await service.confirmPendingSignIn(), isNotNull);
+      expect(await service.confirmHeldSignIn(), isNotNull);
       expect(await store.read(), isNull);
       expect(await repo().current(), isNull);
     });
@@ -778,7 +778,7 @@ void main() {
       final prefsBefore = await prefsSnapshot();
       final listingBefore = downloadListing();
       await service.login('bob', 'pw-bob-123');
-      await service.cancelPendingSignIn();
+      await service.cancelHeldSignIn();
       expect(_events.where((e) => e.startsWith('POST /auth/logout')).toList(), [
         'POST /auth/logout [Bearer tok-bob]',
       ]);
@@ -792,7 +792,7 @@ void main() {
       expect(await store.read(), isNull);
       expect(rebuilds, 0);
       expect(
-        await service.confirmPendingSignIn(),
+        await service.confirmHeldSignIn(),
         isNull,
         reason: 'the cancelled sign-in is gone: nothing to confirm',
       );
@@ -807,7 +807,7 @@ void main() {
         final c = scope();
         final service = c.read(sessionServiceProvider);
         await service.login('bob', 'pw-bob-123');
-        await service.cancelPendingSignIn(); // does not throw
+        await service.cancelHeldSignIn(); // does not throw
         expect(await store.read(), isNull);
       },
     );
@@ -829,7 +829,7 @@ void main() {
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');
       store.saveError = StateError('keychain and file both unavailable');
-      final failure = await service.confirmPendingSignIn();
+      final failure = await service.confirmHeldSignIn();
       expect(failure, isNotNull);
       expect(failure!.failures, [isA<SignInNotSavedFailure>()]);
       expect(failure.failures.single.kind, ResetFailureKind.wipe);
@@ -848,7 +848,7 @@ void main() {
         final service = c.read(sessionServiceProvider);
         await service.login('bob', 'pw-bob-123');
         store.saveError = StateError('keychain and file both unavailable');
-        final failure = await service.confirmPendingSignIn();
+        final failure = await service.confirmHeldSignIn();
         expect(failure, isNotNull);
         expect(
           failure!.failures.where((f) => f.kind == ResetFailureKind.stop),
@@ -934,7 +934,7 @@ void main() {
         username = 'carol';
         await service.login('carol', 'pw-carol-1');
         expect(_events, contains('POST /auth/logout [Bearer tok-bob]'));
-        await service.confirmPendingSignIn();
+        await service.confirmHeldSignIn();
         expect(_events, contains('store.save carol'));
         expect(_events, isNot(contains('store.save bob')));
       },
@@ -968,7 +968,7 @@ void main() {
       final c = scope(repository: _FailingBinding(db));
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');
-      await service.confirmPendingSignIn();
+      await service.confirmHeldSignIn();
       expect((await prefs()).getString('serverUrl'), isNull);
       expect(await store.read(), isNull);
     },
@@ -1030,7 +1030,7 @@ void main() {
       final c = scope();
       final service = c.read(sessionServiceProvider);
       await service.login('alice', 'pw-alice-1');
-      await service.cancelPendingSignIn();
+      await service.cancelHeldSignIn();
       expect(_events, contains('POST /auth/logout [Bearer tok-alice]'));
       expect((await repo().current())!.localBindingId, token);
       expect(await store.read(), isNull);

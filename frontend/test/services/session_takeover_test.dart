@@ -486,7 +486,7 @@ void main() {
         await sessionEndedLogOut();
         final b = scope();
         await b.read(sessionServiceProvider).login('bob', 'pw');
-        await b.read(sessionServiceProvider).confirmPendingSignIn();
+        await b.read(sessionServiceProvider).confirmHeldSignIn();
         expect(await rows(), 0);
         final row = (await ServerBindingRepository(db).current())!;
         expect(row.userId, 8);
@@ -499,7 +499,7 @@ void main() {
       await sessionEndedLogOut();
       final b = scope();
       await b.read(sessionServiceProvider).login('bob', 'pw');
-      await b.read(sessionServiceProvider).cancelPendingSignIn();
+      await b.read(sessionServiceProvider).cancelHeldSignIn();
       expect((await tokens()).toSet(), {oldToken});
       expect(await current(), isNot(oldToken));
     });

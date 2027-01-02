@@ -7,9 +7,11 @@
 //    sentence. Nothing proceeds, so a pending reset is never skipped: the
 //    marker is untouched and the next attempt asks again;
 //  * finishing a pending reset fails: today's sentence, without the raw
-//    error; the reason goes to the session event log as a fixed name. The
-//    marker is kept, so the next launch, connect or sign-in finishes it.
+//    error; the steps that failed and the reason go to the session event log
+//    as fixed names. The marker is kept, so the next launch, connect or
+//    sign-in finishes it.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +20,8 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/download_manager.dart';
+import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/session_service.dart';
@@ -26,6 +30,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/auth/auth_harness.dart' show launched;
+import '../helpers/no_server_api.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -84,11 +89,65 @@ const _notFinished =
     'An earlier reset could not finish clearing local data, '
     'so no server can be connected yet. Connecting tries again.';
 
+/// How a pending reset can fail to finish, and the log's line of the step that
+/// failed there.
+const _failedSteps = {
+  'fence_failed':
+      'step=LocalResetService kind=fence error=LocalResetAbortedException',
+  'database_wipe_failed': 'step=FailingDbWipe kind=wipe error=StateError',
+  'wipe_failed': 'step=RecordingWipe kind=wipe error=StateError',
+  'marker_not_cleared': 'step=LocalResetService kind=marker error=StateError',
+};
+
+List<String> _linesOf(String reason) => [
+  'Reset step failed: ${_failedSteps[reason]}',
+  'Pending reset not finished: reason=$reason',
+];
+
 /// Shown when connect or sign-in could not read whether an earlier reset is
 /// still pending.
 const _settingsUnreadable = "This device's saved settings could not be read.";
 
+void _downloadsStep() {
+  test('launch logs the step that deletes the downloads, and every other that '
+      'failed, when a pending reset cannot be finished', () async {
+    SharedPreferences.setMockInitialValues({
+      LocalResetService.resetPendingKey: true,
+    });
+    final db = testDatabase();
+    final api = noServerApi();
+    final downloads = DownloadManager(
+      db: db,
+      coverArtStore: LocalCoverArtStore(Directory('/nowhere'), api),
+      directoryProvider: () async => throw StateError(_raw),
+      apiClient: api,
+    );
+    addTearDown(downloads.dispose);
+    final lines = <String>[];
+    final c = testContainer(
+      db: db,
+      overrides: [
+        ...sessionOverrides(
+          resettables: [downloads, FailingDbWipe(ArgumentError(_raw))],
+        ),
+        sessionEventLogProvider.overrideWithValue(lines.add),
+      ],
+    );
+
+    final start = await c.read(sessionServiceProvider).resumeSavedSession();
+
+    expect(start.error, _notFinished);
+    expect(lines, [
+      'Reset step failed: step=DownloadManager kind=wipe error=StateError',
+      'Reset step failed: step=FailingDbWipe kind=wipe error=ArgumentError',
+      'Pending reset not finished: reason=database_wipe_failed',
+    ]);
+  });
+}
+
 void main() {
+  _downloadsStep();
+
   late AppDatabase db;
   late ControlledGate controlled;
   late List<String> requests;
@@ -311,19 +370,14 @@ void main() {
       }
     }
 
-    for (final reason in [
-      'fence_failed',
-      'database_wipe_failed',
-      'wipe_failed',
-      'marker_not_cleared',
-    ]) {
+    for (final reason in _failedSteps.keys) {
       test('$reason, at launch: the sentence without the error; the marker '
           'kept; nothing binds', () async {
         final c = await failing(reason);
         final start = await c.read(sessionServiceProvider).resumeSavedSession();
         expect(start.kind, SessionStartKind.serverAddress);
         expect(start.error, _notFinished);
-        expect(events, ['Pending reset not finished: reason=$reason']);
+        expect(events, _linesOf(reason));
         expectNoRawText();
         expect(await marker(), isTrue, reason: 'the next launch tries again');
         expect(requests, isEmpty);
@@ -339,7 +393,7 @@ void main() {
         isA<ConnectFailed>().having((o) => o.message, 'message', _notFinished),
       );
       expect(requests, isEmpty);
-      expect(events, ['Pending reset not finished: reason=wipe_failed']);
+      expect(events, _linesOf('wipe_failed'));
       expect(await marker(), isTrue);
     });
 
@@ -353,7 +407,7 @@ void main() {
         isA<SignInFailed>().having((o) => o.message, 'message', _notFinished),
       );
       expect(requests, isEmpty);
-      expect(events, ['Pending reset not finished: reason=wipe_failed']);
+      expect(events, _linesOf('wipe_failed'));
       expectNoRawText();
       expect(await marker(), isTrue);
     });
@@ -367,7 +421,10 @@ void main() {
       final start = await c.read(sessionServiceProvider).resumeSavedSession();
       expect(start.kind, SessionStartKind.serverAddress);
       expect(start.error, _notFinished);
-      expect(events, ['Pending reset not finished: reason=version_refused']);
+      expect(events, [
+        'Reset step failed: ${_failedSteps['fence_failed']}',
+        'Pending reset not finished: reason=version_refused',
+      ]);
       expect(await marker(), isTrue, reason: 'the next launch tries again');
       expect(requests, isEmpty);
     });

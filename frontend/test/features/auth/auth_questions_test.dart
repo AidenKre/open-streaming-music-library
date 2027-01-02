@@ -41,7 +41,7 @@ final _questions = [
       return (auth, auth.commands.connect('https://b'));
     },
     confirmed: ['resetForNewServer https://b', 'reloadSession'],
-    cancelled: ['cancelPendingSignIn'],
+    cancelled: ['cancelHeldSignIn'],
   ),
   _Question(
     'Sign in as bob?',
@@ -52,8 +52,8 @@ final _questions = [
         ..losses = _losses;
       return (auth, auth.commands.signIn('bob', 'secret-pw'));
     },
-    confirmed: ['login bob', 'confirmPendingSignIn', 'reloadSession'],
-    cancelled: ['login bob', 'cancelPendingSignIn'],
+    confirmed: ['login bob', 'confirmHeldSignIn', 'reloadSession'],
+    cancelled: ['login bob', 'cancelHeldSignIn'],
   ),
   _Question(
     'Reset for this server?',

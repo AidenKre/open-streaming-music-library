@@ -305,13 +305,13 @@ class AuthViewModel extends ViewModel<AuthState>
   Future<void> _askServerSwitch(String url) => _askBeforeReset(
     (losses, answer) => serverSwitchQuestion(url, losses, answer),
     () => _service.resetForNewServer(url),
-    onCancel: _service.cancelPendingSignIn,
+    onCancel: _service.cancelHeldSignIn,
   );
 
   Future<void> _askUserSwitch(String username) => _askBeforeReset(
     (losses, answer) => userSwitchQuestion(username, losses, answer),
-    _service.confirmPendingSignIn,
-    onCancel: _service.cancelPendingSignIn,
+    _service.confirmHeldSignIn,
+    onCancel: _service.cancelHeldSignIn,
   );
 
   /// Asks [question] with what would be lost, and runs [reset] on its confirm.

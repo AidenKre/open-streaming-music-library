@@ -27,7 +27,7 @@ class FakeSessionService implements SessionService {
   });
 
   /// What a user asked for after launch, in order: `login <name>`,
-  /// `register <name>`, `confirmPendingSignIn`, `cancelPendingSignIn`,
+  /// `register <name>`, `confirmHeldSignIn`, `cancelHeldSignIn`,
   /// `resetForNewServer <url>`, `resetLocalData`, `logout`, `logout keep`,
   /// `reloadSession`, `forgetStoredSignIn`. Launch, connect, the
   /// blocked-server reset, a library sync and the reads are counted by their
@@ -124,7 +124,7 @@ class FakeSessionService implements SessionService {
   }
 
   @override
-  Future<void> cancelPendingSignIn() async => calls.add('cancelPendingSignIn');
+  Future<void> cancelHeldSignIn() async => calls.add('cancelHeldSignIn');
 
   // Resets. One gate, one result and one fault for all of them.
 
@@ -139,8 +139,8 @@ class FakeSessionService implements SessionService {
   final switchedTo = <String>[];
 
   @override
-  Future<LocalResetException?> confirmPendingSignIn() async {
-    calls.add('confirmPendingSignIn');
+  Future<LocalResetException?> confirmHeldSignIn() async {
+    calls.add('confirmHeldSignIn');
     await resetGate?.future;
     return resetFailure;
   }

@@ -8,7 +8,7 @@
 // log-out adds: the token rotation failed; the credential delete failed.
 //
 // The places, and the rule each follows today:
-//  1. SessionService.confirmPendingSignIn: the held sign-in is saved only
+//  1. SessionService.confirmHeldSignIn: the held sign-in is saved only
 //     when nothing but stopping failed and the reset did not abort;
 //     otherwise it is revoked.
 //  2. SessionService.resetForNewServer: the new address is saved unless the
@@ -186,7 +186,7 @@ void main() {
       requests.where((r) => r == 'POST /auth/logout [Bearer tok-bob]').length;
 
   // Place 1.
-  group('confirmPendingSignIn (a confirmed user switch)', () {
+  group('confirmHeldSignIn (a confirmed user switch)', () {
     Future<LocalResetException?> confirm(_Result result) async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       await repo().ensureBinding('http://s', userId: 7, instanceId: 'inst-1');
@@ -196,7 +196,7 @@ void main() {
         await service.login('bob', 'pw-bob-123'),
         isA<SignInNeedsUserSwitch>(),
       );
-      return service.confirmPendingSignIn();
+      return service.confirmHeldSignIn();
     }
 
     Future<void> expectSaved() async {
@@ -363,7 +363,7 @@ void main() {
   });
 
   // Places 1 and 2, what they are handed when the fence failed: one failure
-  // that is not a stopping failure. confirmPendingSignIn refuses to save on
+  // that is not a stopping failure. confirmHeldSignIn refuses to save on
   // that failure and, separately, on the abort itself; an abort always
   // arrives as this failure, so no test can tell the two checks apart.
   // These pin the failure's kind, so the two cannot both be lost unseen.
@@ -386,7 +386,7 @@ void main() {
       expect(failure!.wipeFailed, isTrue);
     });
 
-    test('confirmPendingSignIn', () async {
+    test('confirmHeldSignIn', () async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       await repo().ensureBinding('http://s', userId: 7, instanceId: 'inst-1');
       final c = await scope(_Result.aborted);
@@ -395,7 +395,7 @@ void main() {
         await service.login('bob', 'pw-bob-123'),
         isA<SignInNeedsUserSwitch>(),
       );
-      final failure = await service.confirmPendingSignIn();
+      final failure = await service.confirmHeldSignIn();
       expect(failure!.wipeFailed, isTrue);
     });
   });
