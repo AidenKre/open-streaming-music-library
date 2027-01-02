@@ -461,8 +461,8 @@ void main() {
         'a restart', () async {
       expect(
         (await h.overviewRow()).offersRetry,
-        isTrue,
-        reason: 'the code list alone offers it here',
+        isFalse,
+        reason: 'no flag is stored yet',
       );
       listed('failed', flag: false);
       visible.value = true;
@@ -483,34 +483,27 @@ void main() {
       expect((await h.overviewRow()).offersRetry, isTrue);
     });
 
-    test(
-      'a failed item the listing calls not retryable is still not offered '
-      'Retry after a restart, though its error code alone would offer it',
-      () async {
-        expect(
-          (await h.overviewRow()).offersRetry,
-          isTrue,
-          reason: 'with no stored flag the code probe_timeout offers Retry',
-        );
-        listed('failed', flag: false, code: 'probe_timeout');
-        visible.value = true;
-        await h.pump();
-        expect(await stored(), 0);
-        expect((await h.overviewRow()).offersRetry, isFalse);
+    test('a failed item the listing calls not retryable is still not offered '
+        'Retry after a restart', () async {
+      expect((await h.overviewRow()).offersRetry, isFalse);
+      listed('failed', flag: false, code: 'probe_timeout');
+      visible.value = true;
+      await h.pump();
+      expect(await stored(), 0);
+      expect((await h.overviewRow()).offersRetry, isFalse);
 
-        visible.value = false;
-        await h.pump();
-        h.manager = h.build();
-        h.manager.start();
-        await h.pump();
-        expect(await stored(), 0);
-        expect(
-          (await h.overviewRow()).offersRetry,
-          isFalse,
-          reason: 'the stored flag outlives the manager that wrote it',
-        );
-      },
-    );
+      visible.value = false;
+      await h.pump();
+      h.manager = h.build();
+      h.manager.start();
+      await h.pump();
+      expect(await stored(), 0);
+      expect(
+        (await h.overviewRow()).offersRetry,
+        isFalse,
+        reason: 'the stored flag outlives the manager that wrote it',
+      );
+    });
 
     test('an item that is not failed on the server stores null', () async {
       listed('failed', flag: true);

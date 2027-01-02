@@ -38,7 +38,6 @@ from app.services.file_ops import flush_move, move_back, move_file, prune_empty_
 from app.services.identity_wakeup import Notifier
 from app.services.journal_recovery import (
     JournalOwnershipUnproven,
-    conversion_job_id_of,
     is_current_master,
     is_regular_file,
     mark_identity_stale,
@@ -46,6 +45,7 @@ from app.services.journal_recovery import (
     replay_staged_copy,
     row_root,
 )
+from app.services.lost_tracks import LossUnknown, is_gone
 from app.services.organizer import Organizer, OrganizerContext
 from app.services.path_sanitize import PathEscapesRoot, assert_name_within
 from app.services.recovery_audio import (
@@ -53,6 +53,7 @@ from app.services.recovery_audio import (
     MAKE_TRACK,
     PROBE_OK,
     PROBE_REFUSED,
+    PROBE_UNKNOWN,
     REDUNDANT,
     UNREADABLE,
     AudioReading,
@@ -121,7 +122,7 @@ def reconcile_journal(
         except Exception as e:  # noqa: BLE001
             reason = (
                 str(e)
-                if isinstance(e, (JournalOwnershipUnproven, JournalRowKept))
+                if isinstance(e, (JournalOwnershipUnproven, JournalRowKept, LossUnknown))
                 else type(e).__name__
             )
             operator_logger.warning(
@@ -144,7 +145,7 @@ def settle_journal_row(
         row.plan_relocating()
     else:
         row.plan_in_place()
-        if row.convert and conversion_job_id_of(entry) is not None:
+        if row.convert and entry["conversion_job_id"] is not None:
             row.plan_swap_job()
         row.refuse_redo_over_another_track()
     row.act(identity_signal, cover_art)
@@ -167,12 +168,12 @@ class _Row:
         self.N = Path(new) if self.relocating and new else None
         self.T = Path(entry["temp_path"]) if entry["temp_path"] else None
         self.D = database.get_track_file_path(self.uuid, owner_id=self.owner)
-        self.in_place = self.D is not None and _stat_regular(self.D)
+        self.R = self._recovered_name()
+        self.in_place = self._examine_files()
         self.final: str | None = self.D  # the track's file once settled
         # Anything at the staged name (a dangling link too) means no move consumed it.
         self.t_lex = self.T is not None and os.path.lexists(self.T)
         self.t_reg = is_regular_file(self.T)
-        self.R = self._recovered_name()
         # The staged copy: at its staged name, or where an earlier run placed it.
         self.S: Path | None = None
         if self.t_reg:
@@ -203,6 +204,15 @@ class _Row:
         self._durable = False  # a durable point since the last database change
         self._left = 0  # left-in-place lines, written once the row is settled
         self.swap_outcome: str | None = None  # SWAP_DONE or a final job text
+
+    def _examine_files(self) -> bool:
+        """Whether the track's file is in place. Raises while one cannot be examined."""
+        for path in filter(None, (self.D, self.O, self.N, self.T, self.R)):
+            is_gone(Path(path), self.root)
+        try:
+            return self.D is not None and Path(self.D).is_file()
+        except OSError as e:
+            raise JournalRowKept("the track's file cannot be examined") from e
 
     # --- predicates ------------------------------------------------------------------------------
 
@@ -270,17 +280,10 @@ class _Row:
         elif self.usable(O, D):
             self._adopt_file(O)
         else:
-            self._missing()
+            self.phrases.append("the track's file is missing")
             return
         if self.usable(O, self.final) and str(O) != self.final:
             self.compare.append(O)
-
-    def _missing(self) -> None:
-        """No copy of the track's file. An owner's root that is no folder is a library volume
-        that may not be mounted: the file may be there once it is, so the row is kept."""
-        if not os.path.isdir(self.root):
-            raise JournalRowKept("the track's file could not be read")
-        self.phrases.append("the track's file is missing")
 
     def refuse_redo_over_another_track(self) -> None:
         """Reads only. The staged copy of an in-place row (an edit's, or a conversion's whose
@@ -388,7 +391,7 @@ class _Row:
         elif self.usable(O, D):
             self._adopt_file(O)
         else:
-            self._missing()
+            self.phrases.append("the track's file is missing")
             return
         final = self.final
         if N is not None and str(N) != final:
@@ -407,9 +410,8 @@ class _Row:
                 self.compare.append(O)
 
     def _plan_gone(self, paths: list) -> None:
-        """The track is gone: nothing to compare with. Library files become
-        tracks when readable; a staged copy goes only when another copy is there,
-        else it is the only copy and is placed under the recovered name."""
+        """Nothing to compare with. Library files become tracks when readable; a staged
+        copy goes only when another copy is there, else it gets the recovered name."""
         self.orphans = [p for p in paths if self.usable(p, None)]
         if self.R is not None and self.S == self.R:
             self.orphans.append(self.R)
@@ -418,7 +420,7 @@ class _Row:
                 self.delete_temp = True
             else:
                 self.staged_orphan = True
-        self.phrases.append("the track is gone")
+        self.phrases.append("the track is gone" if self.O or self.T else "an import was cut off")
 
     def _staged_by_proof(self) -> None:
         """The track's own file is in place: the operation's staged copy goes (rule
@@ -525,6 +527,8 @@ class _Row:
                 self._apply_verdict(path, reference)
         for path in self.orphans:
             reading = self.read(path)
+            if reading.probe == PROBE_UNKNOWN:
+                raise JournalRowKept("a file could not be examined")
             if reading.probe == PROBE_OK:
                 self.in_library.append((path, reading))
             else:
@@ -653,11 +657,11 @@ class _Row:
         elif self.adopt_src is not None and identity_signal is not None:
             identity_signal.notify()  # the refresh marked it stale ('settle')
         if self.swap_outcome == SWAP_DONE:
-            # The bytes changed under the revision the conversion committed:
-            # clients must see the change. Then the job is done.
+            # The bytes changed under the committed revision: clients must see it.
             self.db.bump_track_revision(self.uuid, owner_id=self.owner)
             end_swap_job(self.db, self.entry, None)
-        self.db.delete_journal_entry(self.entry["id"], owner_id=self.owner)
+        late_file = self.entry["intent"] == "inplace" and str(self.O) == self.D
+        self.db.delete_journal_entry(self.entry["id"], owner_id=self.owner, late_file=late_file)
 
     def _register(self, organizer: Organizer, path: Path, reading: AudioReading) -> None:
         metadata = not_none(reading.metadata, "an OK reading's metadata")
@@ -781,7 +785,7 @@ def same_bitrate(a: float | None, b: float | None) -> bool:
 
 def job_settled_lost(database: Database, entry: dict) -> bool:
     """Whether this row's job was already ended "lost" (a crash came after it)."""
-    job_id = conversion_job_id_of(entry)
+    job_id = entry["conversion_job_id"]
     if job_id is None:
         return False
     job = database.get_conversion_job(job_id, owner_id=entry["owner_id"])
@@ -795,11 +799,11 @@ def job_settled_lost(database: Database, entry: dict) -> bool:
 
 def end_swap_job(database: Database, entry: dict, error_text: str | None) -> None:
     """Settle a convert row's job: done when ``error_text`` is None, else failed
-    with that final text. Not a convert row, or a name with no job id: nothing.
+    with that final text. Not a convert row, or one with no job: nothing.
     A failing update raises (the row is kept)."""
     if entry["intent"] != "convert":
         return
-    job_id = conversion_job_id_of(entry)
+    job_id = entry["conversion_job_id"]
     if job_id is None:
         return
     database.settle_swapped_conversion_job(
@@ -809,11 +813,3 @@ def end_swap_job(database: Database, entry: dict, error_text: str | None) -> Non
         error_text=error_text,
         retryable=None if error_text is None else SWAP_TEXT_RETRYABLE[error_text],
     )
-
-
-def _stat_regular(path: str) -> bool:
-    """Whether ``path`` (following a symlink) is a regular file."""
-    try:
-        return Path(path).is_file()
-    except OSError:
-        return False

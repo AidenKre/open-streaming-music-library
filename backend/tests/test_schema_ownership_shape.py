@@ -40,7 +40,7 @@ AUTOINCREMENT_TABLES = (
 
 # (table, indexed columns in order) that are required.
 REQUIRED_INDEXES = {
-    ("tracks", ("owner_id", "revision")),
+    ("tracks", ("owner_id", "change_revision")),
     ("track_tombstones", ("owner_id", "revision")),
     ("history_events", ("owner_id", "revision")),
     ("conversion_jobs", ("owner_id", "id")),
@@ -148,7 +148,7 @@ def test_artists_tracks_and_tombstones_carry_only_the_indexes_their_reads_use(
         ("tracks", ("uuid_id",)),
         ("tracks", ("uuid_id", "owner_id")),
         ("tracks", ("id", "uuid_id")),
-        ("tracks", ("owner_id", "revision")),
+        ("tracks", ("owner_id", "change_revision")),
         ("tracks", ("owner_id", "file_size")),
         ("tracks", ("file_path_fold",)),
         ("tracks", ("file_folder_fold",)),

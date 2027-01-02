@@ -1,25 +1,27 @@
 """Judgements about a track's master file and its place in the deletion
-quarantine, shared by the deletion worker, deletion recovery, the deletion
-preview and the duplicates page: is a stored master path a real file inside
-its owner's library, is a file the one a journal row names, what is at a
-quarantine path. Only ``put_back_file`` changes anything: it returns a
+quarantine: is the file certainly gone, is a stored master path a real file
+inside its owner's library, is a file the one a journal row names, what is at
+a quarantine path. Only ``put_back_file`` changes anything: it returns a
 quarantined file to its original path without replacing anything.
 
 ``deletion_worker.py`` also exports the judgements and ``put_back_file``.
 """
 
 import contextlib
+import errno
 import os
 import stat
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
+from app import library as owner_library
 from app.core.durable_fs import fsync_dir
 from app.core.internal_dirs import DELETING
+from app.core.journaled_file import JournaledFile
 from app.core.permission_refusal import ENTER_FOLDER, READ_DETAILS
-from app.library import library_root
 from app.services import file_ops
 from app.services.path_sanitize import PathEscapesRoot, assert_within
 
@@ -69,6 +71,28 @@ class MasterVerdict:
 _REJECTED = MasterVerdict(MasterState.REJECTED)
 
 
+class LibraryFolderAway(OSError):
+    """The person's library folder is not there, as on a disk that is not mounted:
+    every file in it seems gone."""
+
+
+def master_is_gone(path: str | Path, root: str | Path) -> bool:
+    """Whether the file at ``path`` is certainly gone: nothing is there, not even a
+    link, or its name is too long to hold one, while the library folder ``root`` is. An
+    OSError (``LibraryFolderAway`` when the folder is not there) means that it cannot be
+    told now."""
+    try:
+        os.lstat(path)
+    except OSError as e:
+        nothing_there = isinstance(e, (FileNotFoundError, NotADirectoryError))
+        if not (nothing_there or e.errno == errno.ENAMETOOLONG):
+            raise
+        if not os.path.isdir(root):
+            raise LibraryFolderAway("the library folder is not there") from e
+        return True
+    return False
+
+
 def check_master_path(
     music_library_dir: str | Path, user: dict | None, file_path: str | Path
 ) -> MasterVerdict:
@@ -77,14 +101,14 @@ def check_master_path(
     if user is None:
         return _REJECTED
     try:
-        root = library_root(music_library_dir, user)
+        root = owner_library.library_root(music_library_dir, user)
     except (PathEscapesRoot, OSError):
         return _REJECTED
     return replace(check_master_in_root(root, file_path), root=root)
 
 
 def check_master_in_root(root: str | Path | None, file_path: str | Path) -> MasterVerdict:
-    """The one master-present judgement (worker, recovery, preview, duplicates)
+    """The master-present judgement (worker, recovery, preview, duplicates)
     against the owner's library root; same answers as ``check_master_path``. A
     rejection by permission names the look that was refused, taken from that
     look and not from a second walk."""
@@ -132,17 +156,19 @@ def check_master_in_root(root: str | Path | None, file_path: str | Path) -> Mast
     return MasterVerdict(MasterState.OK, st)
 
 
-def is_journaled_file(path: str | Path, identity: Sequence[int]) -> bool:
+def is_journaled_file(path: str | Path, identity: JournaledFile) -> bool:
     """True only when ``path`` is, by lstat, the regular file the journal
     names. Any error is "not the same": unknown is never proof."""
     try:
         st = os.lstat(path)
     except OSError:
         return False
-    return stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino, st.st_size) == tuple(identity[:3])
+    return identity.matches(st)
 
 
-def quarantine_state(quarantine: str | Path, identity: Sequence[int]) -> str:
+def quarantine_state(
+    quarantine: str | Path, identity: JournaledFile
+) -> Literal["free", "ours", "other", "unknown"]:
     """ "free", "ours", "other" (proven a different file) or "unknown"."""
     try:
         st = os.lstat(quarantine)
@@ -150,16 +176,14 @@ def quarantine_state(quarantine: str | Path, identity: Sequence[int]) -> str:
         return "free"
     except OSError:
         return "unknown"
-    if stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino) == tuple(identity[:2]):
-        return "ours"
-    return "other"
+    return "ours" if identity.matches(st) else "other"
 
 
 def put_back_file(
     original: Path,
     quarantine: Path,
     *,
-    prove_identity: Sequence[int] | None,
+    prove_identity: JournaledFile | None,
     in_use: Callable[[Path], bool] | None = None,
 ) -> bool:
     """Put the quarantined file back at ``original`` without replacing anything:

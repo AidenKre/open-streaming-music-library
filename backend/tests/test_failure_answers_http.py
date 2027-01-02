@@ -18,6 +18,7 @@ import pytest
 
 import app.services.track_editor as track_editor_mod
 from app.database.database import Database
+from app.database.track_writes import JournalRow
 from app.models.track import Track
 from app.services.metadata import TagWriteError
 from tests.conftest import AppClient
@@ -27,8 +28,9 @@ from tests.rows import MARKER, library_track
 @pytest.fixture
 def track(app_client: AppClient) -> Track:
     library = app_client.app.state.admin_library
+    folder = app_client.app.state.settings.music_library_dir / "admin"
     return library_track(
-        library, library.root / "Radiohead" / "Airbag.flac", title="Airbag", write=MARKER
+        library, folder / "Radiohead" / "Airbag.flac", title="Airbag", write=MARKER
     )
 
 
@@ -64,12 +66,16 @@ def test_an_edit_of_a_track_a_kept_journal_row_blocks_answers_500(
     app_client: AppClient, track: Track, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     library = app_client.app.state.admin_library
-    library.insert_journal_entry(
-        "relocate",
-        track.uuid_id,
-        str(track.file_path),
-        str(track.file_path.with_name("Moved.flac")),
-        str(track.file_path.with_name("Moved.tmp")),
+    library.insert_journal_entries(
+        [
+            JournalRow(
+                "relocate",
+                track.uuid_id,
+                str(track.file_path),
+                str(track.file_path.with_name("Moved.flac")),
+                str(track.file_path.with_name("Moved.tmp")),
+            )
+        ]
     )
     # Recovery cannot finish the row (as when its files cannot be proven).
     monkeypatch.setattr(track_editor_mod, "finish_track_journal_rows", lambda *a, **k: None)
