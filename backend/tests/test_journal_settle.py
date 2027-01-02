@@ -44,6 +44,7 @@ from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, PROBE_UNKNOWN, 
 from app.services.track_editor import reconcile_journal
 from tests.crash import Crash
 from tests.owned_database import OwnedTestDatabase
+from tests.sqlite_helpers import sqlite_error
 from tests.test_conversion import _second_owner
 from tests.track_editor_fixtures import _db
 
@@ -270,6 +271,7 @@ def world(
         str(path_o),
         new_path,
         str(temp) if temp_recorded else None,
+        conversion_job_id=7 if journal_intent == "convert" else None,
         **kwargs,
     )
     paths["R"] = (path_n or path_o).with_name(f"song (recovered {entry_id}){ext}")
@@ -1010,15 +1012,15 @@ def test_one_row_whose_reading_fails_never_blocks_the_others(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize("row", ["5", "9", "11", "12"])
-def test_settle_lines_name_the_entry_and_the_track_never_a_path(
+def test_settle_lines_name_files_only_below_the_music_folder(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, row: str
 ) -> None:
     kwargs, expect = CONVERT_ROWS[row]
     w = settle(tmp_path, {"intent": "convert", **kwargs}, expect, caplog)
     lines = [r.getMessage() for r in caplog.records if r.name == OPERATOR]
     assert lines and any(w.uuid in line and str(w.entry_id) in line for line in lines)
-    for line in lines:
-        assert str(tmp_path) not in line and "song" not in line and "Art" not in line
+    assert any('("owner/Art/song' in line for line in lines)
+    assert not any(str(tmp_path) in line for line in lines)
 
 
 def test_an_adopted_copy_is_queued_for_re_hashing(tmp_path: Path) -> None:
@@ -1054,7 +1056,7 @@ def test_f1_a_track_that_moved_on_never_loses_an_older_old_master_by_proof(tmp_p
 
 def _fail(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase, name: str) -> None:
     def boom(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, name, boom)
 
@@ -1095,7 +1097,9 @@ def test_an_adoption_the_database_refuses_puts_the_staged_copy_back_and_keeps_th
     assert not os.path.lexists(w.paths["N"]) and not w.paths["R"].exists()
     assert len(_rows(w)) == 1 and _db_path(w) == str(w.paths["O"])
     assert [r.getMessage() for r in caplog.records if "kept" in r.getMessage()] == [
-        f"journal entry {w.entry_id} for track {w.uuid} kept: another track's file is at the path"
+        f"journal entry {w.entry_id} for track {w.uuid} kept: another track's file is at the path; "
+        '"owner/Art/song.flac" of user "owner" cannot be edited, converted or deleted until '
+        "its record is settled; every start tries again"
     ]
 
     monkeypatch.undo()
@@ -1424,7 +1428,7 @@ def test_d1_rev_a_failure_after_the_track_points_at_the_placed_copy_never_takes_
     real = w.db.delete_journal_entry
 
     def locked(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(w.db, "delete_journal_entry", locked)
     reconcile_journal(w.db, w.tmp, read_audio=fake_read)
@@ -1482,7 +1486,7 @@ def test_r2_a_leftover_nothing_can_read_survives_a_failed_row_delete_after_adopt
     data = leftover.read_bytes()
 
     def locked(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     real = w.db.delete_journal_entry
     monkeypatch.setattr(w.db, "delete_journal_entry", locked)

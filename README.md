@@ -16,6 +16,8 @@ instead of renting it from a big streaming service.
 
 1. Set up and start the server: [`backend/README.md`](backend/README.md)
    (prerequisites, the master admin in `.env`, the start command).
+   Or run it with Docker Compose:
+   [Run with Docker](backend/README.md#run-with-docker).
 2. Put music (`.mp3`, `.wav`, `.flac`, `.m4a`, or a `.zip`, `.rar`, `.tar` or
    `.tar.gz` of them) into the master admin's import folder (`backend/import/`
    by default). The server imports it on its own and moves each imported file

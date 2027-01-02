@@ -21,8 +21,9 @@ def _in_chunks(keys: Iterable[str]) -> list[list[str]]:
 
 class UploadPagePart(DatabaseCore):
     def upload_page_tracks(self, track_uuids: Sequence[str], *, owner_id: int) -> dict[str, dict]:
-        """The owner's tracks among ``track_uuids``, in one query: per track its summary and whether
-        its deletion is pending. A track that is gone or another user's has no key."""
+        """The owner's tracks among ``track_uuids``, in one query: per track its summary, file
+        path and whether its deletion is pending. A track that is gone or another user's has no
+        key."""
         owner = _require_owner(owner_id)
         found: dict[str, dict] = {}
         with self._connection() as conn:
@@ -31,7 +32,7 @@ class UploadPagePart(DatabaseCore):
                 rows = conn.execute(
                     # Reason: only a list of placeholders is spliced; values are bound.
                     "SELECT t.uuid_id, tm.title, tm.artist, tm.album, tm.codec, tm.bitrate_kbps,"  # noqa: S608
-                    " tm.sample_rate_hz, tm.duration,"
+                    " tm.sample_rate_hz, tm.duration, t.file_path,"
                     " NOT EXISTS (SELECT 1 FROM live_tracks lt"
                     "  WHERE lt.uuid_id = t.uuid_id AND lt.owner_id = t.owner_id)"
                     " AS pending_deletion"
@@ -41,6 +42,7 @@ class UploadPagePart(DatabaseCore):
                 ).fetchall()
                 for row in rows:
                     found[row["uuid_id"]] = {
+                        "file_path": row["file_path"],
                         "title": row["title"],
                         "artist": row["artist"],
                         "album": row["album"],

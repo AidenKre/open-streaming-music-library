@@ -42,6 +42,7 @@ from tests.schema_fixtures import (
     open_database,
     user_version,
 )
+from tests.sqlite_helpers import sqlite_error
 
 # A fixed, clearly-past mtime: any write by the refusal path would move it.
 _PAST_NS = 1_000_000_000_000_000_000
@@ -350,6 +351,35 @@ def test_non_sqlite_file_is_refused_untouched_with_a_clear_message(tmp_path: Pat
     assert "not a SQLite database" in message
     assert "fresh APP_DATA_DIR" in message
     _assert_untouched(path, before)
+
+
+@pytest.mark.parametrize(
+    ("sentence", "code", "says"),
+    [
+        ("another sentence", sqlite3.SQLITE_NOTADB, "is not a SQLite database"),
+        (
+            "malformed: not a database page",
+            sqlite3.SQLITE_CORRUPT,
+            "cannot be read as a SQLite database",
+        ),
+    ],
+    ids=["not_a_database", "damaged"],
+)
+def test_sqlites_result_code_says_whether_the_file_is_a_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sentence: str, code: int, says: str
+) -> None:
+    path = tmp_path / "database.db"
+    path.write_bytes(b"x")
+
+    def connect(*args: object, **kwargs: object) -> NoReturn:
+        raise sqlite_error(sentence, code=code)
+
+    monkeypatch.setattr("app.database.schema.sqlite3.connect", connect)
+
+    with pytest.raises(DatabaseUnreadable) as refused:
+        _database(path).require_current_schema()
+
+    assert f"{path} {says}" in str(refused.value)
 
 
 def test_require_current_schema_accepts_the_current_version_without_writing(tmp_path: Path) -> None:

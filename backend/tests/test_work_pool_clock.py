@@ -125,8 +125,9 @@ def test_tick_refreshes_a_source_level_without_holding_the_pool_lock() -> None:
     assert lock_free == [True]
 
 
-class _CountingPool:
+class _CountingPool(WorkPool):
     def __init__(self) -> None:
+        super().__init__(hard_maximum=1, base_budget=1)
         self.ticks = 0
 
     def tick(self) -> None:

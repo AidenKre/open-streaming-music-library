@@ -9,24 +9,20 @@ import 'dart:async';
 import 'package:drift/drift.dart'
     show QueryExecutor, QueryInterceptor, Variable;
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show Ref;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
-import 'package:frontend/services/uploads/uploads_overview.dart' show UploadRow;
+import 'package:frontend/services/uploads/uploads_overview_provider.dart'
+    show uploadsListPageSize;
 import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/uploads/uploads_controller.dart'
-    show
-        UploadsController,
-        uploadsControllerFactoryProvider,
-        uploadsListPageSize;
-import 'package:frontend/ui/uploads/uploads_page.dart';
 
 import '../../helpers/fake_session_service.dart';
+import '../../helpers/osml_app.dart';
 import '../../helpers/seed_intents.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/upload_manager_harness.dart';
@@ -111,34 +107,6 @@ class _Recorder extends QueryInterceptor {
     () => super.runDelete(executor, statement, args),
     (_) => 0,
   );
-}
-
-/// The page's real controller, reporting the page's entry to the foreground
-/// and the moment it hands out the first row of the list.
-class _ObservedController extends UploadsController {
-  _ObservedController(
-    super.ref, {
-    required this.onForeground,
-    required this.firstRow,
-  });
-
-  final void Function() onForeground;
-  final Completer<void> firstRow;
-
-  @override
-  void setPageVisible(bool visible) {
-    super.setPageVisible(visible);
-    if (visible) onForeground();
-  }
-
-  @override
-  UploadRow? rowAt(int index) {
-    final row = super.rowAt(index);
-    if (index == 0 && row?.itemUuid == 'i-000000' && !firstRow.isCompleted) {
-      firstRow.complete();
-    }
-    return row;
-  }
 }
 
 const _uploads = AdvertisedFeature(
@@ -278,32 +246,27 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
-      // Armed before the page mounts: the real controller reports the page's
-      // entry to the foreground and the first row it hands out.
+      // Armed before the page mounts: the page reports its entry to the
+      // foreground.
       var foregroundCalls = 0;
       var managerIdle = false;
-      final firstRow = Completer<void>();
-      void onForeground() => foregroundCalls++;
+      void onForeground() {
+        if (visibility.visible.value) foregroundCalls++;
+      }
+
+      visibility.visible.addListener(onForeground);
 
       recorder.on = true;
       mounted = true;
       await tester.pumpWidget(
         browse.wrap(
-          const UploadsPage(),
+          osmlApp(.dark, const UploadsPage()),
           overrides: [
             sessionControlsProvider.overrideWithValue(FakeSessionControls()),
             sessionServiceProvider.overrideWithValue(FakeSessionService()),
             uploadsFeatureProvider.overrideWith((ref) async => _uploads),
             uploadManagerProvider.overrideWithValue(harness.manager),
             uploadsVisibilityProvider.overrideWithValue(visibility),
-            uploadsControllerFactoryProvider.overrideWith(
-              (Ref ref) =>
-                  () => _ObservedController(
-                    ref,
-                    onForeground: onForeground,
-                    firstRow: firstRow,
-                  ),
-            ),
           ],
         ),
       );
@@ -323,7 +286,6 @@ void main() {
         await tester.pump();
       }
       expect(managerIdle, isTrue, reason: 'the manager idle');
-      expect(firstRow.isCompleted, isTrue, reason: 'the first row delivered');
       recorder.on = false;
       final firstRowShown = find.text('f0.flac').evaluate().isNotEmpty;
       final visibleNow = visibility.visible.value;

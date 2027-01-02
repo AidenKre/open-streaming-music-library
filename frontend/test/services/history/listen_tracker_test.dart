@@ -212,16 +212,13 @@ void main() {
     expect(current!.trackLength, const Duration(seconds: 200));
   });
 
-  test(
-    'review: a zero duration is not a known length; a later real one is',
-    () {
-      obs(0, 0, duration: Duration.zero);
-      obs(1, 1, duration: const Duration(seconds: 200));
-      expect(current!.trackLength, const Duration(seconds: 200));
-    },
-  );
+  test('a zero duration is not a known length; a later real one is', () {
+    obs(0, 0, duration: Duration.zero);
+    obs(1, 1, duration: const Duration(seconds: 200));
+    expect(current!.trackLength, const Duration(seconds: 200));
+  });
 
-  group('PR 5B audit (a)', () {
+  group('where a listen starts, continues and ends', () {
     test('the final sample before completion or stop is credited', () {
       for (final end in ['completed', 'stop']) {
         tracker = ListenTracker();
@@ -344,7 +341,7 @@ void main() {
     });
 
     test('an auto-advance whose first observation has a stale position is '
-        'credited (live gate, macOS)', () {
+        'credited (seen on macOS)', () {
       obs(0, 0);
       obs(5, 5);
       obs(5, 45, item: 2, cause: PlaybackTransitionCause.naturalAdvance);
@@ -356,7 +353,7 @@ void main() {
       expect(current!.creditedMicros, lessThanOrEqualTo((3.3 * _s).round()));
     });
 
-    test('branch audit M3: a stray tick near 0 before the repeat-one restart '
+    test('a stray tick near 0 before the repeat-one restart '
         'keeps the loop\'s credit', () {
       obs(0, 0);
       obs(10, 10);
@@ -365,8 +362,8 @@ void main() {
       expect(closed.single.creditedMicros, 10 * _s);
     });
 
-    test('branch audit: a stall is settled by the buffering observation '
-        '(live A06 trace)', () {
+    test('a stall is settled by the buffering observation '
+        '(from a live trace)', () {
       obs(0, 0);
       obs(7.76, 7.76); // extrapolated while stalled
       obs(8, 3.77, state: EngineProcessingState.buffering); // real position
