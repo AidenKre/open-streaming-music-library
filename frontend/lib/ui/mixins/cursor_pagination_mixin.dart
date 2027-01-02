@@ -34,11 +34,11 @@ mixin CursorPaginationMixin<T> {
 
   /// The window settled with nothing in it. The one "loaded and empty"
   /// test: a failed read is unknown, never empty.
-  bool get paginationLoadedEmpty => _window.loadedEmpty;
+  bool get paginationLoadedEmpty => _window.rows.isSettledEmpty;
 
   /// The read failed and there is nothing to show: pages put
   /// [buildPaginationFailure] in place of the list, before any empty state.
-  bool get paginationFailedEmpty => _window.failedEmpty;
+  bool get paginationFailedEmpty => _window.rows.hasOnlyFailed;
 
   Widget buildPaginationFailure() =>
       LoadFailureNotice(onRetry: retryPagination);

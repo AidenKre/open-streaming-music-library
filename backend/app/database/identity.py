@@ -86,10 +86,10 @@ class IdentityPart(DatabaseCore):
         *,
         audio_unchanged: bool = False,
         owner_id: int,
-        stat: tuple[int, int, int] | None = None,
+        file_size: int | None = None,
     ) -> bool:
         """Owner-scoped short transaction for the in-place conversion, after
-        ``os.replace``; ``stat`` is the new master's snapshot. False (nothing
+        ``os.replace``; ``file_size`` is the new master's. False (nothing
         changed) for a track the owner lacks."""
         _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
@@ -102,7 +102,7 @@ class IdentityPart(DatabaseCore):
             ):
                 return False
             return self._write_conversion_identity_in(
-                conn, uuid_id, identity, audio_unchanged=audio_unchanged, stat=stat
+                conn, uuid_id, identity, audio_unchanged=audio_unchanged, file_size=file_size
             )
 
     def get_audio_identity(self, uuid_id: str, *, owner_id: int) -> dict | None:
@@ -132,9 +132,7 @@ class IdentityPart(DatabaseCore):
             "failure_reason",
             "attempts",
             "next_attempt_at",
-            "stat_size",
-            "stat_mtime_ns",
-            "stat_inode",
+            "file_size",
             "computed_at",
             "tool_versions",
         }
@@ -148,7 +146,7 @@ class IdentityPart(DatabaseCore):
         "AND NOT EXISTS (SELECT 1 FROM tracks t JOIN users u ON u.id = t.owner_id "
         "WHERE t.uuid_id = i.uuid_id AND u.deleting_at IS NOT NULL) "
     )
-    # The skips, then idx_tai_work's order.
+    # The skips, then the order of idx_tai_work and idx_tai_exact_work.
     _IDENTITY_QUEUE_SKIPS = _IDENTITY_SKIP_CONDITIONS + "ORDER BY priority, next_attempt_at, rowid"
 
     # Work is: (a) a due pending exact layer; (b) only for the fingerprint variant, a due pending
@@ -180,7 +178,7 @@ class IdentityPart(DatabaseCore):
 
     # Tried first among rows of the same priority (?2): rows whose exact layer is
     # pending and due (a hash is cheap and unlocks the other layers), in
-    # idx_tai_work order.
+    # idx_tai_exact_work order.
     _IDENTITY_QUEUE_EXACT_SQL = (
         # Reason: Built at import from module constants only.
         "SELECT uuid_id, generation FROM track_audio_identity i "  # noqa: S608
@@ -323,6 +321,7 @@ class IdentityPart(DatabaseCore):
         path, no edit_journal row exists, the track is not pending deletion (refused
         like an edit journal), and ``verify()`` (run inside the
         transaction) is true. Otherwise changes nothing and returns False.
+        ``file_size`` in ``values`` is the track's own column.
 
         ``fingerprint`` (optional) is the fingerprint layer's result, a mapping
         with the ``FINGERPRINT_COLUMNS`` keys (fp_state is one of
@@ -357,22 +356,17 @@ class IdentityPart(DatabaseCore):
             if current is None or (verify is not None and not verify()):
                 return False
             if values:
-                assignments = ", ".join(f"{column} = ?" for column in values)
+                columns = {name: value for name, value in values.items() if name != "file_size"}
+                assignments = ", ".join(f"{column} = ?" for column in columns)
                 conn.execute(
                     # Reason: Column names are the keys of the values the caller passes in code;
                     # values are bound.
                     f"UPDATE track_audio_identity SET {assignments} WHERE uuid_id = ?",  # noqa: S608
-                    (*values.values(), uuid_id),
+                    (*columns.values(), uuid_id),
                 )
                 if values.get("exact_state") in EXACT_NOT_COMPARABLE_STATES:
                     self._drop_open_pairs_in(conn, uuid_id, "exact")
-                if values.get("stat_size") is not None:
-                    # An exact step carries a fresh stat of the file it read: its size
-                    # heals a writer that missed one. A step without a stat heals nothing.
-                    conn.execute(
-                        "UPDATE tracks SET file_size = ? WHERE uuid_id = ?",
-                        (values["stat_size"], uuid_id),
-                    )
+                self._record_worker_facts_in(conn, uuid_id, values)
             if fingerprint is not None:
                 self._write_fingerprint_in(conn, uuid_id, fingerprint)
             return True

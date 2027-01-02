@@ -17,7 +17,7 @@ before that step, in two ways, and then lets the real recovery run:
   followed by a third start;
 - **an interruption the server survives**: the ``Crash`` propagates through the
   writer's own handlers, then the same track's next edit, its next conversion
-  request, or the idle pass meets what is left, and then the next start.
+  request, or the regular pass meets what is left, and then the next start.
 
 The expected outcome of each cell is written in the tables below, from the
 guarantees of the write order, not read off the code:
@@ -56,7 +56,7 @@ in this matrix; these run real ffmpeg where marked):
   ``test_recovery_audio.py``;
 - runtime recovery's proofs and containment of a row's paths:
   ``test_journal_finish_proof.py``, ``test_journal_recovery_ownership.py``,
-  ``test_identity_journal_finisher.py`` (the idle pass: a held lock, a track
+  ``test_identity_journal_finisher.py`` (the regular pass: a held lock, a track
   pending deletion);
 - the conversion's re-checks under the lock, a cancel between the journal and
   the commit, a conversion that keeps the audio (``audio_unchanged``):
@@ -114,7 +114,7 @@ CLEAN_STEPS = {
     "W1": [
         "fs.mkdir staging",
         "fs.flush T",  # the staged copy is flushed before anything names it
-        "db.insert_journal_entry",
+        "db.insert_journal_entries",
         "db.make_durable",  # one flush is tried before a file appears at the new path
         "fs.mkdir dir(N)",
         "fs.replace T -> N",
@@ -133,7 +133,7 @@ CLEAN_STEPS = {
         "ledger.reserve",
         "fs.unlink C",
         "fs.flush T",
-        "db.insert_journal_entry",
+        "db.insert_journal_entries",
         "db.make_durable",
         "fs.replace T -> N",
         "fs.flush dir(O)",
@@ -146,8 +146,6 @@ CLEAN_STEPS = {
         "fs.unlink O",
         "db.delete_journal_entry",
         "signal.notify",
-        "cache.evict",
-        "default_cache.evict",
         "ledger.release",  # once
     ],
     "W3": [
@@ -176,15 +174,13 @@ CLEAN_STEPS = {
         "db.write_conversion_identity",
         "db.delete_journal_entry",
         "signal.notify",
-        "cache.evict",
-        "default_cache.evict",
         "ledger.release",
     ],
 }
 # From this step to the row's deletion the track's lock is held.
 FIRST_JOURNALED_STEP = {
-    "W1": "db.insert_journal_entry",
-    "W2": "db.insert_journal_entry",
+    "W1": "db.insert_journal_entries",
+    "W2": "db.insert_journal_entries",
     "W3": "db.apply_track_metadata_edit",
     "W4": "db.complete_conversion_job",
 }
@@ -211,7 +207,7 @@ def test_an_undisturbed_run_takes_its_steps_in_this_order(
     assert all(world.recorder.locked[first : last + 1]), "G1: the track's lock is held"
     assert world.wakeup.saw_pending == [True], "G8: woken only after the mark committed"
     assert world.cache.evicted == world.default_cache.evicted
-    assert world.cache.evicted == ([world.uuid] * 2 if WRITERS[name].kind == "convert" else [])
+    assert world.cache.evicted == ([world.uuid] if WRITERS[name].kind == "convert" else [])
     assert world.recorder.operator_lines == []
     assert world.staged() == []
     check_settled(world, CLEAN_END[name])
@@ -322,7 +318,7 @@ CELLS = {
     # After it: the new file; the old one goes after a durable point.
     "W1": [
         Cell("fs.flush T", E_OLD),
-        Cell("db.insert_journal_entry", E_OLD),
+        Cell("db.insert_journal_entries", E_OLD),
         Cell("db.make_durable", E_OLD),
         Cell("fs.mkdir dir(N)", E_OLD),
         Cell("fs.replace T -> N", E_OLD),
@@ -345,7 +341,7 @@ CELLS = {
         Cell("ledger.reserve", C_OLD),
         Cell("fs.unlink C", C_OLD),
         Cell("fs.flush T", C_OLD),
-        Cell("db.insert_journal_entry", C_OLD),
+        Cell("db.insert_journal_entries", C_OLD),
         Cell("db.make_durable", C_OLD),
         Cell("fs.replace T -> N", C_OLD),
         Cell("fs.flush dir(O)", C_OLD, held=True),
@@ -500,7 +496,7 @@ def test_an_interruption_the_server_survives(
 
     expect = cell.survived if finished and cell.survived is not None else cell.kill
     if edited:
-        expect = replace(expect, bumps=expect.bumps + 1, identity="stale", title="Next")
+        expect = replace(expect, bumps=expect.bumps + edited, identity="stale", title="Next")
     world.recorder.begin("start")
     world.start_up()
     check_final(world, expect)

@@ -1,7 +1,7 @@
 // ApiClient.putStream sends a streamed request body
 // (the upload content PUT) with its exact Content-Length, reports progress
 // as the transport pulls the body, runs once (a transfer retry restarts the
-// file under the caller's control), has no per-attempt timeout (a large file
+// file under the caller's control), has no silence limit (a large file
 // takes longer than any request timeout), checks the server instance stamp
 // like every other response, and classifies failures like every request.
 import 'dart:async';
@@ -155,10 +155,10 @@ void main() {
       },
     );
 
-    test('a long transfer is not cut by the per-attempt timeout', () async {
-      // Zero-length timers run in order: with a zero per-attempt timeout any
+    test('a long transfer is not cut by the silence limit', () async {
+      // Zero-length timers run in order: with a zero silence limit any
       // timeout would fire before this transport answers.
-      client.setPerAttemptTimeoutForTest(Duration.zero);
+      client.setSilenceLimitForTest(Duration.zero);
       transport.onChunk = (_) async {
         for (var i = 0; i < 5; i++) {
           await Future<void>(() {});
@@ -177,7 +177,7 @@ void main() {
 
   group('putStream failures', () {
     test(
-      'an error answer is an ApiException with the SC-22 envelope',
+      'an error answer is an ApiException with the server\'s error envelope',
       () async {
         transport.respond = (_) async => _json(409, {
           'detail': {
@@ -286,7 +286,7 @@ void main() {
   });
 
   group('putStream abort', () {
-    test('review r1 #3: an abort while the answer is read is an abort, '
+    test('an abort while the answer is read is an abort, '
         'not a network failure', () async {
       final abort = Completer<void>();
       final answer = StreamController<List<int>>();
@@ -311,7 +311,7 @@ void main() {
       await answer.close();
     });
 
-    test('review r1 #6: an abort trigger that fails still aborts, '
+    test('an abort trigger that fails still aborts, '
         'and leaves no unhandled error', () async {
       final abort = Completer<void>();
       final never = Completer<http.StreamedResponse>();
@@ -414,7 +414,7 @@ void main() {
     );
   });
 
-  group('putStream instance stamp (SC-01 rule 6)', () {
+  group('putStream instance stamp', () {
     test(
       'a foreign stamp throws the check error, never an ApiException',
       () async {

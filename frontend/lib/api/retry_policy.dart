@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
 /// Value object describing how a single [ApiClient] request should retry on
 /// transient failures.
@@ -11,19 +11,18 @@ import 'package:flutter/foundation.dart';
 /// a `Retry-After` header (seconds or HTTP-date) overrides the backoff up to
 /// [maxRetryAfter].
 ///
-/// [perAttemptTimeout] bounds how long any single attempt may wait for the
-/// HTTP response (the underlying request is not actually cancelled — see the
-/// note at `ApiClient._runAttempt`).
+/// [silenceLimit] is how long the server may send nothing, before its answer
+/// begins and between two parts of it; an attempt that reaches it has failed.
+/// The body of a streamed answer is for whoever reads it to limit.
 ///
 /// [triggerOfflineHook] is the policy-level opt-out for the global
 /// network-failure listeners: probes (health check, cover art) want their
 /// own failure to NOT flip the app into offline mode.
-@immutable
-class RetryPolicy {
+class RetryPolicy extends ValueEqual {
   final int maxAttempts;
   final Duration baseDelay;
   final Duration maxRetryAfter;
-  final Duration perAttemptTimeout;
+  final Duration silenceLimit;
   final Set<int> retryableStatusCodes;
   final bool triggerOfflineHook;
 
@@ -31,7 +30,7 @@ class RetryPolicy {
     this.maxAttempts = 3,
     this.baseDelay = const Duration(milliseconds: 250),
     this.maxRetryAfter = const Duration(seconds: 10),
-    this.perAttemptTimeout = const Duration(seconds: 10),
+    this.silenceLimit = const Duration(seconds: 10),
     this.retryableStatusCodes = const {408, 429, 502, 503, 504},
     this.triggerOfflineHook = true,
   }) : assert(maxAttempts >= 1, 'maxAttempts must be >= 1');
@@ -49,7 +48,7 @@ class RetryPolicy {
     int? maxAttempts,
     Duration? baseDelay,
     Duration? maxRetryAfter,
-    Duration? perAttemptTimeout,
+    Duration? silenceLimit,
     Set<int>? retryableStatusCodes,
     bool? triggerOfflineHook,
   }) {
@@ -57,48 +56,26 @@ class RetryPolicy {
       maxAttempts: maxAttempts ?? this.maxAttempts,
       baseDelay: baseDelay ?? this.baseDelay,
       maxRetryAfter: maxRetryAfter ?? this.maxRetryAfter,
-      perAttemptTimeout: perAttemptTimeout ?? this.perAttemptTimeout,
+      silenceLimit: silenceLimit ?? this.silenceLimit,
       retryableStatusCodes: retryableStatusCodes ?? this.retryableStatusCodes,
       triggerOfflineHook: triggerOfflineHook ?? this.triggerOfflineHook,
     );
   }
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other is! RetryPolicy) return false;
-    return maxAttempts == other.maxAttempts &&
-        baseDelay == other.baseDelay &&
-        maxRetryAfter == other.maxRetryAfter &&
-        perAttemptTimeout == other.perAttemptTimeout &&
-        triggerOfflineHook == other.triggerOfflineHook &&
-        _setEquals(retryableStatusCodes, other.retryableStatusCodes);
-  }
-
-  @override
-  int get hashCode => Object.hash(
+  List<Object?> get fields => [
     maxAttempts,
     baseDelay,
     maxRetryAfter,
-    perAttemptTimeout,
+    silenceLimit,
+    retryableStatusCodes,
     triggerOfflineHook,
-    // Order-independent hash for the status-code set.
-    Object.hashAllUnordered(retryableStatusCodes),
-  );
+  ];
 
   @override
   String toString() =>
       'RetryPolicy(maxAttempts: $maxAttempts, baseDelay: $baseDelay, '
-      'maxRetryAfter: $maxRetryAfter, perAttemptTimeout: $perAttemptTimeout, '
+      'maxRetryAfter: $maxRetryAfter, silenceLimit: $silenceLimit, '
       'retryableStatusCodes: $retryableStatusCodes, '
       'triggerOfflineHook: $triggerOfflineHook)';
-
-  static bool _setEquals(Set<int> a, Set<int> b) {
-    if (identical(a, b)) return true;
-    if (a.length != b.length) return false;
-    for (final v in a) {
-      if (!b.contains(v)) return false;
-    }
-    return true;
-  }
 }
