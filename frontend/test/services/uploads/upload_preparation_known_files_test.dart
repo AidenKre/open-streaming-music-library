@@ -1,9 +1,9 @@
 // Step 5 of the preparation as the app wires it: the server is asked through
 // `ApiServerKnownFiles` over the fake API. The statuses are counted and not
 // queued, a file the server does not know is queued and sent (even when a
-// local intent says it was imported), a 404 means "unknown" once, and a call
-// that could not be answered queues none of its files while the hashing of
-// the following files goes on; they are asked again once connected.
+// local intent says it was imported), and a call that could not be answered,
+// a 404 too, queues none of its files while the hashing of the following files
+// goes on; they are asked again.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -33,7 +33,50 @@ class _RecordingShortcut implements PreparationShortcut {
   }
 }
 
+void _routeNotFoundTests() {
+  test('a 404 queues no file of the call, and the same files are asked again '
+      'after the retry delay', () async {
+    final h = await UploadHarness.create();
+    addTearDown(h.dispose);
+    h.known = ApiServerKnownFiles(api: h.api);
+    await h.manager.quiesce();
+    h.manager = h.build();
+    await h.verify();
+    var fails = true;
+    var calls = 0;
+    final asked = Completer<void>();
+    h.api.onKnownFiles = (files) async {
+      calls++;
+      if (!asked.isCompleted) asked.complete();
+      if (fails) throw ApiException(404, 'Not Found');
+      return [];
+    };
+
+    final adding = h.manager.addFiles([
+      await h.file('b.flac', 'abc'),
+      await h.file('a.flac', 'abcd'),
+    ]);
+    await asked.future;
+    await h.pump();
+    expect(h.api.allocations, isEmpty);
+    expect(await h.intents(), isEmpty);
+
+    fails = false;
+    h.clock.advance(knownFilesRetryDelay);
+    h.timers.fire();
+    await adding;
+    await h.pump();
+
+    expect(calls, 2);
+    expect(
+      [for (final i in await h.store.forBinding(h.token)) i.displayName],
+      ['b.flac', 'a.flac'],
+    );
+  });
+}
+
 void main() {
+  _routeNotFoundTests();
   late UploadHarness h;
   late _RecordingShortcut shortcut;
 
@@ -180,21 +223,6 @@ void main() {
     expect(shortcut.asked, [source.path]);
     expect(knownCalls(), ['knownFiles 1', 'knownFiles 1']);
     expect(allocatedNames(), ['a.flac', 'a.flac']);
-  });
-
-  test('a 404 makes one call only and every file of it is queued', () async {
-    await h.verify();
-    h.api.onKnownFiles = (_) async => throw ApiException(404, 'Not Found');
-
-    await h.manager.addFiles([
-      await h.file('a.flac', 'abc'),
-      await h.file('b.flac', 'abcd'),
-      await h.file('c.flac', 'abcde'),
-    ]);
-    await h.pump();
-
-    expect(knownCalls(), ['knownFiles 3']);
-    expect(allocatedNames(), ['a.flac', 'b.flac', 'c.flac']);
   });
 
   test('a withheld token queues no file of the call; the next files are '

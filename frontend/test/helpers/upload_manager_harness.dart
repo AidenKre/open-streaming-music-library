@@ -344,7 +344,11 @@ class UploadHarness {
   Future<void> Function()? refreshCapabilities;
   int _n = 0;
   AdvertisedFeature<UploadsFeature>? feature = const AdvertisedFeature(
-    UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 2)),
+    UploadsFeature(
+      version: 1,
+      limits: UploadLimits(receivesPerDevice: 2),
+      audioExtensions: ['flac', 'm4a', 'mp3', 'wav'],
+    ),
     fromCache: false,
   );
 

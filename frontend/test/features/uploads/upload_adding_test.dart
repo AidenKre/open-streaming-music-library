@@ -39,6 +39,7 @@ const _emptyWalk = FolderWalkResult(
   bytesFound: 0,
   otherFiles: 3,
   archivesSkipped: 2,
+  zipFilesSkipped: 1,
 );
 
 UploadsOverview _waitingFor(List<String> runs, {bool isOffline = false}) =>
@@ -218,12 +219,17 @@ void _questionTests() {
     });
     h.adding.pressAddFolder();
     await h.showsNotice(
-      'No audio files in Papers. 2 archives are not included.',
+      'No audio files in Papers. 1 ZIP file is not included. You can add it '
+      'with Add files. 2 archives are not included.',
     );
     await _ended(h);
     h.manager.walkError = const UploadSourceUnavailable();
     h.adding.pressAddFolder();
     await h.showsNotice("The folder Locked couldn't be read.");
+    await _ended(h);
+    h.manager.walkError = const UploadsUnavailable();
+    h.adding.pressAddFolder();
+    await h.showsNotice("Uploads aren't available right now");
     await _ended(h);
     expect(asked, isEmpty);
     expect(h.manager.folderAdds, isEmpty);

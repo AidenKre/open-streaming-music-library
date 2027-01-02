@@ -14,6 +14,10 @@ String archivesNotIncludedText(int n) => n == 1
     ? '1 archive is not included.'
     : '${formatCount(n)} archives are not included.';
 
+/// The line saying how many ZIP files a folder walk left out, and where they
+/// can be added.
+String zipFilesNotIncludedText(int n) => throw UnimplementedError();
+
 /// How many files that are no audio files were left alone.
 String otherFilesIgnoredText(int n) =>
     countText(n, '1 other file ignored', 'other files ignored');
@@ -113,6 +117,7 @@ class FolderWalkResult {
     this.unreadablePaths = const [],
     this.linksSkipped = 0,
     this.archivesSkipped = 0,
+    this.zipFilesSkipped = 0,
     this.audioFileStats = const {},
   });
 
@@ -145,6 +150,7 @@ class FolderWalkResult {
   int get unreadableAudioFiles => unreadablePaths.length;
   final int linksSkipped;
   final int archivesSkipped;
+  final int zipFilesSkipped;
 
   /// The files of an upload that is continued with this walk: those that
   /// cannot be read are of it and are left out.
