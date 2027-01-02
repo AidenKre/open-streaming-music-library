@@ -1,5 +1,6 @@
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/upload_item_state.dart';
 
 const archiveFilesFailedMessage = "Couldn't load the files in this archive.";
 const archiveFilesPageFailedMessage = "Couldn't load more files.";
@@ -54,6 +55,7 @@ class UploadChildEntry extends ValueEqual {
   const UploadChildEntry({
     required this.id,
     required this.name,
+    required this.state,
     required this.statusText,
     required this.detailText,
     required this.needsAttention,
@@ -62,6 +64,7 @@ class UploadChildEntry extends ValueEqual {
 
   final String id;
   final String name;
+  final UploadItemState state;
   final String statusText;
 
   /// Null: [statusText] says it all.
@@ -73,6 +76,7 @@ class UploadChildEntry extends ValueEqual {
   List<Object?> get fields => [
     id,
     name,
+    state,
     statusText,
     detailText,
     needsAttention,

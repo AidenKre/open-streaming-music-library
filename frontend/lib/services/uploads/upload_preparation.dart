@@ -19,18 +19,18 @@ import 'package:frontend/api/authenticated_client.dart'
 import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
-import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
-import 'package:frontend/services/uploads/announced_upload.dart';
+import 'package:frontend/services/uploads/upload_allocation.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
+import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 /// The most files one call to [ServerKnownFiles.lookup] carries.
@@ -39,49 +39,6 @@ const knownFilesBatchSize = 200;
 /// After a call to the server that failed for a reason other than a
 /// withheld token, the same files are not asked again sooner than this.
 const knownFilesRetryDelay = Duration(seconds: 30);
-
-/// The allocation body of one batch, the only builder of it: the
-/// preparation freezes it when the batch is stored, and the pass rebuilds it
-/// from the stored rows after a kill between the two, so the two never
-/// differ. The items are listed by their selection index. [run] may be
-/// absent (an intent with no run, or a run whose row is gone): the body is
-/// then that of an upload that is reviewed. [importDuplicates]: an upload of
-/// a file the library is known to have.
-AllocationRequest allocationRequestOf(
-  UploadRun? run,
-  List<AnnouncedUpload> files, {
-  bool importDuplicates = false,
-}) {
-  final sorted = [...files]
-    ..sort((a, b) => a.selectionIndex.compareTo(b.selectionIndex));
-  return AllocationRequest(
-    batchUuid: sorted.first.batchUuid,
-    autoImport: importDuplicates || (run?.autoImport ?? false),
-    importDuplicates: importDuplicates,
-    items: [
-      for (final i in sorted)
-        AllocationItem(
-          itemUuid: i.itemUuid,
-          filename: i.displayName,
-          byteLength: i.descriptor!.length,
-          sha256: i.descriptor!.sha256,
-        ),
-    ],
-  );
-}
-
-/// Stores [request] as the batch's allocation still to be sent. The same body
-/// stored before is left as it is; another one throws [SubmissionConflict].
-Future<void> freezeAllocation(
-  DurableSubmission submissions,
-  String bindingToken,
-  AllocationRequest request,
-) => submissions.prepare(
-  kind: uploadAllocationSubmissionKind,
-  operationUuid: request.batchUuid,
-  frozenBodyJson: request.toFrozenJson(),
-  bindingToken: bindingToken,
-);
 
 /// Step 1: a local intent of this binding with the same path, length and
 /// modification time whose digest is stored. Its digest and length stand
@@ -348,12 +305,12 @@ class UploadPreparation {
   final _batch = <_Prepared>[];
   int _batchBytes = 0;
 
-  /// Prepares [files] for [run] in order. Ends early after [stop].
-  /// [onLeftOut] hears of each file left out for a reason a person is told
-  /// (not of a file repeated in the run); [onBatchUuid] of each batch
-  /// stored, in order. [unreadable] are the display names of walked files
-  /// that could not be opened. [resumed]: the run was prepared before (an
-  /// app restart); its counts start again as for a new run but are written
+  /// Prepares [files] for [run] in order. Ends early after [stop]. [onLeftOut]
+  /// hears of each file left out for a reason a person is told (not of a file
+  /// repeated in the run); [onBatchUuid] of each batch stored, in order.
+  /// [unreadable] are the paths of walked files that could not be read; one the
+  /// run already holds is not left out. [resumed]: the run was prepared before
+  /// (an app restart); its counts start again as for a new run but are written
   /// only once they pass the stored ones, and at the end; a file the run
   /// already holds is counted, never read or queued again.
   Future<void> run(
@@ -376,10 +333,8 @@ class UploadPreparation {
     // Walked files that could not be opened count as prepared and left out
     // before the first file, so the counts add up to the files found.
     if (unreadable.isNotEmpty) {
-      for (final name in unreadable) {
-        _onLeftOut?.call(LeftOutFile(name, LeftOutReason.unreadable));
-        _leftOut++;
-        _prepared++;
+      for (final path in unreadable) {
+        await _countUnreadable(path);
       }
       await _writeCounts();
     }
@@ -397,6 +352,16 @@ class UploadPreparation {
     if (_batch.isNotEmpty && !_stopping) await _storeBatch();
     // The recount's own counts are final, even below the stored ones.
     if (_resumed && !_stopping) await _writeCounts(always: true);
+  }
+
+  Future<void> _countUnreadable(String path) async {
+    _prepared++;
+    if (_resumed &&
+        await _intents.findInRunByPath(_token, _runId, path) != null) {
+      return;
+    }
+    _onLeftOut?.call(LeftOutFile(p.basename(path), LeftOutReason.unreadable));
+    _leftOut++;
   }
 
   /// Completes with [stop].
@@ -729,6 +694,10 @@ class UploadPreparation {
     return true;
   }
 
+  /// The creation time of the last row. It rises with each row, so that rows
+  /// stored at once keep their order when one is stored anew with its time.
+  int _createdAtMs = 0;
+
   /// The rows of [files] as the batch [batchUuid] of the run.
   List<NewUploadIntent> _intentsOf(String batchUuid, List<_Prepared> files) => [
     for (final (i, file) in files.indexed)
@@ -739,6 +708,7 @@ class UploadPreparation {
         displayName: file.source.displayName,
         descriptor: _descriptorOf(file.source, file.key),
         runId: _runId,
+        createdAtMs: _createdAtMs = max(_clock.nowUtcMs(), _createdAtMs + 1),
       ),
   ];
 

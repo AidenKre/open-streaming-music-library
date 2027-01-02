@@ -8,6 +8,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/models/recently_added_item.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
@@ -119,6 +120,9 @@ class ScenarioItems {
   Stream<T> watchLists<T>(T Function(SampleLists lists) read) =>
       _watch(() => read(_listsNow));
 
+  /// All tracks of the library as they are, now and after every change.
+  Stream<List<TrackUI>> watchLibrary() => _watch(() => _listsNow.tracks);
+
   Stream<T> _watch<T>(T Function() read) async* {
     yield read();
     yield* _changes.stream.map((_) => read());
@@ -149,7 +153,7 @@ class ScenarioItems {
     }),
     albumSummaryProvider.overrideWith((ref, album) {
       _follow(ref);
-      return Stream.value(_summaryOf(album));
+      return Stream.value(summaryOf(album));
     }),
     artistSummaryProvider.overrideWith((ref, id) {
       _follow(ref);
@@ -174,8 +178,12 @@ class ScenarioItems {
     }),
     canPlayListProvider.overrideWith((ref, list) {
       _follow(ref);
-      final QueryList(:query) = list as QueryList;
-      return _listsNow.count(isOffline ? query.onlyDownloaded : query) > 0;
+      return switch (list) {
+        QueryList(:final query) =>
+          _listsNow.count(isOffline ? query.onlyDownloaded : query) > 0,
+        RecentlyPlayedList() => !isOffline || _onDevice.isNotEmpty,
+        RankingList() => null,
+      };
     }),
     conversionAvailableProvider.overrideWith((ref, _) => !isOffline),
     conversionJobsProvider.overrideWithBuild(
@@ -211,7 +219,8 @@ class ScenarioItems {
     );
   }
 
-  AlbumSummary? _summaryOf(AlbumScope scope) {
+  /// Null while the library has none of its tracks.
+  AlbumSummary? summaryOf(AlbumScope scope) {
     final tracks = tracksOf(scope);
     if (tracks.isEmpty) return null;
     return AlbumSummary(
@@ -293,6 +302,15 @@ class _ScenarioLibrary implements BrowseRepository {
     int offset = 0,
   }) => _items.watchLists(
     (lists) => lists.songs(query).skip(offset).take(limit!).toList(),
+  );
+
+  @override
+  Stream<List<RecentlyAddedItem>> watchRecentlyAdded(
+    ListQuery query, {
+    int? limit,
+    int offset = 0,
+  }) => _items.watchLists(
+    (lists) => lists.recentlyAdded(query).skip(offset).take(limit!).toList(),
   );
 
   @override
@@ -396,7 +414,10 @@ class ScenarioLibraryActions implements LibraryActionControls {
     List<TrackUI> tracks,
     int startIndex, {
     required String source,
-  }) async => _started;
+  }) async {
+    _items.play(tracks[startIndex]);
+    return _started;
+  }
 
   @override
   Future<PlaybackOutcome> playList(PlayableList list) async => _started;

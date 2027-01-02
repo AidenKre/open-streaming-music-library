@@ -131,8 +131,8 @@ void _refreshTests() {
       final before = await h.open(overview);
       h
         ..holdSync()
-        ..commands(overview).pressRefresh()
-        ..commands(overview).pressRefresh();
+        ..pressRefresh(overview)
+        ..pressRefresh(overview);
       await h.playLastOnes();
       expect(h.syncsAsked, 1);
       expect(h.snapshots.asked, hasLength(4));
@@ -147,7 +147,7 @@ void _refreshTests() {
 
       h
         ..holdSync()
-        ..commands(overview).pressRefresh();
+        ..pressRefresh(overview);
       expect(h.syncsAsked, 2);
       h.endSync();
     });
@@ -171,7 +171,7 @@ void _syncLineTests() {
     expect((await h.open(home)).canRefresh, isTrue);
     h.goOffline();
     await h.shows(home, (state) => !state.canRefresh);
-    h.commands(home).pressRefresh();
+    h.pressRefresh(home);
     expect(h.syncsAsked, 0);
   });
 }
@@ -242,6 +242,7 @@ void _failedPageTests() {
         canRetry: true,
       ),
     );
+    expect(failed.list(_tracks).failedUpdate, isNull);
     expect(failed.names(_tracks), longNames.take(page));
     expect(failed.status, const ReadyStatus());
 
@@ -258,6 +259,33 @@ void _failedPageTests() {
     expect(read.list(_tracks).moreStatus, const LoadingStatus());
     expect(h.snapshots.pageLimits, hasLength(reads + 1));
     expect(h.snapshots.asked, hasLength(1));
+  });
+
+  test('rows that cannot be renewed say so above them, and also below while '
+      'more would follow', () async {
+    final h = await RecentlyPlayedHarness.create();
+    await h.seedLongHistory();
+    await h.open(allTracks);
+    h.snapshots.isFailing = (_) => true;
+    h.commands(allTracks).takeSnapshot();
+    final failed = await h.shows(
+      allTracks,
+      (state) => state.list(_tracks).failedUpdate != null,
+    );
+    const update = ErrorStatus(
+      message: "Couldn't update recently played.",
+      canRetry: true,
+    );
+    expect(failed.list(_tracks).failedUpdate, update);
+    expect(failed.list(_tracks).moreStatus, update);
+
+    h.snapshots.isFailing = (_) => false;
+    h.commands(allTracks).retry();
+    final read = await h.shows(
+      allTracks,
+      (state) => state.list(_tracks).failedUpdate == null,
+    );
+    expect(read.list(_tracks).moreStatus, const LoadingStatus());
   });
 }
 
@@ -384,7 +412,7 @@ void _sessionTests() {
       ..holdSync()
       ..commands(allTracks).loadMore()
       ..commands(home).takeSnapshot()
-      ..commands(home).pressRefresh();
+      ..pressRefresh(home);
     await h.container.pump();
     states.clear();
 

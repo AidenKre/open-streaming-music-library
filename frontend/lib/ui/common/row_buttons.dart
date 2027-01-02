@@ -187,9 +187,9 @@ class RowMoreSlot extends StatelessWidget {
   );
 }
 
-/// The [actions] of a row side by side, each in a frame, with a gap between two
-/// of them and [gapBefore] before the first. Hidden ones take no room, and
-/// where there is too little they shrink.
+/// The [actions] of a row side by side or, on a small cover, below each other,
+/// each in a frame, with a gap between two of them and [gapBefore] before the
+/// first. Hidden ones take no room, and where there is too little they shrink.
 class RowActionButtons extends StatelessWidget {
   /// [isSmall] is for a row in which they may cover what it says: each then
   /// lies on paper of its own.
@@ -199,7 +199,8 @@ class RowActionButtons extends StatelessWidget {
     required this.isShown,
     required this.isSmall,
     this.gapBefore,
-  }) : _slip = _SlipSize.inRow;
+  }) : _slip = _SlipSize.inRow,
+       _isStacked = false;
 
   /// Small ones that lie on a cover, without a gap before the first.
   const RowActionButtons.onCover(
@@ -208,7 +209,18 @@ class RowActionButtons extends StatelessWidget {
     required this.isShown,
   }) : isSmall = true,
        gapBefore = 0,
-       _slip = _SlipSize.onCover;
+       _slip = _SlipSize.onCover,
+       _isStacked = false;
+
+  /// Those that lie on a small cover, below each other.
+  const RowActionButtons.stackedOnCover(
+    this.actions, {
+    super.key,
+    required this.isShown,
+  }) : isSmall = true,
+       gapBefore = 0,
+       _slip = _SlipSize.onCover,
+       _isStacked = true;
 
   final List<RowAction> actions;
   final bool isShown;
@@ -217,11 +229,20 @@ class RowActionButtons extends StatelessWidget {
   /// Before the first of them; null for as much as there is between two.
   final double? gapBefore;
 
+  /// How high small ones in a row are.
+  static final double smallHeight = _SlipSize.inRow.height;
+
   /// How high those on a cover are.
   static final double heightOnCover = _SlipSize.onCover.height;
 
+  /// How high [count] of them below each other are.
+  static double heightStackedOnCover(int count) =>
+      count * (_SlipSize.onCover.height + _SlipSize.onCover.gap) -
+      _SlipSize.onCover.gap;
+
   /// How large each is where they are small.
   final _SlipSize _slip;
+  final bool _isStacked;
 
   /// How wide [actions] that are not small are at [context], on a page with
   /// [layout], where they need not shrink.
@@ -244,7 +265,8 @@ class RowActionButtons extends StatelessWidget {
         padding: EdgeInsets.only(left: gapBefore ?? gap),
         child: FittedBox(
           fit: BoxFit.scaleDown,
-          child: Row(
+          child: Flex(
+            direction: _isStacked ? Axis.vertical : Axis.horizontal,
             mainAxisSize: MainAxisSize.min,
             spacing: gap,
             children: [

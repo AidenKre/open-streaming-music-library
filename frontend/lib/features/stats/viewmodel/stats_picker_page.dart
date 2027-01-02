@@ -1,4 +1,4 @@
-import 'package:frontend/features/stats/viewmodel/stats_state.dart';
+import 'package:frontend/features/stats/viewmodel/period_state.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/stats_period.dart';

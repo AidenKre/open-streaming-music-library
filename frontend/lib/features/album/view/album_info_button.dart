@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:frontend/features/album/view/album_facts_line.dart';
+import 'package:frontend/ui/common/facts_line.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/pressed_ground.dart';
 import 'package:frontend/ui/design/sign.dart';
@@ -52,7 +52,7 @@ class AlbumInfoButton extends StatelessWidget {
                   spacing: 4,
                   children: [
                     for (final facts in lines)
-                      if (facts.isNotEmpty) AlbumFactsLine(facts),
+                      if (facts.isNotEmpty) FactsLine(facts),
                     below,
                   ],
                 ),

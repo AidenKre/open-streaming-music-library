@@ -8,7 +8,6 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/album_file_facts.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
-import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -17,7 +16,7 @@ import 'package:frontend/services/browse/library_selection.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/collection_marks.dart';
-import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_shuffle.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/search_text.dart';
@@ -50,14 +49,11 @@ typedef LibraryReading = ({
   /// not known.
   bool? hasSynced,
 
-  /// Whether anything in the shown list can play. Null while that is not known.
-  bool? canPlay,
+  /// Of the shown list.
+  ListPlay play,
 
   /// Whether the device has no connection.
   bool isOffline,
-
-  /// Offline, or the server gives this device nothing.
-  bool onlyDownloadsPlay,
 
   /// Whether people use touch here, where nothing can hover over a row.
   bool alwaysShowsRowMenu,
@@ -90,18 +86,19 @@ typedef PickReading = ({
 /// it, and has the caller of [ref] built again when any of it changes.
 LibraryReading watchLibraryReading(Ref ref, ListQuery query, LibraryMode mode) {
   final rows = ref.watch(libraryRowsProvider(query)).rows;
-  final counted = {
-    // The order does not matter to a number, nor to whether anything plays.
-    for (final kind in MediaKind.values)
-      kind: ListQuery(
-        kind: kind,
-        searchText: query.searchText,
-        filter: query.filter,
-      ),
-  };
   final counts = {
-    for (final MapEntry(key: kind, value: list) in counted.entries)
-      kind: ?ref.watch(listCountProvider(list)).value,
+    for (final kind in MediaKind.values)
+      kind: ?ref
+          .watch(
+            listCountProvider(
+              ListQuery(
+                kind: kind,
+                searchText: query.searchText,
+                filter: query.filter,
+              ),
+            ),
+          )
+          .value,
   };
   return (
     mode: mode,
@@ -115,36 +112,20 @@ LibraryReading watchLibraryReading(Ref ref, ListQuery query, LibraryMode mode) {
     counts: counts,
     hasMusic: ref.watch(libraryHasMusicProvider),
     hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
-    canPlay: ref.watch(canPlayListProvider(QueryList(counted[query.kind]!))),
+    play: watchPlayOfList(ref, QueryList(query.unordered)),
     isOffline: ref.watch(offlineModeProvider),
-    onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
     alwaysShowsRowMenu: ref
         .watch(capabilitiesProvider)
         .showsRowMenuButtonAlways,
     shuffle: ref.watch(libraryShuffleProvider),
     syncLine: ref.watch(syncLineProvider),
-    isHiddenByFilter: rows.isSettledEmpty ? _watchIsHidden(ref, query) : false,
+    isHiddenByFilter: rows.isSettledEmpty
+        ? watchIsHiddenByFilter(ref, query)
+        : false,
     downloadedCount: rows.hasOnlyFailed
         ? ref.watch(downloadedTrackCountProvider).value
         : null,
     pick: _watchPick(ref, query, mode),
-  );
-}
-
-/// Whether [holds] is true of [count]; null while that is read, and false when
-/// it cannot be.
-bool? _whether(AsyncValue<int> count, bool Function(int count) holds) =>
-    switch (count.value) {
-      final value? => holds(value),
-      null => count.hasError ? false : null,
-    };
-
-bool? _watchIsHidden(Ref ref, ListQuery query) {
-  if (query.filter != LibraryFilter.downloaded) return false;
-  final unfiltered = ListQuery(kind: query.kind, searchText: query.searchText);
-  return _whether(
-    ref.watch(listCountProvider(unfiltered)),
-    (count) => count > 0,
   );
 }
 

@@ -6,7 +6,6 @@ import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/search_match.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
-import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_sync_status.dart';
 
 /// The state of the Search page from what the model says ([reading]). [isBusy]
@@ -39,7 +38,7 @@ SearchSeeAllState buildSearchSeeAllState(
   SearchSeeAllReading reading, {
   required bool isBusy,
 }) {
-  final (:found, :canPlay, :onlyDownloadsPlay) = reading;
+  final (:found, :play) = reading;
   final MapEntry(key: kind, value: list) = found.lists.entries.single;
   return SearchSeeAllState(
     kind: kind,
@@ -50,12 +49,8 @@ SearchSeeAllState buildSearchSeeAllState(
     rows: _rows(list, found),
     moreStatus: list.rows.moreStatus(failure: libraryRowsFailedMessage),
     alwaysShowsRowMenu: found.alwaysShowsRowMenu,
-    canPlay: canPlay ?? false,
-    playOffReason: playOffReasonOfList(
-      isOffline: found.isOffline,
-      onlyDownloadsPlay: onlyDownloadsPlay,
-      canPlay: canPlay,
-    ),
+    canPlay: play.canPlay,
+    playOffReason: play.offReason,
     isBusy: isBusy,
     syncLine: found.syncLine,
     canRefresh: !found.isOffline,
@@ -80,10 +75,13 @@ LoadStatus searchStatus(SearchReading reading) {
     );
   }
   if (lists.isEmpty) return _statusWithoutSearch(reading);
-  if (!lists.every((rows) => rows.isSettledEmpty)) return const LoadingStatus();
+  final isHidden = reading.isHiddenByFilter;
+  if (isHidden == null || !lists.every((rows) => rows.isSettledEmpty)) {
+    return const LoadingStatus();
+  }
   final message = noResultsMessage(reading.text);
   // What the filter hides is in the library, synced or not.
-  if (reading.isHiddenByFilter) {
+  if (isHidden) {
     return EmptyStatus(
       message: message,
       actions: const [PageAction.browseServer],

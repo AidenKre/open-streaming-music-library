@@ -122,10 +122,10 @@ void _refreshTests() {
       final history = Completer<void>();
       h
         ..historyGate = history.future
-        ..commands(overview).pressRefresh()
+        ..pressRefresh(overview)
         ..endSync(error);
       await pumpEventQueue();
-      h.commands(overview).pressRefresh();
+      h.pressRefresh(overview);
       await h.playLastOnes();
       expect((h.syncsAsked, h.historyPasses), (1, 1));
       expect(h.snapshots.asked, hasLength(4));
@@ -142,13 +142,13 @@ void _refreshTests() {
     await h.open(home);
     h.historyEnd = const PassFailed(BackoffReason.transient);
     h
-      ..commands(home).pressRefresh()
+      ..pressRefresh(home)
       ..endSync();
     await h.playLastOnes();
     await pumpEventQueue();
     expect((h.syncsAsked, h.historyPasses), (1, 1));
 
-    h.commands(home).pressRefresh();
+    h.pressRefresh(home);
     await pumpEventQueue();
     expect((h.syncsAsked, h.historyPasses), (2, 2));
     h.endSync();

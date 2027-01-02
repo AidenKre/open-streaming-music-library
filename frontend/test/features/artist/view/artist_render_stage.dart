@@ -8,7 +8,6 @@ import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 
-import '../../../helpers/mouse.dart';
 import '../../../ui/common/cover_stage.dart' show untilEveryPicture;
 import '../../../ui/shell/sample_app_frame.dart';
 import 'artist_page_stage.dart';
@@ -199,11 +198,4 @@ Future<void> drawArtist(
       expectDrawn: expectDrawn,
     );
   }
-}
-
-/// Puts a mouse over [row] until the end of the test.
-Future<void> hoverArtistRow(WidgetTester tester, Finder row) async {
-  final mouse = await mouseAt(tester, tester.getCenter(row));
-  addTearDown(mouse.removePointer);
-  await tester.pump();
 }

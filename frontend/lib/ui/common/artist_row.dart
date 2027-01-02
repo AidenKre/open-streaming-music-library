@@ -30,6 +30,7 @@ class ArtistRow extends StatelessWidget {
     required this.cover,
     required this.name,
     this.factLines = const [],
+    this.detail,
     this.isPlaying = false,
     this.download = const CollectionNotDownloaded(),
     this.canPlay = true,
@@ -57,6 +58,11 @@ class ArtistRow extends StatelessWidget {
   /// At most two lines, each as it is typed: '5 albums · 7 singles'. One that
   /// is too long is cut.
   final List<String> factLines;
+
+  /// What the page has to say of them: 'Added today'. It stands at the right of
+  /// the name, and on a compact layout, or where it has no room there, after
+  /// the [factLines].
+  final String? detail;
 
   /// Whether the current track is one of theirs. The ring round the picture is
   /// then in the first ink, and the row has moving bars.
@@ -113,7 +119,7 @@ class ArtistRow extends StatelessWidget {
       spokenText: spokenCollection(
         kind: .artist,
         name: name,
-        facts: factLines,
+        facts: [...factLines, ?detail],
         isPlaying: isPlaying,
         download: download,
         canPlay: canPlay,

@@ -27,9 +27,11 @@ RecentlyPlayedState buildRecentlyPlayedState(
           for (final played in pages.items ?? <PlayedItem>[])
             _rowOf(played, pages, nowUtcMs: reading.nowUtcMs),
         ],
+        failedUpdate: _failedUpdateOf(pages),
         moreStatus: _moreStatusOf(place, pages),
       ),
   ],
+  alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
   canPlay: canPlay ?? false,
   playOffReason: _playOffReasonOf(reading, canPlay: canPlay),
   isBusy: isBusy,
@@ -69,15 +71,24 @@ LoadStatus _statusOf(PlayedPages pages, {required bool isDownloadedOnly}) {
   );
 }
 
+ErrorStatus? _failedUpdateOf(PlayedPages pages) =>
+    pages.failed && pages.hasFailedRenewal
+    ? const ErrorStatus(
+        message: recentlyPlayedUpdateFailedMessage,
+        canRetry: true,
+      )
+    : null;
+
 LoadStatus _moreStatusOf(RecentlyPlayedPlace place, PlayedPages pages) {
+  if (_failedUpdateOf(pages) case final failedUpdate?) {
+    return switch (place) {
+      RecentlyPlayedFullList() when pages.hasMore => failedUpdate,
+      _ => const ReadyStatus(),
+    };
+  }
   if (pages.failed) {
-    return ErrorStatus(
-      message: switch (place) {
-        // It never asks for more rows, only for new snapshots.
-        RecentlyPlayedOverview() => recentlyPlayedUpdateFailedMessage,
-        RecentlyPlayedSectionPlace() ||
-        RecentlyPlayedFullList() => recentlyPlayedRowsFailedMessage,
-      },
+    return const ErrorStatus(
+      message: recentlyPlayedRowsFailedMessage,
       canRetry: true,
     );
   }
@@ -99,7 +110,7 @@ PlayedRow _rowOf(
       final plays = played.plays ?? 0;
       return PlayedRow(
         libraryArtistRowOf(artist, pages.collections[id]!, facts: null),
-        detail: plays == 0 ? null : countText(plays, '1 play', 'plays'),
+        detail: playCountText(plays),
       );
     case AlbumItem(:final id, :final album):
       return PlayedRow(

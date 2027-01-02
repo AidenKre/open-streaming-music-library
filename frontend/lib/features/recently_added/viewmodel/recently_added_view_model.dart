@@ -126,10 +126,12 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
   }
 
   @override
-  void pressRefresh() {
-    if (!state.canRefresh) return;
-    unawaited(ref.read(sessionServiceProvider).syncLibrary());
+  Future<void> pressRefresh() async {
+    if (state.canRefresh) await ref.read(sessionServiceProvider).syncLibrary();
   }
+
+  @override
+  void pressSettings() => goTo(const OpenSettings());
 
   @override
   void retry() {

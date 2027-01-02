@@ -9,6 +9,7 @@ import hashlib
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import unquote_plus
 
 import httpx
 import pytest
@@ -131,7 +132,9 @@ def test_the_shared_secret_is_never_sent() -> None:
     client.get_token()
 
     planted.assert_no_secret(
-        fake.requests[0].content.decode("utf-8"), "the request body", [planted.API_SECRET]
+        unquote_plus(fake.requests[0].content.decode("utf-8")),
+        "the request body",
+        [planted.API_SECRET],
     )
     planted.assert_no_secret(
         str(dict(fake.requests[0].headers)), "the request headers", [planted.API_SECRET]

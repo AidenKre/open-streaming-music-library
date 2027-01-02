@@ -9,6 +9,7 @@ import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -26,6 +27,9 @@ typedef PlayedPages = ({
   List<PlayedItem>? items,
   bool hasMore,
   bool failed,
+
+  /// Whether what failed was to renew [items], and not to read more of them.
+  bool hasFailedRenewal,
 
   /// The marks of [items], by their id. An artist and an album can have the
   /// same one, so each kind has its own.
@@ -54,6 +58,9 @@ typedef RecentlyPlayedReading = ({
 
   /// Offline, or the server gives this device nothing.
   bool onlyDownloadsPlay,
+
+  /// Whether people use touch here, where nothing can hover over a row.
+  bool alwaysShowsRowMenu,
   SyncLine syncLine,
   int nowUtcMs,
 });
@@ -78,6 +85,9 @@ final recentlyPlayedReadingProvider = Provider.autoDispose
             : ref.watch(canPlayListProvider(playable)),
         isOffline: ref.watch(offlineModeProvider),
         onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
+        alwaysShowsRowMenu: ref
+            .watch(capabilitiesProvider)
+            .showsRowMenuButtonAlways,
         syncLine: ref.watch(syncLineProvider),
         nowUtcMs: ref.watch(clockProvider).nowUtcMs(),
       );
@@ -107,6 +117,7 @@ PlayedPages _readPages(Ref ref, PlayedLists lists, MediaKind kind) {
     items: items,
     hasMore: pages.hasMore,
     failed: pages.failed,
+    hasFailedRenewal: pages.hasFailedRenewal,
     collections: watchCollectionMarks(ref, shown),
     tracks: watchTrackMarks(ref, tracksAmong(shown)),
   );

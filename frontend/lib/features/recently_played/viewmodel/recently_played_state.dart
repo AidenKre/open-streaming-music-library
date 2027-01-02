@@ -13,17 +13,21 @@ const noDownloadedRecentsMessage = 'No downloaded recents';
 /// Shown when a list could not be read and has no rows to show.
 const recentlyPlayedLoadFailedMessage = "Couldn't load recently played.";
 
-/// Shown after the rows of a list when the last read failed.
+/// Shown after the rows of a full list when the rows after them could not be
+/// read.
 const recentlyPlayedRowsFailedMessage =
     "Couldn't load more of recently played.";
 
-/// Shown after the rows of a short section when they could not be renewed.
+/// Shown once above the rows of a page when any of them could not be renewed,
+/// below the heading of a section on a page of something else, and also where
+/// further rows of a full list would follow.
 const recentlyPlayedUpdateFailedMessage = "Couldn't update recently played.";
 
 final class RecentlyPlayedState extends ValueEqual {
   RecentlyPlayedState({
     required this.isDownloadedOnly,
     required List<PlayedList> lists,
+    required this.alwaysShowsRowMenu,
     required this.canPlay,
     required this.playOffReason,
     required this.isBusy,
@@ -37,6 +41,10 @@ final class RecentlyPlayedState extends ValueEqual {
 
   /// One for each kind of the place, from the top, also while it has no rows.
   final List<PlayedList> lists;
+
+  /// Whether the '...' of a row always stands there; otherwise it waits for a
+  /// pointer or the keyboard focus.
+  final bool alwaysShowsRowMenu;
 
   /// Whether Play and Shuffle are on, for all [lists] together. Always false
   /// for a section, which has neither.
@@ -74,6 +82,7 @@ final class RecentlyPlayedState extends ValueEqual {
   List<Object?> get fields => [
     isDownloadedOnly,
     lists,
+    alwaysShowsRowMenu,
     canPlay,
     playOffReason,
     isBusy,
@@ -89,6 +98,7 @@ final class PlayedList extends ValueEqual {
     required this.kind,
     required this.status,
     required List<PlayedRow> rows,
+    required this.failedUpdate,
     required this.moreStatus,
   }) : rows = List.unmodifiable(rows);
 
@@ -104,14 +114,20 @@ final class PlayedList extends ValueEqual {
   /// section has at most.
   final List<PlayedRow> rows;
 
+  /// Why [rows] could not be renewed, to be shown above them: it says
+  /// [recentlyPlayedUpdateFailedMessage]. Null when that did not fail.
+  final ErrorStatus? failedUpdate;
+
   /// What stands after [rows]: a [LoadingStatus] while more may follow, an
-  /// [ErrorStatus] with [recentlyPlayedRowsFailedMessage], or on a short
-  /// section [recentlyPlayedUpdateFailedMessage], after a failed read, else a
-  /// [ReadyStatus]. A short section that has all its rows is ready.
+  /// [ErrorStatus] after a failed read, else a [ReadyStatus]. A short section
+  /// that has all its rows is ready. The error says
+  /// [recentlyPlayedRowsFailedMessage] when those after [rows] could not be
+  /// read. In a full list with more to read, it is [failedUpdate] while there
+  /// is one: nothing more is read until it was tried again.
   final LoadStatus moreStatus;
 
   @override
-  List<Object?> get fields => [kind, status, rows, moreStatus];
+  List<Object?> get fields => [kind, status, rows, failedUpdate, moreStatus];
 }
 
 /// A row that keeps following its track, album or artist.

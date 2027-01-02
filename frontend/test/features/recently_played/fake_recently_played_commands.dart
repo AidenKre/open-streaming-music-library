@@ -27,7 +27,7 @@ class FakeRecentlyPlayedCommands implements RecentlyPlayedCommands {
   void pressDownloaded() => calls.add('downloaded');
 
   @override
-  void pressRefresh() => calls.add('refresh');
+  Future<void> pressRefresh() async => calls.add('refresh');
 
   @override
   void pressSettings() => calls.add('settings');

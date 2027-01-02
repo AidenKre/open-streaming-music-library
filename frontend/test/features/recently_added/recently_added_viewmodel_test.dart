@@ -611,13 +611,12 @@ void _syncTests() {
     final h = await RecentlyAddedHarness.create();
     expect((await h.open()).canRefresh, isTrue);
     expect(h.session.syncs, 0);
-    h.commands().pressRefresh();
-    await turnsUntil(() => h.session.syncs > 0, reason: 'the sync');
+    await h.commands().pressRefresh();
+    expect(h.session.syncs, 1);
 
     h.goOffline();
     await h.shows((state) => !state.canRefresh);
-    h.commands().pressRefresh();
-    await h.container.pump();
+    await h.commands().pressRefresh();
     expect(h.session.syncs, 1);
   });
 

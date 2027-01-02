@@ -153,7 +153,7 @@ void _serverStateTests() {
   test('a state of the server that is not known is stored under its own '
       'name', () async {
     await _row('failed', item: 'a');
-    await _store.mirrorReviewStates(_token, [_item('a', 'teleporting')]);
+    await _store.mirrorServerStates(_token, [_item('a', 'teleporting')]);
     await _store.adoptListedItems(_token, [_item('b', 'dreaming')]);
     expect(await _storedState('a'), 'teleporting');
     expect(await _storedState('b'), 'dreaming');

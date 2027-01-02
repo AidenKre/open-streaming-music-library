@@ -1,3 +1,4 @@
+import 'package:frontend/features/stats/viewmodel/period_state.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/value_equal.dart';
@@ -16,7 +17,14 @@ const historyNotSyncedYetMessage = 'Your listening history has not synced yet.';
 /// Shown at a row whose item has left the library.
 const rowGoneMessage = 'No longer available';
 
-final class StatsState extends ValueEqual {
+/// The name of the list of the most listened of [kind].
+String topTitleOf(ItemKind kind) => switch (kind) {
+  ItemKind.track => 'Top tracks',
+  ItemKind.artist => 'Top artists',
+  ItemKind.album => 'Top albums',
+};
+
+final class StatsState extends ValueEqual implements PeriodState {
   const StatsState({
     required this.status,
     required this.syncLine,
@@ -34,26 +42,34 @@ final class StatsState extends ValueEqual {
   /// [statsLoadFailedMessage] and can be retried.
   final LoadStatus status;
 
+  @override
   final SyncLine syncLine;
 
   /// What the numbers may lack; null when nothing is known to be missing.
+  @override
   final String? note;
 
+  @override
   final StatsFrame frame;
 
   /// Null for all time, which has no other period.
+  @override
   final StatsPeriod? period;
 
   /// Null until those of [period] have been read.
   final StatsNumbers? numbers;
 
   /// Null while it is closed.
+  @override
   final StatsPicker? picker;
 
   final bool isOffline;
 
   /// Whether a track is being started.
   final bool isBusy;
+
+  @override
+  String? get since => numbers?.since;
 
   /// 'November 2026', 'All time'.
   String get title => period?.title ?? frame.label;
@@ -72,30 +88,6 @@ final class StatsState extends ValueEqual {
     isOffline,
     isBusy,
   ];
-}
-
-final class StatsPeriod extends ValueEqual {
-  const StatsPeriod({
-    required this.title,
-    required this.shortTitle,
-    required this.canGoNext,
-    required this.canGoToCurrent,
-  });
-
-  /// '23 - 29 Nov 2026'.
-  final String title;
-
-  /// '23-29 Nov', where there is little room.
-  final String shortTitle;
-
-  /// Off when the next period has not begun.
-  final bool canGoNext;
-
-  /// Off while the current period is shown.
-  final bool canGoToCurrent;
-
-  @override
-  List<Object?> get fields => [title, shortTitle, canGoNext, canGoToCurrent];
 }
 
 /// All that the page shows of one snapshot of the listening history.
@@ -162,12 +154,17 @@ final class StatsChart extends ValueEqual {
 final class StatsBar extends ValueEqual {
   const StatsBar({
     required this.label,
+    String? spokenLabel,
     required this.number,
     required this.share,
     required this.isListed,
-  });
+  }) : spokenLabel = spokenLabel ?? label;
 
   final String label;
+
+  /// [label] in words that stand alone: the hours of a day say whether they are
+  /// AM or PM.
+  final String spokenLabel;
 
   /// Null for one that has not begun.
   final String? number;
@@ -180,7 +177,7 @@ final class StatsBar extends ValueEqual {
   final bool isListed;
 
   @override
-  List<Object?> get fields => [label, number, share, isListed];
+  List<Object?> get fields => [label, spokenLabel, number, share, isListed];
 }
 
 final class StatsCalendar extends ValueEqual {
@@ -205,9 +202,6 @@ final class StatsTopList extends ValueEqual {
     required List<StatsRow> rows,
   }) : rows = List.unmodifiable(rows);
 
-  /// At most this many rows; See all has the others.
-  static const length = 3;
-
   final ItemKind kind;
 
   /// 'Top artists'.
@@ -224,6 +218,7 @@ final class StatsRow extends ValueEqual {
     required this.id,
     required this.rank,
     required this.name,
+    required this.time,
     required this.plays,
     required this.isGone,
     required this.canTap,
@@ -237,8 +232,14 @@ final class StatsRow extends ValueEqual {
   final int rank;
   final String name;
 
-  /// '41 plays'.
-  final String plays;
+  /// The listening time: '3 h 2 min'.
+  final String time;
+
+  /// '41 plays'; null without a full play.
+  final String? plays;
+
+  /// What the row says of the listening: the time, then the plays.
+  String get detail => [time, ?plays].join(' · ');
 
   /// Whether the item has left the library. The row then says
   /// [rowGoneMessage] and has no item menu.
@@ -248,70 +249,5 @@ final class StatsRow extends ValueEqual {
   final bool canTap;
 
   @override
-  List<Object?> get fields => [id, rank, name, plays, isGone, canTap];
-}
-
-/// One page of the picker: the days of a month, the months of a year, or some
-/// years.
-final class StatsPicker extends ValueEqual {
-  StatsPicker({
-    required this.title,
-    required List<String> weekdays,
-    required List<StatsPickerCell> cells,
-    required this.canGoNext,
-  }) : weekdays = List.unmodifiable(weekdays),
-       cells = List.unmodifiable(cells);
-
-  /// 'November 2026', '2026', '2021 - 2026'.
-  final String title;
-
-  /// What stands above the days, from the first day of the week. Empty for
-  /// months and years.
-  final List<String> weekdays;
-
-  final List<StatsPickerCell> cells;
-
-  /// Off when the next page has not begun.
-  final bool canGoNext;
-
-  @override
-  List<Object?> get fields => [title, weekdays, cells, canGoNext];
-}
-
-final class StatsPickerCell extends ValueEqual {
-  const StatsPickerCell({
-    required this.date,
-    required this.label,
-    required this.isChosen,
-    required this.isInFuture,
-    required this.isOutside,
-    required this.hasListens,
-  });
-
-  /// Its first day, for `StatsCommands.pickPeriod`.
-  final DateTime date;
-
-  final String label;
-
-  /// Whether it is in the period on screen.
-  final bool isChosen;
-
-  /// It cannot be picked then.
-  final bool isInFuture;
-
-  /// Whether it is a day of the month before or after.
-  final bool isOutside;
-
-  /// Whether listens are known of it. Never told of one that [isOutside].
-  final bool hasListens;
-
-  @override
-  List<Object?> get fields => [
-    date,
-    label,
-    isChosen,
-    isInFuture,
-    isOutside,
-    hasListens,
-  ];
+  List<Object?> get fields => [id, rank, name, time, plays, isGone, canTap];
 }
