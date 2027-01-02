@@ -38,7 +38,7 @@ class DuplicateChoicesViewModel extends ViewModel<DuplicateChoices>
       },
       chosenTexts: {
         for (final banner in banners)
-          if (_groupOf(banner) case final group? when !banner.needsChoice)
+          if (banner.kind.group case final group? when !banner.needsChoice)
             banner.kind: duplicateChosenText(group),
       },
       conflictAnswers: [
@@ -62,14 +62,6 @@ class DuplicateChoicesViewModel extends ViewModel<DuplicateChoices>
       },
     );
   }
-
-  /// Null for a match by sound, which needs no answer.
-  DuplicateGroup? _groupOf(DuplicateBanner banner) => switch (banner.kind) {
-    DuplicateBannerKind.exactLibrary => DuplicateGroup.library,
-    DuplicateBannerKind.exactStaged => DuplicateGroup.staged,
-    DuplicateBannerKind.fingerprintLibrary ||
-    DuplicateBannerKind.fingerprintStaged => null,
-  };
 
   List<DuplicateAnswerButton> _answersFor(
     DuplicateBanner banner,

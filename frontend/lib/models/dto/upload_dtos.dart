@@ -127,7 +127,7 @@ class UploadItem {
   final int reviewVersion;
   final UploadItemError? error;
 
-  /// Null: not checked yet (or a server without the field).
+  /// Null: not checked yet.
   final DuplicateCheck? duplicateCheck;
 
   /// ZIP parents: members skipped on expansion. Null: unknown, never 0.
@@ -510,11 +510,6 @@ final class StagedItemSubject extends DuplicateSubject {
   final int? batchCreatedAt;
 }
 
-/// A subject kind this client doesn't know; kept so a match is never lost.
-final class UnknownDuplicateSubject extends DuplicateSubject {
-  const UnknownDuplicateSubject();
-}
-
 /// One match (`{subject_kind, track_uuid?, item_uuid?, kind, band, score?,
 /// available, track?, staged_item?}`).
 class DuplicateMatch {
@@ -525,7 +520,8 @@ class DuplicateMatch {
     required this.subject,
   });
 
-  /// A [FormatException] when the match is malformed.
+  /// A [FormatException] when the match is malformed or of an unknown subject
+  /// kind.
   factory DuplicateMatch.fromJson(Object? json) {
     final m = jsonObject(json, 'match');
     final subjectKind = jsonString(m, 'subject_kind');
@@ -570,7 +566,7 @@ class DuplicateMatch {
               : jsonIntOrNull(staged, 'batch_created_at'),
         );
       default:
-        subject = const UnknownDuplicateSubject();
+        throw FormatException('unknown subject kind: $subjectKind');
     }
     return DuplicateMatch(
       kind: kind,

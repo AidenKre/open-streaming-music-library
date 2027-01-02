@@ -15,13 +15,15 @@ enum DuplicateGroup { library, staged }
 const duplicateDisplayCap = 5;
 
 enum DuplicateBannerKind {
-  exactLibrary,
-  exactStaged,
-  fingerprintLibrary,
-  fingerprintStaged;
+  exactLibrary(DuplicateGroup.library),
+  exactStaged(DuplicateGroup.staged),
+  fingerprintLibrary(null),
+  fingerprintStaged(null);
+
+  const DuplicateBannerKind(this.group);
 
   /// Null for a match by sound, which needs no answer.
-  DuplicateGroup? get group => throw UnimplementedError();
+  final DuplicateGroup? group;
 }
 
 /// One match as the banner shows it.
@@ -53,7 +55,7 @@ class DuplicateBanner extends ValueEqual {
   final DuplicateBannerKind kind;
   final String headline;
 
-  /// Every match of this banner, best first.
+  /// Every match of this banner, in the server's order: best first.
   final List<DuplicateRow> rows;
   final bool needsChoice;
 
@@ -98,30 +100,32 @@ class DuplicateBanners extends ValueEqual {
     DuplicateRow stagedRow(DuplicateMatch m) =>
         _stagedRow(m, item.batchUuid, sameUpload, times, nowUtcMs);
     final exactLibrary = of<LibraryTrackSubject>(isExact: true);
-    final similarLibrary = _bestFirst(of<LibraryTrackSubject>(isExact: false));
+    final similarLibrary = of<LibraryTrackSubject>(isExact: false);
     return DuplicateBanners._(
       banners: [
         ?_banner(
           DuplicateBannerKind.exactLibrary,
           exactLibrary.map(_libraryRow),
           headline: (_) => _exactLibraryHeadline(exactLibrary),
-          needsChoice: !chosen.contains(DuplicateGroup.library),
+          chosen: chosen,
         ),
         ?_banner(
           DuplicateBannerKind.exactStaged,
           of<StagedItemSubject>(isExact: true).map(stagedRow),
           headline: (rows) => _stagedHeadline('Same audio as ', rows),
-          needsChoice: !chosen.contains(DuplicateGroup.staged),
+          chosen: chosen,
         ),
         ?_banner(
           DuplicateBannerKind.fingerprintLibrary,
           similarLibrary.map(_libraryRow),
           headline: (_) => _fingerprintHeadline(similarLibrary),
+          chosen: chosen,
         ),
         ?_banner(
           DuplicateBannerKind.fingerprintStaged,
-          _bestFirst(of<StagedItemSubject>(isExact: false)).map(stagedRow),
+          of<StagedItemSubject>(isExact: false).map(stagedRow),
           headline: (rows) => _stagedHeadline('Sounds like ', rows),
+          chosen: chosen,
         ),
       ],
       useExistingTrackUuid: _firstAvailableUuid(exactLibrary),
@@ -168,7 +172,7 @@ DuplicateBanner? _banner(
   DuplicateBannerKind kind,
   Iterable<DuplicateRow> matches, {
   required String Function(List<DuplicateRow> rows) headline,
-  bool needsChoice = false,
+  required Set<DuplicateGroup> chosen,
 }) {
   if (matches.isEmpty) return null;
   final rows = matches.toList();
@@ -176,32 +180,8 @@ DuplicateBanner? _banner(
     kind: kind,
     headline: headline(rows),
     rows: rows,
-    needsChoice: needsChoice,
+    needsChoice: kind.group != null && !chosen.contains(kind.group),
   );
-}
-
-/// [matches], strong before possible, then by score descending with an unknown
-/// one last; equal ones stay in their order.
-List<DuplicateMatch> _bestFirst(List<DuplicateMatch> matches) {
-  int rank(DuplicateMatch m) => m.band == 'strong' ? 0 : 1;
-  int byBest(DuplicateMatch a, DuplicateMatch b) {
-    final r = rank(a).compareTo(rank(b));
-    if (r != 0) return r;
-    final sa = a.score, sb = b.score;
-    if (sa == null && sb == null) return 0;
-    if (sa == null) return 1;
-    if (sb == null) return -1;
-    return sb.compareTo(sa);
-  }
-
-  // List.sort is not stable; sort by (comparison, original index).
-  final idx = <DuplicateMatch, int>{
-    for (var i = 0; i < matches.length; i++) matches[i]: i,
-  };
-  return [...matches]..sort((a, b) {
-    final c = byBest(a, b);
-    return c != 0 ? c : idx[a]!.compareTo(idx[b]!);
-  });
 }
 
 const _goneTitle = 'A track that is no longer in your library';
@@ -322,8 +302,8 @@ String _exactLibraryHeadline(List<DuplicateMatch> matches) =>
     ? 'Same audio as a track that is no longer in your library'
     : 'This audio is already in your library';
 
-String _fingerprintHeadline(List<DuplicateMatch> sortedLibrary) {
-  for (final m in sortedLibrary) {
+String _fingerprintHeadline(List<DuplicateMatch> library) {
+  for (final m in library) {
     final t = m.subject as LibraryTrackSubject;
     if (t.available != true) continue;
     final opening = m.band == 'strong'
