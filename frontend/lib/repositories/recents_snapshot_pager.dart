@@ -29,8 +29,9 @@ class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
     MediaKind? kind,
   }) => _snapshots.capture((downloadedOnly: downloadedOnly, kind: kind));
 
-  /// Live hydration of the already loaded [refs] under the token's chip and
-  /// kind; [withPlays] gives the artists' plays the snapshot holds.
+  /// Live hydration of the already loaded rows, which [refs] gives, under the
+  /// token's chip and kind; [withPlays] gives the artists' plays the snapshot
+  /// holds.
   Stream<WatchedRows<ResolvedRecent>> watchLoaded(
     HistorySnapshotToken token,
     List<RecentRef> Function() refs, {
