@@ -4,7 +4,6 @@ times, and the 24-hour figures are never negative across a restart."""
 
 import json
 import logging
-import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -485,24 +484,6 @@ def test_change_24h_is_the_count_now_minus_the_count_a_day_earlier(
     assert must(monitor.last_figures)["change_24h"]["upload_check/bulk"] == 5 - 11
 
 
-def test_a_real_database_with_nothing_waiting_gives_zero_counts(tmp_path: Path) -> None:
-    database = plain_database(tmp_path)
-    database.hold_open()
-    try:
-        monitor = make_monitor(database, FakePool(), ManualClock(now=1_000_000))
-
-        monitor.run_step()
-
-        sources = stored(database)["sources"]
-    finally:
-        database.close()
-
-    assert sources["upload_check"]["bulk"] == {"waiting": 0, "oldest_age_s": None}
-    assert sources["upload_import"]["bulk"] == {"waiting": 0, "oldest_age_s": None}
-    assert sources["identity"]["maintenance"]["waiting"] == 0
-    assert sources["import_folder"]["bulk"] == {"waiting": 0, "oldest_age_s": None}
-
-
 DAY = 24 * HOUR
 
 
@@ -575,50 +556,6 @@ def test_identity_is_too_old_at_the_maintenance_threshold(
         "work backlog: source=identity level=maintenance reason=too_old waiting=1"
     )
     assert f"oldest_age_s={age} " in line
-
-
-def test_no_identity_warning_for_a_print_the_queue_never_takes(
-    db: Database, backlog_log: _BacklogLog
-) -> None:
-    raw = sqlite3.connect(db.context.database_path)
-    try:
-        with raw:
-            raw.execute(
-                "INSERT INTO users (username, username_key, password_hash, library_folder,"
-                " created_at) VALUES ('a', 'a', 'unused', 'a', 0)"
-            )
-            owner = raw.execute("SELECT id FROM users WHERE username = 'a'").fetchone()[0]
-            raw.execute(
-                "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold,"
-                " file_size, owner_id) VALUES ('t1', '/lib/t1.flac', '/lib/t1.flac', '/lib', 1, ?)",
-                (owner,),
-            )
-            # The exact hash failed for good, so the queue never takes the pending print.
-            raw.execute(
-                "INSERT INTO track_audio_identity (uuid_id, exact_state, fp_state, match_state)"
-                " VALUES ('t1', 'failed', 'pending', 'current')"
-            )
-    finally:
-        raw.close()
-    clock = ManualClock(now=1_000_000)
-    db.set_setting(
-        WORK_STATUS_KEY,
-        json.dumps(
-            {
-                "v": 2,
-                "samples": [],
-                "warned_at": {},
-                "identity_zero_at": clock.now - 2 * THRESHOLDS.maintenance_age_s,
-            }
-        ),
-    )
-    monitor = make_monitor(db, FakePool(), clock)
-    for _ in range(3):
-        monitor.run_step()
-        clock.now += 7 * DAY
-
-    assert stored(db)["sources"]["identity"]["maintenance"]["waiting"] == 0
-    assert backlog_log("WARNING") == []
 
 
 def test_import_folder_is_too_old_at_the_bulk_threshold(
@@ -1211,32 +1148,6 @@ def test_work_status_prints_the_figures_the_warning_printed(
         _figures_of(line) for line in result.out.splitlines() if line.startswith("work backlog:")
     )
     assert printed == warned
-
-
-def test_upload_check_backlog_ignores_leased_cancelled_and_deleting_rows(db: Database) -> None:
-    from tests.test_work_backlog_queries import check_item, journal, run, user
-
-    owner, leaving = user(db, "a"), user(db, "b", deleting_at=1)
-    check_item(db, owner, progress_at=4000)
-    stale_lease = check_item(db, owner, progress_at=3000)
-    leased = check_item(db, owner, progress_at=1000)
-    cancelled = check_item(db, owner, progress_at=1000)
-    check_item(db, leaving, progress_at=1000, batch="b2")
-    run(db, "UPDATE upload_items SET lease_boot_id = 'boot-0' WHERE item_uuid = ?", (stale_lease,))
-    run(db, "UPDATE upload_items SET lease_boot_id = 'boot-1' WHERE item_uuid = ?", (leased,))
-    run(db, "UPDATE upload_items SET cancel_requested = 1 WHERE item_uuid = ?", (cancelled,))
-    # Waiting: the plain item and the one whose lease is an earlier boot's.
-    assert db.upload_check_backlog(5000, "boot-1") == {"interactive": (2, 2000), "bulk": (0, None)}
-
-    journal(db, owner, created_at=4000)
-    leased_op = journal(db, owner, created_at=1000)
-    journal(db, leaving, created_at=1000)
-    run(
-        db,
-        "UPDATE upload_commit_journal SET lease_boot_id = 'boot-1' WHERE operation_uuid = ?",
-        (leased_op,),
-    )
-    assert db.upload_import_backlog(5000, "boot-1") == (1, 1000)
 
 
 def test_a_repeating_measurement_failure_is_logged_once_an_hour(

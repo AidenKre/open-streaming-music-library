@@ -25,7 +25,6 @@ from tests.import_startup_fixtures import admin_pipeline, import_dispatcher
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
 from tests.rows import must
-from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 
 if TYPE_CHECKING:
     from app.services.work_pool import WorkLevel
@@ -779,7 +778,7 @@ class TestALooseFileTakesOneBulkSlot:
     def _pool(hard_max: int) -> WorkPool:
         from app.services.work_pool import WorkPool
 
-        return WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
+        return WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock())
 
     def _watcher(
         self,
@@ -1833,7 +1832,7 @@ class TestStartUpGivesTheWatchersThePool:
         from app.services.pipeline import make_pipeline
         from app.services.work_pool import WorkPool
 
-        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
+        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock())
         dispatcher = ImportDispatcher(
             user_import_dir=tmp_path / "import-users",
             database=MagicMock(),
@@ -1954,7 +1953,7 @@ class TestAnArchiveFromAPooledWatcherTakesNoWatcherSlot:
         from app.services.work_pool import WorkPool
 
         pool = WorkPool(
-            hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock(), stop_poll_s=0.01
+            hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock(), stop_poll_s=0.01
         )
         organize = MagicMock(return_value=ImportOutcome.IMPORTED)
         archive = self._archive(tmp_path / "import", "album.zip", "a.mp3", "b.mp3", "c.mp3")
@@ -1973,7 +1972,7 @@ class TestAnArchiveFromAPooledWatcherTakesNoWatcherSlot:
     def test_three_archives_at_a_budget_of_three_are_all_imported(self, tmp_path: Path) -> None:
         from app.services.work_pool import WorkPool
 
-        pool = WorkPool(hard_maximum=12, base_budget=3, clock=_PoolClock(), stop_poll_s=0.01)
+        pool = WorkPool(hard_maximum=12, base_budget=3, clock=ManualClock(), stop_poll_s=0.01)
         organize = MagicMock(return_value=ImportOutcome.IMPORTED)
         archives = [
             self._archive(tmp_path / "import", f"album{i}.zip", f"a{i}.mp3", f"b{i}.mp3")
@@ -2003,7 +2002,7 @@ class TestAnArchiveFromAPooledWatcherTakesNoWatcherSlot:
     ) -> None:
         from app.services.work_pool import WorkLevel, WorkPool
 
-        pool = WorkPool(hard_maximum=1, base_budget=1, clock=_PoolClock(), stop_poll_s=0.01)
+        pool = WorkPool(hard_maximum=1, base_budget=1, clock=ManualClock(), stop_poll_s=0.01)
         seen = []
 
         def organize(path: Path) -> ImportOutcome:
@@ -2048,7 +2047,7 @@ class TestAnArchiveFromAPooledWatcherTakesNoWatcherSlot:
     ) -> None:
         from app.services.work_pool import WorkPool
 
-        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
+        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock())
         path = tmp_path / "song.mp3"
         path.write_bytes(b"x")
         watcher = FileWatcher(

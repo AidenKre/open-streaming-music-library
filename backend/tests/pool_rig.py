@@ -4,16 +4,30 @@ one ``sources`` dict holding it and one ``UserTurns``. ``CommitPool``,
 ``CheckPool`` and the ZIP tests' pool are thin wrappers of ``SourcePoolRig``.
 
 ``spy_pool_condition`` is opt-in: it lets a test see a worker arrive at the
-pool's wait and wake it there, so a stop is proved without a poll's time."""
+pool's wait and wake it there, so a stop is proved without a poll's time.
+
+For the pool's own tests: a pool with a short poll, threads that ask it for a slot and
+hold it until told to let go, and a load probe whose reading the test sets."""
 
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
-from typing import NoReturn, Protocol
+from typing import NoReturn, Protocol, Self
 
 from app.database import Database
-from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool
+from app.services.load_probe import LoadProbe
+from app.services.work_budget import base_budget
+from app.services.work_pool import (
+    LevelOf,
+    Slot,
+    SourceLevel,
+    UserTurns,
+    WorkLevel,
+    WorkPool,
+)
+from tests.rows import must
 
 BOOT = "boot-current"
 
@@ -145,3 +159,103 @@ def spy_pool_condition(pool: WorkPool) -> PoolConditionSpy:
     spy = PoolConditionSpy(pool._cond)
     pool._cond = spy
     return spy
+
+
+class SetProbe(LoadProbe):
+    """A load probe whose reading the test sets."""
+
+    works = True
+
+    def __init__(self, load: float = 0.0) -> None:
+        self.load = load
+
+    def other_load(self, own: float, hard_max: int) -> float:
+        return self.load
+
+
+def never() -> bool:
+    return False
+
+
+def polling_pool(hard_max: int, budget: int | None = None) -> WorkPool:
+    return WorkPool(
+        hard_maximum=hard_max,
+        base_budget=base_budget(None, hard_max) if budget is None else budget,
+        stop_poll_s=0.01,
+    )
+
+
+def wait_until(predicate: Callable[[], bool], timeout_s: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while not predicate():
+        assert time.monotonic() < deadline, "condition not reached in time"
+        threading.Event().wait(0.002)
+
+
+def waiting_requests(pool: WorkPool) -> int:
+    return sum(len(q) for queues in pool._queues.values() for q in queues.values())
+
+
+class Waiter:
+    """A thread that asks the pool for a slot and holds it until told to let go."""
+
+    def __init__(
+        self,
+        pool: WorkPool,
+        name: str,
+        order: list[str],
+        *,
+        source: str = "upload_check",
+        level: WorkLevel | LevelOf = WorkLevel.BULK,
+        slots: int = 1,
+    ) -> None:
+        self.slot: Slot | None = None
+        self.let_go = threading.Event()
+        self.stop = threading.Event()
+
+        def run() -> None:
+            slot = pool.acquire(level, source=source, should_stop=self.stop.is_set, slots=slots)
+            if slot is None:
+                return
+            self.slot = slot
+            order.append(name)
+            self.let_go.wait(5)
+            slot.release()
+
+        self.thread = threading.Thread(target=run, daemon=True)
+
+    def start(self) -> Self:
+        self.thread.start()
+        return self
+
+    def end(self) -> None:
+        self.stop.set()
+        self.let_go.set()
+        self.thread.join(5)
+
+
+def queue_waiter(
+    pool: WorkPool,
+    order: list[str],
+    waiters: dict[str, Waiter],
+    name: str,
+    level: WorkLevel | LevelOf,
+    source: str,
+    slots: int = 1,
+) -> Waiter:
+    """Start a waiter and return once its request is queued or granted."""
+    before = waiting_requests(pool) + len(order)
+    waiter = Waiter(pool, name, order, source=source, level=level, slots=slots).start()
+    waiters[name] = waiter
+    wait_until(lambda: waiting_requests(pool) + len(order) == before + 1)
+    return waiter
+
+
+def let_go(pool: WorkPool, waiters: dict[str, Waiter], name: str) -> None:
+    waiters[name].let_go.set()
+    wait_until(lambda: must(waiters[name].slot).released)
+
+
+def end_all(waiters: dict[str, Waiter]) -> None:
+    for waiter in waiters.values():
+        waiter.end()

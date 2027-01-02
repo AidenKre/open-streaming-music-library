@@ -75,13 +75,13 @@ from tests.identity_worker_fakes import FakeCompute as FakeHash
 from tests.identity_worker_fakes import make_worker as make_identity_worker
 from tests.identity_worker_fixtures import add_track as add_identity_track
 from tests.identity_worker_fixtures import identity
+from tests.pool_rig import SetProbe
 from tests.rows import must
 from tests.test_encoder_coordinator import ADMIN_OWNER, _make_coordinator
 from tests.test_identity_worker_pool import _bulk_holding, _bulk_waiters, _match_only
 from tests.test_tag_edit_slot import BUSY_BODY
 from tests.test_upload_checkers_pooled import stage_bulk
 from tests.test_upload_importers_pooled import LOSSY, NOT_CURRENT, commit_of
-from tests.test_work_pool_budget import _Probe as NoOtherLoad
 from tests.tool_call_capture import bound_to
 from tests.upload_commit_fixtures import make_commit_worker
 from tests.upload_publish_fixtures import make_publisher
@@ -275,7 +275,7 @@ class OneCore:
             base_budget=base_budget(None, hard_max),
             clock=self.clock,
             stop_poll_s=0.01,
-            load_probe=NoOtherLoad(),
+            load_probe=SetProbe(),
             adaptive=True,
         )
         self.pool.matcher_token = _WatchedToken(stop_poll_s=0.01)

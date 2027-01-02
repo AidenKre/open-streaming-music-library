@@ -34,9 +34,9 @@ from tests.archive_builders import rar5 as _rar5
 from tests.archive_builders import rar_vint as _rar_vint
 from tests.conftest import acquire_on_own_thread
 from tests.database_fixtures import OwnedTestDatabase
+from tests.manual_clock import ManualClock
 from tests.rows import must, stored_tracks
 from tests.sqlite_helpers import sqlite_error
-from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 from tests.tool_stand_ins import CaptureRunner
 from tests.upload_zip_fixtures import tiny_limits
 
@@ -2263,7 +2263,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
     def test_the_unpack_slot_comes_first_and_the_pool_slot_lasts_to_the_last_member(
         self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
     ) -> None:
-        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
+        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock())
         seen = []
 
         def note(what: str) -> None:
@@ -2298,7 +2298,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
     ) -> None:
         pool = WorkPool(
-            hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock(), stop_poll_s=0.01
+            hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock(), stop_poll_s=0.01
         )
         waits = []
 
@@ -2330,7 +2330,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         from app.services.work_pool import WorkLevel, WorkPool
 
         # A budget of one, so the other job's slot leaves none, at either hard maximum.
-        pool = WorkPool(hard_maximum=hard_max, base_budget=1, clock=_PoolClock(), stop_poll_s=0.01)
+        pool = WorkPool(hard_maximum=hard_max, base_budget=1, clock=ManualClock(), stop_poll_s=0.01)
         other = acquire_on_own_thread(
             pool, WorkLevel.BULK, source="import_folder", should_stop=lambda: False
         )
@@ -2362,7 +2362,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         from app.services.work_pool import WIDE_DECODE_SLOTS, WorkPool
 
         asked = self._reweighs()
-        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
+        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock())
         held = {}
         organize = MagicMock(
             side_effect=lambda path: (
@@ -2384,7 +2384,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
     def test_a_stop_between_members_leaves_the_archive_and_the_next_attempt_unpacks_it_again(
         self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
     ) -> None:
-        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
+        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock())
         stop = []
         inspected = []
         real_inspect = import_archive.inspect
@@ -2429,7 +2429,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         from app.services import metadata
         from app.services.work_pool import WorkLevel, WorkPool
 
-        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
+        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock())
         seen = []
 
         def record(what: str) -> None:
@@ -2464,7 +2464,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         from app.services import file_watcher
         from app.services.work_pool import WorkPool
 
-        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
+        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock())
         seen = []
         real_complete = ingestion.archive_is_complete
         self.monkeypatch.setattr(
@@ -2504,7 +2504,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         from app.services import work_pool
         from app.services.work_pool import WIDE_DECODE_SLOTS, WorkPool
 
-        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
+        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock())
         seen = []
         real_inspect = import_archive.inspect
         real_reweigh: Callable[..., bool] = work_pool.Slot.reweigh
@@ -2550,7 +2550,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         from app.services.work_pool import WorkLevel, WorkPool
 
         # A budget of four: the other job's two slots leave too few for three, at either size.
-        pool = WorkPool(hard_maximum=hard_max, base_budget=4, clock=_PoolClock(), stop_poll_s=0.01)
+        pool = WorkPool(hard_maximum=hard_max, base_budget=4, clock=ManualClock(), stop_poll_s=0.01)
         other = acquire_on_own_thread(
             pool, WorkLevel.BULK, source="upload_check", slots=2, should_stop=lambda: False
         )
@@ -2583,7 +2583,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
     ) -> None:
         from app.services.work_pool import WorkPool
 
-        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
+        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock())
         stop = []
         organize = MagicMock(side_effect=lambda path: stop.append(True) or ImportOutcome.IMPORTED)
         archive = self._archive(tmp_path, "a.mp3", "b.mp3")
@@ -2625,7 +2625,7 @@ def test_a_file_changed_while_it_waited_for_its_slot_goes_through_the_quiet_wind
     folder.mkdir()
     song = folder / "song.mp3"
     song.write_bytes(b"first copy")
-    pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
+    pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=ManualClock())
     grants = []
     real_acquire: Callable[..., Slot | None] = pool.acquire
 

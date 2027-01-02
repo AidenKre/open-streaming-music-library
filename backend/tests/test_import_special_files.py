@@ -25,6 +25,7 @@ from app.services.import_archive import ArchiveUnpacker
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
 from tests.conftest import VirtualWait
+from tests.manual_clock import ManualClock
 from tests.upload_zip_fixtures import tiny_limits
 
 BOUND_S = 5.0
@@ -87,9 +88,8 @@ def test_a_fifo_under_a_pool_blocks_no_worker_and_takes_no_slot(
     for: the pool shows nothing running while it is handled, and a bulk
     request beside it is granted at once."""
     from app.services.work_pool import WorkLevel, WorkPool
-    from tests.test_work_pool import _Clock
 
-    pool = WorkPool(hard_maximum=1, base_budget=1, clock=_Clock())
+    pool = WorkPool(hard_maximum=1, base_budget=1, clock=ManualClock())
     fifo = _fifo(tmp_path, "song.flac")
     running_while_handled = []
 

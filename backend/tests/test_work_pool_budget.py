@@ -3,8 +3,6 @@ lower it at once."""
 
 import logging
 import threading
-import time
-from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
@@ -17,41 +15,10 @@ from app.services.work_budget import base_budget, budget_from
 from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.conftest import ConfigureApp, OpenAppClient
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.pool_rig import SetProbe, never, wait_until
 from tests.rows import must
 from tests.test_encoder_coordinator import ADMIN_OWNER, _make_coordinator
 from tests.test_streaming_quality import _add_track_with_file, _install_fake_coordinator
-
-
-class _SetProbe(LoadProbe):
-    """A load probe whose reading the test sets."""
-
-    works = True
-
-    def __init__(self, load: float = 0.0) -> None:
-        self.load = load
-
-    def other_load(self, own: float, hard_max: int) -> float:
-        return self.load
-
-
-def _never() -> bool:
-    return False
-
-
-def _wait_until(predicate: Callable[[], bool], timeout_s: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout_s
-    while not predicate():
-        assert time.monotonic() < deadline, "the condition never held within the time-out"
-        threading.Event().wait(0.002)
-
-
-class _Probe(LoadProbe):
-    """A load probe that reads no other load."""
-
-    works = True
-
-    def other_load(self, own: float, hard_max: int) -> float:
-        return 0.0
 
 
 def _waiting_bulk(pool: WorkPool) -> int:
@@ -60,7 +27,7 @@ def _waiting_bulk(pool: WorkPool) -> int:
 
 def _bulk_waiter(pool: WorkPool, granted: list[Slot | None]) -> threading.Thread:
     def run() -> None:
-        slot = pool.acquire(WorkLevel.BULK, source="identity", should_stop=_never)
+        slot = pool.acquire(WorkLevel.BULK, source="identity", should_stop=never)
         granted.append(slot)
 
     thread = threading.Thread(target=run)
@@ -72,12 +39,12 @@ def _bulk_waiter(pool: WorkPool, granted: list[Slot | None]) -> threading.Thread
 def test_playback_starting_sets_the_budget_to_zero_at_once_and_ending_does_not_raise_it(
     hard_maximum: int,
 ) -> None:
-    pool = WorkPool(hard_maximum=hard_maximum, base_budget=1, load_probe=_Probe(), adaptive=True)
-    holder = must(pool.acquire(WorkLevel.BULK, source="warmup", should_stop=_never))
+    pool = WorkPool(hard_maximum=hard_maximum, base_budget=1, load_probe=SetProbe(), adaptive=True)
+    holder = must(pool.acquire(WorkLevel.BULK, source="warmup", should_stop=never))
     granted = []
     waiter = _bulk_waiter(pool, granted)
     try:
-        _wait_until(lambda: _waiting_bulk(pool) == 1)
+        wait_until(lambda: _waiting_bulk(pool) == 1)
         assert pool.budget == 1
 
         pool.playback_started()
@@ -135,7 +102,7 @@ def test_budget_from_is_the_base_less_playback_and_the_rounded_load(
     assert budget_from(base, playback, other_load, hard_max) == expected
 
 
-def _adaptive_pool(hard_maximum: int, base: int, probe: "_SetProbe | _FailingProbe") -> WorkPool:
+def _adaptive_pool(hard_maximum: int, base: int, probe: "SetProbe | _FailingProbe") -> WorkPool:
     return WorkPool(hard_maximum=hard_maximum, base_budget=base, load_probe=probe, adaptive=True)
 
 
@@ -148,7 +115,7 @@ class _FailingProbe(LoadProbe):
 
 
 def test_the_snapshot_reports_the_other_load_unknown_until_a_probe_has_read_it() -> None:
-    pool = _adaptive_pool(4, 3, _SetProbe(1.5))
+    pool = _adaptive_pool(4, 3, SetProbe(1.5))
     try:
         assert pool.snapshot().other_load is None  # before any tick: not measured
 
@@ -171,7 +138,7 @@ def test_the_snapshot_reports_the_other_load_unknown_when_the_probe_cannot_read_
 
 
 def test_the_snapshot_reports_unknown_again_when_a_working_probe_starts_failing() -> None:
-    probe = _SetProbe(1.5)
+    probe = SetProbe(1.5)
     pool = _adaptive_pool(4, 3, probe)
     try:
         pool.tick()
@@ -195,7 +162,7 @@ def test_the_snapshot_reports_the_other_load_unknown_for_an_adaptive_pool_withou
 
 
 def test_a_fixed_pool_reports_no_other_load() -> None:
-    pool = WorkPool(hard_maximum=4, base_budget=3, load_probe=_SetProbe(1.5), adaptive=False)
+    pool = WorkPool(hard_maximum=4, base_budget=3, load_probe=SetProbe(1.5), adaptive=False)
     try:
         pool.tick()
         assert pool.snapshot().other_load is None
@@ -206,7 +173,7 @@ def test_a_fixed_pool_reports_no_other_load() -> None:
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_lower_budget_applies_at_once_and_a_higher_one_after_two_ticks(hard_maximum: int) -> None:
     base = base_budget(None, hard_maximum) if hard_maximum > 1 else 1
-    probe = _SetProbe(1.0)
+    probe = SetProbe(1.0)
     pool = _adaptive_pool(hard_maximum, base, probe)
     try:
         pool.tick()
@@ -223,7 +190,7 @@ def test_a_lower_budget_applies_at_once_and_a_higher_one_after_two_ticks(hard_ma
 
 
 def test_a_lower_computation_between_restarts_the_count_of_the_rise() -> None:
-    probe = _SetProbe(3.0)
+    probe = SetProbe(3.0)
     pool = _adaptive_pool(12, 8, probe)
     try:
         pool.tick()
@@ -247,7 +214,7 @@ def test_a_lower_computation_between_restarts_the_count_of_the_rise() -> None:
 
 
 def test_a_rise_applies_the_value_both_ticks_were_at_or_above() -> None:
-    probe = _SetProbe(5.0)
+    probe = SetProbe(5.0)
     pool = _adaptive_pool(12, 8, probe)
     try:
         pool.tick()
@@ -267,7 +234,7 @@ def test_a_rise_applies_the_value_both_ticks_were_at_or_above() -> None:
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_budget_after_playback_ends_comes_back_two_ticks_later(hard_maximum: int) -> None:
     base = 1 if hard_maximum == 1 else 3
-    pool = _adaptive_pool(hard_maximum, base, _SetProbe(0.0))
+    pool = _adaptive_pool(hard_maximum, base, SetProbe(0.0))
     try:
         pool.playback_started()
         assert pool.budget == base - 1
@@ -284,7 +251,7 @@ def test_a_budget_after_playback_ends_comes_back_two_ticks_later(hard_maximum: i
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_fixed_pool_keeps_its_base_whatever_the_playback_and_the_probe(hard_maximum: int) -> None:
     pool = WorkPool(
-        hard_maximum=hard_maximum, base_budget=1, load_probe=_SetProbe(9.0), adaptive=False
+        hard_maximum=hard_maximum, base_budget=1, load_probe=SetProbe(9.0), adaptive=False
     )
     try:
         pool.playback_started()
@@ -301,7 +268,7 @@ def test_a_fixed_pool_keeps_its_base_whatever_the_playback_and_the_probe(hard_ma
 def test_at_one_core_the_budget_is_one_or_zero_and_a_configured_eight_gives_one() -> None:
     base = base_budget(8, 1)
     assert base == 1
-    probe = _SetProbe(0.4)
+    probe = SetProbe(0.4)
     pool = _adaptive_pool(1, base, probe)
     try:
         pool.tick()
@@ -382,7 +349,7 @@ def test_a_stream_is_counted_as_playback_while_its_encode_runs(
 ) -> None:
     with open_app_client() as client:
         pool = client.app.state.work_pool
-        monkeypatch.setattr(pool, "_load_probe", _Probe())
+        monkeypatch.setattr(pool, "_load_probe", SetProbe())
         track = _add_track_with_file(client, tmp_path)
         coordinator = _install_fake_coordinator(
             client, payload_for_quality=lambda bitrate: b"ENCODED" * 10
@@ -404,7 +371,7 @@ def test_a_stream_is_counted_as_playback_while_its_encode_runs(
 def _pool_and_coordinator(
     tmp_path: Path, seen: list[tuple[int, int]], hard_maximum: int
 ) -> tuple[WorkPool, EncoderCoordinator]:
-    pool = _adaptive_pool(hard_maximum, hard_maximum, _SetProbe(0.0))
+    pool = _adaptive_pool(hard_maximum, hard_maximum, SetProbe(0.0))
     coordinator = _make_coordinator(tmp_path, transcode_fn=_recording_transcode(pool, seen))
     coordinator.pool = pool
     coordinator.owner_lookup = lambda uuid_id: ADMIN_OWNER
