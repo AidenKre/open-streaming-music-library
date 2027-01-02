@@ -83,7 +83,7 @@ class UploadsViewModel extends ViewModel<UploadsState>
       asksToKeepAppOpen:
           ref.read(capabilitiesProvider).asksToKeepAppOpenForUploads &&
           isUploadingIn(_reading),
-      checkLines: [
+      waitingLines: [
         ?reviewDeadlineText(
           _reading.usage,
           DeviceTimeFormatter(offsetAt: ref.read(zoneOffsetProvider)),

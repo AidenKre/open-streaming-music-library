@@ -305,7 +305,7 @@ void _offTests() {
       UploadsStage(
         state: uploadsState(
           asksToKeepAppOpen: true,
-          checkLines: const [deadline, '3 files waiting to be checked', busy],
+          waitingLines: const [deadline, '3 files waiting to be checked', busy],
         ),
       ),
       name: 'server_busy',

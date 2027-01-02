@@ -784,7 +784,7 @@ def upload_usage(
     expiry_s: int | None = None,
 ) -> UploadUsageOut:
     """The caller's usage, limit and count waiting to be checked, from one read."""
-    usage, waiting_to_check, queued_bytes, since = library.upload_usage_figures(
+    usage, waiting_to_check, queued_bytes, oldest = library.upload_usage_figures(
         default_limit_bytes=default_limit_bytes
     )
     return UploadUsageOut(
@@ -795,5 +795,5 @@ def upload_usage(
         limit_bytes=usage.limit_bytes,
         waiting_to_check=waiting_to_check,
         background_paused=background_paused,
-        review_expires_at=None if since is None or expiry_s is None else since + expiry_s,
+        review_expires_at=None if oldest is None or expiry_s is None else oldest + expiry_s,
     )

@@ -13,11 +13,11 @@ class UploadsState extends ValueEqual {
     List<UploadChip> chips = const [],
     this.rowCount,
     this.asksToKeepAppOpen = false,
-    List<String> checkLines = const [],
+    List<String> waitingLines = const [],
     this.offReason,
     this.storage,
   }) : chips = List.unmodifiable(chips),
-       checkLines = List.unmodifiable(checkLines);
+       waitingLines = List.unmodifiable(waitingLines);
 
   /// Of the rows under [filter].
   final LoadStatus status;
@@ -38,7 +38,7 @@ class UploadsState extends ValueEqual {
   /// When the server removes what waits for review, how many files it has still
   /// to check, and whether it is too busy to do that soon; empty while there is
   /// nothing to say.
-  final List<String> checkLines;
+  final List<String> waitingLines;
 
   /// Why what needs the server is off now; null when it is on.
   final String? offReason;
@@ -53,7 +53,7 @@ class UploadsState extends ValueEqual {
     chips,
     rowCount,
     asksToKeepAppOpen,
-    checkLines,
+    waitingLines,
     offReason,
     storage,
   ];

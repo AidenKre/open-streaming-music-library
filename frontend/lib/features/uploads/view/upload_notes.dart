@@ -24,7 +24,7 @@ class UploadNotes extends ConsumerWidget {
     final lines = [
       ?state.offReason,
       if (!offersAddFolder) foldersOnComputerText,
-      ...state.checkLines,
+      ...state.waitingLines,
     ];
     if (lines.isEmpty && notice == null) return const SizedBox.shrink();
     final gap = context.osml.space(.sm);

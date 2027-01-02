@@ -117,7 +117,7 @@ UploadsState uploadsState({
   UploadFilter filter = .all,
   Map<UploadFilter, int> counts = _approvedCounts,
   bool asksToKeepAppOpen = false,
-  List<String> checkLines = const [],
+  List<String> waitingLines = const [],
   String? offReason,
   UploadStorageState? storage,
 }) => UploadsState(
@@ -129,7 +129,7 @@ UploadsState uploadsState({
   ],
   rowCount: counts[filter],
   asksToKeepAppOpen: asksToKeepAppOpen,
-  checkLines: checkLines,
+  waitingLines: waitingLines,
   offReason: offReason,
   storage: storage,
 );

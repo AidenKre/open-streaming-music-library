@@ -140,13 +140,13 @@ void _deadlineTests() {
     await h.showsList((state) => state.rowCount == 0);
 
     h.usage = expiring(noon);
-    final told = await h.showsList((state) => state.checkLines.isNotEmpty);
-    expect(told.checkLines, [
+    final told = await h.showsList((state) => state.waitingLines.isNotEmpty);
+    expect(told.waitingLines, [
       'The oldest file waiting for review is deleted on 14 Mar.',
     ]);
 
     h.usage = expiring(null);
-    await h.showsList((state) => state.checkLines.isEmpty);
+    await h.showsList((state) => state.waitingLines.isEmpty);
   });
 }
 
@@ -160,22 +160,22 @@ void _checkTests() {
       waitingToCheck: files,
       backgroundPaused: isBusy,
     );
-    expect((await h.showsList((s) => s.rowCount == 0)).checkLines, isEmpty);
+    expect((await h.showsList((s) => s.rowCount == 0)).waitingLines, isEmpty);
 
     h.usage = waiting(3);
-    final waits = await h.showsList((state) => state.checkLines.isNotEmpty);
-    expect(waits.checkLines, ['3 files waiting to be checked']);
+    final waits = await h.showsList((state) => state.waitingLines.isNotEmpty);
+    expect(waits.waitingLines, ['3 files waiting to be checked']);
 
     h.usage = waiting(1, isBusy: true);
-    final busy = await h.showsList((state) => state.checkLines.length == 2);
-    expect(busy.checkLines, [
+    final busy = await h.showsList((state) => state.waitingLines.length == 2);
+    expect(busy.waitingLines, [
       '1 file waiting to be checked',
       'The server is busy. Files are checked and imported when it is '
           'quieter.',
     ]);
 
     h.usage = waiting(0, isBusy: true);
-    await h.showsList((state) => state.checkLines.isEmpty);
+    await h.showsList((state) => state.waitingLines.isEmpty);
   });
 }
 

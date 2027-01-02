@@ -721,7 +721,7 @@ void main() {
   });
 
   group('UploadUsage', () {
-    test('reads all seven fields', () {
+    test('reads every field', () {
       final usage = UploadUsage.fromJson(usageJson());
 
       expect(usage.queuedBytes, 2147483648);
@@ -730,6 +730,7 @@ void main() {
       expect(usage.waitingBytes, 1200000000);
       expect(usage.waitingToCheck, 480);
       expect(usage.backgroundPaused, false);
+      expect(usage.reviewExpiresAt, 1804000000);
       expect(usage.limit, isA<SizeLimitBytes>());
       expect((usage.limit as SizeLimitBytes).bytes, 214748364800);
     });

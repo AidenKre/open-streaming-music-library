@@ -57,9 +57,10 @@ final _states = {
     uploadsState(
       counts: const {.all: 12345, .waiting: 12000, .failed: 345},
       asksToKeepAppOpen: true,
-      checkLines: const [
+      waitingLines: const [
         '3 files waiting to be checked',
-        'The server is busy. Checking is slower until it is quieter.',
+        'The server is busy. Files are checked and imported when it is '
+            'quieter.',
       ],
     ),
     adding: addingState(

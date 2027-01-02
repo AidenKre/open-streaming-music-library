@@ -123,9 +123,10 @@ void _reasonTests() {
   testWidgets('a busy server is told while uploads go on', (tester) async {
     const lines = [
       '3 files waiting to be checked',
-      'The server is busy. Checking is slower until it is quieter.',
+      'The server is busy. Files are checked and imported when it is '
+          'quieter.',
     ];
-    await UploadsStage(state: uploadsState(checkLines: lines)).show(tester);
+    await UploadsStage(state: uploadsState(waitingLines: lines)).show(tester);
     for (final line in lines) {
       expect(uploadsText(tester), contains(line));
     }
