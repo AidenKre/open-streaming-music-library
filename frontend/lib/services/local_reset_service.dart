@@ -332,10 +332,8 @@ class LocalResetService {
   /// succeeded. A marker that can't be cleared is reported (else a later
   /// launch would wipe the next session).
   Future<void> _wipe(List<LocalResetFailure> failures) async {
-    final resettables = [..._ref.read(localResettablesProvider)]
-      ..sort((a, b) => b.resetPriority.compareTo(a.resetPriority));
     var wiped = true;
-    for (final r in resettables) {
+    for (final r in _ref.read(localResettablesProvider)) {
       try {
         await r.resetLocalState();
       } catch (e, st) {
@@ -358,6 +356,24 @@ class LocalResetService {
   }
 }
 
+/// What a failed step was to do.
+enum ResetFailureKind {
+  /// Keep late writes out of the new store. The reset ended there: nothing was
+  /// stopped or wiped.
+  fence,
+
+  /// Stop running work. The wipe still ran, and the fence keeps late work out
+  /// of the new store, so nothing was left behind.
+  stop,
+
+  /// Delete local data, or any other step that leaves something behind or
+  /// undone: a log-out's token rotation, a sign-in that could not be saved.
+  wipe,
+
+  /// Clear the mark of the started reset, after every wipe step succeeded.
+  marker,
+}
+
 /// One subsystem's failure during [LocalResetService.reset]. Kept as a
 /// distinct type so callers can introspect which steps failed without
 /// parsing strings.
@@ -375,6 +391,8 @@ class LocalResetFailure {
     : subsystem = null,
       participant = null,
       quiesce = true;
+
+  ResetFailureKind get kind => throw UnimplementedError();
 
   /// What the report calls the step that failed.
   final String step;
@@ -554,9 +572,6 @@ class _OfflineExitResettable implements LocalResettable {
   final Ref _ref;
 
   @override
-  int get resetPriority => ResetPriority.stopBackgroundWork;
-
-  @override
   Future<void> resetLocalState() async {
     // Cancel the health-poll timer without publishing an offline→online
     // transition. A normal `exitOffline()` here would trigger the app-level
@@ -569,9 +584,6 @@ class _OfflineExitResettable implements LocalResettable {
 class _PrefsClearResettable implements LocalResettable {
   _PrefsClearResettable(this._ref);
   final Ref _ref;
-
-  @override
-  int get resetPriority => ResetPriority.clearPreferences;
 
   @override
   Future<void> resetLocalState() async {

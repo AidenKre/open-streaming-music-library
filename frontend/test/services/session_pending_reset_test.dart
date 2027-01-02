@@ -59,24 +59,13 @@ class _MarkerUnreadablePrefs implements SharedPreferences {
   @override
   Set<String> getKeys() => _real.getKeys();
   @override
-  bool containsKey(String key) => _real.containsKey(key);
+  bool containsKey(String key) => key == LocalResetService.resetPendingKey
+      ? throw StateError(_raw)
+      : _real.containsKey(key);
   @override
   Future<bool> remove(String key) => _real.remove(key);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// The real preferences, except that the reset marker cannot be removed
-/// (the platform answers false): the wipe ran, the marker stays.
-class _MarkerKeepingPrefs extends _MarkerUnreadablePrefs {
-  _MarkerKeepingPrefs(super.real);
-  @override
-  Object? get(String key) => _real.get(key);
-  @override
-  bool? getBool(String key) => _real.getBool(key);
-  @override
-  Future<bool> remove(String key) async =>
-      key == LocalResetService.resetPendingKey ? false : _real.remove(key);
 }
 
 /// The database is of another schema version: the fence is refused,
@@ -177,7 +166,7 @@ void main() {
           ),
         if (markerKept)
           sharedPreferencesProvider.overrideWith(
-            (_) async => _MarkerKeepingPrefs(prefs),
+            (_) async => MarkerKeepingPrefs(prefs),
           ),
         if (repository != null)
           serverBindingRepositoryProvider.overrideWithValue(repository),
@@ -316,7 +305,6 @@ void main() {
               RecordingWipe(
                 'failing',
                 <String>[],
-                priority: ResetPriority.deleteFiles,
                 onReset: () async => throw StateError(_raw),
               ),
             ],
@@ -395,25 +383,6 @@ void main() {
       expect(start.kind, SessionStartKind.resetFinished);
       expect(await marker(), isNull);
     });
-  });
-
-  // A marker of another type is a reset that was started (the app
-  // only ever saves `true`): the launch finishes it.
-  test('a marker of another type: the launch finishes the reset', () async {
-    SharedPreferences.setMockInitialValues({
-      'serverUrl': 'http://s',
-      LocalResetService.resetPendingKey: 'x',
-    });
-    final c = await scope();
-    final start = await c.read(sessionServiceProvider).resumeSavedSession();
-    expect(start.kind, SessionStartKind.resetFinished);
-    expect(
-      (await SharedPreferences.getInstance()).get(
-        LocalResetService.resetPendingKey,
-      ),
-      isNull,
-    );
-    expect(events, isEmpty);
   });
 
   test('nothing pending: nothing finished, nothing logged', () async {

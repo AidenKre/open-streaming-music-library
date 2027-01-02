@@ -6,7 +6,6 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:path/path.dart' as p;
@@ -149,7 +148,6 @@ void main() {
       final l = log();
       await l.append('event');
       expect(logFile().existsSync(), isTrue);
-      expect(l.resetPriority, ResetPriority.deleteFiles);
       await l.resetLocalState();
       expect(logFile().existsSync(), isFalse);
     });

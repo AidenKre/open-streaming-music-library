@@ -189,9 +189,9 @@ void main() {
         .reset()
         .then<Object?>((_) => null, onError: (Object e) => e);
     final failures = (error! as LocalResetException).failures;
-    expect(failures.map((f) => (f.quiesce, '${f.error}')).toList(), [
-      (true, 'Bad state: q'),
-      (false, 'Bad state: w'),
+    expect(failures.map((f) => (f.kind, '${f.error}')).toList(), [
+      (ResetFailureKind.stop, 'Bad state: q'),
+      (ResetFailureKind.wipe, 'Bad state: w'),
     ]);
   });
 

@@ -41,7 +41,7 @@ bool resumesParkedWork(RecoveryTrigger trigger, ServerBindingGate gate) =>
 /// broken subsystem cannot strand the rest.
 ///
 /// Kept deliberately **distinct** from the reset registry
-/// (`LocalResettable`/`ResetPriority`): reset wipes state and surfaces partial
+/// (`localResettablesProvider`): reset wipes state and surfaces partial
 /// failure to the user; recovery is best-effort background catch-up.
 abstract class RecoverableService {
   /// Higher priorities run first. Use the constants on [RecoveryPriority] so

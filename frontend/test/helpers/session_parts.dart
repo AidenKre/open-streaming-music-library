@@ -59,9 +59,6 @@ class ClearPrefsWipe implements LocalResettable {
   final Object? errorAfterClear;
 
   @override
-  int get resetPriority => ResetPriority.clearPreferences;
-
-  @override
   Future<void> resetLocalState() async {
     final prefs = await SharedPreferences.getInstance();
     if (keepMarker) {
@@ -74,6 +71,31 @@ class ClearPrefsWipe implements LocalResettable {
     final error = errorAfterClear;
     if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
   }
+}
+
+/// The real preferences, except that the mark of a started reset cannot be
+/// removed (the platform answers false): the wipe ran, the mark stays.
+class MarkerKeepingPrefs extends Fake implements SharedPreferences {
+  MarkerKeepingPrefs(this._real);
+  final SharedPreferences _real;
+  @override
+  Object? get(String key) => _real.get(key);
+  @override
+  bool? getBool(String key) => _real.getBool(key);
+  @override
+  Future<bool> setBool(String key, bool value) => _real.setBool(key, value);
+  @override
+  String? getString(String key) => _real.getString(key);
+  @override
+  Future<bool> setString(String key, String value) =>
+      _real.setString(key, value);
+  @override
+  Set<String> getKeys() => _real.getKeys();
+  @override
+  bool containsKey(String key) => _real.containsKey(key);
+  @override
+  Future<bool> remove(String key) async =>
+      key == LocalResetService.resetPendingKey ? false : _real.remove(key);
 }
 
 /// A database (its own, in memory) whose wipe throws [error]. Its closing is
@@ -108,17 +130,13 @@ class RecordingQuiescable implements Quiescable {
   }
 }
 
-/// A wipe participant of [priority] that records `wipe:<name>` in [log]
+/// A wipe participant that records `wipe:<name>` in [log]
 /// before it awaits [onReset].
 class RecordingWipe implements LocalResettable {
-  RecordingWipe(this.name, this.log, {this.onReset, this.priority = 0});
+  RecordingWipe(this.name, this.log, {this.onReset});
   final String name;
   final List<String> log;
   final Future<void> Function()? onReset;
-  final int priority;
-
-  @override
-  int get resetPriority => priority;
 
   @override
   Future<void> resetLocalState() async {

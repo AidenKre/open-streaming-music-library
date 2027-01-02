@@ -365,10 +365,6 @@ class CredentialStore implements LocalResettable {
     }
   }
 
-  /// Credentials go with the preferences (wiped on reset).
-  @override
-  int get resetPriority => ResetPriority.clearPreferences;
-
   /// A failure that leaves the old sign-in recoverable propagates so the
   /// reset reports it.
   @override

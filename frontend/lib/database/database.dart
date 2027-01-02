@@ -394,9 +394,6 @@ class AppDatabase extends _$AppDatabase
 
   // --- LocalResettable -------------------------------------------------------
   @override
-  int get resetPriority => ResetPriority.wipeDatabase;
-
-  @override
   Future<void> resetLocalState() => resetLocalData();
 }
 

@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/local_reset_service.dart';
-import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,7 +40,6 @@ void main() {
             'prefs',
             <String>[],
             onReset: () async => _events.add('wipe'),
-            priority: ResetPriority.clearPreferences,
           ),
         ]),
         onSessionChangedProvider.overrideWithValue(

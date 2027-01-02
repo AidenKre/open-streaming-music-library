@@ -93,8 +93,6 @@ class _SpyDeadRecords extends DeadSignInRecords {
 
 class _Wipe implements LocalResettable {
   @override
-  int get resetPriority => ResetPriority.clearPreferences;
-  @override
   Future<void> resetLocalState() async => _events.add('wipe');
 }
 
@@ -614,8 +612,8 @@ void main() {
           .then<Object?>((_) => null, onError: (Object e) => e);
       expect(error, isA<LocalResetException>());
       expect(
-        (error! as LocalResetException).failures.map((f) => f.subsystem),
-        contains(CredentialStore),
+        (error! as LocalResetException).failures.map((f) => f.step),
+        contains('CredentialStore'),
       );
       expect(_events, contains('rotate'));
       expect(

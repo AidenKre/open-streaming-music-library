@@ -61,8 +61,6 @@ final _history = TakenHistory();
 
 class _Wipe implements LocalResettable {
   @override
-  int get resetPriority => ResetPriority.clearPreferences;
-  @override
   Future<void> resetLocalState() async => _log.add('wipe');
 }
 

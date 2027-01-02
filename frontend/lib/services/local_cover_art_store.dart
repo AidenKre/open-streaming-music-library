@@ -159,9 +159,6 @@ class LocalCoverArtStore implements LocalResettable {
 
   // --- LocalResettable -------------------------------------------------------
   @override
-  int get resetPriority => ResetPriority.deleteFiles;
-
-  @override
   Future<void> resetLocalState() async {
     _resetEpoch++;
     await clear();

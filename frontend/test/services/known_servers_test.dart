@@ -16,7 +16,6 @@ import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/local_reset_service.dart';
-import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/session/known_servers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:http/http.dart' as http;
@@ -32,14 +31,10 @@ import '../helpers/test_database.dart';
 
 class _NoDownloads extends Fake implements DownloadManager {
   @override
-  int get resetPriority => ResetPriority.deleteFiles;
-  @override
   Future<void> resetLocalState() async {}
 }
 
 class _NoCoverFiles extends Fake implements LocalCoverArtStore {
-  @override
-  int get resetPriority => ResetPriority.deleteFiles;
   @override
   Future<void> resetLocalState() async {}
 }

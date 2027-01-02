@@ -119,9 +119,9 @@ void main() {
       c.read(localResetServiceProvider).reset(),
       throwsA(
         isA<LocalResetException>().having(
-          (e) => {for (final f in e.failures) f.quiesce},
+          (e) => {for (final f in e.failures) f.kind},
           'only quiesce timeouts',
-          {true},
+          {ResetFailureKind.stop},
         ),
       ),
     );

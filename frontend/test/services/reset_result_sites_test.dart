@@ -78,33 +78,6 @@ class _FailingDeleteStore extends FakeKeychainStore {
   Future<void> delete() async => throw StateError('keychain locked');
 }
 
-/// The real preferences, except that the reset marker cannot be removed
-/// (the platform answers false).
-class _MarkerKeepingPrefs implements SharedPreferences {
-  _MarkerKeepingPrefs(this._real);
-  final SharedPreferences _real;
-  @override
-  Object? get(String key) => _real.get(key);
-  @override
-  bool? getBool(String key) => _real.getBool(key);
-  @override
-  Future<bool> setBool(String key, bool value) => _real.setBool(key, value);
-  @override
-  String? getString(String key) => _real.getString(key);
-  @override
-  Future<bool> setString(String key, String value) =>
-      _real.setString(key, value);
-  @override
-  Set<String> getKeys() => _real.getKeys();
-  @override
-  bool containsKey(String key) => _real.containsKey(key);
-  @override
-  Future<bool> remove(String key) async =>
-      key == LocalResetService.resetPendingKey ? false : _real.remove(key);
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 void main() {
   late AppDatabase db;
   late ControlledGate controlled;
@@ -188,7 +161,7 @@ void main() {
         ),
         if (result == _Result.marker)
           sharedPreferencesProvider.overrideWith(
-            (_) async => _MarkerKeepingPrefs(prefs),
+            (_) async => MarkerKeepingPrefs(prefs),
           ),
         if (result == _Result.aborted)
           serverBindingRepositoryProvider.overrideWithValue(
@@ -244,14 +217,14 @@ void main() {
       () async {
         final failure = await confirm(_Result.quiesceOnly);
         expect(failure!.failures, hasLength(1));
-        expect(failure.failures.single.quiesce, isTrue);
+        expect(failure.failures.single.kind, ResetFailureKind.stop);
         await expectSaved();
       },
     );
 
     test('a wipe step failed: revoked, not saved', () async {
       final failure = await confirm(_Result.wipeStep);
-      expect(failure!.failures.any((f) => !f.quiesce), isTrue);
+      expect(failure!.failures.map((f) => f.kind), [ResetFailureKind.wipe]);
       await expectRevokedNotSaved();
       expect(await repo().current(), isNull, reason: 'fenced, not re-bound');
     });
@@ -264,7 +237,7 @@ void main() {
 
     test('the reset marker could not be cleared: revoked, not saved', () async {
       final failure = await confirm(_Result.marker);
-      expect(failure!.failures.map((f) => f.subsystem), [LocalResetService]);
+      expect(failure!.failures.map((f) => f.step), ['LocalResetService']);
       await expectRevokedNotSaved();
       expect(
         (await SharedPreferences.getInstance()).getBool(
@@ -278,7 +251,7 @@ void main() {
       'the fence failed: revoked, not saved, the old binding untouched',
       () async {
         final failure = await confirm(_Result.aborted);
-        expect(failure!.failures.map((f) => f.subsystem), [LocalResetService]);
+        expect(failure!.failures.map((f) => f.step), ['LocalResetService']);
         await expectRevokedNotSaved();
         expect((await repo().current())!.userId, 7);
       },
@@ -308,7 +281,7 @@ void main() {
 
     test('only stopping failed: saved', () async {
       final (failure, saved) = await switchTo(_Result.quiesceOnly);
-      expect(failure!.failures.every((f) => f.quiesce), isTrue);
+      expect(failure!.failures.map((f) => f.kind), [ResetFailureKind.stop]);
       expect(saved, 'http://b');
     });
 
@@ -326,7 +299,7 @@ void main() {
 
     test('the reset marker could not be cleared: still saved', () async {
       final (failure, saved) = await switchTo(_Result.marker);
-      expect(failure!.failures.map((f) => f.subsystem), [LocalResetService]);
+      expect(failure!.failures.map((f) => f.step), ['LocalResetService']);
       expect(saved, 'http://b');
     });
 
@@ -500,10 +473,9 @@ void main() {
           repository: _FailingRotate(db),
         );
         expect(error, isA<LocalResetException>());
-        expect(
-          (error! as LocalResetException).failures.map((f) => f.subsystem),
-          [ServerBindingRepository],
-        );
+        expect((error! as LocalResetException).failures.map((f) => f.step), [
+          'ServerBindingRepository',
+        ]);
         expect(await store.read(), isNull);
       },
     );
@@ -514,15 +486,18 @@ void main() {
         repository: _FailingRotate(db),
       );
       final failures = (error! as LocalResetException).failures;
-      expect(failures.map((f) => f.quiesce), [true, false]);
+      expect(failures.map((f) => f.kind), [
+        ResetFailureKind.stop,
+        ResetFailureKind.wipe,
+      ]);
     });
 
     test('the credential delete failed: throws', () async {
       store = _FailingDeleteStore(await Directory('${dir.path}/bad').create());
       final error = await signOut(_Result.clean);
       expect(error, isA<LocalResetException>());
-      expect((error! as LocalResetException).failures.map((f) => f.subsystem), [
-        CredentialStore,
+      expect((error! as LocalResetException).failures.map((f) => f.step), [
+        'CredentialStore',
       ]);
     });
   });

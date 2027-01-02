@@ -200,9 +200,6 @@ class CoverArtCacheManager implements LocalResettable {
 
   // --- LocalResettable -------------------------------------------------------
   @override
-  int get resetPriority => ResetPriority.clearCaches;
-
-  @override
   Future<void> resetLocalState() => clear();
 
   /// The `file://` URI of locally downloaded art, known without waiting;

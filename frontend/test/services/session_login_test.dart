@@ -65,8 +65,6 @@ class _SpyStore extends FakeKeychainStore {
 class _Wipe implements LocalResettable {
   bool fail = false;
   @override
-  int get resetPriority => ResetPriority.clearPreferences;
-  @override
   Future<void> resetLocalState() async {
     _events.add('wipe');
     final prefs = await SharedPreferences.getInstance();
@@ -834,7 +832,7 @@ void main() {
       final failure = await service.confirmPendingSignIn();
       expect(failure, isNotNull);
       expect(failure!.failures, [isA<SignInNotSavedFailure>()]);
-      expect(failure.failures.single.quiesce, isFalse);
+      expect(failure.failures.single.kind, ResetFailureKind.wipe);
       expect(
         _events,
         contains('POST /auth/logout [Bearer tok-bob]'),
@@ -853,7 +851,7 @@ void main() {
         final failure = await service.confirmPendingSignIn();
         expect(failure, isNotNull);
         expect(
-          failure!.failures.where((f) => f.quiesce),
+          failure!.failures.where((f) => f.kind == ResetFailureKind.stop),
           hasLength(1),
           reason: 'the quiesce failure is kept',
         );

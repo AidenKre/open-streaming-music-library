@@ -513,13 +513,6 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   }
 
   // --- LocalResettable -------------------------------------------------------
-  // The manager owns both in-flight workers and on-disk files. Slot at
-  // [ResetPriority.cancelInFlight] (higher than file deletion) because the
-  // pool.reset() call itself stops workers _then_ deletes their files: we
-  // must run before the database step drops the rows that point at them.
-  @override
-  int get resetPriority => ResetPriority.cancelInFlight;
-
   @override
   Future<void> resetLocalState() => resetAndDeleteFiles();
 

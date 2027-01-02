@@ -131,7 +131,7 @@ void main() {
 
     final failure = (report! as LocalResetException).failures.single;
     expect(failure.step, 'uploads');
-    expect(failure.quiesce, isTrue);
+    expect(failure.kind, ResetFailureKind.stop);
     expect('$report', contains('uploads: Bad state: stuck'));
     expect(_stopped, [
       'playback',

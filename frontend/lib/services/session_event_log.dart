@@ -53,9 +53,6 @@ class SessionEventLogFile implements LocalResettable {
   /// Completes once every append and reset queued so far has finished.
   Future<void> idle() => _chain;
 
-  @override
-  int get resetPriority => ResetPriority.deleteFiles;
-
   /// Deletes the file after the queued appends. Best effort: the file names
   /// no user, and a failed wipe step would keep the pending-reset marker and
   /// block every connect until it could be deleted.
