@@ -7,6 +7,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/providers/providers.dart' show libraryTrackProvider;
 import 'package:frontend/services/session_service.dart';
+import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/fake_recents_pager.dart' show track;
@@ -19,6 +20,8 @@ void main() {
   _newFileTests();
   _importedTests();
   _statusTests();
+  _severalBatchTests();
+  _reconnectTests();
 }
 
 void _startTests() {
@@ -308,17 +311,14 @@ void _statusTests() {
           ),
     );
     h.commands.pressTryAgain();
-    h.blocked = ServerBlockedReason.none;
-    await h.shows(
-      (state) =>
-          state.status ==
-          const ErrorStatus(
-            message: "Couldn't load the files to review.",
-            canRetry: true,
-          ),
+    h.overview = uploadsOverview(
+      const [],
+      availability: UploadsAvailability.serverBlocked,
     );
+    await h.container.pump();
     h.review.snapshotError = null;
-    h.commands.pressTryAgain();
+    h.blocked = ServerBlockedReason.none;
+    h.overview = uploadsOverview(const []);
     await h.showsFile('u1');
   });
 
@@ -338,5 +338,63 @@ void _statusTests() {
     await h.container.pump();
     expect(h.state.status, const ReadyStatus());
     expect(h.state.notice, isNull);
+  });
+}
+
+void _severalBatchTests() {
+  group('a review of several batches', () {
+    test('asks for all of them before the first answers, and keeps their '
+        'order whichever answers first', () async {
+      final h = UploadReviewHarness(
+        opened: OpenUploadReview(
+          batchUuid: 'b-3',
+          moreBatches: const ['b-2', 'b-1'],
+        ),
+      );
+      for (final n in [3, 2, 1]) {
+        h.review.snapByBatch['b-$n'] = [file('u$n', batch: 'b-$n')];
+        h.review.snapshotGates['b-$n'] = Completer();
+      }
+      h.open();
+      await h.review.snapshotsAsked(1);
+      expect(h.review.calls, ['snapshot b-3', 'snapshot b-2', 'snapshot b-1']);
+
+      for (final n in [1, 2, 3]) {
+        h.review.snapshotGates['b-$n']!.complete();
+      }
+      expect((await h.showsFile('u3')).positionText, 'File 1 of 3');
+      h.commands.pressNext();
+      expect((await h.showsFile('u2')).positionText, 'File 2 of 3');
+    });
+  });
+}
+
+void _reconnectTests() {
+  group('a review that could not be read', () {
+    test('is read again when the connection is back, and only then', () async {
+      final h = UploadReviewHarness(files: [file('u1')]);
+      Future<void> connection(UploadsAvailability availability) {
+        h.overview = uploadsOverview(const [], availability: availability);
+        return h.container.pump();
+      }
+
+      int reads() =>
+          h.review.calls.where((call) => call.startsWith('snapshot')).length;
+
+      await connection(UploadsAvailability.offline);
+      h.review.snapshotError = noConnection;
+      await h.opens();
+      h.review.snapshotError = null;
+      await connection(UploadsAvailability.cachedOnly);
+      expect(reads(), 1);
+
+      await connection(UploadsAvailability.available);
+      await h.showsFile('u1');
+      expect(reads(), 2);
+
+      await connection(UploadsAvailability.offline);
+      await connection(UploadsAvailability.available);
+      expect(reads(), 2);
+    });
   });
 }

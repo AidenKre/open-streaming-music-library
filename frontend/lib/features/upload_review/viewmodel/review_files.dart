@@ -51,6 +51,10 @@ class ReviewFiles {
     return at < 0 ? null : _order.elementAtOrNull(at);
   }
 
+  /// The next file after the one on screen that still needs a decision, from
+  /// the end on to the start; null without another one.
+  String? get nextToReview => throw UnimplementedError();
+
   /// All batches: those that the review has, and those that its run got since.
   Set<String> batchesIn(UploadsOverview? overview) => {
     ..._batches,

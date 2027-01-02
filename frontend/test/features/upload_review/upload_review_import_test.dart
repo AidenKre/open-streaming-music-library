@@ -16,6 +16,7 @@ void main() {
   _changedFileTests();
   _cancelTests();
   _tryAgainTests();
+  _nextWaitingTests();
 }
 
 const _changed =
@@ -211,5 +212,75 @@ void _tryAgainTests() {
     answer.complete();
     final state = await h.shows((state) => state.notice != null);
     expect(state.notice, "u2.flac: This file can't be retried.");
+  });
+}
+
+/// The import of [uuid] ends, and this device hears of it.
+void _imports(UploadReviewHarness h, String uuid) =>
+    h.change(file(uuid, state: 'imported', track: 't-$uuid'));
+
+void _nextWaitingTests() {
+  group('after an import', () {
+    test('the review goes from the end on to the file that still waits at the '
+        'start', () async {
+      final h = UploadReviewHarness(
+        files: [
+          file('u10', state: 'duplicate_conflict'),
+          for (var n = 9; n > 0; n--) file('u$n'),
+        ],
+        opened: OpenUploadReview(batchUuid: 'b-1', startAt: 'u6'),
+      );
+      expect((await h.opens()).positionText, 'File 5 of 10');
+      for (var n = 6; n > 1; n--) {
+        _imports(h, 'u$n');
+        await h.showsFile('u${n - 1}');
+      }
+      _imports(h, 'u1');
+      expect((await h.showsFile('u10')).positionText, 'File 1 of 10');
+    });
+
+    test('files imported before are passed over, and stay reachable after the '
+        'files were read again', () async {
+      final h = UploadReviewHarness(
+        files: [for (var n = 5; n > 0; n--) file('u$n')],
+        opened: OpenUploadReview(batchUuid: 'b-1', startAt: 'u3'),
+      );
+      await h.opens();
+      _imports(h, 'u3');
+      await h.showsFile('u2');
+      h.commands.pressPrevious();
+      await h.showsFile('u3');
+      h.commands.pressPrevious();
+      await h.showsFile('u4');
+      _imports(h, 'u4');
+      await h.showsFile('u2');
+
+      h.review.snap = [...h.review.snap, file('u0')];
+      h.commands.pressShowNewFiles();
+      await h.shows((state) => state.positionText == 'File 4 of 6');
+      h.commands.pressPrevious();
+      expect((await h.showsFile('u3')).positionText, 'File 3 of 6');
+    });
+
+    test('the review stays on the last file that waited, with its '
+        'outcome', () async {
+      final h = UploadReviewHarness(
+        files: [file('u3'), file('u2'), file('u1')],
+        opened: OpenUploadReview(batchUuid: 'b-1', startAt: 'u1'),
+      );
+      await h.opens();
+      _imports(h, 'u1');
+      await h.showsFile('u3');
+      _imports(h, 'u3');
+      await h.showsFile('u2');
+      final before = h.review.calls.length;
+      _imports(h, 'u2');
+      final state = await h.shows(
+        (state) => state.outcome?.text == '“u2.flac” was imported',
+      );
+      expect((h.fileOnScreen, state.file!.isDone), ('u2', true));
+      // No other file was gone to: a move reads its file at once.
+      expect(h.review.calls.skip(before), ['item u2']);
+    });
   });
 }

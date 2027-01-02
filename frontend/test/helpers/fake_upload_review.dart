@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/upload_types.dart' show RetryOutcome;
 
@@ -16,7 +17,6 @@ class FakeUploadReview implements UploadReview {
   final snapByBatch = <String, List<UploadItem>>{};
   final snapshotErrorFor = <String, Object>{};
   Object? snapshotError;
-  Set<String>? lastKeep;
   final server = <String, UploadItem>{};
   final drafts = <String, MetadataEdit>{};
   final saved = <(String, MetadataEdit)>[];
@@ -31,10 +31,15 @@ class FakeUploadReview implements UploadReview {
   }) async {
     calls.add('snapshot $batchUuid');
     _snapshotWaits.remove(++_snapshots)?.complete();
-    lastKeep = keep;
     // The list as the server had it when the read started.
-    final answer = [...(snapByBatch[batchUuid] ?? snap)];
+    final answer = [
+      for (final item in snapByBatch[batchUuid] ?? snap)
+        if (UploadStateGroup.reviewable.contains(item.state) ||
+            keep.contains(item.itemUuid))
+          item,
+    ];
     await snapshotGate?.future;
+    await snapshotGates[batchUuid]?.future;
     if (snapshotError != null) {
       Error.throwWithStackTrace(snapshotError!, StackTrace.current);
     }
@@ -54,6 +59,9 @@ class FakeUploadReview implements UploadReview {
 
   /// When set, every snapshot() read waits for it.
   Completer<void>? snapshotGate;
+
+  /// Holds the reads of one batch until completed.
+  final snapshotGates = <String, Completer<void>>{};
 
   Object? itemError;
   Completer<void>? itemGate;
