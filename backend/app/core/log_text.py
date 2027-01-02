@@ -10,6 +10,10 @@ def escape_unprintable(text: str) -> str:
     return "".join(_ESCAPES.get(c) or (c if c.isprintable() else repr(c)[1:-1]) for c in text)
 
 
+def counted(n: int, one: str, many: str) -> str:
+    return f"{n:,} {one if n == 1 else many}"
+
+
 def name_in_music_folder(path: str | os.PathLike[str], music_folder: str | os.PathLike[str]) -> str:
     """``path`` as it is named inside the music folder, worked out from the
     names alone, never from the disk. Not yet fit for a log line."""

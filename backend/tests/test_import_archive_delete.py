@@ -1,14 +1,12 @@
-"""An import-folder archive whose every audio file was imported is deleted; if
-one track fails, the archive stays. Non-audio entries (covers, text, macOS
-helper files) are ignored. A track refused for its own content sends the
-archive to ``.imported/``; an outside failure keeps it in place for a retry.
-Every guard of the deletion has a test here that fails when the guard is
-removed."""
+"""An import-folder archive whose every audio file was imported, and which holds
+nothing that would be lost with it, is deleted; if one track fails, the archive
+stays. A track refused for its own content sends the archive to ``.imported/``;
+an outside failure keeps it in place for a retry. Every guard of the deletion has
+a test here that fails when the guard is removed."""
 
 import errno
 import logging
 import os
-import zipfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
@@ -25,7 +23,7 @@ from app.services.import_archive import ArchiveUnpacker
 from app.services.import_outcome import AttemptNote, ImportOutcome, attempt_note, file_identity
 from app.services.ingestion import Ingestor, IngestorContext
 from app.services.storage_ledger import StorageLedger
-from tests.archive_builders import write_tar
+from tests.archive_builders import write_tar, write_zip
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 from tests.upload_zip_fixtures import tiny_limits
 
@@ -60,13 +58,6 @@ def _folder(tmp_path: Path) -> Path:
     return folder
 
 
-def _zip(path: Path, members: Mapping[str, bytes]) -> Path:
-    with zipfile.ZipFile(path, "w") as z:
-        for name, data in members.items():
-            z.writestr(name, data)
-    return path
-
-
 ALBUM = {
     "Album/a.mp3": b"a" * 50,
     "Album/b.flac": b"b" * 50,
@@ -78,7 +69,7 @@ ALBUM = {
 
 
 def _album_zip(folder: Path, name: str = "album.zip") -> Path:
-    return _zip(folder / name, ALBUM)
+    return write_zip(folder / name, ALBUM)
 
 
 def _album_tar(folder: Path) -> Path:
@@ -148,7 +139,7 @@ def test_g2_an_archive_without_audio_is_set_aside_not_deleted(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     folder = _folder(tmp_path)
-    archive = _zip(folder / "readme.zip", {"readme.txt": b"no songs", "cover.jpg": b"jpeg"})
+    archive = write_zip(folder / "readme.zip", {"readme.txt": b"no songs", "cover.jpg": b"jpeg"})
 
     assert _ingest(tmp_path, archive, caplog) is ImportOutcome.IMPORTED
 
@@ -397,7 +388,7 @@ def _alices_archive(tmp_path: Path) -> tuple[Path, Path]:
     """Another user's folder with an archive of the same name, other bytes."""
     alices = tmp_path / "import-users" / "alice"
     alices.mkdir(parents=True)
-    return alices, _zip(alices / "album.zip", {"x.txt": b"alice's"})
+    return alices, write_zip(alices / "album.zip", {"x.txt": b"alice's"})
 
 
 def test_a_folder_swapped_right_before_the_set_aside_never_moves_another_archive(
@@ -727,7 +718,7 @@ def test_r1_2_an_archive_with_audio_the_server_cannot_import_is_set_aside_not_de
     """ "Every song" includes songs in formats the server does not import:
     deleting the archive would lose them, so it is set aside instead."""
     folder = _folder(tmp_path)
-    archive = _zip(
+    archive = write_zip(
         folder / "album.zip", {"a.mp3": b"a" * 50, "b.flac": b"b" * 50, other: b"o" * 50}
     )
 
@@ -742,7 +733,7 @@ def test_r1_2_a_macos_helper_named_like_audio_does_not_count(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     folder = _folder(tmp_path)
-    archive = _zip(
+    archive = write_zip(
         folder / "album.zip",
         {
             "a.mp3": b"a" * 50,
@@ -771,7 +762,9 @@ def test_an_archive_whose_member_clashes_with_a_different_track_is_deleted_after
     rig = Rig(tmp_path, monkeypatch)
     rig.seed_track("b.flac", b"library|t")
     folder = _folder(tmp_path)
-    archive = _zip(folder / "album.zip", {"Album/a.flac": b"a|t", "Album/b.flac": b"member b|t"})
+    archive = write_zip(
+        folder / "album.zip", {"Album/a.flac": b"a|t", "Album/b.flac": b"member b|t"}
+    )
 
     with (
         patch("app.services.organizer.get_track_metadata", return_value=META),
@@ -803,7 +796,9 @@ def test_an_archive_whose_member_meets_a_library_file_that_cannot_be_read_now_st
     existing.write_bytes(b"library|untracked")
     rig.failures[existing] = "tool_missing"
     folder = _folder(tmp_path)
-    archive = _zip(folder / "album.zip", {"Album/a.flac": b"a|t", "Album/b.flac": b"member b|t"})
+    archive = write_zip(
+        folder / "album.zip", {"Album/a.flac": b"a|t", "Album/b.flac": b"member b|t"}
+    )
     before = archive.read_bytes()
 
     with (

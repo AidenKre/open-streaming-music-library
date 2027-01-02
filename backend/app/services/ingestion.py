@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
+from app.core.log_text import counted
 from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
@@ -469,9 +470,9 @@ class Ingestor:
                 owner,
                 _in_folder(target, folder),
                 _in_folder(file_path, folder),
-                _counted(in_library, "song"),
+                counted(in_library, "song", "songs"),
                 planned - in_library,
-                _counted(other_files, "other file"),
+                counted(other_files, "other file", "other files"),
             )
         elif planned == 0:
             operator_logger.info(
@@ -666,10 +667,6 @@ def _in_folder(path: Path, folder: Path) -> str:
         return path.relative_to(folder).as_posix()
     except ValueError:
         return path.name
-
-
-def _counted(n: int, noun: str) -> str:
-    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
 # One probe-and-move at a time: the POSIX rename replaces an existing file, so

@@ -5,8 +5,9 @@ writer is available)."""
 import io
 import struct
 import tarfile
+import zipfile
 import zlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 Members = Iterable[tuple[str, bytes]]
@@ -104,6 +105,15 @@ def write_tar(path: Path, entries: Iterable[tuple], *, mode: str = "w") -> Path:
         for entry in entries:
             info, data = entry if isinstance(entry[0], tarfile.TarInfo) else tar_info(*entry)
             t.addfile(info, io.BytesIO(data) if info.isreg() else None)
+    return path
+
+
+def write_zip(path: Path, members: Mapping[str, bytes]) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in members.items():
+            z.writestr(name, data)
     return path
 
 

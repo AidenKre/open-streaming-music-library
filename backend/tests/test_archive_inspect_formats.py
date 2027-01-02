@@ -20,7 +20,7 @@ import pytest
 from app.services import import_archive
 from app.services.upload_errors import UploadError
 from app.services.upload_validation import ValidationFailed
-from app.services.upload_zip import ArchivePlan
+from app.services.upload_zip import ArchivePlan, is_lost_with_archive
 from tests.archive_builders import Members, rar4, rar5, tar_info, write_rar, write_tar
 from tests.upload_zip_fixtures import tiny_limits
 
@@ -429,8 +429,6 @@ def test_r2_2_the_header_walk_stops_when_the_server_stops(
 
 
 def test_audio_the_server_cannot_import_is_lost_with_its_archive() -> None:
-    from app.services.upload_zip import is_lost_with_archive
-
     for name in (
         "02.mp4",
         "r.m4r",

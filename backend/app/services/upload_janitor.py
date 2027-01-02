@@ -13,6 +13,7 @@ from typing import Protocol
 
 import app.database.core as database_core
 from app.core.invariant import not_none
+from app.core.log_text import counted
 from app.core.operator_log import operator_logger
 from app.database import Database, DatabaseError
 from app.services import upload_recovery
@@ -42,10 +43,6 @@ FOLDER_READ_MARGIN_S = 120
 EXPIRY_GRACE_KEY = "upload_expiry_grace"
 
 
-def _count(n: int, one: str, many: str) -> str:
-    return f"{n:,} {one if n == 1 else many}"
-
-
 def _every(interval_s: int) -> str:
     """The pass interval as words: 'every hour', 'every
     6 hours', 'every 5 minutes', 'every 45 seconds'."""
@@ -61,8 +58,8 @@ def _stuck_line(files: int, batches: int, interval_s: int = 3_600) -> str:
     every = _every(interval_s)
     held = "it still counts" if files == 1 else "they still count"
     tried = "it is tried" if batches == 1 else "they are tried"
-    file_part = _count(files, "staged upload file", "staged upload files")
-    batch_part = _count(batches, "finished upload batch", "finished upload batches")
+    file_part = counted(files, "staged upload file", "staged upload files")
+    batch_part = counted(batches, "finished upload batch", "finished upload batches")
     if files and batches:
         return (
             f"{file_part} could not be removed; {held} toward storage. "
