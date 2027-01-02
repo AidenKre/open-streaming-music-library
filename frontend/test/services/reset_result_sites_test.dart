@@ -237,7 +237,7 @@ void main() {
 
     test('the reset marker could not be cleared: revoked, not saved', () async {
       final failure = await confirm(_Result.marker);
-      expect(failure!.failures.map((f) => f.step), ['LocalResetService']);
+      expect(failure!.failures.map((f) => f.kind), [ResetFailureKind.marker]);
       await expectRevokedNotSaved();
       expect(
         (await SharedPreferences.getInstance()).getBool(
@@ -251,7 +251,7 @@ void main() {
       'the fence failed: revoked, not saved, the old binding untouched',
       () async {
         final failure = await confirm(_Result.aborted);
-        expect(failure!.failures.map((f) => f.step), ['LocalResetService']);
+        expect(failure!.failures.map((f) => f.kind), [ResetFailureKind.fence]);
         await expectRevokedNotSaved();
         expect((await repo().current())!.userId, 7);
       },
@@ -299,7 +299,7 @@ void main() {
 
     test('the reset marker could not be cleared: still saved', () async {
       final (failure, saved) = await switchTo(_Result.marker);
-      expect(failure!.failures.map((f) => f.step), ['LocalResetService']);
+      expect(failure!.failures.map((f) => f.kind), [ResetFailureKind.marker]);
       expect(saved, 'http://b');
     });
 
@@ -486,10 +486,7 @@ void main() {
         repository: _FailingRotate(db),
       );
       final failures = (error! as LocalResetException).failures;
-      expect(failures.map((f) => f.kind), [
-        ResetFailureKind.stop,
-        ResetFailureKind.wipe,
-      ]);
+      expect(failures.map((f) => f.kind.name), ['stop', 'wipe']);
     });
 
     test('the credential delete failed: throws', () async {
