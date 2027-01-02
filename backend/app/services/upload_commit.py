@@ -376,7 +376,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         instance: int = 0,
         sources: Mapping[str, SourceLevel] | None = None,
         turns: UserTurns | None = None,
-        waiting_work: WaitingWork | None = None,
+        waiting_work: WaitingWork,
         unusable_named: set[int] | None = None,
     ) -> None:
         if pool is None:
@@ -639,19 +639,13 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         """Continue the kept import ``only`` (given back by the busy rule after
         its prepare, or its outcome unrecorded), once its time has come: hand it
         back to the publisher from a fresh read of its journal. An outcome that
-        is again unrecorded, or a lookup that fails, keeps it at its own level:
-        tried once more one ``idle_poll_s`` of the clock later, or with a list of
-        waiting work when the list hands it back; it is never given up."""
+        is again unrecorded, or a lookup that fails, keeps it at its own level
+        until the list of waiting work hands it back; it is never given up."""
         key = only
-        owner, _operation = key
+        owner, operation = key
         try:
-            row = next(
-                (
-                    r
-                    for r in self._database.list_upload_commit_journals_to_resume()
-                    if (r["owner_id"], r["operation_uuid"]) == key
-                ),
-                None,
+            row = self._database.get_upload_commit_journal_to_resume(
+                owner_id=owner, operation_uuid=operation
             )
             item = (
                 None
@@ -662,9 +656,8 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             if is_sqlite_busy(e):
                 raise  # the base gives it back: its time is set a retry time ahead again
             log.warning("upload commit retry lookup failed: %s", type(e).__name__)
-            self._keep_unfinished(
-                key, self._resume_at[key].level
-            )  # waits: no loop while the read fails
+            # It waits: no loop while the read fails.
+            self._keep_unfinished(key, self._resume_at[key].level)
             return "error"
         if row is None or item is None or item["state"] != "committing":
             self._forget(key)
@@ -691,16 +684,12 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         return outcome
 
     def _keep_unfinished(self, key: _ImportKey, level: WorkLevel) -> None:
-        """An import whose outcome could not be recorded is kept at ``level``.
-        Without a list of waiting work it is tried again one ``idle_poll_s`` of
-        the clock later; with one it waits on the list, which names it to the
-        operator once and hands it back."""
-        if self.waiting_work is None:
-            self._resume_at[key] = _KeptImport(level, self._clock() + self._idle_poll_s)
-            return
+        """An import whose outcome could not be recorded is kept at ``level`` and
+        waits on the list of waiting work, which names it to the operator once and
+        hands it back."""
         owner, operation = key
         self._resume_at[key] = _KeptImport(level, None)
-        self.waiting_work.wait(
+        self._waiting().wait(
             ("upload commit hand-over", owner, operation),
             None,
             _UNFINISHED_IMPORT_LINE.format(owner),
@@ -725,9 +714,8 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         self._resume_at.pop(key, None)
         with self._failures_lock:
             self._unfinished_due_keys.discard(key)
-        if self.waiting_work is not None:
-            owner, operation = key
-            self.waiting_work.forget(("upload commit hand-over", owner, operation))
+        owner, operation = key
+        self._waiting().forget(("upload commit hand-over", owner, operation))
 
     def _fail(self, claimed: dict, exc: BaseException, state: _ClaimState) -> str:
         """The one failure handler of steps 1-2: remove this operation's own work
@@ -781,13 +769,13 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
         # Reason: Any failed write is sorted below: waited on, or logged and given back.
         except Exception as e:  # noqa: BLE001
-            if self.waiting_work is not None and (is_disk_full(e) or (late and is_sqlite_busy(e))):
+            if is_disk_full(e) or (late and is_sqlite_busy(e)):
                 with self._failures_lock:
                     self._failures[key] = _UnrecordedFailure(
                         claimed, exc, error, item_state, removed, state
                     )
                     self._failures_due.discard(key)
-                self.waiting_work.wait(
+                self._waiting().wait(
                     key, None, _UNRECORDED_FAILURE_LINE, functools.partial(self._failure_due, key)
                 )
                 return "error"
@@ -874,7 +862,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
             self._failures_due.discard(key)
         if known:
-            not_none(self.waiting_work, "the list of waiting work").forget(key)
+            self._waiting().forget(key)
 
     def _give_back(self, claimed: dict, state: _ClaimState) -> None:
         """No result was written: release the work reservation and the leases.
@@ -898,11 +886,11 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 owed = key in self._releases
             if not owed:  # once per wait, not at each look
                 log.warning("commit lease not released: %s", type(e).__name__)
-            if self.waiting_work is not None and is_disk_full(e):
+            if is_disk_full(e):
                 with self._failures_lock:
                     self._releases[key] = _UnreleasedLease(claimed, state)
                     self._failures_due.discard(key)
-                self.waiting_work.wait(key, None, (), functools.partial(self._failure_due, key))
+                self._waiting().wait(key, None, (), functools.partial(self._failure_due, key))
                 return
         self._forget_failure(key)
 
