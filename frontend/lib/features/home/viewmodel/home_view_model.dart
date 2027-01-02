@@ -97,10 +97,10 @@ class HomeViewModel extends ViewModel<HomeState> implements HomeCommands {
   void pressShuffleLibrary() => _libraryShuffle.press(state.shuffleLibrary);
 
   @override
-  void pressRefresh() {
+  Future<void> pressRefresh() async {
     if (!state.canRefresh) return;
     readFailedCountsAgain(ref);
-    unawaited(_refresh.press());
+    await _refresh.press();
   }
 
   /// Has the sections read what a sync does not bring by itself.
@@ -122,7 +122,7 @@ class HomeViewModel extends ViewModel<HomeState> implements HomeCommands {
       case PageAction.shuffleDownloaded:
         _shuffle(downloadedLibrary);
       case PageAction.retrySync:
-        pressRefresh();
+        unawaited(pressRefresh());
     }
   }
 

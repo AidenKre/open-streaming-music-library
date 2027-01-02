@@ -169,7 +169,7 @@ void _unreachableTests() {
         // than a second away.
         await pumpEventQueue(times: 50);
         h.reads.isCountFailing = (_) => false;
-        h.commands.pressRefresh();
+        unawaited(h.commands.pressRefresh());
         await turnsUntil(
           () => h.state.status == const ReadyStatus(),
           reason: 'Try again to read the library, not ${h.state.status}',

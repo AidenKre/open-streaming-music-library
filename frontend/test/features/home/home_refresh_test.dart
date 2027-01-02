@@ -1,14 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/services/track_sync.dart';
 
+import '../../helpers/held_sync_refresh.dart';
 import '../../helpers/short_timers.dart';
 import 'home_harness.dart';
 
 void main() {
   _visibleTests();
   _refreshTests();
+  _heldSyncTests();
 }
 
 void _visibleTests() {
@@ -46,15 +50,14 @@ void _refreshTests() {
       'a failed sync',
       withoutShortWaits(() async {
         final h = await HomeHarness.create();
-        h.commands
-          ..pressRefresh()
-          ..pressRefresh();
+        unawaited(h.commands.pressRefresh());
+        unawaited(h.commands.pressRefresh());
         expect(h.sync.userSyncs, hasLength(1));
         expect(h.refreshed, isEmpty);
         h.sync.userSyncs.single.complete(const NoSyncLine());
         await h.reaches(h.refreshed, 2);
         expect(h.refreshed, ['snapshot', 'new picks']);
-        h.commands.pressRefresh();
+        unawaited(h.commands.pressRefresh());
         expect(h.sync.userSyncs, hasLength(2));
         h.sync.set(const TrackSyncState(library: SyncFailedLine()));
         h.sync.userSyncs.last.complete(const SyncFailedLine());
@@ -70,10 +73,29 @@ void _refreshTests() {
       withoutShortWaits(() async {
         final h = await HomeHarness.create(offline: true);
         expect(h.state.canRefresh, isFalse);
-        h.commands.pressRefresh();
+        unawaited(h.commands.pressRefresh());
         expect(h.sync.userSyncs, isEmpty);
         expect(h.refreshed, isEmpty);
       }),
     );
   });
+}
+
+void _heldSyncTests() {
+  for (final (how, end) in syncEnds) {
+    test(
+      'a refresh is over once its sync has ended $how, and a '
+      'second press starts none',
+      withoutShortWaits(() async {
+        final h = await HomeHarness.create();
+        await expectRefreshLastsAsItsSync(
+          h.commands.pressRefresh,
+          end,
+          container: h.container,
+          sync: h.sync,
+          session: h.session,
+        );
+      }),
+    );
+  }
 }

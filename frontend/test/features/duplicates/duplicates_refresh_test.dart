@@ -6,6 +6,7 @@ import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/sync_line.dart';
 
+import '../../helpers/held_sync_refresh.dart';
 import '../../helpers/run_async_until.dart';
 import 'duplicates_harness.dart';
 
@@ -322,31 +323,16 @@ void _signOutTests() {
 }
 
 void _heldSyncTests() {
-  for (final (how, end) in <(String, void Function(Completer<SyncLine?>))>[
-    ('well', (sync) => sync.complete(const NoSyncLine())),
-    ('with a failure', (sync) => sync.complete(const SyncFailedLine())),
-    ('with an error', (sync) => sync.completeError(StateError('no server'))),
-  ]) {
-    test('a refresh is over once its sync has ended $how, and a second press '
-        'starts none', () async {
+  for (final (how, end) in syncEnds) {
+    test('a refresh is over once its sync has ended $how, and a '
+        'second press starts none', () async {
       final h = await DuplicatesHarness.opened();
-      final ended = <String>[];
-      final presses = [
-        for (final press in ['first', 'second'])
-          h.commands.pressRefresh().then((_) => ended.add(press)),
-      ];
-      await h.container.pump();
-      expect(h.sync.userSyncs, hasLength(1));
-      expect(ended, isEmpty);
-
-      end(h.sync.userSyncs.single);
-      await Future.wait(presses);
-      expect(ended, ['first', 'second']);
-
-      final next = h.commands.pressRefresh();
-      expect(h.sync.userSyncs, hasLength(2));
-      h.sync.userSyncs.last.complete(const NoSyncLine());
-      await next;
+      await expectRefreshLastsAsItsSync(
+        h.commands.pressRefresh,
+        end,
+        container: h.container,
+        sync: h.sync,
+      );
     });
   }
 }

@@ -13,7 +13,7 @@ abstract interface class HomeCommands {
   void pressRecentlyAdded();
 
   void pressShuffleLibrary();
-  void pressRefresh();
+  Future<void> pressRefresh();
 
   /// A button of the card that stands for the library.
   void pressAction(PageAction action);
