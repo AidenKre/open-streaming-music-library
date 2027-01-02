@@ -68,7 +68,7 @@ void _waitingTests() {
 }
 
 void main() {
-  _paceTests();
+  _followTests();
   _waitingTests();
   group('counts', () {
     late AppDatabase db;
@@ -135,33 +135,6 @@ void main() {
       expect(d.quarantined, 0);
     });
 
-    testWidgets('follows run writes', (tester) async {
-      final seen = <int>[];
-      final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
-        if (next.value != null) seen.add(next.value!.preparing);
-      }, fireImmediately: true);
-      await tester.pump(UploadIntentStore.countGap);
-      // A write through the database API notifies the stream.
-      await db.customInsert(
-        "INSERT INTO upload_runs (run_id, local_binding_id, kind, label, "
-        "auto_import, state, created_at, updated_at) "
-        "VALUES ('r1', '$token', 'folder', 'r1', 0, 'preparing', 1, 1)",
-        updates: {db.uploadRuns},
-      );
-      await tester.pump(UploadIntentStore.countGap);
-      await db.customUpdate(
-        "UPDATE upload_runs SET state = 'sending' WHERE run_id = 'r1'",
-        updates: {db.uploadRuns},
-      );
-      await tester.pump(UploadIntentStore.countGap);
-      expect(seen.toSet().toList()..sort(), [0, 1]);
-      expect(seen.first, 0);
-      expect(seen.last, 0);
-      expect(seen.contains(1), isTrue);
-      sub.close();
-      await tester.pump(UploadIntentStore.countGap);
-    });
-
     test('the watch ends with its last listener', () async {
       final sub = c.listen(uploadDiagnosticsProvider, (_, _) {});
       await pumpEventQueue();
@@ -169,34 +142,6 @@ void main() {
       sub.close();
       await pumpEventQueue();
       expect(c.exists(uploadDiagnosticsProvider), isFalse);
-    });
-
-    testWidgets('follows writes', (tester) async {
-      final seen = <int>[];
-      final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
-        if (next.value != null) seen.add(next.value!.pending);
-      }, fireImmediately: true);
-      await tester.pump(UploadIntentStore.countGap);
-      // A Drift write through the database API notifies the stream.
-      await db
-          .into(db.uploadIntents)
-          .insert(
-            UploadIntentsCompanion.insert(
-              itemUuid: 'n',
-              batchUuid: 'b',
-              selectionIndex: 0,
-              displayName: 'n.flac',
-              lastState: 'allocated',
-              localBindingId: token,
-              createdAt: 1,
-              updatedAt: 1,
-            ),
-          );
-      await tester.pump(UploadIntentStore.countGap);
-      expect(seen.first, 0);
-      expect(seen.last, 1);
-      sub.close();
-      await tester.pump(UploadIntentStore.countGap);
     });
   });
 
@@ -304,30 +249,96 @@ void main() {
   });
 }
 
-void _paceTests() {
-  testWidgets('a write soon after the last read of the counts waits for the '
-      'pace of the other counts', (tester) async {
-    final db = testDatabase();
-    final token = await seedTestBinding(db, reconciled: true);
-    final c = testContainer(db: db, disposeAtEnd: false);
-    final seen = <int>[];
-    final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
-      if (next.value != null) seen.add(next.value!.pending);
+void _followTests() {
+  group('counts', () {
+    late AppDatabase db;
+    late ProviderContainer c;
+    late String token;
+    setUp(() async {
+      db = testDatabase();
+      token = await seedTestBinding(db, reconciled: true);
+      c = testContainer(db: db);
     });
-    await tester.pump();
-    await tester.pump(UploadIntentStore.countGap);
-    for (final item in ['a', 'b', 'c']) {
-      await _insert(db, item, 'allocated', token: token);
-      db.markTablesUpdated([db.uploadIntents]);
+
+    testWidgets('follows run writes', (tester) async {
+      final seen = <int>[];
+      final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
+        if (next.value != null) seen.add(next.value!.preparing);
+      }, fireImmediately: true);
+      await tester.pump(UploadIntentStore.countGap);
+      // A write through the database API notifies the stream.
+      await db.customInsert(
+        "INSERT INTO upload_runs (run_id, local_binding_id, kind, label, "
+        "auto_import, state, created_at, updated_at) "
+        "VALUES ('r1', '$token', 'folder', 'r1', 0, 'preparing', 1, 1)",
+        updates: {db.uploadRuns},
+      );
+      await tester.pump(UploadIntentStore.countGap);
+      await db.customUpdate(
+        "UPDATE upload_runs SET state = 'sending' WHERE run_id = 'r1'",
+        updates: {db.uploadRuns},
+      );
+      await tester.pump(UploadIntentStore.countGap);
+      expect(seen.toSet().toList()..sort(), [0, 1]);
+      expect(seen.first, 0);
+      expect(seen.last, 0);
+      expect(seen.contains(1), isTrue);
+      sub.close();
+      await tester.pump(UploadIntentStore.countGap);
+    });
+
+    testWidgets('follows writes', (tester) async {
+      final seen = <int>[];
+      final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
+        if (next.value != null) seen.add(next.value!.pending);
+      }, fireImmediately: true);
+      await tester.pump(UploadIntentStore.countGap);
+      // A Drift write through the database API notifies the stream.
+      await db
+          .into(db.uploadIntents)
+          .insert(
+            UploadIntentsCompanion.insert(
+              itemUuid: 'n',
+              batchUuid: 'b',
+              selectionIndex: 0,
+              displayName: 'n.flac',
+              lastState: 'allocated',
+              localBindingId: token,
+              createdAt: 1,
+              updatedAt: 1,
+            ),
+          );
+      await tester.pump(UploadIntentStore.countGap);
+      expect(seen.first, 0);
+      expect(seen.last, 1);
+      sub.close();
+      await tester.pump(UploadIntentStore.countGap);
+    });
+
+    testWidgets('a write soon after the last read of the counts waits for the '
+        'pace of the other counts', (tester) async {
+      final db = testDatabase();
+      final token = await seedTestBinding(db, reconciled: true);
+      final c = testContainer(db: db, disposeAtEnd: false);
+      final seen = <int>[];
+      final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
+        if (next.value != null) seen.add(next.value!.pending);
+      });
       await tester.pump();
-    }
+      await tester.pump(UploadIntentStore.countGap);
+      for (final item in ['a', 'b', 'c']) {
+        await _insert(db, item, 'allocated', token: token);
+        db.markTablesUpdated([db.uploadIntents]);
+        await tester.pump();
+      }
 
-    expect(seen, [0, 1], reason: 'the first write is read at once');
-    await tester.pump(UploadIntentStore.countGap);
-    expect(seen, [0, 1, 3]);
+      expect(seen, [0, 1], reason: 'the first write is read at once');
+      await tester.pump(UploadIntentStore.countGap);
+      expect(seen, [0, 1, 3]);
 
-    sub.close();
-    c.dispose();
-    await tester.pump(UploadIntentStore.countGap);
+      sub.close();
+      c.dispose();
+      await tester.pump(UploadIntentStore.countGap);
+    });
   });
 }

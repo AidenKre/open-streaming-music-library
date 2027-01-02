@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
-import 'package:frontend/models/dto/upload_dtos.dart' show UploadItemPage;
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/dto/upload_dtos.dart' show UploadItemPage;
 import 'package:frontend/services/app_lifecycle_service.dart';
 
 import '../../helpers/run_async_until.dart';

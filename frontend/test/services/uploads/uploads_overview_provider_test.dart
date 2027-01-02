@@ -785,8 +785,7 @@ void main() {
           ],
         );
         c.read(uploadsVisibilityProvider).setVisible(true);
-        final sub = c.listen(uploadUsageProvider, (_, _) {});
-        addTearDown(sub.close);
+        c.listen(uploadUsageProvider, (_, _) {});
         await stateCountsListened.future;
 
         stateCounts.add(groupsByState({.transferring: 1}));

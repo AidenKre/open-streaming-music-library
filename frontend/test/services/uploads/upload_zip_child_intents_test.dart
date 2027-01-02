@@ -82,10 +82,11 @@ Future<UploadHarness> _archiveHarness(ValueListenable<bool> visible) async {
   return h;
 }
 
+late UploadHarness h;
+late ValueNotifier<bool> visible;
+
 void main() {
   _hiddenZipTests();
-  late UploadHarness h;
-  late ValueNotifier<bool> visible;
 
   /// Starts a poll harness: the page becomes visible while the server lists
   /// no batch and no item, and the page-entry pass that follows adopts

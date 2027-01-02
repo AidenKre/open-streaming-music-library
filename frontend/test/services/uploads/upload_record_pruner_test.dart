@@ -27,14 +27,15 @@ const _dayMs = 24 * 60 * 60 * 1000;
 const _nowMs = 100 * _dayMs;
 const _otherBinding = 'other-binding';
 
+late AppDatabase db;
+late ServerBindingRepository binding;
+late UploadIntentStore intents;
+late DurableSubmission submissions;
+late UploadRecordPruner pruner;
+late String token;
+
 void main() {
   _cleanStartTests();
-  late AppDatabase db;
-  late ServerBindingRepository binding;
-  late UploadIntentStore intents;
-  late DurableSubmission submissions;
-  late UploadRecordPruner pruner;
-  late String token;
   Set<String>? unfinishedJobs;
 
   setUp(() async {

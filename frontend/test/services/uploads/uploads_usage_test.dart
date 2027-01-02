@@ -45,44 +45,47 @@ UploadUsage _usage(int libraryBytes) => UploadUsage(
   limit: const SizeLimitNone(),
 );
 
+late FakeUploadsApi api;
+late _FakeManager _manager;
+late StreamController<Map<UploadGroup, int>> counts;
+late ProviderContainer container;
+int reads = 0;
+
+void show(bool isShown) =>
+    container.read(uploadsVisibilityProvider).setVisible(isShown);
+
+/// A scope whose Uploads page is shown.
+ProviderContainer make({bool disposeAtEnd = true}) {
+  final made = testContainer(
+    overrides: [
+      uploadsApiProvider.overrideWithValue(api),
+      uploadManagerProvider.overrideWithValue(_manager),
+      uploadStateCountsProvider.overrideWith((ref) => counts.stream),
+    ],
+    disposeAtEnd: disposeAtEnd,
+  );
+  made.read(uploadsVisibilityProvider).setVisible(true);
+  return made;
+}
+
+void _fakes() {
+  reads = 0;
+  api = FakeUploadsApi()
+    ..onUsage = () async {
+      reads++;
+      return _usage(reads);
+    };
+  _manager = _FakeManager();
+  counts = StreamController<Map<UploadGroup, int>>.broadcast();
+  // Teardowns run last-registered first: a test's container and its
+  // subscription go before the stream and the notifier they listen to.
+  addTearDown(_manager.batchesNotifier.dispose);
+  addTearDown(counts.close);
+}
+
 void main() {
-  late FakeUploadsApi api;
-  late _FakeManager manager;
-  late StreamController<Map<UploadGroup, int>> counts;
-  late ProviderContainer container;
-  var reads = 0;
-
-  void show(bool isShown) =>
-      container.read(uploadsVisibilityProvider).setVisible(isShown);
-
-  /// A scope whose Uploads page is shown.
-  ProviderContainer make({bool disposeAtEnd = true}) {
-    final made = testContainer(
-      overrides: [
-        uploadsApiProvider.overrideWithValue(api),
-        uploadManagerProvider.overrideWithValue(manager),
-        uploadStateCountsProvider.overrideWith((ref) => counts.stream),
-      ],
-      disposeAtEnd: disposeAtEnd,
-    );
-    made.read(uploadsVisibilityProvider).setVisible(true);
-    return made;
-  }
-
-  setUp(() {
-    reads = 0;
-    api = FakeUploadsApi()
-      ..onUsage = () async {
-        reads++;
-        return _usage(reads);
-      };
-    manager = _FakeManager();
-    counts = StreamController<Map<UploadGroup, int>>.broadcast();
-    // Teardowns run last-registered first: a test's container and its
-    // subscription go before the stream and the notifier they listen to.
-    addTearDown(manager.batchesNotifier.dispose);
-    addTearDown(counts.close);
-  });
+  _leftPageTests();
+  setUp(_fakes);
 
   test('refresh reads the route and keeps the answer', () async {
     container = make();
@@ -104,21 +107,21 @@ void main() {
     addTearDown(sub.close);
     await tester.pump();
 
-    manager.batchesNotifier.value = {
+    _manager.batchesNotifier.value = {
       'b1': _batch('b1', {'receiving': 1}),
       'old': _batch('old', {'imported': 4}),
     };
     await tester.pump();
     expect(reads, 0, reason: 'a batch still sending, an old one finished');
 
-    manager.batchesNotifier.value = {
+    _manager.batchesNotifier.value = {
       'b1': _batch('b1', {'receiving': 1, 'validating': 1}),
       'old': _batch('old', {'imported': 4}),
     };
     await tester.pump();
     expect(reads, 0, reason: 'still in progress');
 
-    manager.batchesNotifier.value = {
+    _manager.batchesNotifier.value = {
       'b1': _batch('b1', {'imported': 2}),
       'old': _batch('old', {'imported': 4}),
     };
@@ -174,35 +177,6 @@ void main() {
     expect(reads, 1);
   });
 
-  testWidgets('a page that was left asks for no figures, also when the upload '
-      'ends, until it is shown again', (tester) async {
-    container = make();
-    final sub = container.listen(uploadUsageProvider, (_, _) {});
-    addTearDown(sub.close);
-    manager.batchesNotifier.value = {
-      'b1': _batch('b1', {'receiving': 1}),
-    };
-    counts.add(groupsByState({.transferring: 1}));
-    await tester.pump();
-
-    show(false);
-    await tester.pump(usageRefreshInterval * 3);
-    manager.batchesNotifier.value = {
-      'b1': _batch('b1', {'imported': 1}),
-    };
-    counts.add(groupsByState({.imported: 1}));
-    await tester.pump();
-    await tester.pump(usageRefreshInterval * 3);
-    expect(reads, 0);
-
-    counts.add(groupsByState({.transferring: 1}));
-    await tester.pump();
-    show(true);
-    await tester.pump(usageRefreshInterval);
-    expect(reads, 1);
-    show(false);
-  });
-
   test('a read that cannot be made leaves the last figures', () async {
     container = make();
     final sub = container.listen(uploadUsageProvider, (_, _) {});
@@ -218,5 +192,43 @@ void main() {
     api.onUsage = () async => throw apiError(503, 'database_busy');
     await notifier.refresh();
     expect(container.read(uploadUsageProvider)?.libraryBytes, 1);
+  });
+}
+
+void _leftPageTests() {
+  group('a page that was left', () {
+    setUp(_fakes);
+
+    testWidgets(
+      'a page that was left asks for no figures, also when the upload '
+      'ends, until it is shown again',
+      (tester) async {
+        container = make();
+        final sub = container.listen(uploadUsageProvider, (_, _) {});
+        addTearDown(sub.close);
+        _manager.batchesNotifier.value = {
+          'b1': _batch('b1', {'receiving': 1}),
+        };
+        counts.add(groupsByState({.transferring: 1}));
+        await tester.pump();
+
+        show(false);
+        await tester.pump(usageRefreshInterval * 3);
+        _manager.batchesNotifier.value = {
+          'b1': _batch('b1', {'imported': 1}),
+        };
+        counts.add(groupsByState({.imported: 1}));
+        await tester.pump();
+        await tester.pump(usageRefreshInterval * 3);
+        expect(reads, 0);
+
+        counts.add(groupsByState({.transferring: 1}));
+        await tester.pump();
+        show(true);
+        await tester.pump(usageRefreshInterval);
+        expect(reads, 1);
+        show(false);
+      },
+    );
   });
 }
