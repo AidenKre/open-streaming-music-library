@@ -590,7 +590,7 @@ CREATE TABLE IF NOT EXISTS upload_commit_journal (
   fp_duration_s           REAL CHECK (fp_duration_s > 0),
   fp_item_count           INTEGER,
   fp_data                 BLOB,
-  digest_check            TEXT CHECK (digest_check IN ('verified','changed','computed','unverified')),
+  digest_check            TEXT CHECK (digest_check IN ('verified','computed','unverified')),
   error_code              TEXT,
   lease_boot_id           TEXT,
   created_at              INTEGER NOT NULL,

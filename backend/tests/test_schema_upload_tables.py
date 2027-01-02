@@ -922,7 +922,7 @@ JOURNAL_OWN_COLUMNS = {
     "lease_boot_id",
     "created_at",
     "updated_at",
-    # The outcome of the exact-digest re-verification of the work file.
+    # Where the work file's exact hash came from: the upload's check, the import, or nowhere.
     "digest_check",
     # Who made the commit.
     "decided_by",
@@ -1006,11 +1006,11 @@ def test_every_journal_state_is_storable(receipts: sqlite3.Connection, state: st
     _journal(receipts, SAM, "op-1", state=state)
 
 
-@pytest.mark.parametrize("outcome", ["verified", "changed", "computed", "unverified", None])
+@pytest.mark.parametrize("outcome", ["verified", "computed", "unverified", None])
 def test_every_digest_check_outcome_is_storable(
     receipts: sqlite3.Connection, outcome: str | None
 ) -> None:
-    """The commit re-verifies the exact digest of the work file."""
+    """The journal says where the work file's exact hash came from."""
     _journal(receipts, SAM, "op-1", state="prepared", digest_check=outcome)
 
 

@@ -38,6 +38,7 @@ from app.database.import_queue import RESUMABLE_JOURNAL_STATES
 from app.database.operation_receipts import Replay as OpReplay
 from app.database.upload_acknowledgements import record_acknowledgements_in
 from app.database.upload_typed_tags import keep_typed_tags_in
+from app.models.track_meta_data import TrackMetaData
 
 if TYPE_CHECKING:
     from app.models.identity_types import AudioIdentity
@@ -1907,22 +1908,21 @@ class UploadsPart(DatabaseCore):
             " WHERE owner_id = ? AND operation_uuid = ?",
             (owner, operation_uuid),
         ).fetchone()
-        found = list(track_uuids)
         if (
             journal is None
             or journal["decided_by"] != "server"
-            or not found
+            or not track_uuids
             or journal["final_metadata"] is None
         ):  # no final tags known: never skipped
             return None
-        final = json.loads(journal["final_metadata"])
-        wanted = tuple(tag_match_key(final.get(name)) for name in ("title", "artist", "album"))
+        final = TrackMetaData.model_validate_json(journal["final_metadata"])
+        wanted = tuple(map(tag_match_key, (final.title, final.artist, final.album)))
         rows = conn.execute(
-            _EXACT_MATCH_TAGS_SQL.format(marks=", ".join("?" * len(found))),
-            (owner, *found),
+            _EXACT_MATCH_TAGS_SQL.format(marks=", ".join("?" * len(track_uuids))),
+            (owner, *track_uuids),
         ).fetchall()
         tags = {row["uuid_id"]: row for row in rows}
-        for track in found:
+        for track in track_uuids:
             row = tags.get(track)
             if (
                 row is not None

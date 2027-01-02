@@ -1,7 +1,6 @@
 """Upload commit recovery at restart."""
 
 import errno
-import json
 import logging
 import os
 import stat
@@ -14,6 +13,7 @@ from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
 from app.database import Database
+from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity, metadata, organizer, upload_placement
 from app.services.ffmpeg_runner import ToolLane, ToolOptions
 from app.services.identity_reasons import is_content_failure, is_stored_data_failure
@@ -322,13 +322,13 @@ def _valid(
 
 def _stored_facts(row: dict, checked: bool) -> tuple[str, _Exact | None]:
     """The journal's own stored data: ``(codec, expected digest or None)``."""
-    codec = json.loads(row["final_metadata"])["codec"]
-    if not isinstance(codec, str):
-        raise TypeError("stored codec is not a str")
+    codec = TrackMetaData.model_validate_json(row["final_metadata"]).codec
+    if codec is None:
+        raise TypeError("no stored codec")
     return codec, (audio_identity.identity_from_columns(row).exact if checked else None)
 
 
-_DIGEST_CHECKED = ("verified", "computed", "changed")
+_DIGEST_CHECKED = ("verified", "computed")
 
 
 def _digest_verdict(

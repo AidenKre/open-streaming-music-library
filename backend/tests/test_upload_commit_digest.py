@@ -1,4 +1,4 @@
-"""The prepare step's tag write and the digest check after it. A commit may
+"""The prepare step's check of the received bytes and its tag write. A commit may
 write tags using the shared metadata writer, and extracts and registers
 embedded artwork through the existing CoverArtManager
 (`add_album_art_with_status` reports `was_created`), persists the resulting
@@ -61,7 +61,7 @@ def _ready(db: OwnedTestDatabase, music: Path, **kwargs: object) -> dict:
     return ready_item(db, music / ".uploads", **kwargs)
 
 
-# ── exact digest re-verification ────────────────────────────────────────────
+# ── the work file's exact hash ──────────────────────────────────────────────
 
 
 def _journal_identity(row: dict) -> AudioIdentity:

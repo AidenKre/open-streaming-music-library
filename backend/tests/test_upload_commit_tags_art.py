@@ -1,4 +1,4 @@
-"""The prepare step's tag write and the digest check after it. A commit may
+"""The prepare step's tag write and embedded artwork. A commit may
 write tags using the shared metadata writer, and extracts and registers
 embedded artwork through the existing CoverArtManager
 (`add_album_art_with_status` reports `was_created`), persists the resulting
@@ -360,7 +360,7 @@ def test_a_rerun_never_gives_back_art_its_operation_did_not_create(
 
 
 def test_the_art_is_journaled_before_the_digest_check(db: OwnedTestDatabase, music: Path) -> None:
-    """A crash after registration must find the art in the journal."""
+    """A crash during the decode after registration must find the art in the journal."""
     not_hashed = AudioIdentity(
         exact=ExactUnavailable("failed", "timeout"), tool_versions=None, computed_at=1700
     )
