@@ -118,12 +118,13 @@ def test_a_lock_left_held_fails_the_put_back_with_a_clear_message(
         assert client.get("/settings/integrations/lastfm").status_code == 200
 
 
-def test_the_monitor_and_size_pass_threads_have_ended_and_the_work_status_is_stored(
+def test_the_background_writers_have_ended_and_the_work_status_is_stored(
     shared: SharedApp,
 ) -> None:
     state = shared.client.app.state
     assert not state.work_monitor.is_alive()
     assert not state.size_pass.is_alive()
+    assert not state.journal_finisher.is_alive()
     raw = state.database.get_setting(WORK_STATUS_KEY)
     assert raw
     assert isinstance(json.loads(raw)["taken_at"], int)

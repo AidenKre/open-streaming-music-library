@@ -13,7 +13,6 @@ injected clock, is stopped by the stop flag and holds no lock while waiting.
 import errno
 import logging
 import os
-import sqlite3
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -48,6 +47,8 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
 from tests.pool_rig import spy_pool_condition
+from tests.rows import stored_tracks
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.track_editor_fixtures import _add_track, _db
 
@@ -202,7 +203,7 @@ def test_refresh_exception_keeps_the_entry_and_retries(
     nothing: the entry stays with its scheduled signature and is tried again
     after a back-off, so the track does not keep its half-written size."""
     check, refresh, clock, tmp = setup
-    refresh.side_effect = [sqlite3.OperationalError("database is locked"), Refresh.DONE]
+    refresh.side_effect = [sqlite_error("database is locked"), Refresh.DONE]
     path = _file(tmp)
     check.schedule("u1", 7, path, file_signature(path))
     _grow(path)
@@ -237,7 +238,7 @@ def test_a_refresh_that_always_raises_is_dropped_after_a_bounded_number_of_tries
 
 
 # SQLite's own answer when the disk of the database is full.
-_FULL = sqlite3.OperationalError("database or disk is full")
+_FULL = sqlite_error("database or disk is full")
 _FULL_LINE = (
     "A track whose file changed after its import was not refreshed now"
     " (the disk is full); it is tried again later."
@@ -595,7 +596,7 @@ def test_an_organized_file_reports_its_track_owner_library_path_and_read_signatu
     with patch("app.services.organizer.get_track_metadata", return_value=_META):
         assert organizer.organize(source) is ImportOutcome.IMPORTED
 
-    (track,) = db.get_tracks(owner_id=sam)
+    (track,) = stored_tracks(db, owner_id=sam)
     on_imported.assert_called_once()
     uuid_id, owner_id, path, signature = on_imported.call_args.args
     assert (uuid_id, owner_id) == (track.uuid_id, sam)
@@ -640,10 +641,10 @@ class _AcquireOptions(TypedDict):
 
 
 class _RecordingPool:
-    """A real pool whose requests are recorded, with the slots they answered."""
+    """The real pool's ``acquire``, with each request recorded and the slot it answered."""
 
-    def __init__(self, pool: WorkPool, events: list[str]) -> None:
-        self.pool = pool
+    def __init__(self, acquire: Callable[..., Slot | None], events: list[str]) -> None:
+        self.real_acquire = acquire
         self.events = events
         self.requests = []
         self.slots = []
@@ -651,7 +652,7 @@ class _RecordingPool:
     def acquire(self, level: WorkLevel, **kwargs: Unpack[_AcquireOptions]) -> Slot | None:
         self.events.append("slot")
         self.requests.append((level, kwargs["source"]))
-        slot = self.pool.acquire(level, **kwargs)
+        slot = self.real_acquire(level, **kwargs)
         self.slots.append(slot)
         return slot
 
@@ -666,13 +667,14 @@ _REREAD = TrackMetaData(
 
 
 @pytest.fixture
-def refresh_env(tmp_path: Path) -> Iterator[SimpleNamespace]:
+def refresh_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     db = _db(tmp_path)
     path = _file(tmp_path)
     track = _add_track(db, path, "Lucky", "Radiohead")
     events = []
     work_pool = WorkPool(hard_maximum=1, base_budget=1, stop_poll_s=0.01)
-    pool = _RecordingPool(work_pool, events)
+    pool = _RecordingPool(work_pool.acquire, events)
+    monkeypatch.setattr(work_pool, "acquire", pool.acquire)
     locks = _RecordingLocks(events)
     stop = threading.Event()
     encoder = MagicMock()
@@ -682,7 +684,7 @@ def refresh_env(tmp_path: Path) -> Iterator[SimpleNamespace]:
         cache=MagicMock(),
         default_cache=MagicMock(),
         encoder_coordinator=encoder,
-        pool=pool,
+        pool=work_pool,
         should_stop=stop.is_set,
     )
     env = SimpleNamespace(
