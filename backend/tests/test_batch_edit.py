@@ -36,6 +36,16 @@ def _answer(rig: Rig, tracks: list[Track]) -> list[Body]:
     ]
 
 
+def _deletion(operation_uuid: str, uuid_id: str, base_revision: int) -> DeletionJobRequest:
+    return DeletionJobRequest.model_validate(
+        {
+            "operation_uuid": operation_uuid,
+            "targets": [{"uuid_id": uuid_id, "base_revision": base_revision}],
+            "confirmed_count": 1,
+        }
+    )
+
+
 def test_an_album_edit_changes_every_track_of_the_album_under_their_locks(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -218,13 +228,7 @@ def test_the_batch_id_is_an_operation_receipt_of_its_own_kind(rig: Rig) -> None:
     ) == [("batch_edit_jobs",), ("upload_batches",)]
     # One id space with the other kinds: a deletion cannot reuse the batch's.
     target = rig.track(album[0].uuid_id)
-    deletion = DeletionJobRequest.model_validate(
-        {
-            "operation_uuid": body["batch_id"],
-            "targets": [{"uuid_id": target.uuid_id, "base_revision": target.revision}],
-            "confirmed_count": 1,
-        }
-    )
+    deletion = _deletion(body["batch_id"], target.uuid_id, target.revision)
     with pytest.raises(OperationConflict):
         rig.db.create_deletion_job(deletion, owner_id=rig.owner, now=1)
 
@@ -445,24 +449,16 @@ def test_of_a_batch_edit_and_a_deletion_sent_twice_only_the_edit_stores_an_answe
     assert edited.status_code == 200, edited.text
     target = rig.track(album[0].uuid_id)
     operation = str(uuid.UUID(int=7))
-
-    def deletion(base_revision: int) -> DeletionJobRequest:
-        return DeletionJobRequest.model_validate(
-            {
-                "operation_uuid": operation,
-                "targets": [{"uuid_id": target.uuid_id, "base_revision": base_revision}],
-                "confirmed_count": 1,
-            }
-        )
-
-    assert rig.db.create_deletion_job(deletion(target.revision), owner_id=rig.owner, now=1)
+    deletion = _deletion(operation, target.uuid_id, target.revision)
+    assert rig.db.create_deletion_job(deletion, owner_id=rig.owner, now=1)
     answers = rig.sql("SELECT kind, result IS NULL FROM operation_receipts ORDER BY kind")
     assert answers == [("track_batch_edit", 0), ("track_deletion", 1)]
     before = rig.snapshot()
 
     again = rig.post(body)
     assert (again.status_code, again.json()) == (200, edited.json())
-    assert not rig.db.create_deletion_job(deletion(target.revision), owner_id=rig.owner, now=2)
+    assert not rig.db.create_deletion_job(deletion, owner_id=rig.owner, now=2)
+    other = _deletion(operation, target.uuid_id, target.revision + 1)
     with pytest.raises(OperationConflict):
-        rig.db.create_deletion_job(deletion(target.revision + 1), owner_id=rig.owner, now=3)
+        rig.db.create_deletion_job(other, owner_id=rig.owner, now=3)
     assert rig.snapshot() == before

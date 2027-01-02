@@ -17,7 +17,7 @@ from app.database.operation_receipts import OperationConflict
 from app.library import Library
 from app.models.deletions import DeletionJobRequest
 from tests.database_fixtures import OwnedTestDatabase
-from tests.sqlite_helpers import sql_rows
+from tests.sqlite_helpers import sql_exec, sql_rows
 
 OP = "11111111-1111-4111-8111-111111111111"
 A = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -154,14 +154,12 @@ def test_another_users_operation_uuid_is_no_handle_on_my_job(
 def test_a_failure_inside_the_transaction_leaves_no_receipt_job_or_item(
     db: OwnedTestDatabase, me: Library
 ) -> None:
-    conn = sqlite3.connect(db.context.database_path)
     # The second item fails, so the receipt, the job and one item are written by then.
-    conn.execute(
+    sql_exec(
+        db,
         "CREATE TRIGGER forced_failure BEFORE INSERT ON deletion_job_items"
-        " WHEN NEW.position = 1 BEGIN SELECT RAISE(ABORT, 'injected'); END"
+        " WHEN NEW.position = 1 BEGIN SELECT RAISE(ABORT, 'injected'); END",
     )
-    conn.commit()
-    conn.close()
 
     with pytest.raises(sqlite3.IntegrityError, match="injected"):
         me.create_deletion_job(_request((A, 1), (B, 2)), now=500)
