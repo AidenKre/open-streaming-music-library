@@ -191,10 +191,6 @@ def test_matcher_version_changes_with_the_algorithm_and_diversity_rule(
 
 
 def test_stored_pairs_keep_their_version_after_a_restart() -> None:
-    # Written by another process: a version that differs from run to run would
-    # re-match every stored pair at each start.
-    params = MatcherParams.from_settings(
-        Settings(_env_file=None, fp_possible=0.80, fp_duration_tolerance_s=3.0)
-    )
-
-    assert matcher_version(params) == "cce4c5cc8e71a4f4"
+    # The literal comes from another run: a version that differs between processes
+    # would match every stored pair again at each start.
+    assert matcher_version(_defaults()) == "86baa782e09c03f7"
