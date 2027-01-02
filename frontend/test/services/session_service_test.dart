@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/spy_inner_client.dart';
@@ -33,15 +34,10 @@ class _FakeReset extends LocalResetService {
 
 http.Client _server(int status) => MockClient(
   (req) async => req.url.path.endsWith('/app/info')
-      ? http.Response(
-          '{"server":{"instance_id":"inst-1"},'
-          '"auth":{"version":1,"signup_enabled":true}}',
-          200,
-        )
-      : http.Response(
-          status == 200 ? '{"message":"Healthy"}' : '{"message":"nope"}',
-          status,
-        ),
+      ? appInfoAnswer(instanceId: 'inst-1')
+      : status == 200
+      ? healthyAnswer()
+      : http.Response('{"message":"nope"}', status),
 );
 http.Client _unreachable() =>
     MockClient((_) async => throw const SocketException('down'));

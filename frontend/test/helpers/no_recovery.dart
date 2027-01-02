@@ -8,3 +8,12 @@ class NoRecovery extends RecoveryService {
   @override
   Future<void> runFor(RecoveryTrigger trigger) async {}
 }
+
+/// Records in [runs] what asked for a recovery, and recovers nothing.
+class RecordingRecovery extends NoRecovery {
+  RecordingRecovery(super.ref, this.runs);
+  final List<RecoveryTrigger> runs;
+
+  @override
+  Future<void> runFor(RecoveryTrigger trigger) async => runs.add(trigger);
+}

@@ -15,6 +15,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
@@ -68,14 +69,6 @@ class _BuildCapturingSettings extends SettingsNotifier {
 
   @override
   Future<AppSettings> build() => built = super.build();
-}
-
-/// The reset lifecycle with a generation the test moves (a reset started).
-class _Resets extends LocalResetService {
-  _Resets(super.ref);
-  int gen = 0;
-  @override
-  int get generation => gen;
 }
 
 void main() {
@@ -648,12 +641,12 @@ void main() {
       testWidgets('when a reset happened meanwhile', (tester) async {
         holdGet();
         final prefs = await SharedPreferences.getInstance();
-        late _Resets resets;
+        late StartedResets resets;
         final container = _containerWith(
           prefs,
           extra: [
             localResetServiceProvider.overrideWith(
-              (ref) => resets = _Resets(ref),
+              (ref) => resets = StartedResets(ref),
             ),
           ],
         );
@@ -663,7 +656,7 @@ void main() {
         final notifier = container.read(settingsProvider.notifier);
         await getEntered.future; // the GET is in flight
 
-        resets.gen++; // a reset starts and wipes the prefs
+        resets.started++; // a reset starts and wipes the prefs
         await prefs.clear();
         getCompleter.complete(qualityResponse('256'));
         await notifier.debugBackendSyncDone;
@@ -693,12 +686,12 @@ void main() {
           }),
         );
         final prefs = await SharedPreferences.getInstance();
-        late _Resets resets;
+        late StartedResets resets;
         final container = _containerWith(
           prefs,
           extra: [
             localResetServiceProvider.overrideWith(
-              (ref) => resets = _Resets(ref),
+              (ref) => resets = StartedResets(ref),
             ),
           ],
         );
@@ -710,7 +703,7 @@ void main() {
         final set = notifier.setStreamQualityFull('128');
         await putEntered.future; // the PUT is in flight
 
-        resets.gen++; // a reset starts and wipes the prefs
+        resets.started++; // a reset starts and wipes the prefs
         await prefs.clear();
         putCompleter.complete(http.Response('{}', 200));
         await set;

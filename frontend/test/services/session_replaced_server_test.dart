@@ -12,6 +12,7 @@
 // wired as FrontendApp wires it, the real binding gate probing `/app/info`
 // through the token-free client, and the session's block watch.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +31,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/no_recovery.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -73,17 +76,13 @@ class _AddressServer extends http.BaseClient {
     final (int status, String body) = !osml
         ? (401, 'Unauthorized')
         : switch (path) {
-            '/' || '' => (200, '{"message":"Healthy"}'),
+            '/' || '' => (200, healthyBody),
             '/app/info' => (
               200,
-              '{"server":{"instance_id":"$instanceId"},'
-                  '"auth":{"version":1,"signup_enabled":true}}',
+              jsonEncode(appInfoBody(instanceId: instanceId)),
             ),
             _ when acceptsToken => (200, '{}'),
-            _ => (
-              401,
-              '{"detail":{"code":"invalid_token","message":"Sign in again."}}',
-            ),
+            _ => (401, invalidTokenBody),
           };
     final stamped = stamps && osml;
     return http.StreamedResponse(
@@ -97,15 +96,6 @@ class _AddressServer extends http.BaseClient {
       },
     );
   }
-}
-
-/// Records the recovery runs the session asks for, and runs nothing.
-class _RecordingRecovery extends RecoveryService {
-  _RecordingRecovery(super.ref, this.runs);
-  final List<RecoveryTrigger> runs;
-
-  @override
-  Future<void> runFor(RecoveryTrigger trigger) async => runs.add(trigger);
 }
 
 void main() {
@@ -145,7 +135,7 @@ void main() {
           (ref) => ref.read(sessionServiceProvider).onUnauthorized,
         ),
         recoveryServiceProvider.overrideWith(
-          (ref) => _RecordingRecovery(ref, recoveries),
+          (ref) => RecordingRecovery(ref, recoveries),
         ),
       ],
     );

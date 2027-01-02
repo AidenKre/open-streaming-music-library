@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_secure_backend.dart';
+import 'osml_answers.dart';
 import 'server_binding.dart';
 import 'test_credentials.dart';
 import 'test_database.dart';
@@ -31,16 +33,9 @@ class RevokedServer extends http.BaseClient {
     final path = request.url.path;
     requests.add('${request.method} $path');
     final (int status, String body) = switch (path) {
-      '/' || '' => (200, '{"message":"Healthy"}'),
-      '/app/info' => (
-        200,
-        '{"server":{"instance_id":"inst-1"},'
-            '"auth":{"version":1,"signup_enabled":true}}',
-      ),
-      _ => (
-        401,
-        '{"detail":{"code":"invalid_token","message":"Sign in again."}}',
-      ),
+      '/' || '' => (200, healthyBody),
+      '/app/info' => (200, jsonEncode(appInfoBody(instanceId: 'inst-1'))),
+      _ => (401, invalidTokenBody),
     };
     return http.StreamedResponse(
       Stream.value(body.codeUnits),

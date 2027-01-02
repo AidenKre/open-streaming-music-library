@@ -31,6 +31,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -155,23 +156,15 @@ class _GatedLogins {
     if (req.url.path == '/auth/login') {
       final i = requests++;
       await _answers[i].future;
-      return http.Response(
-        jsonEncode({
-          'token': 'tok-$i',
-          'media_token': 'med-$i',
-          'server_instance_id': 'inst-1',
-          'user': {
-            'id': 8,
-            'username': 'bob',
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-        }),
-        200,
+      return signInAnswer(
+        userId: 8,
+        username: 'bob',
+        instanceId: 'inst-1',
+        tokenName: '$i',
       );
     }
     if (req.url.path == '/auth/logout') return http.Response('', 204);
-    return http.Response('{"message":"Healthy"}', 200);
+    return healthyAnswer();
   });
 }
 
@@ -238,23 +231,15 @@ void main() {
       if (authStatus != 200) {
         return http.Response(jsonEncode({'detail': authError}), authStatus);
       }
-      return http.Response(
-        jsonEncode({
-          'token': 'tok-$username',
-          'media_token': 'med-$username',
-          'server_instance_id': instanceId,
-          'user': {
-            'id': userId,
-            'username': username,
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-        }),
-        path == '/auth/register' ? 201 : 200,
+      return signInAnswer(
+        userId: userId,
+        username: username,
+        instanceId: instanceId,
+        status: path == '/auth/register' ? 201 : 200,
       );
     }
     if (path == '/auth/logout') return http.Response('', logoutStatus);
-    return http.Response('{"message":"Healthy"}', 200);
+    return healthyAnswer();
   });
 
   ProviderContainer scope({
@@ -599,23 +584,15 @@ void main() {
         if (req.url.path == '/auth/login') {
           final i = n++;
           await answers[i].future;
-          return http.Response(
-            jsonEncode({
-              'token': 'tok-$i',
-              'media_token': 'med-$i',
-              'server_instance_id': 'inst-1',
-              'user': {
-                'id': 8,
-                'username': 'bob',
-                'is_admin': false,
-                'is_master_admin': false,
-              },
-            }),
-            200,
+          return signInAnswer(
+            userId: 8,
+            username: 'bob',
+            instanceId: 'inst-1',
+            tokenName: '$i',
           );
         }
         if (req.url.path == '/auth/logout') return http.Response('', 204);
-        return http.Response('{"message":"Healthy"}', 200);
+        return healthyAnswer();
       });
       final c = scope(unauthenticated: (url) => testApiClient(url, t));
       final service = c.read(sessionServiceProvider);

@@ -25,6 +25,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/spy_inner_client.dart';
@@ -33,17 +34,13 @@ import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
 
 http.Client _health(int status) =>
-    MockClient((_) async => http.Response('{"message":"Healthy"}', status));
+    MockClient((_) async => healthyAnswer(status));
 
 /// A healthy server (health and /app/info) of [instanceId].
 http.Client _server(String instanceId) => MockClient(
   (req) async => req.url.path.endsWith('/app/info')
-      ? http.Response(
-          '{"server":{"instance_id":"$instanceId"},'
-          '"auth":{"version":1,"signup_enabled":true}}',
-          200,
-        )
-      : http.Response('{"message":"Healthy"}', 200),
+      ? appInfoAnswer(instanceId: instanceId)
+      : healthyAnswer(),
 );
 http.Client _unreachable() =>
     MockClient((_) async => throw const SocketException('down'));

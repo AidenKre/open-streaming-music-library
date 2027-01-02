@@ -31,13 +31,14 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/no_recovery.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
 
-http.Client _healthy() =>
-    MockClient((_) async => http.Response('{"message":"Healthy"}', 200));
+http.Client _healthy() => MockClient((_) async => healthyAnswer());
 
 /// A gate whose published states the test scripts (to drive a
 /// `BindingVerified` after the sign-out, which a real closed gate never
@@ -72,15 +73,6 @@ class _ScriptedGate extends ServerBindingGate {
     unawaited(script.close());
     super.dispose();
   }
-}
-
-/// Records the recovery runs the session asks for, and runs nothing.
-class _RecordingRecovery extends RecoveryService {
-  _RecordingRecovery(super.ref, this.runs);
-  final List<RecoveryTrigger> runs;
-
-  @override
-  Future<void> runFor(RecoveryTrigger trigger) async => runs.add(trigger);
 }
 
 void main() {
@@ -118,7 +110,7 @@ void main() {
       ),
       credentialStoreProvider.overrideWithValue(store),
       recoveryServiceProvider.overrideWith(
-        (ref) => _RecordingRecovery(ref, recoveries),
+        (ref) => RecordingRecovery(ref, recoveries),
       ),
     ],
   );

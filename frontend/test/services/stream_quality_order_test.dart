@@ -14,14 +14,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
-
-class _Resets extends LocalResetService {
-  _Resets(super.ref);
-  int started = 0;
-  @override
-  int get generation => started;
-}
 
 /// The settings of a device, and a server that answers a new default only when
 /// the test says so.
@@ -40,7 +34,7 @@ class _Settings {
   /// The qualities the server got, oldest first.
   final sent = <String>[];
   final _held = <Completer<http.Response>>[];
-  late final _Resets _resets;
+  late final StartedResets _resets;
 
   late final ProviderContainer container = testContainer(
     api: testApiClient(
@@ -54,7 +48,9 @@ class _Settings {
     ),
     overrides: [
       sharedPreferencesProvider.overrideWith((_) async => prefs),
-      localResetServiceProvider.overrideWith((ref) => _resets = _Resets(ref)),
+      localResetServiceProvider.overrideWith(
+        (ref) => _resets = StartedResets(ref),
+      ),
     ],
   );
 

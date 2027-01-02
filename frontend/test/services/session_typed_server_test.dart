@@ -20,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/devices.dart';
 import '../helpers/fake_clock.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -45,13 +46,13 @@ void main() {
 http.Response _info([Map<String, Object?> auth = const {}]) {
   _clock.advance(const Duration(milliseconds: 40));
   return http.Response(
-    jsonEncode({
-      'server': {
-        'instance_id': 'inst-1',
-        'breaking_change_count': breakingChangeCount + 1,
-      },
-      'auth': {'version': 1, ...auth},
-    }),
+    jsonEncode(
+      appInfoBody(
+        instanceId: 'inst-1',
+        server: {'breaking_change_count': breakingChangeCount + 1},
+        auth: {'version': 1, ...auth},
+      ),
+    ),
     200,
   );
 }

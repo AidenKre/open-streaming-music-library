@@ -50,6 +50,16 @@ List<Override> sessionOverrides({
     onSessionChangedProvider.overrideWithValue(onSessionChanged),
 ];
 
+/// The reset lifecycle where a test says that a reset has started, by counting
+/// up [started].
+class StartedResets extends LocalResetService {
+  StartedResets(super.ref);
+  int started = 0;
+
+  @override
+  int get generation => started;
+}
+
 /// The preferences wipe band, standing in for the real one: removes every
 /// key, or with [keepMarker] every key but the reset marker, then throws
 /// [errorAfterClear] when it is given.
@@ -70,38 +80,6 @@ class ClearPrefsWipe implements LocalResettable {
     }
     final error = errorAfterClear;
     if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
-  }
-}
-
-/// The real preferences, except that removing [refuse] is refused (the
-/// platform answers false, or throws when [throws]). Records every key asked
-/// to be removed.
-class RefusingRemovePrefs extends Fake implements SharedPreferences {
-  RefusingRemovePrefs(this._real, {required this.refuse, this.throws = false});
-  final SharedPreferences _real;
-  final String refuse;
-  final bool throws;
-  final removed = <String>[];
-  @override
-  Object? get(String key) => _real.get(key);
-  @override
-  bool? getBool(String key) => _real.getBool(key);
-  @override
-  bool containsKey(String key) => _real.containsKey(key);
-  @override
-  Future<bool> setBool(String key, bool value) => _real.setBool(key, value);
-  @override
-  String? getString(String key) => _real.getString(key);
-  @override
-  Future<bool> setString(String key, String value) =>
-      _real.setString(key, value);
-  @override
-  Set<String> getKeys() => _real.getKeys();
-  @override
-  Future<bool> remove(String key) async {
-    removed.add(key);
-    if (key == refuse && throws) throw StateError('platform channel failed');
-    return key == refuse ? false : _real.remove(key);
   }
 }
 

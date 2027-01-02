@@ -9,7 +9,6 @@
 //    in with "You have been logged out.", nothing sent, and no row is created
 //    (login creates it).
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -35,6 +34,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/auth/auth_harness.dart' show isSignIn, launched;
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -86,7 +86,7 @@ void main() {
     store = FakeKeychainStore(secure, dir);
     requests = [];
     logLines = [];
-    server = (_) async => http.Response('{"message":"Healthy"}', 200);
+    server = (_) async => healthyAnswer();
   });
 
   tearDown(() async {
@@ -363,12 +363,8 @@ void main() {
         await store.save(testCredentials); // issued by server S1
         SharedPreferences.setMockInitialValues({});
         server = (req) async => req.url.path == '/app/info'
-            ? http.Response(
-                '{"server":{"instance_id":"inst-x"},'
-                '"auth":{"version":1,"signup_enabled":true}}',
-                200,
-              )
-            : http.Response('{"message":"Healthy"}', 200);
+            ? appInfoAnswer(instanceId: 'inst-x')
+            : healthyAnswer();
         final first = scope(credentials: await nextLaunchStore().read());
         final service = first.read(sessionServiceProvider);
         await service.resumeSavedSession();
@@ -508,12 +504,8 @@ void main() {
         'refusal', () async {
       SharedPreferences.setMockInitialValues({});
       server = (req) async => req.url.path == '/app/info'
-          ? http.Response(
-              '{"server":{"instance_id":"inst-x"},'
-              '"auth":{"version":1,"signup_enabled":true}}',
-              200,
-            )
-          : http.Response('{"message":"Healthy"}', 200);
+          ? appInfoAnswer(instanceId: 'inst-x')
+          : healthyAnswer();
       final c = stampedScope();
       await expectLater(
         c.read(sessionServiceProvider).connect('http://x'),
@@ -667,7 +659,7 @@ void main() {
 
       // The server answers again and the identity probe returns the bound
       // server: only now is the sign-in allowed.
-      server = (_) async => http.Response('{"message":"Healthy"}', 200);
+      server = (_) async => healthyAnswer();
       controlled.respond('inst-1');
       await pumpEventQueue();
       expect(controlled.gate.state, isA<BindingVerified>());
@@ -853,21 +845,12 @@ void main() {
       'signing in."; the sign-in is saved', () async {
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
     server = (req) async => req.url.path == '/auth/login'
-        ? http.Response(
-            jsonEncode({
-              'token': 'tok',
-              'media_token': 'med',
-              'server_instance_id': 'inst-1',
-              'user': {
-                'id': testUserId,
-                'username': 'tester',
-                'is_admin': false,
-                'is_master_admin': false,
-              },
-            }),
-            200,
+        ? signInAnswer(
+            userId: testUserId,
+            username: 'tester',
+            instanceId: 'inst-1',
           )
-        : http.Response('{"message":"Healthy"}', 200);
+        : healthyAnswer();
     final c = scope(
       onSessionChanged: () async => throw StateError('rebuild failed'),
     );
@@ -876,7 +859,7 @@ void main() {
     _expectSignInNotFinished(c);
     expect(
       (await store.read())?.sessionToken,
-      'tok',
+      'tok-tester',
       reason: 'the sign-in was saved before the rebuild threw',
     );
   });

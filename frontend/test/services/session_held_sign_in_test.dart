@@ -1,7 +1,6 @@
 // A sign-in as another user than the bound one is held until the person has
 // answered: cancelled, it goes back to the server; confirmed, it is saved after
 // the reset. Each happens once.
-import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +13,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -40,20 +40,7 @@ Future<SessionService> _holdingBob() async {
   final transport = MockClient((request) async {
     final bearer = request.headers['Authorization'];
     _log.add([request.url.path, ?bearer].join(' '));
-    return http.Response(
-      jsonEncode({
-        'token': 'tok-bob',
-        'media_token': 'med-bob',
-        'server_instance_id': 'inst-1',
-        'user': {
-          'id': 8,
-          'username': 'bob',
-          'is_admin': false,
-          'is_master_admin': false,
-        },
-      }),
-      200,
-    );
+    return signInAnswer(userId: 8, username: 'bob', instanceId: 'inst-1');
   });
   final service = _scope(transport).read(sessionServiceProvider);
   expect(

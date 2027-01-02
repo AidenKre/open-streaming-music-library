@@ -19,6 +19,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
@@ -38,12 +39,8 @@ void main() {
   });
 
   http.Response answer(http.Request req) => req.url.path.endsWith('/app/info')
-      ? http.Response(
-          '{"server":{"instance_id":"inst-1"},'
-          '"auth":{"version":1,"signup_enabled":true}}',
-          200,
-        )
-      : http.Response('{"message":"Healthy"}', healthStatus);
+      ? appInfoAnswer(instanceId: 'inst-1')
+      : healthyAnswer(healthStatus);
 
   List<Override> clients(String scopeUrl) => [
     databaseProvider.overrideWithValue(db),

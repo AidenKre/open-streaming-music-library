@@ -23,6 +23,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -39,23 +40,15 @@ void main() {
   late int rebuilds;
   late List<String> logLines;
 
-  Map<String, Object?> info({
-    String? instanceId = 'inst-1',
-    Object? auth = const {'version': 1, 'signup_enabled': true},
-  }) => {
-    if (instanceId != null) 'server': {'instance_id': instanceId},
-    'auth': ?auth,
-  };
-
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     db = testDatabase();
     controlled = ControlledGate(db);
     requests = [];
-    appInfo = info();
+    appInfo = appInfoBody(instanceId: 'inst-1');
     appInfoStatus = 200;
     healthStatus = 200;
-    healthBody = '{"message":"Healthy"}';
+    healthBody = healthyBody;
     healthUnreachable = false;
     rebuilds = 0;
     logLines = [];
@@ -118,7 +111,7 @@ void main() {
     test(
       'a pre-M server (no auth block) is rejected with a clear message',
       () async {
-        appInfo = info(auth: null);
+        appInfo = appInfoBody(instanceId: 'inst-1', auth: null);
         final c = scope();
         final outcome = await c
             .read(sessionServiceProvider)
@@ -131,7 +124,10 @@ void main() {
     );
 
     test('an unsupported auth version is rejected', () async {
-      appInfo = info(auth: {'version': 2, 'signup_enabled': true});
+      appInfo = appInfoBody(
+        instanceId: 'inst-1',
+        auth: {'version': 2, 'signup_enabled': true},
+      );
       final c = scope();
       expect(
         await c.read(sessionServiceProvider).connect('http://x'),
@@ -141,7 +137,7 @@ void main() {
     });
 
     test('a server without server.instance_id is rejected', () async {
-      appInfo = info(instanceId: null);
+      appInfo = appInfoBody(instanceId: null);
       final c = scope();
       expect(
         await c.read(sessionServiceProvider).connect('http://x'),
@@ -266,7 +262,7 @@ void main() {
       'a different instance is the different-server sheet; nothing saved',
       () async {
         await repo().ensureBinding('http://a', userId: 7, instanceId: 'inst-1');
-        appInfo = info(instanceId: 'inst-2');
+        appInfo = appInfoBody(instanceId: 'inst-2');
         final c = scope();
         final outcome = await c
             .read(sessionServiceProvider)
@@ -282,7 +278,7 @@ void main() {
 
     test('a pre-M server is rejected even with a row', () async {
       await repo().ensureBinding('http://a', userId: 7, instanceId: 'inst-1');
-      appInfo = info(auth: null);
+      appInfo = appInfoBody(instanceId: 'inst-1', auth: null);
       final c = scope();
       expect(
         await c.read(sessionServiceProvider).connect('http://a'),

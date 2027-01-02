@@ -19,7 +19,6 @@
 //     failed.
 // Places 4 and 5 (the auth view model's log line and its page) are pinned in
 // test/features/auth/auth_reset_test.dart.
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,6 +35,8 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/osml_answers.dart';
+import '../helpers/refusing_remove_prefs.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -80,10 +81,6 @@ class _FailingDeleteStore extends FakeKeychainStore {
 
 const _stopThenWipe = [ResetFailureKind.stop, ResetFailureKind.wipe];
 
-/// Preferences that keep the mark of a started reset.
-RefusingRemovePrefs _markerKeeping(SharedPreferences prefs) =>
-    RefusingRemovePrefs(prefs, refuse: LocalResetService.resetPendingKey);
-
 void main() {
   late AppDatabase db;
   late ControlledGate controlled;
@@ -117,23 +114,10 @@ void main() {
       '${auth == null ? '' : ' [$auth]'}',
     );
     if (req.url.path == '/auth/login') {
-      return http.Response(
-        jsonEncode({
-          'token': 'tok-bob',
-          'media_token': 'med-bob',
-          'server_instance_id': 'inst-1',
-          'user': {
-            'id': 8,
-            'username': 'bob',
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-        }),
-        200,
-      );
+      return signInAnswer(userId: 8, username: 'bob', instanceId: 'inst-1');
     }
     if (req.url.path == '/auth/logout') return http.Response('', 204);
-    return http.Response('{"message":"Healthy"}', 200);
+    return healthyAnswer();
   });
 
   /// A scope whose reset ends as [result].
@@ -165,10 +149,7 @@ void main() {
           ],
           onSessionChanged: () async {},
         ),
-        if (result == _Result.marker)
-          sharedPreferencesProvider.overrideWith(
-            (_) async => _markerKeeping(prefs),
-          ),
+        if (result == _Result.marker) resetMarkKeptOverride(prefs),
         if (result == _Result.aborted)
           serverBindingRepositoryProvider.overrideWithValue(
             FailingFenceRepository(db),

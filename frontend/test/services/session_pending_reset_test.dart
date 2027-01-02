@@ -10,7 +10,6 @@
 //    error; the steps that failed and the reason go to the session event log
 //    as fixed names. The marker is kept, so the next launch, connect or
 //    sign-in finishes it.
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +30,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/auth/auth_harness.dart' show launched;
 import '../helpers/no_server_api.dart';
+import '../helpers/osml_answers.dart';
+import '../helpers/refusing_remove_prefs.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -165,29 +166,16 @@ void main() {
   http.Client transport() => MockClient((req) async {
     requests.add('${req.method} ${req.url.path}');
     if (req.url.path == '/auth/login') {
-      return http.Response(
-        jsonEncode({
-          'token': 'tok',
-          'media_token': 'med',
-          'server_instance_id': 'inst-1',
-          'user': {
-            'id': testUserId,
-            'username': 'tester',
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-        }),
-        200,
+      return signInAnswer(
+        userId: testUserId,
+        username: 'tester',
+        instanceId: 'inst-1',
       );
     }
     if (req.url.path.endsWith('/app/info')) {
-      return http.Response(
-        '{"server":{"instance_id":"inst-1"},'
-        '"auth":{"version":1,"signup_enabled":true}}',
-        200,
-      );
+      return appInfoAnswer(instanceId: 'inst-1');
     }
-    return http.Response('{"message":"Healthy"}', 200);
+    return healthyAnswer();
   });
 
   Future<ProviderContainer> scope({
@@ -219,13 +207,7 @@ void main() {
           sharedPreferencesProvider.overrideWith(
             (_) async => _MarkerUnreadablePrefs(prefs),
           ),
-        if (markerKept)
-          sharedPreferencesProvider.overrideWith(
-            (_) async => RefusingRemovePrefs(
-              prefs,
-              refuse: LocalResetService.resetPendingKey,
-            ),
-          ),
+        if (markerKept) resetMarkKeptOverride(prefs),
         if (repository != null)
           serverBindingRepositoryProvider.overrideWithValue(repository),
         sessionEventLogProvider.overrideWithValue(events.add),

@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
 
 Map<String, dynamic> _appInfoJson(List<String> fieldKeys) => {
@@ -29,15 +30,6 @@ ApiClient api = testApiClient(
   '',
   MockClient((_) async => throw StateError('unset')),
 );
-
-/// A reset service whose generation the test bumps, as a reset that has
-/// just begun does (before its first await).
-class _Resets extends LocalResetService {
-  _Resets(super.ref);
-  int gen = 0;
-  @override
-  int get generation => gen;
-}
 
 ProviderContainer _container({
   required bool offline,
@@ -80,11 +72,13 @@ void main() {
         return response.future;
       }),
     );
-    late _Resets resets;
+    late StartedResets resets;
     final container = _container(
       offline: false,
       extra: [
-        localResetServiceProvider.overrideWith((ref) => resets = _Resets(ref)),
+        localResetServiceProvider.overrideWith(
+          (ref) => resets = StartedResets(ref),
+        ),
       ],
     );
     container.read(localResetServiceProvider);
@@ -93,7 +87,7 @@ void main() {
     final loaded = sub.read();
     await entered.future; // the GET is in flight
 
-    resets.gen++; // a reset begins and wipes the prefs
+    resets.started++; // a reset begins and wipes the prefs
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
     response.complete(

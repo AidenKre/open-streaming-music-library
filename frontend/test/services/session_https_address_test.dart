@@ -23,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -68,28 +69,13 @@ ProviderContainer _scope({
     _requests.add(req);
     if (!serverAnswers) throw const SocketException('Connection refused');
     return switch (req.url.path) {
-      '/app/info' => http.Response(
-        jsonEncode({
-          'server': {'instance_id': 'inst-1'},
-          'auth': {'version': 1},
-        }),
-        200,
+      '/app/info' => appInfoAnswer(instanceId: 'inst-1'),
+      '/auth/login' || '/auth/register' => signInAnswer(
+        userId: 1,
+        username: 'sam',
+        instanceId: 'inst-1',
       ),
-      '/auth/login' || '/auth/register' => http.Response(
-        jsonEncode({
-          'token': 't',
-          'media_token': 'm',
-          'user': {
-            'id': 1,
-            'username': 'sam',
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-          'server_instance_id': 'inst-1',
-        }),
-        200,
-      ),
-      _ => http.Response('{"message":"Healthy"}', 200),
+      _ => healthyAnswer(),
     };
   });
   return testContainer(
