@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/library_seed.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -21,28 +22,42 @@ import '../helpers/test_database.dart';
 const _noFolder = "This account's music folder on the server is not usable.";
 const _noAccess = "This account can't read the server's music.";
 
-http.Response _json(int status, Object body) => http.Response(
+http.Response _json(int status, Object body, {String? server}) => http.Response(
   jsonEncode(body),
   status,
-  headers: {'content-type': 'application/json'},
+  headers: {
+    'content-type': 'application/json',
+    'x-server-instance-id': ?server,
+  },
 );
 
 /// The changes up to [latest], the newest of which the page holds.
-http.Response _changes(int latest) => _json(200, {
+http.Response _changes(int latest, {String? server}) => _json(200, {
   'changes': [
     {'type': 'delete', 'revision': latest, 'uuid_id': 'gone'},
   ],
   'latestRevision': latest,
-});
+}, server: server);
 
-http.Response _refused(String? sentence, {bool? isRetryable = false}) =>
-    _json(503, {
-      'detail': {
-        'error': 'library_folder_unusable',
-        'message': ?sentence,
-        'retryable': ?isRetryable,
-      },
-    });
+http.Response _track() => _json(
+  200,
+  seedTrackJson(
+    const SeedTrack(uuid: 't', title: 'T', artistId: 1, artist: 'A'),
+  ),
+);
+
+http.Response _refused(
+  String? sentence, {
+  String? msg,
+  bool? isRetryable = false,
+}) => _json(503, {
+  'detail': {
+    'error': 'library_folder_unusable',
+    'message': ?sentence,
+    'msg': ?msg,
+    'retryable': ?isRetryable,
+  },
+});
 
 /// The library of a signed-in device and the server, whose next answers a
 /// test sets.
@@ -91,7 +106,7 @@ class _Library {
     return sync.sync();
   }
 
-  Future<void> refreshAnswered(http.Response answer) {
+  Future<bool> refreshAnswered(http.Response answer) {
     _answer = () => answer;
     return sync.refreshTrack('t');
   }
@@ -100,6 +115,7 @@ class _Library {
 void main() {
   _sequenceTests();
   _runningTests();
+  _otherServerTests();
 }
 
 void _sequenceTests() {
@@ -121,6 +137,11 @@ void _sequenceTests() {
         () => library.refreshAnswered(_refused(_noAccess)),
         folder,
       ),
+      (
+        'good refresh after a refusal',
+        () async => expect(await library.refreshAnswered(_track()), isTrue),
+        folder,
+      ),
       ('signed out', () => library.syncAnswered(signedOut), folder),
       (
         'refused otherwise',
@@ -133,9 +154,24 @@ void _sequenceTests() {
         const SyncFailedLine(),
       ),
       (
+        'blank message',
+        () => library.syncAnswered(_refused('   ', msg: _noAccess)),
+        const SyncRefusedLine(_noAccess),
+      ),
+      (
+        'nothing to say',
+        () => library.syncAnswered(_refused('', msg: ' ')),
+        const SyncFailedLine(),
+      ),
+      (
         'refused again',
         () => library.syncAnswered(_refused(_noFolder)),
         folder,
+      ),
+      (
+        'good after a refusal',
+        () => library.syncAnswered(_changes(5)),
+        const NoSyncLine(),
       ),
       (
         'not said to be final',
@@ -144,6 +180,16 @@ void _sequenceTests() {
       ),
       (
         'older than this device',
+        () => library.syncAnswered(_changes(2)),
+        const ServerRestoredLine(),
+      ),
+      (
+        'ordinary failure after an older server',
+        () => library.syncAnswered(broken),
+        const SyncFailedLine(),
+      ),
+      (
+        'older again',
         () => library.syncAnswered(_changes(2)),
         const ServerRestoredLine(),
       ),
@@ -197,5 +243,14 @@ void _runningTests() {
       await end;
     }
     expect(library.end, const NoSyncLine());
+  });
+}
+
+void _otherServerTests() {
+  test('an answer of another server leaves the last end', () async {
+    final library = await _Library.create();
+    await library.syncAnswered(_refused(_noFolder));
+    await library.syncAnswered(_changes(5, server: 'inst-2'));
+    expect(library.end, const SyncRefusedLine(_noFolder));
   });
 }
