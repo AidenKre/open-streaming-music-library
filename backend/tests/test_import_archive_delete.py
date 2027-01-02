@@ -69,7 +69,7 @@ ALBUM = {
 
 
 def _album_zip(folder: Path, name: str = "album.zip") -> Path:
-    return write_zip(folder / name, ALBUM)
+    return write_zip(folder / name, ALBUM.items())
 
 
 def _album_tar(folder: Path) -> Path:
@@ -139,7 +139,9 @@ def test_g2_an_archive_without_audio_is_set_aside_not_deleted(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     folder = _folder(tmp_path)
-    archive = write_zip(folder / "readme.zip", {"readme.txt": b"no songs", "cover.jpg": b"jpeg"})
+    archive = write_zip(
+        folder / "readme.zip", {"readme.txt": b"no songs", "cover.jpg": b"jpeg"}.items()
+    )
 
     assert _ingest(tmp_path, archive, caplog) is ImportOutcome.IMPORTED
 
@@ -388,7 +390,7 @@ def _alices_archive(tmp_path: Path) -> tuple[Path, Path]:
     """Another user's folder with an archive of the same name, other bytes."""
     alices = tmp_path / "import-users" / "alice"
     alices.mkdir(parents=True)
-    return alices, write_zip(alices / "album.zip", {"x.txt": b"alice's"})
+    return alices, write_zip(alices / "album.zip", {"x.txt": b"alice's"}.items())
 
 
 def test_a_folder_swapped_right_before_the_set_aside_never_moves_another_archive(
@@ -719,7 +721,7 @@ def test_r1_2_an_archive_with_audio_the_server_cannot_import_is_set_aside_not_de
     deleting the archive would lose them, so it is set aside instead."""
     folder = _folder(tmp_path)
     archive = write_zip(
-        folder / "album.zip", {"a.mp3": b"a" * 50, "b.flac": b"b" * 50, other: b"o" * 50}
+        folder / "album.zip", {"a.mp3": b"a" * 50, "b.flac": b"b" * 50, other: b"o" * 50}.items()
     )
 
     assert _ingest(tmp_path, archive, caplog) is ImportOutcome.IMPORTED
@@ -740,7 +742,7 @@ def test_r1_2_a_macos_helper_named_like_audio_does_not_count(
             "b.flac": b"b" * 50,
             "._bonus.ogg": b"mac",
             "__MACOSX/._x.ogg": b"mac",
-        },
+        }.items(),
     )
 
     assert _ingest(tmp_path, archive, caplog) is ImportOutcome.IMPORTED
@@ -763,7 +765,7 @@ def test_an_archive_whose_member_clashes_with_a_different_track_is_deleted_after
     rig.seed_track("b.flac", b"library|t")
     folder = _folder(tmp_path)
     archive = write_zip(
-        folder / "album.zip", {"Album/a.flac": b"a|t", "Album/b.flac": b"member b|t"}
+        folder / "album.zip", {"Album/a.flac": b"a|t", "Album/b.flac": b"member b|t"}.items()
     )
 
     with (
@@ -797,7 +799,7 @@ def test_an_archive_whose_member_meets_a_library_file_that_cannot_be_read_now_st
     rig.failures[existing] = "tool_missing"
     folder = _folder(tmp_path)
     archive = write_zip(
-        folder / "album.zip", {"Album/a.flac": b"a|t", "Album/b.flac": b"member b|t"}
+        folder / "album.zip", {"Album/a.flac": b"a|t", "Album/b.flac": b"member b|t"}.items()
     )
     before = archive.read_bytes()
 

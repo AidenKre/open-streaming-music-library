@@ -7,7 +7,7 @@ import struct
 import tarfile
 import zipfile
 import zlib
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 Members = Iterable[tuple[str, bytes]]
@@ -108,11 +108,11 @@ def write_tar(path: Path, entries: Iterable[tuple], *, mode: str = "w") -> Path:
     return path
 
 
-def write_zip(path: Path, members: Mapping[str, bytes]) -> Path:
+def write_zip(path: Path, members: Members) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w") as z:
-        for name, data in members.items():
+        for name, data in members:
             z.writestr(name, data)
     return path
 
