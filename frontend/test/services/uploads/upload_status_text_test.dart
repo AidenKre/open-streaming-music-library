@@ -53,6 +53,30 @@ UploadBatch _batch(String id, UploadTally? tally) => UploadBatch(
   tally: tally,
 );
 
+/// The short status of each state, by hand.
+const _statuses = <UploadItemState, String>{
+  .allocating: 'Waiting',
+  .allocated: 'Waiting',
+  .transferring: 'Uploading',
+  .receiving: 'Uploading',
+  .validating: 'Checking',
+  .reviewReady: 'Ready for review',
+  .reviewSubmitted: 'Sending',
+  .committing: 'Importing',
+  .imported: 'Imported',
+  .duplicate: 'Already in your library',
+  .expanded: 'Archive unpacked',
+  .failed: 'Failed',
+  .duplicateConflict: 'Needs a decision',
+  .expired: 'Expired',
+  .cancelled: 'Cancelled',
+  .cancelling: 'Cancelling',
+  .sourceChanged: 'File changed',
+  .needsReselect: 'Reselect file to retry',
+  .rejected: 'Not accepted',
+  .onOtherDevice: 'Waiting for the file',
+};
+
 const _codes = <String?>[
   null,
   'upload_slots_busy',
@@ -148,24 +172,13 @@ void main() {
 
   group('status', () {
     test('every state has its own plain status', () {
-      expect(uploadStatusText(.allocating), 'Waiting');
-      expect(uploadStatusText(.allocated), 'Waiting');
-      expect(uploadStatusText(.transferring), 'Uploading');
-      expect(uploadStatusText(.receiving), 'Uploading');
-      expect(uploadStatusText(.validating), 'Checking');
-      expect(uploadStatusText(.reviewReady), 'Ready for review');
-      expect(uploadStatusText(.committing), 'Importing');
-      expect(uploadStatusText(.imported), 'Imported');
-      expect(uploadStatusText(.duplicate), 'Already in your library');
-      expect(uploadStatusText(.expanded), 'Archive unpacked');
-      expect(uploadStatusText(.failed), 'Failed');
-      expect(uploadStatusText(.duplicateConflict), 'Needs a decision');
-      expect(uploadStatusText(.expired), 'Expired');
-      expect(uploadStatusText(.cancelled), 'Cancelled');
-      expect(uploadStatusText(.cancelling), 'Cancelling');
-      expect(uploadStatusText(.sourceChanged), 'File changed');
-      expect(uploadStatusText(.needsReselect), 'Reselect file to retry');
-      expect(uploadStatusText(.rejected), 'Not accepted');
+      expect(
+        _statuses.keys.toSet(),
+        {...UploadItemState.values}..remove(UploadItemState.unknown),
+      );
+      for (final MapEntry(key: state, value: status) in _statuses.entries) {
+        expect(uploadStatusText(state), status, reason: state.name);
+      }
     });
 
     test('a busy slot is "Waiting for the server", not an error', () {

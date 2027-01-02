@@ -173,12 +173,12 @@ void main() {
       'not-this-token',
       '/music/i-2.flac',
     );
-    final intentSql = _intentReads(counter);
+    final intentReads = _intentReads(counter);
 
     expect(found!.itemUuid, 'i-2');
     expect(none, isNull);
     expect(otherSignIn, isNull);
-    expect(intentSql, hasLength(3), reason: 'one statement per call');
+    expect(intentReads, hasLength(3), reason: 'one statement per call');
   });
 
   test('a token from before a reset or a logout writes nothing', () async {
@@ -587,7 +587,7 @@ void main() {
 
       counter.reset();
       final counts = await store.watchRunCounts(token).first;
-      final intentSql = _intentReads(counter);
+      final intentReads = _intentReads(counter);
 
       expect(counts, {
         'run-a': {
@@ -600,8 +600,8 @@ void main() {
           UploadItemState.imported: 1,
         },
       });
-      expect(intentSql, hasLength(1));
-      final details = await db.planTextsOf(intentSql.single);
+      expect(intentReads, hasLength(1));
+      final details = await db.planTextsOf(intentReads.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_run')),
         isTrue,
@@ -765,15 +765,15 @@ void main() {
 
       counter.reset();
       final counts = await store.watchStateCounts(token).first;
-      final intentSql = _intentReads(counter);
+      final intentReads = _intentReads(counter);
 
       expect(counts, {
         UploadItemState.imported: 44998,
         UploadItemState.allocated: 5000,
         UploadItemState.failed: 2,
       });
-      expect(intentSql, hasLength(1));
-      final details = await db.planTextsOf(intentSql.single);
+      expect(intentReads, hasLength(1));
+      final details = await db.planTextsOf(intentReads.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_state')),
         isTrue,
@@ -907,11 +907,11 @@ void main() {
 
       counter.reset();
       final counts = await store.watchTopLevelCounts(token).first;
-      final intentSql = _intentReads(counter);
+      final intentReads = _intentReads(counter);
 
       expect(counts, groupsByState({.expanded: 1}));
-      expect(intentSql, hasLength(1));
-      final details = await db.planTextsOf(intentSql.single);
+      expect(intentReads, hasLength(1));
+      final details = await db.planTextsOf(intentReads.single);
       expect(
         details.first,
         contains('COVERING INDEX idx_upload_intents_order'),
@@ -1090,11 +1090,11 @@ void main() {
 
       counter.reset();
       final rows = await store.watchBatches(token, ['b-1']).first;
-      final intentSql = _intentReads(counter);
+      final intentReads = _intentReads(counter);
 
       expect([for (final r in rows) r.itemUuid], ['a', 'b']);
-      expect(intentSql, hasLength(1));
-      final details = await db.planTextsOf(intentSql.single);
+      expect(intentReads, hasLength(1));
+      final details = await db.planTextsOf(intentReads.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_batch')),
         isTrue,
@@ -1154,11 +1154,11 @@ void main() {
 
       counter.reset();
       final rows = await store.watchBatches(token, ['b-1', 'b-2']).first;
-      final intentSql = _intentReads(counter);
+      final intentReads = _intentReads(counter);
 
       expect([for (final r in rows) r.itemUuid], ['a', 'b', 'c']);
-      expect(intentSql, hasLength(1));
-      final details = await db.planTextsOf(intentSql.single);
+      expect(intentReads, hasLength(1));
+      final details = await db.planTextsOf(intentReads.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_batch')),
         isTrue,
@@ -1200,12 +1200,12 @@ void main() {
 
       counter.reset();
       final rows = await store.watchBatches(token, listed).first;
-      final intentSql = _intentReads(counter);
+      final intentReads = _intentReads(counter);
 
       expect([for (final r in rows) r.itemUuid], ['first', 'last']);
-      expect(intentSql, hasLength(1));
-      expect(intentSql.single.sql, isNot(contains('IN (')));
-      final details = await db.planTextsOf(intentSql.single);
+      expect(intentReads, hasLength(1));
+      expect(intentReads.single.sql, isNot(contains('IN (')));
+      final details = await db.planTextsOf(intentReads.single);
       expect(
         details.where((d) => d.startsWith('SCAN upload_intents')),
         isEmpty,
@@ -1257,11 +1257,11 @@ void main() {
         UploadItemState.allocating,
         UploadItemState.cancelling,
       });
-      final intentSql = _intentReads(counter);
+      final intentReads = _intentReads(counter);
 
       expect([for (final r in rows) r.itemUuid], ['a', 'c']);
-      expect(intentSql, hasLength(1));
-      final details = await db.planTextsOf(intentSql.single);
+      expect(intentReads, hasLength(1));
+      final details = await db.planTextsOf(intentReads.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_state')),
         isTrue,
@@ -1314,11 +1314,11 @@ void main() {
         'run-1',
         states: {UploadItemState.allocating, UploadItemState.cancelling},
       );
-      final intentSql = _intentReads(counter);
+      final intentReads = _intentReads(counter);
 
       expect([for (final r in narrowed) r.itemUuid]..sort(), ['a', 'c']);
-      expect(intentSql, hasLength(1));
-      final details = await db.planTextsOf(intentSql.single);
+      expect(intentReads, hasLength(1));
+      final details = await db.planTextsOf(intentReads.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_run')),
         isTrue,
@@ -1385,11 +1385,11 @@ void main() {
         UploadItemState.allocated,
         UploadItemState.transferring,
       }, excludeRunsInState: 'needs_folder');
-      final intentSql = _intentReads(counter);
+      final intentReads = _intentReads(counter);
       expect(counted, 2);
-      expect(intentSql, hasLength(1));
+      expect(intentReads, hasLength(1));
 
-      final details = await db.planTextsOf(intentSql.single);
+      final details = await db.planTextsOf(intentReads.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_state')),
         isTrue,
@@ -1431,15 +1431,15 @@ void main() {
 
       counter.reset();
       final second = await store.page(token, offset: 100, limit: 100);
-      final intentSql = _intentReads(counter);
+      final intentReads = _intentReads(counter);
 
       final top = [
         for (var k = 0; k < 300; k++)
           if (k % 10 != 9) k.toString().padLeft(6, '0'),
       ];
       expect([for (final r in second) r.itemUuid], top.sublist(100, 200));
-      expect(intentSql, hasLength(1));
-      final details = await db.planTextsOf(intentSql.single);
+      expect(intentReads, hasLength(1));
+      final details = await db.planTextsOf(intentReads.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_order')),
         isTrue,
@@ -1524,11 +1524,11 @@ void main() {
 
         counter.reset();
         final count = await rowCount();
-        final intentSql = _intentReads(counter);
+        final intentReads = _intentReads(counter);
 
         expect(count, 45000);
-        expect(intentSql, hasLength(1));
-        final details = await db.planTextsOf(intentSql.single);
+        expect(intentReads, hasLength(1));
+        final details = await db.planTextsOf(intentReads.single);
         expect(
           details.any(
             (d) =>
@@ -1732,8 +1732,8 @@ void main() {
       }
       counter.reset();
       expect(await store.batchRuns(token, {'b-1'}), {'b-1': 'r1'});
-      final intentSql = _intentReads(counter);
-      expect(intentSql, hasLength(1));
+      final intentReads = _intentReads(counter);
+      expect(intentReads, hasLength(1));
       await store.batchRuns(token, const {});
       expect(_intentReads(counter), hasLength(1));
     });

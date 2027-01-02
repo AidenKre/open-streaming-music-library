@@ -21,6 +21,7 @@ import '../../helpers/fake_clock.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/upload_manager_harness.dart';
+import '../../helpers/upload_state_chips.dart';
 
 const _dayMs = 24 * 60 * 60 * 1000;
 const _nowMs = 100 * _dayMs;
@@ -178,24 +179,6 @@ void main() {
 
   test('a review_ready upload is kept at any age, and so is every state '
       'that is not ended, failed or rejected', () async {
-    final kept = [
-      'review_ready',
-      'duplicate_conflict',
-      'allocated',
-      'receiving',
-      'validating',
-      'committing',
-      'allocating',
-      'transferring',
-      'source_changed',
-      'needs_reselect',
-      'cancelling',
-      'review_submitted',
-      'on_other_device',
-    ];
-    for (final state in kept) {
-      await intent('item-$state', state: state, updatedAt: daysAgo(400));
-    }
     final ended = [
       ...UploadStateGroup.ended.states.wireNames,
       'failed',
@@ -203,7 +186,8 @@ void main() {
       // An unpacked ZIP with no file of it left.
       'expanded',
     ];
-    for (final state in ended) {
+    final kept = [...chipOfState.keys.where((s) => !ended.contains(s))];
+    for (final state in [...kept, ...ended]) {
       await intent('item-$state', state: state, updatedAt: daysAgo(400));
     }
 
