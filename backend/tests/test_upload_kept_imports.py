@@ -4,6 +4,7 @@ it needs for that, and the one journal it reads to continue one."""
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -34,7 +35,7 @@ def music(tmp_path: Path) -> Path:
 def test_an_importer_without_a_list_of_waiting_work_cannot_be_built(
     db: OwnedTestDatabase, music: Path
 ) -> None:
-    build: Callable[..., object] = UploadCommitWorker
+    build = cast(Callable[..., object], UploadCommitWorker)
 
     with pytest.raises(TypeError, match="waiting_work"):
         build(
