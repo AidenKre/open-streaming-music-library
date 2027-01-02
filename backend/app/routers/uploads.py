@@ -234,10 +234,13 @@ def get_upload_usage(
     request: Request, library: Library = Depends(current_library)
 ) -> UploadUsageOut:
     snapshot = request.app.state.work_pool.snapshot()
+    settings = request.app.state.settings
     with _api_errors():
         return upload_rules.upload_usage(
             library,
-            default_limit_bytes=request.app.state.settings.storage_limit_default_bytes,
+            default_limit_bytes=settings.storage_limit_default_bytes,
+            # Without the janitor nothing expires.
+            expiry_s=settings.upload_stage_expiry_s if settings.enable_upload_janitor else None,
             background_paused=snapshot.adaptive and snapshot.budget == 0,
         )
 

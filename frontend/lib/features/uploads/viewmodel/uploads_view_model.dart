@@ -13,10 +13,12 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/models/upload_list_text.dart';
 import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/file_location.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -78,8 +80,14 @@ class UploadsViewModel extends ViewModel<UploadsState>
               UploadChip(filter, count: n, isChosen: filter == _filter),
       ],
       rowCount: rowCount,
-      asksToKeepAppOpen: isUploadingIn(_reading),
+      asksToKeepAppOpen:
+          ref.read(capabilitiesProvider).asksToKeepAppOpenForUploads &&
+          isUploadingIn(_reading),
       checkLines: [
+        ?reviewDeadlineText(
+          _reading.usage,
+          DeviceTimeFormatter(offsetAt: ref.read(zoneOffsetProvider)),
+        ),
         ?waitingToCheckText(_reading.usage),
         ?serverBusyText(_reading.usage),
       ],
@@ -197,24 +205,32 @@ class UploadsViewModel extends ViewModel<UploadsState>
       ReselectOutcome.unreadable ||
       ReselectOutcome.differentFile => await _sendPicked(
         (file) => manager.uploadAnyway(itemUuid, picked: file),
+        why: uploadAnywayPickText,
       ),
       _ => _noticeOf(reselectOutcomeText(outcome)),
     };
   }
 
-  /// Has the person pick a file, and gives it to [send].
+  /// Has the person pick a file, and gives it to [send]. [why] is said for a
+  /// panel that the person did not ask for; closing that one is said too.
   Future<UploadsNotice?> _sendPicked(
-    Future<ReselectOutcome> Function(FileUploadSource file) send,
-  ) async {
+    Future<ReselectOutcome> Function(FileUploadSource file) send, {
+    String? why,
+  }) async {
     if (_isPicking || !ref.mounted) return null;
     _isPicking = true;
+    sayNotice(_noticeOf(why));
     final UploadSelection picked;
     try {
       picked = await ref.read(uploadSourcePickerProvider).pickOne();
     } finally {
       _isPicking = false;
     }
-    if (picked.isEmpty || !ref.mounted) return null;
+    if (!ref.mounted) return null;
+    if (picked.isEmpty) {
+      return why == null ? null : UploadsNotice(nothingUploadedText);
+    }
+    if (why != null) ref.read(uploadsNoticeCommandsProvider).dismissNotice();
     final file = picked.sources.firstOrNull;
     return _noticeOf(
       reselectOutcomeText(

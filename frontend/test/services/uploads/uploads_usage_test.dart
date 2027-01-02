@@ -172,27 +172,32 @@ void main() {
     expect(reads, 1);
   });
 
-  testWidgets('the figures are read again when the server can be reached '
-      'again', (tester) async {
-    final isAway = testValue(false);
-    container = make(
-      overrides: [
-        streamsUnavailableNowProvider.overrideWith((ref) => ref.watch(isAway)),
-      ],
-    );
-    final sub = container.listen(uploadUsageProvider, (_, _) {});
-    addTearDown(sub.close);
-    await tester.pump();
+  test(
+    'the figures are read again when the server can be reached again',
+    () async {
+      final isAway = testValue(false);
+      container = make(
+        overrides: [
+          streamsUnavailableNowProvider.overrideWith(
+            (ref) => ref.watch(isAway),
+          ),
+        ],
+      );
+      final shown = Completer<int?>();
+      final sub = container.listen(uploadUsageProvider, (_, usage) {
+        shown.complete(usage?.libraryBytes);
+      });
+      addTearDown(sub.close);
 
-    container.read(isAway.notifier).set(true);
-    await tester.pump();
-    expect(reads, 0, reason: 'nothing to read from');
+      container.read(isAway.notifier).set(true);
+      await container.pump();
+      expect(reads, 0, reason: 'nothing to read from');
 
-    container.read(isAway.notifier).set(false);
-    await tester.pump();
-    expect(reads, 1);
-    expect(container.read(uploadUsageProvider)?.libraryBytes, 1);
-  });
+      container.read(isAway.notifier).set(false);
+      expect(await shown.future, 1);
+      expect(reads, 1);
+    },
+  );
 
   testWidgets('cancelled files that were held for review are read once, and '
       'a batch that still runs is left to the interval', (tester) async {

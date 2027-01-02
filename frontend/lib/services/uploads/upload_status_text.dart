@@ -497,6 +497,14 @@ String? runLine(
   return 'Preparing ${formatCount(prepared)} of ${formatCount(found)}';
 }
 
+/// Why Upload anyway opens a panel to pick a file.
+const uploadAnywayPickText =
+    "The file you added can't be found, or it has changed. Pick it again to "
+    'upload it.';
+
+/// Said when that panel is closed.
+const nothingUploadedText = 'Nothing was uploaded.';
+
 /// What to tell the user after a reselect, or null for nothing.
 String? reselectOutcomeText(ReselectOutcome outcome) => switch (outcome) {
   ReselectOutcome.accepted || ReselectOutcome.notNeeded => null,

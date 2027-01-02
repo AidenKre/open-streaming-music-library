@@ -212,6 +212,8 @@ ScenarioScreen _busy() => _screen(
       limit: SizeLimitUnknown(),
       waitingToCheck: 3,
       backgroundPaused: true,
+      // 14 March 2027, noon UTC.
+      reviewExpiresAt: 1805025600,
     ),
   ),
   label: 'Server busy',

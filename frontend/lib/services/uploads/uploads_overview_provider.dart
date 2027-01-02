@@ -4,6 +4,7 @@
 // [UploadsOverview]. Model code: nothing from ui/.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:frontend/api/uploads_api.dart' show uploadsApiProvider;
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadUsage;
@@ -222,8 +223,8 @@ final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
 const usageRefreshInterval = Duration(seconds: 30);
 
 /// The caller's storage use (`GET /tracks/uploads/usage`), kept fresh: read
-/// on [refresh] (the Uploads page asks when it opens), when a batch ends,
-/// and every [usageRefreshInterval] while an item of this device is in
+/// on [refresh] (the Uploads page asks when it opens), when the server can be
+/// reached again, when the counts of a batch at rest change, and every [usageRefreshInterval] while an item of this device is in
 /// progress. Null until the first read; a read that cannot be made (offline,
 /// the server not verified, an error) leaves the last figures.
 class UploadUsageNotifier extends Notifier<UploadUsage?> {
@@ -254,17 +255,25 @@ class UploadUsageNotifier extends Notifier<UploadUsage?> {
       }
     }, fireImmediately: true);
 
-    // A batch that was in progress and now holds no item in progress ended.
+    // What could not be read while the server was away is read when it is back.
+    ref.listen(streamsUnavailableNowProvider, (wasAway, isAway) {
+      if (wasAway == true && !isAway) unawaited(refresh());
+    });
+
+    // A batch with no item in progress whose counts changed has ended, or lost
+    // files that were held for review.
     final batches = ref.read(uploadManagerProvider).batches;
     var before = batches.value;
     void onBatches() {
       final now = batches.value;
-      final ended = now.values.any((b) {
+      final changed = now.values.any((b) {
         final old = before[b.batchUuid];
-        return old != null && _inProgress(old) && !_inProgress(b);
+        return old != null &&
+            !_inProgress(b) &&
+            !mapEquals(old.stateCounts, b.stateCounts);
       });
       before = now;
-      if (ended) unawaited(refresh());
+      if (changed) unawaited(refresh());
     }
 
     batches.addListener(onBatches);

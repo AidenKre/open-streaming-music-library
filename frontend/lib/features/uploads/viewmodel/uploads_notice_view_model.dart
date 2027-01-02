@@ -78,11 +78,12 @@ mixin UploadActions<S> on ViewModel<S> {
     ref.read(uploadsNoticeProvider.notifier)._show(notice);
   }
 
-  void sayFailure(Object error) {
+  /// Logs [error] and says [told], or else what [error] itself says.
+  void sayFailure(Object error, {String? told}) {
     // The type only: a message can hold the path of a file.
     developer.log('${error.runtimeType}', name: 'Uploads');
-    if (ref.mounted) {
-      ref.read(uploadsNoticeProvider.notifier)._showFailure(error);
-    }
+    if (!ref.mounted) return;
+    if (told != null) return sayNotice(UploadsNotice(told));
+    ref.read(uploadsNoticeProvider.notifier)._showFailure(error);
   }
 }

@@ -1,5 +1,6 @@
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
 import 'package:frontend/models/feature_blocks.dart';
 
@@ -38,6 +39,15 @@ extension UploadStorageUse on UploadUsage {
   }
 }
 
+/// The day on which the server removes the oldest file that waits for review;
+/// null while none waits and while the day is unknown.
+String? reviewDeadlineText(UploadUsage? usage, DeviceTimeFormatter times) {
+  final at = usage?.reviewExpiresAt;
+  if (at == null) return null;
+  return 'The oldest file waiting for review is deleted on '
+      '${times.dayAndMonth(at * 1000)}.';
+}
+
 /// How many files wait to be checked by the server; null at 0
 /// and while the count is unknown.
 String? waitingToCheckText(UploadUsage? usage) {
@@ -53,5 +63,6 @@ String? serverBusyText(UploadUsage? usage) {
   if (usage?.backgroundPaused != true || waiting == null || waiting <= 0) {
     return null;
   }
-  return 'The server is busy. Checking is slower until it is quieter.';
+  return 'The server is busy. Files are checked and imported when it is '
+      'quieter.';
 }

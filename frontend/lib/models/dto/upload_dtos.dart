@@ -766,6 +766,7 @@ class UploadUsage {
       limit: SizeLimit.read(json, 'limit_bytes'),
       backgroundPaused: paused is bool ? paused : null,
       queuedBytes: jsonCountOrNull(json, 'queued_bytes'),
+      reviewExpiresAt: jsonCountOrNull(json, 'review_expires_at'),
     );
   }
 

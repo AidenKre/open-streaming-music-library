@@ -19,7 +19,7 @@ String uploadFilterLabel(UploadFilter filter) => switch (filter) {
   .done => 'Done',
 };
 
-/// An app that is closed uploads nothing.
+/// An app that the system has stopped uploads nothing.
 const keepAppOpenText = 'Keep the app open while files upload.';
 
 /// Why 'Add folder' is off on a phone, on a tablet and in a browser.

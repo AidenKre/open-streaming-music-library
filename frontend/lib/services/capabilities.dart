@@ -63,6 +63,10 @@ class Capabilities {
 
   bool get offersAddFolder => _isDesktop;
 
+  /// The system may stop an app that is not in front, and its uploads with it,
+  /// so the person is asked to keep it open.
+  bool get asksToKeepAppOpenForUploads => !_isDesktop;
+
   /// People do not expect a long press here, so a menu it opens needs a
   /// button too.
   bool get needsMenuButton => _isDesktop;

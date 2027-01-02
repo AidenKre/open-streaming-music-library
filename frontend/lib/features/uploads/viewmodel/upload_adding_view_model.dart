@@ -120,7 +120,7 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
           .read(settingsProvider.notifier)
           .set(Setting.importWithoutReview, isOn);
     } catch (error) {
-      sayFailure(error);
+      sayFailure(error, told: settingNotSavedMessage);
     }
     if (number == _switches) _switched = null;
     _show();

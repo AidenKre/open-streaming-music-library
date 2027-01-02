@@ -175,6 +175,7 @@ def test_the_review_deadline_is_that_of_the_callers_oldest_file_waiting_for_revi
 ) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     fill_user(db, owner_id=sam, items=5)
+    sql_exec(db, "UPDATE upload_items SET error_code = 'x' WHERE owner_id = ?", (sam,))
     _set_states(
         db, sam, ["failed", "allocated", "review_ready", "duplicate_conflict", "validating"]
     )
@@ -184,10 +185,10 @@ def test_the_review_deadline_is_that_of_the_callers_oldest_file_waiting_for_revi
     _set_progress(db, alex, [1])
     library = Library(db, sam)
 
-    answer = upload_usage(library, default_limit_bytes=None, stage_expiry_s=1_000)
-    never = upload_usage(library, default_limit_bytes=None, stage_expiry_s=None)
-    _set_states(db, sam, ["failed", "allocated", "imported", "cancelled", "validating"])
-    nothing = upload_usage(library, default_limit_bytes=None, stage_expiry_s=1_000)
+    answer = upload_usage(library, default_limit_bytes=None, expiry_s=1_000)
+    never = upload_usage(library, default_limit_bytes=None, expiry_s=None)
+    _set_states(db, sam, ["failed", "allocated", "expired", "cancelled", "validating"])
+    nothing = upload_usage(library, default_limit_bytes=None, expiry_s=1_000)
 
     assert (answer.review_expires_at, never.review_expires_at, nothing.review_expires_at) == (
         1_500,
@@ -203,7 +204,7 @@ def test_the_route_tells_a_deadline_only_while_the_server_expires_files(
     env = {"ENABLE_UPLOAD_JANITOR": janitor, "UPLOAD_STAGE_EXPIRY_S": "1000"}
     with open_app_client(env=env) as client:
         database = client.app.state.database
-        caller = client.get("/auth/me").json()["id"]
+        caller = client.get("/auth/me").json()["user"]["id"]
         fill_user(database, owner_id=caller, items=1)
         _set_states(database, caller, ["review_ready"])
         _set_progress(database, caller, [500])
@@ -235,7 +236,7 @@ def test_the_answer_reads_the_database_once() -> None:
             )
 
     library = OneLibrary()
-    answer = upload_usage(library, default_limit_bytes=3, stage_expiry_s=60)
+    answer = upload_usage(library, default_limit_bytes=3, expiry_s=60)
 
     assert library.calls == 1
     assert answer.model_dump() == {
