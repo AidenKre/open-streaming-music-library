@@ -55,7 +55,7 @@ from app.services import upload_commit, upload_journal, upload_zip
 from app.services.duplicate_detection import DuplicateReport, TrackRef
 from app.services.lost_tracks import gone_among, gone_tracks
 from app.services.path_sanitize import assert_within
-from app.services.storage_ledger import InsufficientStorage
+from app.services.storage_ledger import StorageLimitExceeded
 from app.services.upload_errors import (
     UploadError,
     upload_archive_children_held,
@@ -428,14 +428,11 @@ def allocate(
         needed = sum(item.byte_length for item in request.items)
         if used + needed > usage.limit_bytes:
             raise upload_storage_refused(
-                InsufficientStorage(
-                    "storage_limit_exceeded",
-                    "This upload would take your library past its storage limit.",
+                StorageLimitExceeded(
                     needed=needed,
-                    available=max(0, usage.limit_bytes - used),
                     limit=usage.limit_bytes,
                     used=used,
-                    sizes_unknown=usage.sizes_unknown,
+                    sizes_unknown=not_none(usage.sizes_unknown, "the unknown sizes"),
                 )
             )
 

@@ -309,11 +309,7 @@ class TestIngestionServiceIngestFile:
             "A file in an import folder of user None was not imported: its place in "
             "the music library leads outside the user's music folder."
         ) in note.lines
-        assert any(
-            type(error).__name__ in r.getMessage()
-            for r in caplog.records
-            if r.levelno == logging.WARNING
-        )
+        assert any(type(error).__name__ in line for _logger, line in note.logged_lines)
 
     def test_a_loose_file_whose_import_raises_an_unexpected_error_names_its_type_at_warning(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -883,7 +879,7 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
             )
 
         assert organized == ["a.mp3", "b.mp3", "c.mp3"]
-        assert not outcome.belongs_to_file and outcome is not ImportOutcome.IMPORTED
+        assert outcome is ImportOutcome.MOVE_FAILED
         assert archive.read_bytes() == before
         assert not (folder / ".imported").exists()
         assert list(workspace.iterdir()) == []

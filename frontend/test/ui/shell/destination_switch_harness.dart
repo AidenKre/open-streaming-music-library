@@ -8,7 +8,10 @@ import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
+import 'package:frontend/features/stats/stats.dart';
+import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -29,15 +32,14 @@ import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/edit_controller.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
-import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
+import 'package:frontend/ui/shell/blocked_server_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
-import 'package:frontend/ui/uploads/uploads_page.dart';
 
 import '../../features/deletion_review/view/deletion_review_samples.dart';
 import '../../helpers/fake_deletion_review_commands.dart';
@@ -108,12 +110,12 @@ DestinationRow _root(Destination destination, ShellTab tab) => (
   takesPlace: true,
 );
 
-DestinationRow _action(Destination destination, {required bool takesPlace}) => (
+DestinationRow _action(Destination destination) => (
   destination: destination,
   page: null,
   tab: null,
   above: false,
-  takesPlace: takesPlace,
+  takesPlace: false,
 );
 
 /// At least one row for every destination type.
@@ -143,39 +145,32 @@ final destinationRows = <DestinationRow>[
   ),
   _page(OpenGetInfo(songScope), GetInfoPage),
   _page(const OpenGetInfo(albumScope), AlbumPage),
-  _action(const OpenEditConflict(), takesPlace: false),
-  _action(const OpenPlayer(), takesPlace: true),
+  _action(const OpenEditConflict()),
+  _page(const OpenPlayer(), PlayerPage),
   _root(const OpenQueue(), .queue),
   _above(const OpenSettings(), SettingsPage),
   _page(const OpenSyncDiagnostics(), SyncStoragePage),
   _above(const OpenIntegrations(), IntegrationsPage),
   _above(const OpenLicences(), LicensePage),
-  _above(const OpenUploads(), UploadsPage),
-  // A file list needs the Uploads page it is opened from.
-  _above(
+  _page(const OpenUploads(), UploadsPage),
+  _page(
     const OpenUploadChildren(batchUuid: 'b1', itemUuid: 'i1'),
-    UploadsPage,
+    UploadChildrenPage,
   ),
   _above(OpenUploadReview(batchUuid: 'b1'), UploadReviewPage),
   _above(const OpenManageLibrary(), ManageLibraryPage),
-  _action(OpenDeletionReview(deletion), takesPlace: false),
+  _action(OpenDeletionReview(deletion)),
   _above(const OpenDeletionJobs(), ManageLibraryPage),
   _above(const OpenDuplicates(), DuplicatesPage),
   _page(const OpenDownloads(), DownloadsPage),
   _above(const OpenConversions(), ConversionsPage),
-  _action(OpenConvert(songScope), takesPlace: false),
+  _action(OpenConvert(songScope)),
   _page(const OpenConvert(artistScope), ArtistPage),
-  _page(const OpenStats(), ListeningStatsPage),
-  _page(
-    const OpenRanking(ItemKind.album, LocalAllTimeRange()),
-    ListeningStatsPage,
-  ),
-  _above(const OpenChangeServer(), SettingsPage),
-  _action(
-    OpenItemMenu(LibraryItemSubject(songScope), Rect.zero),
-    takesPlace: false,
-  ),
-  _action(const OpenExternalLink(LastfmTermsLink()), takesPlace: false),
+  _page(const OpenStats(), StatsPage),
+  _page(const OpenRanking(ItemKind.album, LocalAllTimeRange()), RankingPage),
+  _above(const OpenChangeServer(), BlockedServerPage),
+  _action(OpenItemMenu(LibraryItemSubject(songScope), Rect.zero)),
+  _action(const OpenExternalLink(LastfmTermsLink())),
 ];
 
 /// The page the switch answers to [destination].
@@ -185,9 +180,8 @@ Widget pageOf(Destination destination) => switch (answerTo(destination)) {
 };
 
 /// Runs the switch below the session host and the frame's scope, with every
-/// model behind the sheets faked. No sheet is built unless a test pumps:
-/// [onSession] reads what an opened one would build. Pages are only in the
-/// navigation [state].
+/// model behind the sheets faked. No sheet is built unless a test pumps. Pages
+/// are only in the navigation [state].
 class SwitchHarness {
   SwitchHarness(this.tester);
 
@@ -281,18 +275,6 @@ class SwitchHarness {
   Future<void> open(Destination destination) async {
     openDestination(context, ref, destination);
     await tester.idle();
-  }
-
-  /// Opens [destination], which must put a sheet above the shell and leave the
-  /// tabs as they are. Gives what the sheet shows.
-  Future<Widget> onSession(Destination destination) async {
-    final before = top;
-    final (tab, pages) = (state.tab, state.pages);
-    await open(destination);
-    final sheet = top;
-    expect(sheet, isNot(same(before)), reason: '$destination opens a sheet');
-    expect((state.tab, state.pages), (tab, pages), reason: 'the tabs');
-    return (sheet as ModalBottomSheetRoute).builder(session.context);
   }
 
   void closeAll() => session.popUntil((route) => route.isFirst);

@@ -14,3 +14,8 @@ String formatCount(int n) {
   }
   return out.toString();
 }
+
+/// The full plays of something that was listened to: '41 plays'. Null for
+/// none, of which nothing is said.
+String? playCountText(int plays) =>
+    plays == 0 ? null : countText(plays, '1 play', 'plays');

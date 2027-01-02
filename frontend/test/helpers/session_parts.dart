@@ -79,8 +79,8 @@ List<Override> sessionOverrides({
 ];
 
 /// The preferences wipe band, standing in for the real one: removes every
-/// key, or with [keepMarker] every key but the reset marker (as the real
-/// band does), then throws [errorAfterClear] when it is given.
+/// key, or with [keepMarker] every key but the reset marker, then throws
+/// [errorAfterClear] when it is given.
 class ClearPrefsWipe implements LocalResettable {
   ClearPrefsWipe({required this.keepMarker, this.errorAfterClear});
   final bool keepMarker;

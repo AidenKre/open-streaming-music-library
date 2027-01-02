@@ -1,4 +1,4 @@
-// StartupGate routing, in the session model (SessionService):
+// Launch routing, in the session model (SessionService):
 //  * saved URL and stored credentials -> resume as today;
 //  * saved URL and no credentials -> Log in, also offline, with no request;
 //  * credentials that could not be read (unknown, not absent)
@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -27,11 +28,11 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:frontend/ui/session_controller.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/auth/auth_harness.dart' show isSignIn, launched;
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
@@ -60,6 +61,11 @@ class _NetworkedProbe implements RecoverableService {
   @override
   Future<void> recover(RecoveryTrigger trigger) => onRecover();
 }
+
+void _expectSignInNotFinished(ProviderContainer c) => expect(
+  c.read(authStateProvider),
+  isSignIn(error: 'Could not finish signing in.', username: 'tester'),
+);
 
 void main() {
   late AppDatabase db;
@@ -851,11 +857,9 @@ void main() {
     final c = scope(
       onSessionChanged: () async => throw StateError('rebuild failed'),
     );
-    final controls = c.read(sessionControlsProvider);
-    await controls.start();
-    expect(controls.phase, SessionPhase.logIn);
-    await controls.login('tester', 'pw-tester-1');
-    expect(controls.authError, 'Could not finish signing in.');
+    expect(await launched(c), isA<AuthSignIn>());
+    await c.read(authCommandsProvider).signIn('tester', 'pw-tester-1');
+    _expectSignInNotFinished(c);
     expect(
       (await store.read())?.sessionToken,
       'tok',

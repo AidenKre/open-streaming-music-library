@@ -56,6 +56,7 @@ void main() {
   _refreshTests();
   _longWordTests();
   _patchTests();
+  _patchPlaceTests();
   _lineTests();
   _narrowWideTests();
   _textScaleTests();
@@ -495,6 +496,27 @@ void _patchTests() {
         expect(patch.left, greaterThanOrEqualTo(refresh.right), reason: reason);
         expect(_areOnOneLine(patch, refresh), isTrue, reason: reason);
       }
+    }
+  });
+}
+
+void _patchPlaceTests() {
+  testWidgets('a patch of a page without a title hangs over its top where the '
+      'page asks for that, and stands beside the buttons else', (tester) async {
+    for (final (patch, isOverTop) in const [
+      (TonerPatch.overTop(), true),
+      (TonerPatch(), false),
+    ]) {
+      final spec = PageSpec(
+        exit: .close,
+        tonerPatch: patch,
+        headerButtons: [part('button', width: 40)],
+        body: [pageRows(3)],
+      );
+      await _open(tester, spec);
+      final place = tester.getRect(_patch);
+      expect(place.top < 0, isOverTop, reason: '$place');
+      expect(place.width, isOverTop ? 150 : 116, reason: '$place');
     }
   });
 }

@@ -307,7 +307,7 @@ def _valid(
             log.warning("upload commit journal data unusable: %s", type(e).__name__)
             return False, None
         if checked:
-            with open(path, "rb") as f:  # a file that cannot be opened is unknown, not damaged
+            with open(path, "rb") as f:  # a file that is there but cannot be opened is unknown
                 f.read(1)
             # The staged bytes open only their input; an unknown container keeps the plain call.
             demuxer = item_demuxer(database, row["owner_id"], row["item_uuid"])
@@ -317,7 +317,6 @@ def _valid(
         return False, None
     # Reason: A check that did not finish proves nothing: unknown, never invalid.
     except Exception as e:  # noqa: BLE001
-        # A check that did not finish proves nothing: unknown, never invalid.
         log.warning("upload commit validation failed: %s", type(e).__name__)
         return None, _failure_words(e)
 

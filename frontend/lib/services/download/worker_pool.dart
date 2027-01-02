@@ -330,6 +330,14 @@ class WorkerPool {
     where: (j) => j.isActive,
   );
 
+  /// Stops scheduling after an outcome that each job would meet again, so that
+  /// none can hot-loop: after a 401 (a sign-out, or another server at the
+  /// address), and until the next verification when nothing was sent.
+  void _pauseAfter(DownloadOutcomeKind kind) {
+    if (kind == DownloadOutcomeKind.authRequired) _authPaused = true;
+    if (kind == DownloadOutcomeKind.notVerified) _verifyPaused = true;
+  }
+
   /// Puts the [outcome] of a download that nobody cancelled or reset on its
   /// job. [isGivenUp]: the pool ended its request ([endUnansweredRequests]).
   void _record(
@@ -349,11 +357,9 @@ class WorkerPool {
         // Transport failure: queued again, so the worker pool retries once
         // we're back online. The download restarts from zero.
         _requeue(uuidId);
-      case DownloadOutcomeKind.authRequired:
-        // A 401 (a sign-out, or another server at the address): back to
-        // queued, and stop scheduling so the job can't hot-loop on 401s.
+      case DownloadOutcomeKind.authRequired || DownloadOutcomeKind.notVerified:
         _requeue(uuidId);
-        _authPaused = true;
+        _pauseAfter(outcome.kind);
       case DownloadOutcomeKind.otherFailure:
         _queue.markJobByUuid(
           uuidId,
@@ -366,11 +372,6 @@ class WorkerPool {
         } else {
           _queue.removeJob(uuidId);
         }
-      case DownloadOutcomeKind.notVerified:
-        // Nothing was sent: stop scheduling until the next verification,
-        // so the job can't hot-loop.
-        _requeue(uuidId);
-        _verifyPaused = true;
     }
   }
 
@@ -424,12 +425,7 @@ class WorkerPool {
         // network failure must not queue it again). A pause the outcome
         // calls for still applies to the other jobs.
         _queue.removeJob(uuidId);
-        if (outcome.kind == DownloadOutcomeKind.authRequired) {
-          _authPaused = true;
-        }
-        if (outcome.kind == DownloadOutcomeKind.notVerified) {
-          _verifyPaused = true;
-        }
+        _pauseAfter(outcome.kind);
         return;
       }
       _record(uuidId, outcome, isGivenUp: isGivenUp);

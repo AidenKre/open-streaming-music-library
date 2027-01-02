@@ -489,8 +489,9 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             kill_registry=registry,
         )
         self.waiting_work = waiting_work
-        # (claimed, error, path) by list key; only this worker's thread touches it.
-        self._unrecorded = {}
+        # Failures the full database did not let this worker record, by list key:
+        # (claimed, error, path). Only this worker's thread reads or changes it.
+        self._unrecorded: dict[Hashable, tuple[dict, upload_errors.UploadError, Path | None]] = {}
         self._outcome_waits = False  # this step's failure waits on the list
         self._sources = sources
         self._turns = turns

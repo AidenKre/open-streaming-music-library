@@ -165,7 +165,7 @@ def test_a_stop_while_the_tag_tool_runs_reads_the_source_no_more(
     worker = make_commit_worker(db, music, tag_writer=StoppedWriter())
 
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
-        assert worker.process_one() == "error"  # nothing recorded: given back
+        assert worker.process_one() == "interrupted"  # nothing recorded: given back
 
     [line] = _lines(caplog, "stopped by the shutdown")
     assert line.endswith("TagWriteError")

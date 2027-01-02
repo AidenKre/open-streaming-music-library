@@ -12,7 +12,7 @@ enum ChartUnit {
   final int seconds;
   final String label;
 
-  /// How many decimals its numbers have.
+  /// How many decimals its numbers have at most.
   final int decimals;
 }
 
@@ -61,11 +61,13 @@ final class ChartScale extends ValueEqual {
   /// How much of the scale the bar of [seconds] fills, from 0 to 1.
   double shareOf(double seconds) => seconds / unit.seconds / top;
 
-  /// Rounded, but what is under 100 never reads as 100.
+  /// Rounded, but what is under 100 never reads as 100. A whole number has no
+  /// decimals.
   String _text(double value) {
     final underLimit = 100 - 1 / math.pow(10, unit.decimals);
     final shown = value < 100 ? math.min(value, underLimit) : value;
-    return shown.toStringAsFixed(unit.decimals);
+    final text = shown.toStringAsFixed(unit.decimals);
+    return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
   }
 
   @override
