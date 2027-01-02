@@ -54,8 +54,8 @@ enum TabStripLook {
 ///
 /// It shows what [chosen] says, and a press only reports.
 ///
-/// It is as wide as the room it is given, which has a limit, and scrolls
-/// sideways where that is too little for the tabs. The [chosen] one is in view
+/// It is as wide as its tabs. Where the room it is given is too little for
+/// them, it takes all of it and scrolls sideways. The [chosen] one is in view
 /// from the first frame on. The strip scrolls to it again when another one
 /// becomes chosen, and when the tabs get other places or the strip another
 /// width while it is in view. Otherwise the strip stays where the user left it.
@@ -244,7 +244,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
   final _controller = _StripController();
 
   /// How wide the strip is.
-  double _room = 0;
+  double _width = 0;
 
   /// The room before the first tab and after the last one.
   double _margin = 0;
@@ -278,7 +278,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
   /// margin on both sides, as near to [from] as that goes.
   double _offsetFor(int index, {required double from}) {
     final (:left, :right) = _places[index];
-    final least = right + _margin - _room;
+    final least = right + _margin - _width;
     final most = left - _margin;
     return min(max(from, least), most);
   }
@@ -289,7 +289,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
     final place = _chosenPlace;
     if (place == null || !_controller.hasClients) return false;
     final offset = _glideEnd ?? _controller.offset;
-    return place.left > offset - 0.5 && place.right < offset + _room + 0.5;
+    return place.left > offset - 0.5 && place.right < offset + _width + 0.5;
   }
 
   void _scrollToChosen({required bool glides}) {
@@ -321,7 +321,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.tabs.isEmpty) return const SizedBox(width: double.infinity);
+    if (widget.tabs.isEmpty) return const SizedBox.shrink();
     return OsmlTextScaleCap(
       child: OsmlLayoutBuilder(
         builder: (_, layout) => LayoutBuilder(
@@ -338,7 +338,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
     _controller.start = chosen < 0 ? 0 : _offsetFor(chosen, from: 0);
 
     return SizedBox(
-      width: room,
+      width: _width,
       child: ClipRect(
         clipper: const _CutAtEnds(),
         child: ScrollConfiguration(
@@ -376,12 +376,12 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
   /// once, as the tabs moved, or in the glide that is under way to it.
   _Spacing _layOutInView(BuildContext context, OsmlLayout layout, double room) {
     final wasInView = _isChosenInView;
-    final (roomBefore, placesBefore) = (_room, _places);
+    final (widthBefore, placesBefore) = (_width, _places);
     final spacing = _layOutTabs(context, layout, room);
     final chosen = _chosenIndex;
     _chosenPlace = chosen < 0 ? null : _places[chosen];
     if (wasInView &&
-        (room != roomBefore || !listEquals(_places, placesBefore))) {
+        (_width != widthBefore || !listEquals(_places, placesBefore))) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _scrollToChosen(glides: _glideEnd != null),
       );
@@ -389,8 +389,8 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
     return spacing;
   }
 
-  /// Sets where the tabs stand in a strip as wide as [room] and the margin
-  /// beside them, and returns the spacing they have there.
+  /// Sets where the tabs stand in [room], the margin beside them and how wide
+  /// the strip is, and returns the spacing they have there.
   _Spacing _layOutTabs(BuildContext context, OsmlLayout layout, double room) {
     final spacings = widget._spacingsIn(layout);
     final wordWidths = widget._wordWidths(context);
@@ -400,7 +400,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
       spacing = spacings.tight;
       placed = widget._placed(wordWidths, spacings, spacing);
     }
-    _room = room;
+    _width = min(room, placed.width);
     _margin = placed.margin;
     _places = placed.places;
     return spacing;

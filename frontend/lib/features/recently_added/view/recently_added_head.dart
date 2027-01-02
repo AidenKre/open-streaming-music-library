@@ -10,7 +10,6 @@ import 'package:frontend/ui/common/sync_line.dart';
 import 'package:frontend/ui/design/head_above_list.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/tab_strip.dart';
-import 'package:frontend/ui/design/tight_tab_strip.dart';
 
 /// What stands above the rows: the tabs, the order of the shown one and the
 /// Downloaded filter, Play and Shuffle for all of it, and the line of the sync.
@@ -68,7 +67,7 @@ class RecentlyAddedHead extends StatelessWidget {
               spacing: _gap,
               runSpacing: _gap,
               children: [
-                TightTabStrip(_tabs(margin: _besideTabsOnWide)),
+                _tabs(margin: _besideTabsOnWide),
                 _orderAndFilter,
               ],
             ),

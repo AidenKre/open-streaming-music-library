@@ -116,12 +116,7 @@ class StatsControls extends StatelessWidget {
             Row(
               mainAxisAlignment: .spaceBetween,
               children: [
-                Flexible(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: framesWidth),
-                    child: frames,
-                  ),
-                ),
+                Flexible(child: frames),
                 if (isOneLine) buttons,
               ],
             ),

@@ -8,7 +8,6 @@ import 'package:frontend/features/library/view/library_sort_and_filter.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
-import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/ui/design/chip.dart';
 import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/text_field.dart';
@@ -152,13 +151,13 @@ void _openingTests() {
     expect(shownIn(tester, _field), isEmpty);
     expect(commands.calls, ['change search text moth']);
     for (final row in threeAlbums) {
-      expect(find.text((row as LibraryAlbumRow).title), findsOneWidget);
+      expect(find.text((row).title), findsOneWidget);
     }
 
     await tester.tap(_field);
     await tester.pump();
     await typeIn(tester, _field, 'ai');
-    await typeIn(tester, _field, 'air');
+    await typeIn(tester, _field, 'r');
     await changeLibrary(
       tester,
       libraryState(tab: .albums, openings: 1, searchText: 'ai'),

@@ -20,7 +20,6 @@ import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
 import 'package:frontend/ui/design/select_button.dart';
 import 'package:frontend/ui/design/tab_strip.dart';
-import 'package:frontend/ui/design/tight_tab_strip.dart';
 
 /// The Library page: LIBRARY with its four tabs, what searches, orders and
 /// narrows the shown one, and the list of that.
@@ -131,8 +130,16 @@ class LibraryPage extends ConsumerWidget {
     LibraryCommands commands, {
     required bool isWide,
   }) => PageTools(
-    tabs: _LibraryTabs(state.tab, isWide: isWide, onChosen: commands.pressTab),
+    tabs: TabStrip(
+      tabs: [
+        for (final tab in MediaKind.values) StripTab(tab, label: tab.tabLabel),
+      ],
+      chosen: state.tab,
+      margin: 0,
+      onChosen: commands.pressTab,
+    ),
     search: LibrarySearch(
+      key: ValueKey(state.openings),
       tab: state.tab,
       searchText: state.searchText,
       isWide: isWide,
@@ -156,32 +163,5 @@ class LibraryPage extends ConsumerWidget {
       rows,
       ListEnd(status: state.moreStatus, onTryAgain: commands.retry),
     ];
-  }
-}
-
-/// The tabs. On a wide page they leave the room beside them to the title and
-/// the search.
-class _LibraryTabs extends StatelessWidget {
-  const _LibraryTabs(
-    this.chosen, {
-    required this.isWide,
-    required this.onChosen,
-  });
-
-  final MediaKind chosen;
-  final bool isWide;
-  final ValueChanged<MediaKind> onChosen;
-
-  @override
-  Widget build(BuildContext context) {
-    final strip = TabStrip(
-      tabs: [
-        for (final tab in MediaKind.values) StripTab(tab, label: tab.tabLabel),
-      ],
-      chosen: chosen,
-      margin: 0,
-      onChosen: onChosen,
-    );
-    return isWide ? TightTabStrip(strip) : strip;
   }
 }
