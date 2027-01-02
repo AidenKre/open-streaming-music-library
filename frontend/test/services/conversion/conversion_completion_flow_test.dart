@@ -130,11 +130,7 @@ class _FakeServer {
 
 class _FixedSettings extends SettingsNotifier {
   @override
-  Future<AppSettings> build() async => const AppSettings(
-    persistedStreamQuality: 'original',
-    downloadQuality: 'original',
-    notifyStaleDownloads: true,
-  );
+  Future<AppSettings> build() async => const AppSettings();
 }
 
 /// Track u1, downloaded as FLAC at its current revision (not stale yet).
@@ -173,7 +169,7 @@ Future<void> _insertDownloadedTrack(AppDatabase db) async {
 }
 
 void main() {
-  const interval = Duration(seconds: 1);
+  const interval = Duration(seconds: 3);
   final bannerText = find.textContaining('changed on the server since');
 
   late AppDatabase db;
@@ -181,9 +177,6 @@ void main() {
   late ApiClient api;
 
   setUp(() async {
-    final originalPoll = ConversionJobsNotifier.pollInterval;
-    addTearDown(() => ConversionJobsNotifier.pollInterval = originalPoll);
-    ConversionJobsNotifier.pollInterval = interval;
     SharedPreferences.setMockInitialValues({});
     db = testDatabase();
     await seedTestBinding(db);

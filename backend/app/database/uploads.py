@@ -18,6 +18,7 @@ from app.core import job_runtime
 from app.core.fast_upload import ExactMatchTags, FastDecision
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
+from app.core.publish_facts import FoundOnDisk
 from app.core.storage_purposes import ALL_PURPOSES, UPLOAD_RECEIVE, UPLOAD_SOURCE, UPLOAD_WORK
 from app.core.upload_states import (
     CANCELLABLE,
@@ -34,6 +35,8 @@ from app.database.core import (
     tag_match_key,
 )
 from app.database.operation_receipts import Replay as OpReplay
+from app.database.upload_acknowledgements import record_acknowledgements_in
+from app.database.upload_typed_tags import keep_typed_tags_in
 
 if TYPE_CHECKING:
     from app.models.identity_types import AudioIdentity
@@ -205,7 +208,7 @@ class UploadsPart(DatabaseCore):
         tags and handed to ``decide`` with the report; its decision is written
         in the same transaction and returned (None, nothing written, when the
         lease no longer holds): ``skip`` ends the item ``duplicate`` of that track,
-        ``hold`` leaves it ``review_ready`` with the reason, ``commit`` accepts a
+        ``hold`` leaves it ``review_ready`` with the reason, if any, ``commit`` accepts a
         server-made commit whose journal fields ``commit_fields(row,
         operation_uuid, new_track_uuid)`` gives. An error raised by either rolls
         everything back."""
@@ -240,7 +243,7 @@ class UploadsPart(DatabaseCore):
                     report_json,
                     (
                         HoldReason(decision.hold_reason).value
-                        if decision is not None and decision.outcome == "hold"
+                        if decision is not None and decision.hold_reason is not None
                         else None
                     ),
                     now,
@@ -407,9 +410,7 @@ class UploadsPart(DatabaseCore):
             decided_by="server",
             now=now,
         )
-        self._set_operation_result_in(
-            conn, owner_id=owner, operation_uuid=operation, result_ref=key
-        )
+        self._set_operation_result_in(conn, owner_id=owner, operation_uuid=operation, result=key)
 
     def upload_identity_watermark(self) -> int:
         """The highest ``rowid`` of ``upload_item_audio_identity`` (0 when empty),
@@ -772,7 +773,7 @@ class UploadsPart(DatabaseCore):
                 raise UploadItemsInUse(sorted(taken))
             self._insert_upload_batch_in(conn, owner, batch_uuid, request, now)
             self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=batch_uuid, result_ref=batch_uuid
+                conn, owner_id=owner, operation_uuid=batch_uuid, result=batch_uuid
             )
         return True
 
@@ -799,17 +800,16 @@ class UploadsPart(DatabaseCore):
         conn: Connection, owner: int, batch_uuid: str, request: "AllocationRequest", now: int
     ) -> None:
         """The batch row and one ``allocated`` item per file of ``request``."""
-        auto_import = 1 if request.auto_import else 0
         conn.execute(
             "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, updated_at, "
             "auto_import) VALUES (?, ?, ?, ?, ?, ?)",
-            (owner, batch_uuid, request.label, now, now, auto_import),
+            (owner, batch_uuid, request.label, now, now, int(request.auto_import)),
         )
         conn.executemany(
             "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, "
             "selection_index, member_order_key, expected_bytes, expected_sha256, "
-            "state, created_at, updated_at, progress_at, auto_import) "
-            "VALUES (?, ?, ?, ?, ?, '', ?, ?, 'allocated', ?, ?, ?, ?)",
+            "state, created_at, updated_at, progress_at, auto_import, import_duplicates) "
+            "VALUES (?, ?, ?, ?, ?, '', ?, ?, 'allocated', ?, ?, ?, ?, ?)",
             [
                 (
                     owner,
@@ -819,10 +819,9 @@ class UploadsPart(DatabaseCore):
                     index,
                     item.byte_length,
                     item.sha256,
-                    now,
-                    now,
-                    now,
-                    auto_import,
+                    *(now, now, now),
+                    int(request.auto_import),
+                    int(request.import_duplicates),
                 )
                 for index, item in enumerate(request.items)
             ],
@@ -986,7 +985,7 @@ class UploadsPart(DatabaseCore):
         from_states: Iterable[str],
         to_state: str,
         now: int,
-        fields: dict | None = None,
+        fields: Mapping[str, object] | None = None,
         progress_at_most: int | None = None,
     ) -> bool:
         """THE item compare-and-swap: move an owned item between states only if
@@ -1006,7 +1005,7 @@ class UploadsPart(DatabaseCore):
         key = str(uuid.UUID(str(item_uuid)))
         # Leaving review_ready clears hold_reason; leaving
         # duplicate_conflict clears the conflict list.
-        values = {"hold_reason": None}
+        values: dict[str, object] = {"hold_reason": None}
         if to_state != "duplicate_conflict":
             values["conflict_track_uuids"] = None
         values.update(fields)
@@ -1301,7 +1300,7 @@ class UploadsPart(DatabaseCore):
     def _write_retry_in(
         self, conn: Connection, owner: int, key: str, state: str, target: str, now: int
     ) -> None:
-        """The retry's writes: ``state`` -> ``target``, inside the caller's transaction."""
+        """``state`` -> ``target`` in a transaction; after a conflict the person decides."""
         common = (
             "state = ?, review_version = review_version + 1, error_code = NULL,"
             " error_message = NULL, error_retryable = NULL, lease_boot_id = NULL,"
@@ -1311,7 +1310,7 @@ class UploadsPart(DatabaseCore):
         if state == "duplicate_conflict":
             conn.execute(
                 # Reason: The shared assignments are a literal built here; values are bound.
-                f"UPDATE upload_items SET {common}, duplicate_report = NULL"  # noqa: S608
+                f"UPDATE upload_items SET {common}, duplicate_report = NULL, auto_import = 0"  # noqa: S608
                 " WHERE owner_id = ? AND item_uuid = ?",
                 (target, now, now, owner, key),
             )
@@ -1460,7 +1459,7 @@ class UploadsPart(DatabaseCore):
                 now=now,
             )
             self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=operation, result_ref=key
+                conn, owner_id=owner, operation_uuid=operation, result=key
             )
             return "accepted", self._upload_item_in(conn, owner_id=owner, item_uuid=key)
 
@@ -1509,6 +1508,7 @@ class UploadsPart(DatabaseCore):
         item_uuid: str | uuid.UUID,
         track_uuid: str,
         now: int,
+        gone: frozenset[str] = frozenset(),
     ) -> None:
         """Remember the item's digest and length as ``track_uuid``'s file, inside the
         caller's transaction. Only a selected file is remembered, never a ZIP member."""
@@ -1525,6 +1525,7 @@ class UploadsPart(DatabaseCore):
                 byte_length=found[1],
                 track_uuid=track_uuid,
                 now=now,
+                gone=gone,
             )
 
     def resolve_upload_duplicate(
@@ -1594,7 +1595,7 @@ class UploadsPart(DatabaseCore):
             ):
                 raise RuntimeError("upload item left a resolvable state under the write lock")
             self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=operation, result_ref=key
+                conn, owner_id=owner, operation_uuid=operation, result=key
             )
             return "resolved", self._upload_item_in(conn, owner_id=owner, item_uuid=key)
 
@@ -1618,18 +1619,6 @@ class UploadsPart(DatabaseCore):
                 " AND operation_uuid = ? AND state = 'committing' AND lease_boot_id = ?",
                 (owner, key, boot_id),
             )
-
-    @staticmethod
-    def _failed_import_reason_in(conn: Connection, owner: int, item_uuid: str) -> str | None:
-        """The hold reason of an item whose commit failed back to ``review_ready``:
-        ``HoldReason.IMPORT_FAILED`` when the item's own flag marks it Import without review,
-        as the fast-upload decision reads it, whoever made the commit (a failed Try again stays
-        under "Try again"), else None."""
-        row = conn.execute(
-            "SELECT auto_import FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
-            (owner, item_uuid),
-        ).fetchone()
-        return HoldReason.IMPORT_FAILED.value if row is not None and row["auto_import"] else None
 
     def fail_upload_commit(
         self,
@@ -1674,9 +1663,7 @@ class UploadsPart(DatabaseCore):
                 (error_code, now, owner, key),
             )
             reason = (
-                self._failed_import_reason_in(conn, owner, item)
-                if item_state == "review_ready"
-                else None
+                keep_typed_tags_in(conn, owner, item, key) if item_state == "review_ready" else None
             )
             cursor = conn.execute(
                 "UPDATE upload_items SET state = ?, review_version = review_version + 1,"
@@ -1769,13 +1756,12 @@ class UploadsPart(DatabaseCore):
         acknowledged: dict[str, list[str]],
         exclude: Collection[str] = frozenset(),
     ) -> tuple[list[str], list[str]]:
-        """Transaction helper (never opens, commits or closes a connection): the
-        owner's live library tracks with ``identity``'s exact audio identity
-        (``exact_library_matches``: one indexed lookup, uncapped, finder order), split
-        into (acknowledged, unacknowledged) for the committing ``item_uuid``.
-        Acknowledged: listed in ``acknowledged['library_tracks']``; published
-        by an imported item listed in ``['staged_items']``; or published by an
-        imported item whose persisted acknowledgements list ``item_uuid``."""
+        """Transaction helper (never opens, commits or closes a connection): the owner's live
+        library tracks with ``identity``'s exact audio identity (``exact_library_matches``: one
+        indexed lookup, uncapped, finder order), split into (acknowledged, unacknowledged) for the
+        committing ``item_uuid``. Acknowledged: all, when the item has ``import_duplicates``; else
+        listed in ``acknowledged['library_tracks']``, or published by an imported item listed in
+        ``['staged_items']`` or whose persisted acknowledgements list ``item_uuid``."""
         # app.services imports this module
         from app.services.audio_identity import ExactAudioHash
         from app.services.duplicate_detection import exact_library_matches
@@ -1786,6 +1772,12 @@ class UploadsPart(DatabaseCore):
             if isinstance(exact, ExactAudioHash)
             else []
         )
+        wanted = conn.execute(
+            "SELECT import_duplicates FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
+            (owner_id, item_uuid),
+        ).fetchone()
+        if wanted is not None and wanted[0]:
+            return matches, []
         listed = set(acknowledged.get("library_tracks", ()))
         staged = set(acknowledged.get("staged_items", ()))
         published: set[str] = set()
@@ -1803,9 +1795,8 @@ class UploadsPart(DatabaseCore):
                 (item_uuid, owner_id, *rest),
             ).fetchall()
             published = {r[0] for r in rows if r[1] in staged or r[2]}
-        yes = [t for t in matches if t in listed or t in published]
-        no = [t for t in matches if t not in listed and t not in published]
-        return yes, no
+        seen = listed | published
+        return [t for t in matches if t in seen], [t for t in matches if t not in seen]
 
     def upload_commit_preflight(self, *, owner_id: int, operation_uuid: str) -> list[str] | None:
         """Uuids of the owner's live library tracks that exactly match a
@@ -1851,7 +1842,8 @@ class UploadsPart(DatabaseCore):
         nothing written) ends there listing ``track_uuids``, or, for a commit the
         server made whose final title, artist and album match one of those
         tracks, goes on to ``duplicate`` of the first such track (the skip,
-        ``"duplicate"``). Source, review version and review data are untouched.
+        ``"duplicate"``). Source and review version are untouched; the review data takes
+        the tags typed for the commit.
         ``clear_final_path`` NULLs the journal's final path (no file was placed);
         the work reservation row is dropped when ``drop_work_reservation``."""
         owner = _require_owner(owner_id)
@@ -1884,6 +1876,8 @@ class UploadsPart(DatabaseCore):
             },
         ):
             return None
+        if skip is None:
+            keep_typed_tags_in(conn, owner, item_uuid, key)
         conn.execute(
             # Reason: A literal term added or not by a flag; values are bound.
             "UPDATE upload_commit_journal SET state = 'duplicate_conflict', updated_at = ?"  # noqa: S608
@@ -2036,7 +2030,7 @@ class UploadsPart(DatabaseCore):
                     error_code,
                     error_message,
                     int(retryable),
-                    self._failed_import_reason_in(conn, owner, row["item_uuid"]),
+                    keep_typed_tags_in(conn, owner, row["item_uuid"], key),
                     now,
                     now,
                     owner,
@@ -2086,9 +2080,8 @@ class UploadsPart(DatabaseCore):
         owner_id: int,
         operation_uuid: str,
         track: "Track",
-        stat: tuple[int, int, int] | None,
+        found: FoundOnDisk,
         fingerprinter_present: bool,
-        work_removed: bool,
         now: int,
     ) -> tuple[str, object]:
         """Step 5, one BEGIN IMMEDIATE transaction guarded on journal state
@@ -2117,7 +2110,7 @@ class UploadsPart(DatabaseCore):
                 item_uuid=row["item_uuid"],
                 identity=identity_from_columns(dict(row)),
                 acknowledged=frozen,
-                exclude=frozenset({row["reserved_track_uuid"]}),
+                exclude=found.gone | {row["reserved_track_uuid"]},
             )
             if unacknowledged:
                 status = self._record_upload_conflict_in(
@@ -2128,7 +2121,7 @@ class UploadsPart(DatabaseCore):
                     track_uuids=unacknowledged,
                     now=now,
                     clear_final_path=False,
-                    drop_work_reservation=work_removed,
+                    drop_work_reservation=found.work_removed,
                 )
                 if status is None:
                     raise RuntimeError("upload item is not committing")
@@ -2145,24 +2138,10 @@ class UploadsPart(DatabaseCore):
                 track,
                 owner_id=owner,
                 fingerprinter_present=fingerprinter_present,
-                stat=stat,
-                file_size=None if stat is None else stat[0],
+                file_size=found.file_size,
             )
             self._seed_dismissed_candidates_in(conn, track.uuid_id, acknowledged)
-            for kind, table, column, refs in (
-                ("library_track", "tracks", "uuid_id", frozen.get("library_tracks", ())),
-                ("staged_item", "upload_items", "item_uuid", frozen.get("staged_items", ())),
-            ):
-                if refs:
-                    conn.execute(
-                        # Reason: Table and column come from the literal pairs of the loop; values
-                        # are bound.
-                        "INSERT OR IGNORE INTO upload_item_acknowledgements"  # noqa: S608
-                        " (owner_id, item_uuid, subject_kind, subject_ref)"
-                        f" SELECT ?, ?, ?, {column} FROM {table}"
-                        f" WHERE owner_id = ? AND {column} IN ({', '.join('?' * len(refs))})",
-                        (owner, row["item_uuid"], kind, owner, *refs),
-                    )
+            record_acknowledgements_in(conn, owner, row["item_uuid"], frozen)
             if row["digest_check"] == "unverified":
                 self._mark_audio_identity_stale_in(conn, track.uuid_id, "tag_write")
             if not self._transition_upload_item_in(
@@ -2183,14 +2162,19 @@ class UploadsPart(DatabaseCore):
             ):
                 raise RuntimeError("upload item is not committing")
             self._remember_selected_file_in(
-                conn, owner_id=owner, item_uuid=row["item_uuid"], track_uuid=track.uuid_id, now=now
+                conn,
+                owner_id=owner,
+                item_uuid=row["item_uuid"],
+                track_uuid=track.uuid_id,
+                now=now,
+                gone=found.gone,
             )
             conn.execute(
                 "UPDATE upload_commit_journal SET state = 'imported', updated_at = ?"
                 " WHERE owner_id = ? AND operation_uuid = ?",
                 (now, owner, key),
             )
-            if work_removed:
+            if found.work_removed:
                 self._delete_reservations_in(
                     conn,
                     where="owner_id = ? AND purpose = ? AND subject_ref = ?",
@@ -2355,10 +2339,9 @@ class UploadsPart(DatabaseCore):
         while True:
             with self._connection(commit=True, immediate=True) as conn:
                 parent = conn.execute(
-                    "SELECT batch_uuid, selection_index, auto_import, kind FROM upload_items"
-                    " WHERE owner_id = ? AND item_uuid = ? AND state = 'validating'"
-                    " AND lease_boot_id = ?"
-                    " AND review_version = ?",
+                    "SELECT batch_uuid, selection_index, auto_import, import_duplicates, kind"
+                    " FROM upload_items WHERE owner_id = ? AND item_uuid = ?"
+                    " AND state = 'validating' AND lease_boot_id = ? AND review_version = ?",
                     (owner, key, boot_id, review_version),
                 ).fetchone()
                 if parent is None:
@@ -2401,8 +2384,8 @@ class UploadsPart(DatabaseCore):
                         "INSERT INTO upload_items"
                         " (owner_id, item_uuid, batch_uuid, parent_item_uuid,"
                         " filename, selection_index, member_order_key, expected_bytes, state,"
-                        " created_at, updated_at, progress_at, auto_import)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'validating', ?, ?, ?, ?)",
+                        " created_at, updated_at, progress_at, auto_import, import_duplicates)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'validating', ?, ?, ?, ?, ?)",
                         (
                             owner,
                             str(uuid.uuid4()),
@@ -2412,10 +2395,9 @@ class UploadsPart(DatabaseCore):
                             parent["selection_index"],
                             name,
                             declared,
-                            now,
-                            now,
-                            now,
+                            *(now, now, now),
                             parent["auto_import"],
+                            parent["import_duplicates"],
                         ),
                     )
                 if end < len(members):
@@ -2492,15 +2474,10 @@ class UploadsPart(DatabaseCore):
                     )
             if not last:
                 lowered = sum((costs or {}).get(child, 0) for child in published)
-                conn.execute(
-                    "UPDATE storage_reservations SET bytes = MAX(0, bytes - ?) WHERE id = ?",
-                    (lowered, reservation_id),
-                )
+                self._lower_reservation_in(conn, reservation_id, lowered)
                 if overhead_id is not None:
-                    conn.execute(
-                        "UPDATE storage_reservations SET bytes = MAX(0, bytes - ?) WHERE id = ?",
-                        (sum((overheads or {}).get(child, 0) for child in published), overhead_id),
-                    )
+                    unpacked = sum((overheads or {}).get(child, 0) for child in published)
+                    self._lower_reservation_in(conn, overhead_id, unpacked)
                 self._touch_upload_batch_in(conn, owner, key, now)
                 return published
             self._delete_reservations_in(conn, where="id = ?", args=(reservation_id,))
@@ -2670,11 +2647,10 @@ class UploadsPart(DatabaseCore):
         return [dict(row) for row in rows]
 
     def list_staged_ended_upload_items(self) -> list[dict]:
-        """Janitor: every owner's item in a state that gives its source back and that
-        still records a source or a part. An item whose file could not be removed keeps
-        its path, so the next call returns it again. Looked up through
-        ``idx_upload_items_ended_staged``, which holds only those rows (the states that give a
-        source back are the ended states)."""
+        """Janitor: every owner's item in an ended state that still records a source or
+        a part. An item whose file could not be removed keeps its path, so the next call
+        returns it again. Looked up through ``idx_upload_items_ended_staged``, which holds
+        only those rows (a ``failed`` item comes here only once the janitor expires it)."""
         with self._connection() as conn:
             rows = conn.execute(
                 # Reason: Constant SQL from module constants only.

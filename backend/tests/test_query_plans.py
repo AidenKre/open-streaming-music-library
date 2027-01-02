@@ -19,6 +19,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from unittest.mock import patch
 
+from app.core.publish_facts import FoundOnDisk
 from app.database import ANY_OWNER
 from app.database.browse import TrackChange
 from app.database.database import Database
@@ -26,7 +27,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
 from tests.rows import must
-from tests.sqlite_helpers import trace_connections
+from tests.sqlite_helpers import count_steps, sql_exec, sql_rows, trace_connections
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
 _real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
@@ -48,7 +49,7 @@ def _seed_revisions(
     try:
         with conn:
             conn.executemany(
-                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, revision, owner_id)"
+                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, change_revision, owner_id)"
                 f" VALUES (?, {PATH_MARKS}, ?, ?)",
                 [
                     (f"t-{owner_id}-{r}", *path_values(f"/m/{owner_id}/{r}.flac"), r, owner_id)
@@ -64,28 +65,13 @@ def _seed_revisions(
         conn.close()
 
 
-def _vm_steps_of_get_changes(
+def _steps_of_get_changes(
     db: OwnedTestDatabase, owner_id: int, after_revision: int
 ) -> tuple[int, list[TrackChange], int]:
-    """Run ``get_changes`` and count the SQLite VM steps it takes (in units of
-    ten instructions), across every connection it opens."""
-    steps = [0]
-
-    def counting_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
-        conn = _real_connect(*args, **kwargs)
-
-        def tick() -> int:
-            steps[0] += 1
-            return 0
-
-        conn.set_progress_handler(tick, 10)
-        return conn
-
-    with patch("app.database.core.sqlite3.connect", side_effect=counting_connect):
-        changes, latest, _ = db.get_changes(
-            after_revision=after_revision, limit=100, owner_id=owner_id
-        )
-    return steps[0], changes, latest
+    steps, (changes, latest, _) = count_steps(
+        lambda: db.get_changes(after_revision=after_revision, limit=100, owner_id=owner_id)
+    )
+    return steps, changes, latest
 
 
 def test_an_up_to_date_changes_page_costs_the_same_for_a_small_and_a_large_library(
@@ -96,8 +82,8 @@ def test_an_up_to_date_changes_page_costs_the_same_for_a_small_and_a_large_libra
     _seed_revisions(db, small, tracks=range(1, 11), tombstones=range(11, 13))
     _seed_revisions(db, large, tracks=range(100, 600), tombstones=range(600, 700))
 
-    small_steps, small_changes, small_latest = _vm_steps_of_get_changes(db, small, 12)
-    large_steps, large_changes, large_latest = _vm_steps_of_get_changes(db, large, 699)
+    small_steps, small_changes, small_latest = _steps_of_get_changes(db, small, 12)
+    large_steps, large_changes, large_latest = _steps_of_get_changes(db, large, 699)
 
     assert (small_changes, small_latest) == ([], 12)
     assert (large_changes, large_latest) == ([], 699)
@@ -130,12 +116,12 @@ def test_the_latest_revision_is_the_owners_highest_across_tracks_and_tombstones(
     conn = _real_connect(db.context.database_path)
     try:
         for owner, latest in expected.items():
-            _, _, got = _vm_steps_of_get_changes(db, owner, 0)
+            _, _, got = _steps_of_get_changes(db, owner, 0)
             assert got == latest, owner
             # A plain UNION ALL over both tables gives the same answer.
             (before,) = conn.execute(
                 "SELECT COALESCE(MAX(revision), 0) FROM ("
-                "SELECT revision FROM tracks WHERE owner_id = ? UNION ALL "
+                "SELECT change_revision AS revision FROM tracks WHERE owner_id = ? UNION ALL "
                 "SELECT revision FROM track_tombstones WHERE owner_id = ?)",
                 (owner, owner),
             ).fetchone()
@@ -480,7 +466,7 @@ def _seed_deletion_jobs(db: OwnedTestDatabase, owner_id: int, jobs: list[_Deleti
         with conn:
             conn.executemany(
                 "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
-                " created_at, result_ref) VALUES (?, ?, 'track_deletion', ?, ?, ?)",
+                " created_at, result) VALUES (?, ?, 'track_deletion', ?, ?, ?)",
                 [
                     (owner_id, operation, "a" * 64, created_at, operation)
                     for operation, created_at, _ in jobs
@@ -544,6 +530,28 @@ def test_claiming_the_next_deletion_item_reads_only_pending_items(db: OwnedTestD
     ) in plan, plan
 
 
+def test_looking_for_a_waiting_deletion_reads_only_unfinished_jobs(db: OwnedTestDatabase) -> None:
+    owner = db.owner_id
+    _seed_revisions(db, owner, tracks=[1])
+    _seed_deletion_job(db, owner, "op-old", 1, [(f"done-{n}", n, "deleted") for n in range(300)])
+    sql_exec(db, "UPDATE deletion_jobs SET status = 'completed'")
+    _seed_deletion_job(db, owner, "op-new", 2, [("other", 0, "pending")])
+
+    statements, tracing = _traced(db)
+    with tracing:
+        db.get_deletion_preview_facts([f"t-{owner}-1"], owner_id=owner)
+
+    [look] = [s for s in statements if "FROM deletion_jobs j" in s]
+    conn = _real_connect(db.context.database_path)
+    try:
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + look)]
+    finally:
+        conn.close()
+    assert [line.split(" USING ")[0] for line in plan] == ["SEARCH j", "SEARCH i"], plan
+    assert "idx_deletion_jobs_unfinished (owner_id=?)" in plan[0], plan
+    assert "(owner_id=? AND operation_uuid=? AND uuid_id=?)" in plan[1], plan
+
+
 # ── "is this path taken" is one probe of the unique index ──
 
 
@@ -562,26 +570,6 @@ def _seed_album(db: OwnedTestDatabase, owner_id: int, folder: str, count: int) -
             )
     finally:
         conn.close()
-
-
-def _vm_steps[T](db: OwnedTestDatabase, call: Callable[[], T]) -> tuple[int, T]:
-    """Run ``call`` and count the SQLite VM steps it takes (in units of ten
-    instructions), across every connection it opens."""
-    steps = [0]
-
-    def counting_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
-        conn = _real_connect(*args, **kwargs)
-
-        def tick() -> int:
-            steps[0] += 1
-            return 0
-
-        conn.set_progress_handler(tick, 10)
-        return conn
-
-    with patch("app.database.core.sqlite3.connect", side_effect=counting_connect):
-        answer = call()
-    return steps[0], answer
 
 
 def _path_questions(
@@ -613,11 +601,11 @@ def test_asking_whether_a_path_is_taken_costs_the_same_in_a_small_and_a_large_li
 ) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     _seed_album(db, sam, "/m/sam/Art/Album", 12)
-    small = [_vm_steps(db, ask) for ask, _ in _path_questions(db, sam, alex)]
+    small = [count_steps(ask) for ask, _ in _path_questions(db, sam, alex)]
     _seed_album(db, sam, "/m/sam/Art/Other", 400)
     _seed_album(db, alex, "/m/alex/Art/Album", 200)
     questions = _path_questions(db, sam, alex)
-    large = [_vm_steps(db, ask) for ask, _ in questions]
+    large = [count_steps(ask) for ask, _ in questions]
 
     assert [answer for _, answer in small] == [expected for _, expected in questions]
     assert [answer for _, answer in large] == [expected for _, expected in questions]
@@ -679,11 +667,11 @@ def test_reading_a_folders_tracks_costs_the_same_in_a_small_and_a_large_library(
 ) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     _seed_album(db, sam, "/m/sam/Art/Album", 12)
-    small = [_vm_steps(db, ask) for ask, _ in _folder_questions(db, sam, alex)]
+    small = [count_steps(ask) for ask, _ in _folder_questions(db, sam, alex)]
     _seed_album(db, sam, "/m/sam/Art/Other", 400)
     _seed_album(db, alex, "/m/alex/Art/Album", 200)
     questions = _folder_questions(db, sam, alex)
-    large = [_vm_steps(db, ask) for ask, _ in questions]
+    large = [count_steps(ask) for ask, _ in questions]
 
     assert [answer for _, answer in small] == [expected for _, expected in questions]
     assert [answer for _, answer in large] == [expected for _, expected in questions]
@@ -708,17 +696,50 @@ def test_reading_a_folders_tracks_probes_the_folder_index(db: OwnedTestDatabase)
     try:
         for statement in lookups:
             plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + statement)]
-            # The folder's own rows through its index, with an owner too; each
-            # row's identity and its deletion marker through those tables' keys.
+            # The folder's own rows through its index, with an owner too; each row's
+            # identity, its deletion marker and its waiting deletion through indexes.
             assert plan[0] == (
                 "SEARCH t USING INDEX idx_tracks_file_folder_fold (file_folder_fold=?)"
             ), (statement, plan)
-            assert len(plan) == 3 and plan[1].startswith("SEARCH i USING INDEX"), (statement, plan)
+            assert len(plan) == 6 and plan[1].startswith("SEARCH i USING INDEX"), (statement, plan)
             assert plan[2].startswith(
                 "SEARCH d USING COVERING INDEX sqlite_autoindex_deletion_journal_1"
             ), (statement, plan)
     finally:
         conn.close()
+
+
+def test_a_folders_tracks_that_wait_for_deletion_are_found_through_the_unfinished_jobs(
+    db: OwnedTestDatabase,
+) -> None:
+    album = "/m/owner/Art/Album"
+    _seed_album(db, db.owner_id, album, 3)
+    _seed_deletion_job(db, db.owner_id, "op-waiting", 900, [(f"{album}/1", 0, "pending")])
+
+    def live() -> dict[str, int]:
+        rows = db.track_identities_in_folder(album, owner_id=db.owner_id)
+        return {row["uuid_id"]: row["live"] for row in rows}
+
+    few_steps, few = count_steps(live)
+    ended: list[_Item] = [(f"{album}/{n}", n, "conflict") for n in range(3)]
+    ended += [(f"gone-{n}", n, "deleted") for n in range(3, 20)]
+    _seed_deletion_jobs(db, db.owner_id, [(f"op-{n:03d}", n, ended) for n in range(100)])
+    sql_exec(db, "UPDATE deletion_jobs SET status = 'completed' WHERE created_at < 900")
+    statements, tracing = _traced(db)
+    with tracing:
+        live()
+    many_steps, many = count_steps(live)
+
+    assert few == many == {f"{album}/0": 1, f"{album}/1": 0, f"{album}/2": 1}
+    # 2,000 ended items: a walk of the owner's items or jobs would cost hundreds of steps more.
+    assert many_steps <= few_steps + 5, (few_steps, many_steps)
+    [lookup] = [s for s in statements if "FROM tracks" in s]
+    plan = [row[3] for row in sql_rows(db, "EXPLAIN QUERY PLAN " + lookup)]
+    assert plan[-2:] == [
+        "SEARCH j USING COVERING INDEX idx_deletion_jobs_unfinished (owner_id=?)",
+        "SEARCH p USING INDEX sqlite_autoindex_deletion_job_items_1"
+        " (owner_id=? AND operation_uuid=? AND uuid_id=?)",
+    ], plan
 
 
 # ── the storage totals are indexed sums, whatever the size of the tables ──
@@ -804,7 +825,7 @@ def _unfinished_list_work(
     def first_page() -> list[dict]:
         return db.list_deletion_jobs(owner_id=owner, after=None, limit=26, unfinished=True)
 
-    steps, page = _vm_steps(db, first_page)
+    steps, page = count_steps(first_page)
     statements, tracing = _traced(db)
     with tracing:
         first_page()
@@ -850,7 +871,7 @@ def _seed_tracks_with_metadata(db: OwnedTestDatabase, owner_id: int, n: int) -> 
         with conn:
             for i in range(1, n + 1):
                 cursor = conn.execute(
-                    f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, revision, owner_id)"
+                    f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, change_revision, owner_id)"
                     f" VALUES (?, {PATH_MARKS}, ?, ?)",
                     (
                         f"m-{owner_id}-{i}",
@@ -951,11 +972,11 @@ def test_the_art_backfills_read_costs_the_same_in_a_small_and_a_large_library(
 ) -> None:
     owner = add_test_user(db, "art-size")
     _seed_art_states(db, owner, waiting=3, without_art=9)
-    small_steps, small = _vm_steps(db, lambda: db.get_tracks_missing_cover_art(owner_id=ANY_OWNER))
+    small_steps, small = count_steps(lambda: db.get_tracks_missing_cover_art(owner_id=ANY_OWNER))
 
     other = add_test_user(db, "art-bulk")
     _seed_art_states(db, other, waiting=0, without_art=2000, resolved=2000)
-    large_steps, large = _vm_steps(db, lambda: db.get_tracks_missing_cover_art(owner_id=ANY_OWNER))
+    large_steps, large = count_steps(lambda: db.get_tracks_missing_cover_art(owner_id=ANY_OWNER))
 
     assert len(small) == len(large) == 3
     assert {t.uuid_id for t in small} == {t.uuid_id for t in large}
@@ -999,30 +1020,17 @@ def _publish_in_a_world(
         audio_identity=identity_from_columns(row),
     )
 
-    statements: list[str] = []
-    steps = [0]
-
-    tracing_connect = trace_connections(_real_connect, statements)
-
-    def measuring_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
-        conn = tracing_connect(*args, **kwargs)
-
-        def tick() -> int:
-            steps[0] += 1
-            return 0
-
-        conn.set_progress_handler(tick, 10)
-        return conn
-
-    with patch("app.database.core.sqlite3.connect", side_effect=measuring_connect):
-        status, _ = db.publish_upload_commit(
-            owner_id=owner,
-            operation_uuid=commit["op"],
-            track=track,
-            stat=(1000, 1, 1),
-            fingerprinter_present=True,
-            work_removed=True,
-            now=1_700_000_100,
+    statements, tracing = _traced(db)
+    with tracing:
+        steps, (status, _) = count_steps(
+            lambda: db.publish_upload_commit(
+                owner_id=owner,
+                operation_uuid=commit["op"],
+                track=track,
+                found=FoundOnDisk(1000, work_removed=True),
+                fingerprinter_present=True,
+                now=1_700_000_100,
+            )
         )
     conn = open_connection(db.context.database_path)
     try:
@@ -1037,7 +1045,7 @@ def _publish_in_a_world(
                 plans[s] = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + s)]
     finally:
         conn.close()
-    return status, statements, steps[0], plans
+    return status, statements, steps, plans
 
 
 def _shape(statement: str) -> str:

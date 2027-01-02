@@ -25,6 +25,7 @@ from app.services.user_delete import DeletePaths, run_user_delete
 from tests.cli_fixtures import run_cli, sql
 from tests.crash import Crash
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.user_delete_world import World
 
 if TYPE_CHECKING:
@@ -111,7 +112,7 @@ def test_a_failed_uuid_read_aborts_step_2(
         ) -> sqlite3.Cursor:
             match = _UUID_READ.search(statement)
             if match and match.group(1) == table:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
             return super().execute(statement, *args)
 
     monkeypatch.setattr(

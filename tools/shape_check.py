@@ -46,6 +46,9 @@ DART_METRICS = {
     "maximum-nesting-level": (5, 5),
     "source-lines-of-code": (80, 120),
 }
+# the features, the design layer and the widgets they share; a function there is shorter
+SCREEN_CODE = ("frontend/lib/features/", "frontend/lib/ui/design/", "frontend/lib/ui/common/")
+SCREEN_CODE_FUNCTION_LINES = 60
 # ruff_shape.toml holds the other Python limits; these differ in tests
 RUFF_IN_TESTS = {"PLR0915": 100, "PLR0913": None}
 # A Dart test file's main() holds all its tests, so these grow with every new one.
@@ -78,6 +81,12 @@ class Failed(Exception):
 
 def limit_for(path: str, limits: tuple[int, int | None]) -> int | None:
     return limits[1] if path.startswith(TESTS) else limits[0]
+
+
+def dart_limit_for(path: str, rule: str) -> int | None:
+    if rule == "source-lines-of-code" and path.startswith(SCREEN_CODE):
+        return SCREEN_CODE_FUNCTION_LINES
+    return limit_for(path, DART_METRICS[rule])
 
 
 def run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -227,7 +236,7 @@ def measure_dart(root: Path, paths: Sequence[str], everything: bool) -> list[Fin
                     continue
                 if function == "main" and path.startswith(TESTS) and rule in SUMMED_OVER_TESTS:
                     continue
-                limit = limit_for(path, DART_METRICS[rule])
+                limit = dart_limit_for(path, rule)
                 if limit is not None and value > limit:
                     out.append(Finding(path, function, rule, value, limit, line))
     return out

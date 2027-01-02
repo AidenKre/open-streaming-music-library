@@ -18,6 +18,7 @@ import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../../helpers/download_job.dart';
 import '../../helpers/test_database.dart';
 
 Future<void> _insertTrack(AppDatabase db, String uuid) async {
@@ -43,14 +44,6 @@ Future<void> _insertTrack(AppDatabase db, String uuid) async {
         ),
       );
 }
-
-DownloadJob _job(String uuidId) => DownloadJob(
-  uuidId: uuidId,
-  title: 't',
-  artist: 'a',
-  quality: '320',
-  status: const Queued(),
-);
 
 http.Response _status(int code) => http.Response(
   '{"detail":{"code":"invalid_token","message":"Sign in again."}}',
@@ -103,7 +96,7 @@ void main() {
 
   Future<DownloadOutcome> downloadOnce(int status) async =>
       (await downloader(status)).download(
-        job: _job('abc'),
+        job: trackJob('abc'),
         generationCheck: () => true,
         onProgress: (_) {},
         registerCanceller: (_) {},
@@ -155,7 +148,7 @@ void main() {
       isOffline: () => offline,
       onCompleted: () {},
     );
-    queue.addAll([for (var i = 0; i < n; i++) _job('u$i')]);
+    queue.addAll([for (var i = 0; i < n; i++) trackJob('u$i')]);
     expect(pool.authPaused, isFalse);
 
     pool.pump();
@@ -177,7 +170,7 @@ void main() {
 
     // Pumps (enqueue, back online) don't restart it: still paused.
     pool.pump();
-    queue.addAll([_job('extra')]);
+    queue.addAll([trackJob('extra')]);
     pool.pump();
     await settle();
     expect(requests, tried, reason: 'paused: no further request');
@@ -196,7 +189,7 @@ void main() {
       isOffline: () => offline,
       onCompleted: () {},
     );
-    queue.addAll([_job('a')]);
+    queue.addAll([trackJob('a')]);
     pool.pump();
     await settle();
     expect(pool.authPaused, isTrue);
@@ -215,7 +208,7 @@ void main() {
       isOffline: () => offline,
       onCompleted: () {},
     );
-    queue.addAll([_job('a')]);
+    queue.addAll([trackJob('a')]);
     pool.pump();
     await settle();
     expect(pool.authPaused, isTrue);

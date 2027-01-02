@@ -13,7 +13,7 @@ import json
 import uuid as uuid_mod
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any
 
 from app.database.database import Database
 from app.services.audio_identity import (
@@ -28,8 +28,7 @@ from app.services.metadata import write_metadata_tags
 from app.services.storage_ledger import StorageLedger
 from app.services.upload_commit import UploadCommitWorker, _ComputeExact, _CoverArt
 from app.services.upload_validation import staged_identity_columns
-from app.services.waiting_work import WaitingWork
-from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool
+from app.services.work_pool import WorkLevel
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import SourcePoolRig
 from tests.sqlite_helpers import sql_exec
@@ -234,7 +233,7 @@ def accept(
     sql(
         db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
-        " result_ref) VALUES (?, ?, 'upload_commit', ?, ?, ?)",
+        " result) VALUES (?, ?, 'upload_commit', ?, ?, ?)",
         (owner, op, hashlib.sha256(op.encode()).hexdigest(), created_at, item),
     )
     sql(
@@ -267,8 +266,9 @@ def accept(
     return {**staged, "op": op, "track": track, "work": work}
 
 
-def import_without_review(db: Database, staged: dict) -> dict:
-    """Mark the item's upload as Import without review (batch and item)."""
+def import_without_review(db: Database, staged: dict, *, import_duplicates: bool = False) -> dict:
+    """Mark the item's upload as Import without review (batch and item), with
+    ``import_duplicates`` as one that also imports what the library has."""
     sql_exec(
         db,
         "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
@@ -279,6 +279,12 @@ def import_without_review(db: Database, staged: dict) -> dict:
         "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
         (staged["owner_id"], staged["item_uuid"]),
     )
+    if import_duplicates:
+        sql_exec(
+            db,
+            "UPDATE upload_items SET import_duplicates = 1 WHERE owner_id = ? AND item_uuid = ?",
+            (staged["owner_id"], staged["item_uuid"]),
+        )
     return staged
 
 
@@ -303,18 +309,6 @@ def reservations(db: Database, owner_id: int) -> list[dict]:
 def library_root(db: Database, music: Path, owner_id: int) -> Path:
     [user] = sql(db, "SELECT library_folder FROM users WHERE id = ?", (owner_id,))
     return music / user["library_folder"]
-
-
-class CommitWorkerOptions(TypedDict, total=False):
-    after_prepared: Callable[[dict], str] | None
-    idle_poll_s: float
-    seam: Callable[[str], None] | None
-    pool: WorkPool | None
-    instance: int
-    sources: Mapping[str, SourceLevel] | None
-    turns: UserTurns | None
-    waiting_work: WaitingWork | None
-    unusable_named: set[int] | None
 
 
 def make_commit_worker(
@@ -381,7 +375,3 @@ class CommitPool(SourcePoolRig):
 
 def sha(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
-def copy_tree_hashes(root: Path) -> dict:
-    return {str(p.relative_to(root)): sha(p) for p in sorted(root.rglob("*")) if p.is_file()}

@@ -13,6 +13,7 @@ import pytest
 
 from app.database import ANY_OWNER
 from tests.database_fixtures import OwnedTestDatabase
+from tests.generated_rows import fill_user
 from tests.identity_worker_fixtures import (
     DIGEST_A,
     add_journal,
@@ -24,6 +25,7 @@ from tests.identity_worker_fixtures import (
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
+from tests.sqlite_helpers import count_steps
 
 NOW = 1_800_000_000
 
@@ -288,8 +290,26 @@ def test_both_queue_queries_read_through_the_work_index(
         plan = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + getattr(db, name), params)]
     finally:
         conn.close()
-    assert any("idx_tai_work" in line for line in plan), plan
+    index = {
+        "_IDENTITY_QUEUE_EXACT_SQL": "idx_tai_exact_work",
+        "_IDENTITY_QUEUE_SQL": "idx_tai_work",
+    }[name]
+    assert any(index in line for line in plan), plan
     assert not any("TEMP B-TREE" in line for line in plan), plan
+
+
+def test_tracks_that_wait_for_their_comparison_do_not_slow_the_search_for_a_hash(
+    db: OwnedTestDatabase,
+) -> None:
+    """The rows ``fill_user`` writes have a hash and a print and wait for their comparison."""
+    fill_user(db, owner_id=db.owner_id, tracks=30, prints=True)
+    few, _ = count_steps(lambda: _next(db))
+    fill_user(db, owner_id=db.owner_id, tracks=2_970, prints=True)
+    many, _ = count_steps(lambda: _next(db))
+    waits_for_its_hash = add_track(db, "/m/new.flac", identity={"priority": 1})
+
+    assert many == few
+    assert _next(db) == waits_for_its_hash
 
 
 def test_the_queue_spans_owners(db: OwnedTestDatabase) -> None:
@@ -386,9 +406,6 @@ RESULT = {
     "sample_rate_hz": 44100,
     "channels": 2,
     "bits_per_sample": 16,
-    "stat_size": 10,
-    "stat_mtime_ns": 20,
-    "stat_inode": 30,
     "computed_at": NOW,
     "tool_versions": "ffmpeg 9.0.2",
     "attempts": 0,
