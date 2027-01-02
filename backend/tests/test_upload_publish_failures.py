@@ -22,7 +22,7 @@ from typing import NoReturn
 import pytest
 
 from app.core.upload_states import HoldReason
-from app.services import audio_identity, file_ops
+from app.services import audio_identity, file_ops, upload_placement
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.upload_publish import SimulatedCrash
 from app.services.upload_receipt import ReceiptFiles
@@ -652,7 +652,7 @@ def _link_refused(monkeypatch: pytest.MonkeyPatch, err: int) -> Callable[[dict],
             **kwargs: object,
         ) -> None:
             if os.fspath(dst) == final:
-                raise PermissionError(err, os.strerror(err), os.fspath(src), None, final)
+                raise OSError(err, os.strerror(err), os.fspath(src), None, final)
             return real_link(src, dst, *args, **kwargs)
 
         monkeypatch.setattr(file_ops.os, "link", no_link)
@@ -742,23 +742,15 @@ def test_a_refusal_on_the_work_copy_is_not_blamed_on_the_library(
     fresh_names: None,
 ) -> None:
     commit, version = setup(db, music)
-    refuse_link = _link_refused(monkeypatch, errno.EPERM)
-    real_lstat = os.lstat
 
-    def before(prepared: dict) -> None:
-        refuse_link(prepared)
-        work = os.fspath(prepared["work_path"])
+    def unreadable(prepared: dict) -> NoReturn:
+        raise PermissionError(errno.EACCES, "Permission denied", prepared["work_path"])
 
-        def lstat(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> os.stat_result:
-            # Before the move that stands in for the refused link.
-            if os.fspath(path) == work:
-                raise PermissionError(errno.EACCES, "Permission denied", work)
-            return real_lstat(path, dir_fd=dir_fd)
-
-        monkeypatch.setattr(file_ops.os, "lstat", lstat)
+    # Across filesystems the work copy is read before anything is placed.
+    monkeypatch.setattr(upload_placement, "measure", unreadable)
 
     with caplog.at_level("INFO", logger="uvicorn.error"):
-        assert run(db, music, before) == "failed"
+        assert run(db, music, _link_refused(monkeypatch, errno.EXDEV)) == "failed"
 
     assert_failed(db, commit, version)
     assert _permission_lines(caplog) == []

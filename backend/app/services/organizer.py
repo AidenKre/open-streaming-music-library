@@ -25,7 +25,6 @@ from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 # (``organizer.move_file`` ...), together with the folder locks.
 from app.services.file_ops import (  # noqa: F401
     FALLBACK_ERRNOS,
-    HardLinkError,
     LinkUnknown,
     OpenedSource,
     _directory_locks,
@@ -37,7 +36,6 @@ from app.services.file_ops import (  # noqa: F401
     opened_source,
     place_no_replace,
     prune_empty_dirs,
-    rollback_move,
     same_bytes,
     same_file,
     temp_name_for,
@@ -466,10 +464,7 @@ class Organizer:
             was_added, taken = False, True
         if was_added:
             return track
-        undone = rollback_move(
-            destination_path=destination_path, original_path=file_path, source=source
-        )
-        if undone:
+        if move_back(destination_path, file_path, source=source):
             # The file is back on the disk before its note goes.
             flush_move(file_path, destination_path)
             _take_back(forget)

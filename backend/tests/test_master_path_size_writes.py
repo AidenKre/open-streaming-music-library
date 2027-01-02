@@ -78,6 +78,7 @@ MASTER_PATH_CALLS: dict[tuple[str, str], str] = {
     ),
     ("deletion_worker.py", "_delete_live"): "none: the track's row goes with the file",
     ("encoded_cache.py", "insert"): "none: not a master path (the transcode cache)",
+    ("file_ops.py", "rename_into"): "none here: the callers of move_file write the size",
     ("upload_receipt.py", "rename"): "none: a staged upload part, not a master path",
     ("cover_art_manager.py", "_write_whole"): (
         "none: not a master path (a cover-art image, written under a temporary name and "

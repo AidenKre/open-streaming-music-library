@@ -132,7 +132,7 @@ def test_a_failed_move_back_logs_the_reason_without_paths(
     source, root = world
     placed = root / "Secret Artist" / "Hidden Song.flac"
     placed.parent.mkdir()
-    placed.write_bytes(b"audio bytes")
+    source.rename(placed)
 
     with patch.object(os, "replace", _refusing_replace()):
         assert organizer.move_back(placed, source) is False

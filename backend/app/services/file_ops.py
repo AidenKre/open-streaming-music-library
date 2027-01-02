@@ -24,7 +24,6 @@ from app.core.disk_room import Room, room_for
 from app.core.durable_fs import fsync_dir, fsync_file
 from app.core.internal_dirs import is_internal_path
 from app.core.invariant import not_none
-from app.core.operator_log import operator_logger
 from app.database.core import _fold_path
 from app.services.import_outcome import tell_operator
 from app.services.keyed_locks import KeyedLocks
@@ -72,16 +71,42 @@ def _rename_unless_arrived(
 
 
 def rename_into(
-    name: str | Path, new_name: str, *, folder: int, from_folder: int | None = None
+    name: str | Path,
+    new_name: str | Path,
+    *,
+    folder: int | None = None,
+    from_folder: int | None = None,
 ) -> None:
-    """``os.rename`` of ``name`` to ``new_name`` in the opened ``folder``; like
-    every move here, no error when the file arrived."""
+    """Rename ``name`` to ``new_name``, each a path or a name in its opened folder;
+    like every move here, no error when the file arrived."""
     _rename_unless_arrived(
-        lambda: os.rename(name, new_name, src_dir_fd=from_folder, dst_dir_fd=folder),
-        os.stat(name, dir_fd=from_folder, follow_symlinks=False),
+        lambda: os.replace(name, new_name, src_dir_fd=from_folder, dst_dir_fd=folder),
+        os.lstat(name, dir_fd=from_folder),
         new_name,
         dir_fd=folder,
     )
+
+
+def _rename_to_free_name(
+    name: str | Path,
+    new_name: str | Path,
+    parent: Path,
+    *,
+    folder: int | None = None,
+    from_folder: int | None = None,
+) -> None:
+    """``rename_into`` a name where nothing lies, not even a dangling symbolic link,
+    under the lock of its folder ``parent``, which is made unless it is opened."""
+    # Held throughout, so no other move takes the name and no prune_empty_dirs
+    # removes the folder in between.
+    with _directory_locks.lock(directory_lock_key(parent)):
+        if folder is None and parent.exists() and not parent.is_dir():
+            raise NotADirectoryError(errno.ENOTDIR, "the destination's parent is not a directory")
+        if not _is_absent(new_name, folder=folder):
+            raise FileExistsError(errno.EEXIST, "the destination already exists")
+        if folder is None:
+            parent.mkdir(parents=True, exist_ok=True)
+        rename_into(name, new_name, folder=folder, from_folder=from_folder)
 
 
 def flush_move(placed: Path, came_from: Path, root: Path | None = None) -> None:
@@ -165,6 +190,11 @@ class OpenedSource:
     identity: tuple
 
 
+def _entry(path: Path, source: OpenedSource | None) -> tuple[str | Path, int | None]:
+    """How the system is asked for a file: its path, or its name in its opened folder."""
+    return (path, None) if source is None else (source.name, source.folder)
+
+
 # Set by the ingest around the organizer's import of a loose file; None for every other caller.
 opened_source: contextvars.ContextVar = contextvars.ContextVar("opened_source", default=None)
 
@@ -188,84 +218,42 @@ def move_file(
     A refusal by permission is carried in the answer and not logged here: the
     caller names the refused path once. With ``source`` the file is taken by
     its name in that opened folder, never through the path."""
+    name, folder = _entry(file_path, source)
     try:
-        moving = (
-            os.lstat(file_path)
-            if source is None
-            else os.stat(source.name, dir_fd=source.folder, follow_symlinks=False)
-        )
+        moving = os.lstat(name, dir_fd=folder)
     except PermissionError as e:
         return MoveResult(moved=False, refusal=e)
     except OSError:
         return _NOT_MOVED
     if not stat.S_ISREG(moving.st_mode):
         return _NOT_MOVED
-    parent = destination_path.parent
-
-    # Held for the whole exists-check + mkdir + replace sequence so a
-    # concurrent move_file to the same destination, or a concurrent
-    # prune_empty_dirs on this same directory, can't interleave with it.
-    with _directory_locks.lock(directory_lock_key(parent)):
-        try:
-            blocked = parent.exists() and not parent.is_dir()
-        except PermissionError as e:
-            return MoveResult(moved=False, refusal=e)
-        if blocked:
-            tell_operator(
-                "could not move a file: the destination's parent is not a directory",
-                own_logger=logger,
-            )
-            return _NOT_MOVED
-        # Never replaces anything, not even a dangling symbolic link.
-        if os.path.lexists(destination_path):
-            tell_operator(
-                "could not move a file: the destination already exists", own_logger=logger
-            )
-            return _NOT_MOVED
-        try:
-            parent.mkdir(parents=True, exist_ok=True)
-            # Fails if moving to a different filesystem, since it is an atomic move
-            _rename_unless_arrived(
-                lambda: (
-                    file_path.replace(destination_path)
-                    if source is None
-                    else os.rename(source.name, destination_path, src_dir_fd=source.folder)
-                ),
-                moving,
-                destination_path,
-            )
-        except PermissionError as e:
-            return MoveResult(moved=False, refusal=e)
-        except (FileExistsError, OSError) as e:
-            tell_operator(
-                "could not move a file: %s", e.strerror or type(e).__name__, own_logger=logger
-            )
-            return _NOT_MOVED
-        # A link swapped in between the look above and the rename: put it back.
-        if not _is_regular_file(destination_path):
-            tell_operator("could not move a file: it is not a regular file", own_logger=logger)
-            if source is None:
-                move_back(destination_path, file_path)
-            else:
-                try:
-                    rename_into(destination_path, source.name, folder=source.folder)
-                except OSError as e:
-                    logger.warning("could not move a file back: %s", e.strerror or type(e).__name__)
-            return _NOT_MOVED
-        return _MOVED
+    try:
+        # Fails if moving to a different filesystem, since it is an atomic move
+        _rename_to_free_name(name, destination_path, destination_path.parent, from_folder=folder)
+    except PermissionError as e:
+        return MoveResult(moved=False, refusal=e)
+    except OSError as e:
+        tell_operator(
+            "could not move a file: %s", e.strerror or type(e).__name__, own_logger=logger
+        )
+        return _NOT_MOVED
+    # A link swapped in between the look above and the rename: put it back.
+    if not _is_regular_file(destination_path):
+        tell_operator("could not move a file: it is not a regular file", own_logger=logger)
+        move_back(destination_path, file_path, source=source)
+        return _NOT_MOVED
+    return _MOVED
 
 
 def move_back(
     destination_path: Path, file_path: Path, *, source: OpenedSource | None = None
 ) -> bool:
-    """Undo a ``move_file``: put the file at ``destination_path`` back at
-    ``file_path``. False when it could not be moved back."""
-    if source is not None:
-        raise NotImplementedError
+    """Undo a ``move_file``, without replacing anything either: put the file at
+    ``destination_path`` back at ``file_path`` or, with ``source``, at its name in
+    that opened folder. False when it stays at ``destination_path``."""
+    name, folder = _entry(file_path, source)
     try:
-        _rename_unless_arrived(
-            lambda: destination_path.replace(file_path), os.lstat(destination_path), file_path
-        )
+        _rename_to_free_name(destination_path, name, file_path.parent, folder=folder)
         return True
     except OSError as e:
         logger.warning("could not move a file back: %s", e.strerror or type(e).__name__)
@@ -300,11 +288,6 @@ def is_own_hard_link(a: str | Path, b: str | Path, *, strict: bool = False) -> b
         and sa.st_dev == sb.st_dev
         and sa.st_ino == sb.st_ino
     )
-
-
-class HardLinkError(OSError):
-    """``os.link`` itself failed (not making the folders): the cause of "hard links
-    are not supported here" is told apart from a folder that cannot be made."""
 
 
 # ``os.link`` refusals that mean "this filesystem will not hard-link here".
@@ -373,8 +356,8 @@ def place_no_replace(
     track's master (``in_use(destination)``), or its parent is unusable. On a
     failure the folders this call made are removed again (one at a time under
     their own locks, deepest first, never one that is not empty) and the error
-    propagates; a refused link with an errno outside ``FALLBACK_ERRNOS`` is
-    raised as ``HardLinkError``. A link refused with one of
+    propagates, that of a link refused with an errno outside ``FALLBACK_ERRNOS``
+    as the system raised it. A link refused with one of
     ``FALLBACK_ERRNOS`` falls back: ``"rename"`` calls ``before_fallback("rename")``
     then moves the source (same filesystem); ``"copy"`` (EXDEV; a plain EXDEV
     OSError when not ``allow_copy``) answers None for a taken name, refuses with
@@ -419,8 +402,7 @@ def place_no_replace(
                 return "linked"
             except OSError as e:
                 if e.errno not in FALLBACK_ERRNOS:
-                    failure = HardLinkError(e.errno, e.strerror)
-                    failure.__cause__ = e
+                    failure = e
                 elif e.errno == errno.EXDEV and not allow_copy:
                     failure = OSError(errno.EXDEV, os.strerror(errno.EXDEV))
                 elif e.errno == errno.EXDEV:
@@ -495,10 +477,11 @@ def _rename_fallback(source: Path, destination: Path, before_fallback: Hook | No
     return "moved"
 
 
-def _is_absent(path: Path) -> bool:
-    """True only when ``path`` is proven not to exist; other errors propagate."""
+def _is_absent(name: str | Path, *, folder: int | None = None) -> bool:
+    """True only when ``name``, a path or a name in the opened ``folder``, is proven
+    not to exist; other errors propagate."""
     try:
-        os.lstat(path)
+        os.lstat(name, dir_fd=folder)
     except FileNotFoundError:
         return True
     return False
@@ -643,45 +626,3 @@ def prune_empty_dirs(directory: Path, root: Path) -> None:
             except OSError:
                 return  # not empty, already gone, or a permissions error — stop
         current = current.parent
-
-
-def _name_taken_in(source: OpenedSource) -> bool:
-    """Whether ``source.name`` names anything (never followed) in its opened folder."""
-    try:
-        os.stat(source.name, dir_fd=source.folder, follow_symlinks=False)
-        return True
-    except OSError:
-        return False
-
-
-def rollback_move(
-    destination_path: Path, original_path: Path, *, source: OpenedSource | None = None
-) -> bool:
-    """Undo an import's move. With ``source`` the file goes back by its name
-    into that opened folder, never through the path."""
-    if not destination_path.exists():
-        return False
-    if original_path.exists() if source is None else _name_taken_in(source):
-        operator_logger.warning(
-            "Cannot roll back move because the original name is taken: %s",
-            original_path.name,
-        )
-        return False
-    try:
-        if source is None:
-            original_path.parent.mkdir(parents=True, exist_ok=True)
-            _rename_unless_arrived(
-                lambda: destination_path.replace(original_path),
-                os.lstat(destination_path),
-                original_path,
-            )
-        else:
-            rename_into(destination_path, source.name, folder=source.folder)
-        return True
-    except (PermissionError, FileExistsError, OSError) as e:
-        operator_logger.warning(
-            "Could not roll back the move of %s: %s",
-            destination_path.name,
-            getattr(e, "strerror", None) or type(e).__name__,
-        )
-        return False
