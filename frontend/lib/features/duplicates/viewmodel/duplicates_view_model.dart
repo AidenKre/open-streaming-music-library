@@ -155,7 +155,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     final hasSyncedLibrary =
         before?.value?.library is SyncingLine &&
         sync.library is NoSyncLine &&
-        !_refresh.isOut;
+        !_refresh.isRunning;
     if (deleted.isNotEmpty || hasSyncedLibrary) unawaited(_readSummary());
     _show();
   }
@@ -376,7 +376,9 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   }
 
   @override
-  Future<void> pressRefresh() => throw UnimplementedError('$_refresh');
+  Future<void> pressRefresh() async {
+    if (state.canRefresh) await _refresh.press();
+  }
 
   @override
   void retry() {

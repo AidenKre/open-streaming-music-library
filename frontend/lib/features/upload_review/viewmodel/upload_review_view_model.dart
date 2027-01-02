@@ -357,7 +357,9 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
   }
 
   @override
-  Future<void> pressRefresh() => throw UnimplementedError('$_refresh');
+  Future<void> pressRefresh() async {
+    if (state.canRefresh) await _refresh.press();
+  }
 
   @override
   void pressShowNewFiles() => unawaited(_readAll(isAskedFor: true));

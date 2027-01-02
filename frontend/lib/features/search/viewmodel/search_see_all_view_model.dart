@@ -94,11 +94,8 @@ class SearchSeeAllViewModel extends SearchListViewModel<SearchSeeAllState>
   }
 
   @override
-  void loadMore() {
-    // The first rows have been asked for already.
-    if (state.rows.isEmpty) return;
-    ref.read(searchRowsOf(reading.lists.values.single.key)).loadMore();
-  }
+  void loadMore() =>
+      ref.read(searchRowsOf(reading.lists.values.single.key)).loadMore();
 
   @override
   PlaybackStart startFrom(MediaKind kind, TrackUI track) {

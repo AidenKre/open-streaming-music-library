@@ -11,7 +11,7 @@ import 'package:riverpod/riverpod.dart';
 /// any sync could begin.
 class LibrarySyncRequest extends Notifier<SyncLine> {
   /// Whether a request has not ended yet.
-  bool _isOut = false;
+  bool _isRunning = false;
 
   /// Whether the last request ended without a sync, and none ran since.
   bool _endedWithoutSync = false;
@@ -23,24 +23,24 @@ class LibrarySyncRequest extends Notifier<SyncLine> {
       _endedWithoutSync = false;
     }
     // Until the sync begins, only this knows that one was asked for.
-    if (_isOut) ref.keepAlive();
+    if (_isRunning) ref.keepAlive();
     if (ref.watch(offlineModeProvider) || line is ServerRestoredLine) {
       return line;
     }
-    if (_isOut) return const SyncingLine();
+    if (_isRunning) return const SyncingLine();
     return _endedWithoutSync ? const SyncFailedLine() : line;
   }
 
   /// Starts one sync. Does nothing offline, while one runs or was asked for,
   /// and when only a reset of this device can help.
   Future<void> syncNow() async {
-    if (_isOut ||
+    if (_isRunning ||
         ref.read(offlineModeProvider) ||
         state is SyncingLine ||
         state is ServerRestoredLine) {
       return;
     }
-    _isOut = true;
+    _isRunning = true;
     _endedWithoutSync = false;
     ref.invalidateSelf();
     SyncLine? end;
@@ -53,7 +53,7 @@ class LibrarySyncRequest extends Notifier<SyncLine> {
       );
     }
     if (!ref.mounted) return;
-    _isOut = false;
+    _isRunning = false;
     _endedWithoutSync = end == null && !ref.read(offlineModeProvider);
     ref.invalidateSelf();
   }

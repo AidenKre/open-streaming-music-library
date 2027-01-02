@@ -54,7 +54,9 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
   }
 
   @override
-  Future<void> pressRefresh() => throw UnimplementedError('$_refresh');
+  Future<void> pressRefresh() async {
+    if (!reading.isOffline) await _refresh.press();
+  }
 
   void _readAgain() {
     for (final list in reading.lists.values) {

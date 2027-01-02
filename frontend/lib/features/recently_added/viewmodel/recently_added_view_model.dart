@@ -9,7 +9,6 @@ import 'package:frontend/features/recently_added/viewmodel/recently_added_state.
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
-import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/library_sort.dart';
@@ -17,7 +16,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/services/session_service.dart';
+import 'package:frontend/services/library_refresh.dart';
 import 'package:frontend/services/track_marks.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -49,6 +48,7 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
   BrowseFilters _filters;
   bool _wasOffline = false;
 
+  late final _refresh = LibraryRefresh(() => ref, onEnd: (_) {});
   late RecentlyAddedReading _reading;
 
   bool get _isPage => _page != null;
@@ -127,7 +127,7 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
 
   @override
   Future<void> pressRefresh() async {
-    if (state.canRefresh) await ref.read(sessionServiceProvider).syncLibrary();
+    if (state.canRefresh) await _refresh.press();
   }
 
   @override
@@ -144,9 +144,8 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
 
   @override
   void loadMore() {
-    // The first rows have been asked for already.
-    if (state.status != const ReadyStatus()) return;
-    if (!_isPage || _tab == null) return;
+    // Reading the state builds a tab that was just pressed.
+    if (!_isPage || state.content is! RecentlyAddedList) return;
     final list = _reading.lists.values.single;
     ref.read(recentlyAddedRowsProvider(list.key)).loadMore();
   }

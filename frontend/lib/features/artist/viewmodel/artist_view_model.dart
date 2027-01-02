@@ -10,7 +10,6 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
-import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -24,7 +23,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
-import 'package:frontend/services/session_service.dart';
+import 'package:frontend/services/library_refresh.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The page of one artist. It lives as long as the page is open on some tab.
@@ -37,6 +36,7 @@ class ArtistViewModel extends ViewModel<ArtistState> implements ArtistCommands {
     () => ref,
     onBusy: (_) => state = _currentState(),
   );
+  late final _refresh = LibraryRefresh(() => ref, onEnd: (_) {});
   late ArtistReading _reading;
 
   /// The section whose full list is shown; null for the overview.
@@ -136,7 +136,7 @@ class ArtistViewModel extends ViewModel<ArtistState> implements ArtistCommands {
 
   @override
   Future<void> pressRefresh() async {
-    if (state.canRefresh) await ref.read(sessionServiceProvider).syncLibrary();
+    if (state.canRefresh) await _refresh.press();
   }
 
   @override
@@ -154,10 +154,9 @@ class ArtistViewModel extends ViewModel<ArtistState> implements ArtistCommands {
 
   @override
   void loadMore() {
-    // The first rows have been asked for already.
-    if (state.status != const ReadyStatus()) return;
-    if (_openQuery case final query?) {
-      ref.read(libraryRowsProvider(query)).loadMore();
+    // Reading the state builds a section that was just opened.
+    if (state.content is ArtistFullList) {
+      ref.read(libraryRowsProvider(_openQuery!)).loadMore();
     }
   }
 

@@ -33,7 +33,7 @@ class LibraryRefresh {
   Future<void>? _running;
 
   /// Whether the sync of a press is under way.
-  bool get isOut => _running != null;
+  bool get isRunning => _running != null;
 
   /// Completes once the sync has ended, however it did. While that of an
   /// earlier press is under way it starts none and completes with that one.

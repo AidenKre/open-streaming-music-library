@@ -29,9 +29,9 @@ import 'package:frontend/services/browse/library_selection.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/library_refresh.dart';
 import 'package:frontend/services/library_shuffle.dart';
 import 'package:frontend/services/search_text.dart';
-import 'package:frontend/services/session_service.dart';
 import 'package:riverpod/riverpod.dart';
 
 typedef _ListAction =
@@ -55,6 +55,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
     onEnd: () => _setMode(const BrowseMode()),
   );
   late final _libraryShuffle = LibraryShuffleStart(_runner);
+  late final _refresh = LibraryRefresh(() => ref, onEnd: (_) {});
   late LibraryReading _reading;
   MediaKind _tab = MediaKind.artists;
 
@@ -219,7 +220,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
 
   @override
   Future<void> pressRefresh() async {
-    if (state.canRefresh) await ref.read(sessionServiceProvider).syncLibrary();
+    if (state.canRefresh) await _refresh.press();
   }
 
   @override
@@ -235,11 +236,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
   }
 
   @override
-  void loadMore() {
-    // The first rows have been asked for already.
-    if (state.rows.isEmpty) return;
-    ref.read(libraryRowsProvider(_reading.query)).loadMore();
-  }
+  void loadMore() => ref.read(libraryRowsProvider(_reading.query)).loadMore();
 
   /// The row [id] with its item; null when the shown list has no such row.
   ({LibraryRow row, LibraryItem item})? _find(String id) {
