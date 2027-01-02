@@ -308,6 +308,37 @@ void _soundLibraryTrackTests() {
       );
     });
 
+    test("files that sound alike keep the server's order too", () {
+      Map<String, dynamic> sound(String uuid, String band, double score) =>
+          stagedMatchJson(
+            uuid,
+            kind: 'fingerprint',
+            band: band,
+            score: score,
+            filename: '$uuid.flac',
+          );
+      // No server sends this order: it shows that the app takes what it gets.
+      final item = reviewItem(
+        'i-1',
+        check: duplicateCheckJson(
+          matches: [
+            sound('y-possible', 'possible', 0.6),
+            sound('x-strong', 'strong', 0.9),
+          ],
+        ),
+      );
+
+      final staged = bannerOf(
+        DuplicateBanners.of(item),
+        DuplicateBannerKind.fingerprintStaged,
+      );
+      expect(staged.headline, 'Sounds like y-possible.flac in this upload');
+      expect(
+        [for (final r in staged.rows) r.title],
+        ['y-possible.flac', 'x-strong.flac'],
+      );
+    });
+
     test('no fingerprint match still available: nothing to resolve to', () {
       final item = reviewItem(
         'i-1',

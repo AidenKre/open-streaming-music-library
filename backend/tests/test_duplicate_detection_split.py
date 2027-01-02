@@ -322,7 +322,7 @@ def test_the_merge_keeps_the_new_exact_matches_and_the_strongest_print_match_per
     weak = DuplicateMatch(StagedRef("s-1"), "fingerprint", "possible", 0.5)
     strong = DuplicateMatch(StagedRef("s-1"), "fingerprint", "strong", 0.8)
     other = DuplicateMatch(TrackRef("t-other"), "fingerprint", "possible", 0.6)
-    outside = _report(exact_gone, print_of_exact, weak, other)
+    outside = _report(exact_gone, print_of_exact, other, weak)
 
     merged = merge_duplicate_report(outside, [exact_now], [strong])
 
