@@ -113,10 +113,15 @@ void _limitTests() {
 
 void _matchTests() {
   group('the first state that matches', () {
-    testWidgets('may be the one shown now, and leaves no limit running', (
-      tester,
-    ) async {
-      expect(await testContainer().shows(_count, (count) => count == 0), 0);
+    testWidgets('may be the one shown now or a later one, and leaves no limit '
+        'running', (tester) async {
+      final container = testContainer();
+
+      expect(await container.shows(_count, (count) => count == 0), 0);
+      final later = container.shows(_count, (count) => count == 2);
+      container.read(_count.notifier).set(2);
+
+      expect(await later, 2);
     });
 
     test('with only changes, is not the one shown now', () async {
