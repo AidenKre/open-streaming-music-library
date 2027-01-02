@@ -71,12 +71,11 @@ class FakeFingerprinter:
         self.calls: list[dict[str, object]] = []
 
     def fingerprint(
-        self, path: Path, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS
+        self, path: Path, *, options: ToolOptions = NO_OPTIONS
     ) -> RawFingerprint | FingerprintFailure:
         self.calls.append(
             {
                 "path": path,
-                "max_seconds": max_seconds,
                 "registry": options.registry,
                 "job_id": options.job_id,
                 "low_priority": options.low_priority,
@@ -318,7 +317,6 @@ def test_registry_job_and_priority_reach_the_fingerprinter() -> None:
     [call] = fp.calls
     assert call == {
         "path": Path("/m/a.flac"),
-        "max_seconds": 120,
         "registry": registry,
         "job_id": ("identity", 7),
         "low_priority": True,

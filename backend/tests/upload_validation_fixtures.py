@@ -311,7 +311,7 @@ class _PresentFingerprinter:
     tool_version = "0"
 
     def fingerprint(
-        self, path: Path, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS
+        self, path: Path, *, options: ToolOptions = NO_OPTIONS
     ) -> RawFingerprint | FingerprintFailure:
         raise AssertionError("the fake compute never fingerprints")
 

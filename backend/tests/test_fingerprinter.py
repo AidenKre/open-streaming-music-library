@@ -29,7 +29,6 @@ from app.services.fingerprinter import (
     MAX_FINGERPRINT_ITEMS,
     REASON_DECODE_ERROR,
     REASON_EMPTY_FINGERPRINT,
-    REASON_INTERNAL_ERROR,
     REASON_KILLED,
     REASON_MASTER_MISSING,
     REASON_OUTPUT_ERROR,
@@ -46,6 +45,7 @@ from app.services.fingerprinter import (
     probe_fpcalc_version,
     unpack_fingerprint,
 )
+from app.services.identity_reasons import REASON_INTERNAL_ERROR
 from tests.rows import must
 from tests.tool_stand_ins import CaptureRunner
 
@@ -272,13 +272,6 @@ def test_runs_fpcalc_raw_json_length_120_on_the_file(
     [(cmd, kwargs)] = runner.calls
     assert cmd == [EXE, "-raw", "-json", "-algorithm", "2", "-length", "120", str(audio_file)]
     assert kwargs["timeout_s"] == 45.0
-
-
-def test_max_seconds_sets_the_length(runner: CaptureRunner, audio_file: Path) -> None:
-    _fp().fingerprint(audio_file, max_seconds=60)
-
-    [(cmd, _)] = runner.calls
-    assert cmd[cmd.index("-length") + 1] == "60"
 
 
 def test_a_relative_path_is_passed_absolute_so_it_never_reads_as_an_option(
@@ -951,16 +944,6 @@ def test_an_unreadable_fpcalc_path_directory_gives_none_instead_of_raising(
     assert fp is None
     assert version_runner.calls == []
     assert "FPCALC_PATH" in caplog.text
-
-
-@pytest.mark.parametrize("max_seconds", [0, -5, 121, 10_000])
-def test_a_window_beyond_the_120_second_item_cap_is_refused_without_running(
-    runner: CaptureRunner, audio_file: Path, max_seconds: int
-) -> None:
-    assert _fp().fingerprint(audio_file, max_seconds=max_seconds) == FingerprintFailure(
-        REASON_INTERNAL_ERROR
-    )
-    assert runner.calls == []
 
 
 @pytest.mark.parametrize("duration", [b"0", b"0.0", b"0.00", b"-0.0"])

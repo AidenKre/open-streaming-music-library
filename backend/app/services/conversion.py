@@ -1480,21 +1480,9 @@ class ConversionOrchestrator:
         self._check_source_decodes(library, uuid_id, source, job_id, codec, slot)
         row = library.get_audio_identity(uuid_id)
         generation = row["generation"] if row is not None else None
-        if (
-            row is not None
-            and row["exact_state"] == "current"
-            and row["exact_kind"] == audio_identity.KIND_PCM
-        ):
-            stored = True
-            exact = ExactAudioHash(
-                row["exact_kind"],
-                row["exact_digest"],
-                row["sample_rate_hz"],
-                row["channels"],
-                row["bits_per_sample"],
-            )
-        else:
-            stored = False
+        exact = audio_identity.stored_hash(row)
+        stored = exact is not None and exact.kind == audio_identity.KIND_PCM
+        if not stored:
             exact = self.compute_identity(
                 source,
                 codec,

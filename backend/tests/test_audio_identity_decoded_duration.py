@@ -214,12 +214,10 @@ class _NoDurationFingerprinter:
     def __init__(self) -> None:
         self.calls: list[dict[str, int | str | None]] = []
 
-    def fingerprint(
-        self, path: Path, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS
-    ) -> RawFingerprint:
+    def fingerprint(self, path: Path, *, options: ToolOptions = NO_OPTIONS) -> RawFingerprint:
         from app.services.fingerprinter import RawFingerprint
 
-        self.calls.append({"max_seconds": max_seconds, "input_format": options.input_format})
+        self.calls.append({"input_format": options.input_format})
         return RawFingerprint(
             tuple(i << 18 for i in range(200)), None
         )  # 200 distinct keys: current

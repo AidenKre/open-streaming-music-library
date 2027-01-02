@@ -1,11 +1,9 @@
-"""The numbered names that tracks with one file name get in a library folder, and the
-audio hash a track row stores."""
+"""The numbered names that tracks with one file name get in a library folder."""
 
 import os
 import re
 
 from app.database.core import _fold_path
-from app.services.audio_identity import ExactAudioHash
 from app.services.path_sanitize import _MAX_COMPONENT_LEN, cut_to_bytes, utf8_len
 
 
@@ -28,16 +26,3 @@ def family_number(base: str, name: str) -> int | None:
         return None
     n = int(match[1])
     return n if _fold_path(numbered_name(stem, n, ext)) == key else None
-
-
-def stored_hash(row: dict | None) -> ExactAudioHash | None:
-    """The exact hash a track row stores, when it is current."""
-    if row is None or row.get("exact_state") != "current" or not row.get("exact_digest"):
-        return None
-    return ExactAudioHash(
-        row["exact_kind"],
-        row["exact_digest"],
-        row["sample_rate_hz"],
-        row["channels"],
-        row["bits_per_sample"],
-    )

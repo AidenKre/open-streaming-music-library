@@ -57,9 +57,7 @@ class ScriptedFingerprinter:
         self.prints = prints
         self.durations = durations or {}
 
-    def fingerprint(
-        self, path: Path | str, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS
-    ) -> RawFingerprint:
+    def fingerprint(self, path: Path | str, *, options: ToolOptions = NO_OPTIONS) -> RawFingerprint:
         assert options == NO_OPTIONS  # the tuning script runs the tool with no per-run options
         name = Path(path).name
         return RawFingerprint(self.prints[name], self.durations.get(name, 120.0))

@@ -30,7 +30,6 @@ from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane, ToolOptions, run_ca
 from app.services.identity_reasons import (
     REASON_DECODE_ERROR,
     REASON_EMPTY_FINGERPRINT,
-    REASON_INTERNAL_ERROR,
     REASON_KILLED,
     REASON_MASTER_MISSING,
     REASON_OUTPUT_ERROR,
@@ -127,11 +126,7 @@ class Fingerprinter(ToolIdentity, Protocol):
     algorithm: str
 
     def fingerprint(
-        self,
-        path: Path,
-        *,
-        max_seconds: int = FINGERPRINT_SECONDS,
-        options: ToolOptions = NO_OPTIONS,
+        self, path: Path, *, options: ToolOptions = NO_OPTIONS
     ) -> RawFingerprint | FingerprintFailure: ...
 
 
@@ -204,26 +199,18 @@ class FpcalcFingerprinter:
         self.timeout_s = timeout_s
 
     def fingerprint(
-        self,
-        path: Path,
-        *,
-        max_seconds: int = FINGERPRINT_SECONDS,
-        options: ToolOptions = NO_OPTIONS,
+        self, path: Path, *, options: ToolOptions = NO_OPTIONS
     ) -> RawFingerprint | FingerprintFailure:
         """Never raises; returns a RawFingerprint or a FingerprintFailure.
 
         Failure reasons: master_missing, tool_missing, timeout, killed,
         decode_error, empty_fingerprint, output_error, internal_error.
-        ``max_seconds`` must be in 1..FINGERPRINT_SECONDS (the item cap is sized
-        for it); otherwise internal_error without running anything.
         """
         reason = None
         returncode = None
         error_type = None
         try:
-            if not 1 <= max_seconds <= FINGERPRINT_SECONDS:
-                reason = REASON_INTERNAL_ERROR
-            elif not Path(path).is_file():
+            if not Path(path).is_file():
                 reason = REASON_MASTER_MISSING
             else:
                 # Absolute so a file named "-length.flac" is never read as an option.
@@ -234,7 +221,7 @@ class FpcalcFingerprinter:
                     "-algorithm",
                     str(FPCALC_ALGORITHM),
                     "-length",
-                    str(max_seconds),
+                    str(FINGERPRINT_SECONDS),
                     *fpcalc_input_args(options.input_format),
                     str(Path(path).absolute()),
                 ]

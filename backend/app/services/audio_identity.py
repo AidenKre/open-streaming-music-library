@@ -573,14 +573,13 @@ def compute_fingerprint(
     # Local import: duplicate_detection imports this module at top level and
     # fingerprinter imports duplicate_detection (cycle).
     from app.services.fingerprinter import (
-        FINGERPRINT_SECONDS,
         FP_TOO_SHORT,
         FingerprintFailure,
         classify,
     )
 
     try:
-        raw = fingerprinter.fingerprint(path, max_seconds=FINGERPRINT_SECONDS, options=options)
+        raw = fingerprinter.fingerprint(path, options=options)
         if isinstance(raw, FingerprintFailure):
             if raw.reason == REASON_EMPTY_FINGERPRINT:
                 return FingerprintIdentity(
@@ -815,17 +814,10 @@ def identity_from_columns(row: Mapping[str, Any]) -> AudioIdentity:
     ``ValueError`` for a state that is not a computed identity (``pending``
     is a storage state) or a malformed ``current`` row."""
     state = row["exact_state"]
-    exact: ExactAudioHash | ExactUnavailable
     if state == "current":
-        if row["exact_kind"] not in EXACT_KINDS or not row["exact_digest"]:
+        exact = stored_hash(row)
+        if exact is None or exact.kind not in EXACT_KINDS:
             raise ValueError("malformed current audio identity row")
-        exact = ExactAudioHash(
-            row["exact_kind"],
-            row["exact_digest"],
-            row["sample_rate_hz"],
-            row["channels"],
-            row["bits_per_sample"],
-        )
     elif state in ("failed", "unsupported"):
         exact = ExactUnavailable(state, row["failure_reason"])
     else:
@@ -861,6 +853,14 @@ def identity_from_columns(row: Mapping[str, Any]) -> AudioIdentity:
         computed_at=row["computed_at"],
         fingerprint=fingerprint,
     )
+
+
+def stored_hash(row: Mapping[str, Any] | None) -> ExactAudioHash | None:
+    """The exact hash a row stores, when it is current."""
+    if row is None or row.get("exact_state") != "current" or not row.get("exact_digest"):
+        return None
+    columns = ("exact_kind", "exact_digest", "sample_rate_hz", "channels", "bits_per_sample")
+    return ExactAudioHash(*(row[column] for column in columns))
 
 
 class StatSnapshot(NamedTuple):

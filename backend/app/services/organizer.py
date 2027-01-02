@@ -17,7 +17,13 @@ from app.database import DatabaseError
 from app.database.core import CoverArtGone, TrackPathTaken, _fold_path, effective_artist
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable, exact_match
+from app.services.audio_identity import (
+    AudioIdentity,
+    ExactAudioHash,
+    ExactUnavailable,
+    exact_match,
+    stored_hash,
+)
 from app.services.cover_art_manager import CoverArtAddResult, CoverArtTooManyPixels
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 
@@ -42,7 +48,6 @@ from app.services.file_ops import (  # noqa: F401
     same_file,
     temp_name_for,
 )
-from app.services.folder_tracks import family_number, numbered_name, stored_hash
 from app.services.identity_reasons import is_content_failure
 from app.services.import_outcome import (
     FileSignature,
@@ -64,6 +69,7 @@ from app.services.metadata import (
     probe_unavailable_raises,
     tool_options,
 )
+from app.services.numbered_names import family_number, numbered_name
 from app.services.path_sanitize import (
     PathEscapesRoot,
     UnsafePathComponent,

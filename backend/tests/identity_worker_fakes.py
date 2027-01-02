@@ -168,9 +168,9 @@ class FakeFingerprinter:
         self.mid: Callable[[], object] | None = None
 
     def fingerprint(
-        self, path: Path | str, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS
+        self, path: Path | str, *, options: ToolOptions = NO_OPTIONS
     ) -> RawFingerprint | FingerprintFailure:
-        self.calls.append({"path": str(path), "max_seconds": max_seconds, **option_fields(options)})
+        self.calls.append({"path": str(path), **option_fields(options)})
         if self.raises:
             raise self.raises.pop(0)
         if self.mid is not None:
