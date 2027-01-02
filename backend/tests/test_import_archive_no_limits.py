@@ -1,6 +1,6 @@
 """Import-folder archives have no limits, just like files, except against zip
 bombs and archives that would expand to overflow the disk. An archive that also
-holds songs the server cannot import is kept, with a warning.
+holds files that would be lost with it is kept, with a warning.
 
 So, for import-folder archives only: no cap on the total unpacked size, on one
 member's size or on the number of audio files. What stays: the compression
@@ -373,7 +373,8 @@ def test_an_archive_kept_for_songs_the_server_cannot_import_is_warned_about(
     lines = [r.getMessage() for r in caplog.records if r.name == OPERATOR]
     assert lines == [
         f"An archive in an import folder of user {owner} was kept as .imported/album.zip"
-        " (it was Albums/album.zip): 3 songs imported, 1 song in a format the server cannot import."
+        " (it was Albums/album.zip): 3 songs imported, 0 refused for their own content,"
+        " 1 other file that would be lost with it."
     ]
     assert str(tmp_path) not in lines[0]
 

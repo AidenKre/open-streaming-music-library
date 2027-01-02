@@ -201,6 +201,7 @@ class ArchivePlan:
     members: tuple[Member, ...]
     skipped: int  # non-audio regular files (ignored, counted)
     other_audio: int = 0  # of those, audio the server does not import (is_other_audio)
+    other_files: int = 0  # of those, files lost with a deleted archive (is_lost_with_archive)
 
 
 def _bounded_zip(fp: BinaryIO, limits: ArchiveLimits) -> zipfile.ZipFile:
@@ -365,6 +366,12 @@ def is_other_audio(name: str) -> bool:
     parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".")]
     suffix, helper = _suffix_and_helper(parts)
     return not helper and suffix in OTHER_AUDIO_EXTENSIONS
+
+
+def is_lost_with_archive(name: str) -> bool:
+    """Whether deleting an import-folder archive loses this skipped entry: any file but those
+    worth nothing without the songs and the macOS helpers."""
+    raise NotImplementedError
 
 
 def copy_member(

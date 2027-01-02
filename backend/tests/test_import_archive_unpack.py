@@ -380,7 +380,7 @@ def test_two_entries_whose_archive_paths_clash_are_both_written(
         assert [(f.name, f.read_bytes()) for f in unpacked.files] == [("a.flac", A), ("b.mp3", B)]
 
 
-def test_the_refusal_codes_are_the_ten_upload_codes() -> None:
+def test_the_refusal_codes_are_the_upload_codes_but_for_a_nested_archive() -> None:
     assert (
         frozenset(
             {
@@ -391,7 +391,6 @@ def test_the_refusal_codes_are_the_ten_upload_codes() -> None:
                 "encrypted",
                 "unsupported_compression",
                 "duplicate_names",
-                "nested",
                 "too_many_members",
                 "ratio_exceeded",
             }

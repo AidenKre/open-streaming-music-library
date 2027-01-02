@@ -85,13 +85,13 @@ def test_a_zip_goes_through_the_shared_zip_inspection(
     monkeypatch.setattr(
         import_archive,
         "inspect_archive",
-        lambda path, limits: calls.append((path, limits)) or sentinel,
+        lambda path, limits, **kw: calls.append((path, limits, kw)) or sentinel,
     )
     path = tmp_path / "a.zip"
     limits = tiny_limits()
 
     assert import_archive.inspect(path, limits) is sentinel
-    assert calls == [(path, limits)]
+    assert calls == [(path, limits, {"skip_nested": True})]
 
 
 # --- the extension decides the format ---------------------------------------
@@ -145,7 +145,6 @@ def test_an_archive_whose_real_format_differs_from_its_extension_is_invalid(
         ([("../evil.flac", AUDIO)], "upload_archive_unsafe_path"),
         ([("/abs/evil.flac", AUDIO)], "upload_archive_unsafe_path"),
         ([("A.flac", AUDIO), ("a.FLAC", AUDIO)], "upload_archive_duplicate_names"),
-        ([("a.flac", AUDIO), ("inner.zip", b"PK")], "upload_archive_nested"),
         ([(f"{i}.txt", b"x") for i in range(9)], "upload_archive_too_many_members"),
     ],
 )
@@ -429,8 +428,8 @@ def test_r2_2_the_header_walk_stops_when_the_server_stops(
         import_archive.inspect(path, tiny_limits(), should_stop=lambda: True)
 
 
-def test_r2_nit_more_audio_formats_count_as_audio_the_server_cannot_import() -> None:
-    from app.services.upload_zip import is_other_audio
+def test_audio_the_server_cannot_import_is_lost_with_its_archive() -> None:
+    from app.services.upload_zip import is_lost_with_archive
 
     for name in (
         "02.mp4",
@@ -448,5 +447,5 @@ def test_r2_nit_more_audio_formats_count_as_audio_the_server_cannot_import() -> 
         "t.it",
         "t.s3m",
     ):
-        assert is_other_audio(name), name
-    assert not is_other_audio("cover.jpg") and not is_other_audio("._x.mp4")
+        assert is_lost_with_archive(name), name
+    assert not is_lost_with_archive("cover.jpg") and not is_lost_with_archive("._x.mp4")
