@@ -62,13 +62,6 @@ def _prepared_in_library(db: OwnedTestDatabase, music: Path) -> tuple[dict, Path
     work.write_bytes(b"audio-A")
     root = library_root(db, music, commit["owner_id"])
     final = Path(journal(db, commit)["final_path"])
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET"
-        " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
-        " WHERE owner_id = ? AND operation_uuid = ?",
-        (commit["owner_id"], commit["op"]),
-    )
     return commit, work, root, final
 
 

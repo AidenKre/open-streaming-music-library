@@ -60,14 +60,6 @@ def _moved_by_fallback(
     work.write_bytes(b"audio-A")
     root = library_root(db, music, commit["owner_id"])
     final = Path(journal(db, commit)["final_path"])
-    # Startup validation reads the journaled codec (the fixture's metadata has none).
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET"
-        " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
-        " WHERE owner_id = ? AND operation_uuid = ?",
-        (commit["owner_id"], commit["op"]),
-    )
     upload_placement.write_record(
         journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=False
     )

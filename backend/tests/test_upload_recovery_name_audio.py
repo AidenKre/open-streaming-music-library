@@ -64,8 +64,7 @@ def _hp(
     final = Path(journal(db, commit)["final_path"])
     sql(
         db,
-        "UPDATE upload_commit_journal SET digest_check = ?,"
-        " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
+        "UPDATE upload_commit_journal SET digest_check = ?"
         " WHERE owner_id = ? AND operation_uuid = ?",
         (digest_check, commit["owner_id"], commit["op"]),
     )

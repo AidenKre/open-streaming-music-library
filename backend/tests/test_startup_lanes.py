@@ -32,7 +32,6 @@ from app.services.file_watcher import FileWatcher
 from app.services.settle_check import Refresh, SettleCheck
 from app.services.transcoder import probe_available_encoders as REAL_PROBE
 from tests.conftest import ConfigureApp, OpenAppClient
-from tests.identity_worker_fixtures import sql
 from tests.rows import track_of
 from tests.tool_call_capture import tool_call
 from tests.upload_commit_fixtures import journal
@@ -212,13 +211,6 @@ def test_every_start_up_tool_call_names_the_startup_lane(
         final = Path(journal(database, commit)["final_path"])
         final.parent.mkdir(parents=True, exist_ok=True)
         final.write_bytes(b"audio-A")
-        sql(
-            database,
-            "UPDATE upload_commit_journal SET"
-            " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
-            " WHERE owner_id = ? AND operation_uuid = ?",
-            (commit["owner_id"], commit["op"]),
-        )
 
     # The second start runs under the rule, with the real probes and the real
     # process listing (the ``ps`` branch: no process tree to read).
