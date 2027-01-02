@@ -34,11 +34,11 @@ final _actions = <String, _Action>{
   'Add to queue': (actions, scope) => actions.addToQueue(scope),
 };
 
-/// How each of [_actions] starts picked tracks. Shuffle does not.
-const _pickedStarts = {
-  'Play': PickedStart.play,
-  'Play next': PickedStart.playNext,
-  'Add to queue': PickedStart.addToQueue,
+/// The name of the button that starts picked tracks so.
+String _buttonOf(PickedStart start) => switch (start) {
+  PickedStart.play => 'Play',
+  PickedStart.playNext => 'Play next',
+  PickedStart.addToQueue => 'Add to queue',
 };
 
 void main() {
@@ -131,20 +131,6 @@ void _newerRequestTests() {
         expect(await queue.now(), ('dc', 'c'));
       });
     });
-
-    final start = _pickedStarts[name];
-    if (start == null) continue;
-    test('another Play stands while an older $name of picked tracks is '
-        'prepared', () async {
-      final queue = await _playingQueue(held: 'server_binding');
-      final older = await queue.whileRead(
-        (_, _) => queue.startPicked(start, ['h', 'a']),
-        _album,
-        () => queue.start(['d', 'c'], at: 'c'),
-      );
-      expect(older, isA<Superseded>());
-      expect(await queue.now(), ('dc', 'c'));
-    });
   }
 }
 
@@ -172,15 +158,28 @@ void _pickedTests() {
         expect(await queue.now(), kept, reason: name);
       }
     });
+
+    test('another Play stands while an older ${_buttonOf(start)} of picked '
+        'tracks is prepared', () async {
+      final queue = await _playingQueue(held: 'server_binding');
+      final older = await queue.whileRead(
+        (_, _) => queue.startPicked(start, ['h', 'a']),
+        _album,
+        () => queue.start(['d', 'c'], at: 'c'),
+      );
+      expect(older, isA<Superseded>());
+      expect(await queue.now(), ('dc', 'c'));
+    });
   }
 
   test('picked tracks start in the order they were read in, and a pick of '
       'nothing starts nothing', () async {
-    for (final (start, queued) in [
-      (PickedStart.play, ('ha', 'h')),
-      (PickedStart.playNext, ('chade', 'c')),
-      (PickedStart.addToQueue, ('cdhae', 'c')),
-    ]) {
+    for (final start in PickedStart.values) {
+      final queued = switch (start) {
+        PickedStart.play => ('ha', 'h'),
+        PickedStart.playNext => ('chade', 'c'),
+        PickedStart.addToQueue => ('cdhae', 'c'),
+      };
       final queue = await _playingQueue();
       await queue.start(['c', 'e'], at: 'c');
       expect(await queue.startPicked(start, []), isA<RejectedEmpty>());
@@ -292,9 +291,9 @@ PlayList _listOf(List<String> uuids) =>
     PlayList(uuids, 0, const ListSource('search'));
 
 void _offlineTests() {
-  for (final MapEntry(key: name, value: start) in _pickedStarts.entries) {
-    test('offline $name of picked tracks without a downloaded one gives the '
-        'offline reason, of none the other one', () async {
+  for (final start in PickedStart.values) {
+    test('offline ${_buttonOf(start)} of picked tracks without a downloaded '
+        'one gives the offline reason, of none the other one', () async {
       final queue = await _playingQueue();
       await queue.download('c');
       queue.goOffline();
