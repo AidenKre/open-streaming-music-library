@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/features/stats/view/stats_picker.dart';
 import 'package:frontend/models/app/sync_line.dart';
@@ -15,14 +16,16 @@ void main() {
 
   _runTests();
   _pickerTests();
+  _rankingTests();
 }
 
-/// Which of [texts] are on the page at each shot of the scenario [name].
+/// Which of [texts] are on the [page] at each shot of the scenario [name].
 Future<List<List<String>>> _shots(
   WidgetTester tester,
   String name,
-  List<String> texts,
-) async {
+  List<String> texts, {
+  Finder? page,
+}) async {
   tester.view
     ..devicePixelRatio = 1
     ..physicalSize = compactWindow;
@@ -33,7 +36,10 @@ Future<List<List<String>>> _shots(
     if (!line.startsWith('SCENARIO_SHOT ')) return;
     final picker = find.byType(StatsPickerSheet);
     final words = [
-      ...wordsOnPage(tester),
+      if (page == null)
+        ...wordsOnPage(tester)
+      else
+        for (final line in linesOf(tester, page)) line.text,
       if (picker.evaluate().isNotEmpty)
         for (final line in linesOf(tester, picker)) line.text,
     ].join(' ');
@@ -144,4 +150,76 @@ void _pickerTests() {
       ],
     );
   });
+}
+
+void _rankingTests() {
+  for (final (name, texts, shown) in const [
+    (
+      'ranking_tracks',
+      ['84 tracks played in November 2026', 'October 2026', 'All time'],
+      [
+        ['84 tracks played in November 2026'],
+        ['84 tracks played in November 2026'],
+        ['October 2026'],
+        <String>[],
+      ],
+    ),
+    (
+      'ranking_artists',
+      ['6 artists played', 'Mira Velde'],
+      [
+        ['6 artists played', 'Mira Velde'],
+        ['6 artists played', 'Mira Velde'],
+      ],
+    ),
+    (
+      'ranking_albums',
+      ['23 albums played', 'Salt and Signal'],
+      [
+        ['23 albums played', 'Salt and Signal'],
+        ['23 albums played', 'Salt and Signal'],
+      ],
+    ),
+    (
+      'ranking_failed',
+      ['TRY AGAIN', 'SHUFFLE'],
+      [
+        ['TRY AGAIN'],
+        ['SHUFFLE'],
+      ],
+    ),
+    (
+      // The end of the list is out of sight.
+      'ranking_more_failed',
+      ['SHUFFLE'],
+      [
+        ['SHUFFLE'],
+        ['SHUFFLE'],
+        ['SHUFFLE'],
+      ],
+    ),
+    (
+      'ranking_none',
+      [noListensInPeriodMessage, 'SHUFFLE'],
+      [
+        [noListensInPeriodMessage],
+      ],
+    ),
+    (
+      'ranking_offline',
+      ['Nothing here plays offline.'],
+      [
+        ['Nothing here plays offline.'],
+      ],
+    ),
+  ]) {
+    testWidgets('the scripted run "$name" shows its state at each step', (
+      tester,
+    ) async {
+      expect(
+        await _shots(tester, name, texts, page: find.byType(RankingPage)),
+        shown,
+      );
+    });
+  }
 }

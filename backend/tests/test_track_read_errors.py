@@ -145,7 +145,9 @@ def _seed_rows(database: OwnedTestDatabase, admin: Library, tmp_path: Path) -> _
 
 @pytest.fixture
 def world(app_client: AppClient, tmp_path: Path) -> _World:
-    rows = _seed_rows(app_client.app.state.database, app_client.app.state.admin_library, tmp_path)
+    database, admin_id = app_client.app.state.database, app_client.app.state.admin_user_id
+    admin = Library(database, admin_id, root=tmp_path / "music" / "admin")
+    rows = _seed_rows(database, admin, tmp_path)
     return {"client": app_client, **rows}
 
 

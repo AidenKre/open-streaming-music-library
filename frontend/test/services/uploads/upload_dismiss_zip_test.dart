@@ -58,20 +58,19 @@ UploadBatch _batch(String? group) => UploadBatch.fromJson({
 
 /// Whether the run can be dismissed; [batch] null: it is not read yet.
 /// [unlisted]: a batch of the run with files waiting here that is not listed.
-bool _offersDismiss(UploadBatch? batch, {String? unlisted}) => offersDismissRun(
-  UploadsOverview.of(
-    availability: UploadsAvailability.available,
-    runs: [_run],
-    runCounts: _counts,
-    batches: {'b': ?batch},
-    tallyReads: UploadTallyReads(
-      batchRuns: {if (batch != null) 'b': 'r'},
-      selfCancelled: const {},
-      batchesRead: {if (batch != null) 'b'},
-      unsentBatchRuns: {?unlisted: 'r'},
-    ),
-  ).runs.single,
-);
+bool _offersDismiss(UploadBatch? batch, {String? unlisted}) =>
+    UploadsOverview.of(
+      availability: UploadsAvailability.available,
+      runs: [_run],
+      runCounts: _counts,
+      batches: {'b': ?batch},
+      tallyReads: UploadTallyReads(
+        batchRuns: {if (batch != null) 'b': 'r'},
+        selfCancelled: const {},
+        batchesRead: {if (batch != null) 'b'},
+        unsentBatchRuns: {?unlisted: 'r'},
+      ),
+    ).runs.single.offersDismiss;
 
 void main() {
   _zipDismissTests();

@@ -1,11 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/features/auth/auth.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
+import 'package:frontend/features/settings/settings.dart';
+import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/scenarios/fakes/auth_fakes.dart';
+import 'package:frontend/scenarios/fakes/settings_fakes.dart';
 import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 
@@ -22,6 +29,9 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// - `auth_signed_out`: an open app that the server signed out, and Sign in.
 /// - `auth_other_server`: an open app in front of another server, its reset,
 ///   and that reset only partly done.
+/// - `auth_settings`: the Settings page with the rows of Server & account,
+///   the Reset row of a restored server, and the questions of Sign out with
+///   unsent work and of Disconnect.
 List<Scenario> authScenarios() => const [
   Scenario(name: 'auth_connect', open: _connect),
   Scenario(name: 'auth_answered', open: _answered),
@@ -31,6 +41,7 @@ List<Scenario> authScenarios() => const [
   Scenario(name: 'auth_unreadable', open: _unreadable),
   Scenario(name: 'auth_signed_out', open: _signedOutWhileOpen),
   Scenario(name: 'auth_other_server', open: _otherServer),
+  Scenario(name: 'auth_settings', open: _settings),
 ];
 
 /// The pages over [session], and the steps that [stepsOf] makes with what the
@@ -209,4 +220,64 @@ ScenarioScreen _otherServer() => _screen(
       },
     ),
   ],
+);
+
+ScenarioScreen _settings() {
+  late WidgetRef ref;
+  final sync = ScenarioSync();
+  ScenarioStep step(String label, String action, void Function() run) =>
+      ScenarioStep(label: label, action: action, run: () async => run());
+  SettingsCommands settings() => ref.read(settingsCommandsProvider);
+  void keep() =>
+      ref.read(promptCommandsProvider).cancel(ref.read(activePromptProvider)!);
+
+  return ScenarioScreen(
+    home: openSettings(),
+    overrides: [
+      ...authOverrides(ScenarioSessionService(start: _online)),
+      ...settingsOverrides(sync: sync, rows: _accountRows),
+      sessionUrlProvider.overrideWithValue(scenarioServer),
+      downloadedStatsProvider.overrideWith(
+        (_) => Stream.value(
+          const DownloadsUsage(
+            trackCount: 70,
+            bytes: 352000000,
+            quality: '192',
+          ),
+        ),
+      ),
+    ],
+    opener: (context, openerRef) {
+      ref = openerRef;
+      // The app has both since it opened.
+      ref.listen(downloadedStatsProvider, (_, _) {});
+      ref.read(authStateProvider);
+      return SwitchOpener(context, ref);
+    },
+    steps: [
+      step('Account', 'search account', () => settings().search('account')),
+      step('Restored', 'the server is restored', () {
+        sync.line = const ServerRestoredLine();
+        settings().search('sync');
+      }),
+      step(
+        'Sign out question',
+        'press Sign out',
+        () => settings().press('serverAndAccount.signOut'),
+      ),
+      step('Kept', 'press Cancel', keep),
+      step(
+        'Disconnect question',
+        'press Disconnect',
+        () => settings().press('serverAndAccount.disconnect'),
+      ),
+    ],
+  );
+}
+
+final _accountRows = contributedSettingsRowsProvider.overrideWith(
+  (ref) => {
+    SettingsSection.syncAndStorage: ref.watch(authResetRowsProvider),
+    SettingsSection.serverAndAccount: ref.watch(authServerRowsProvider),
+  },
 );

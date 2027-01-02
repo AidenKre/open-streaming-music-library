@@ -48,6 +48,7 @@ PlayerState playerWith({
   bool canGoToArtist = true,
   double volume = 1,
   String? unsupportedCodec,
+  bool visualizerRuns = false,
 }) => _player(
   track: PlayerTrack(
     title: title,
@@ -67,6 +68,7 @@ PlayerState playerWith({
   shuffleOn: shuffleOn,
   repeatMode: repeatMode,
   volume: volume,
+  visualizerRuns: visualizerRuns,
 );
 
 /// The player without a track, saying [hint].
@@ -83,6 +85,7 @@ PlayerState _player({
   bool shuffleOn = false,
   QueueRepeatMode repeatMode = .off,
   double volume = 1,
+  bool visualizerRuns = false,
 }) => PlayerState(
   track: track,
   source: source,
@@ -94,7 +97,7 @@ PlayerState _player({
   shuffleOn: shuffleOn,
   repeatMode: repeatMode,
   volume: volume,
-  visualizerRuns: false,
+  visualizerRuns: visualizerRuns,
 );
 
 /// Gives the views of the player [state] at [position] and records their

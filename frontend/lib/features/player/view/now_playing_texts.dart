@@ -52,17 +52,28 @@ class NowPlayingArtist extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(left: context.osml.space(.xxs)),
-    child: Text(
-      name,
-      maxLines: 1,
-      overflow: .ellipsis,
-      style: context.osml
-          .type(step)
-          .copyWith(
-            color: context.osml.color(.text),
-            fontWeight: const FontWeight(520),
-          ),
-    ),
+    child: NowPlayingArtistLetters(name, step: step),
+  );
+}
+
+/// The letters of an artist's name, cut where they are too long.
+class NowPlayingArtistLetters extends StatelessWidget {
+  const NowPlayingArtistLetters(this.name, {super.key, required this.step});
+
+  final String name;
+  final OsmlType step;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    name,
+    maxLines: 1,
+    overflow: .ellipsis,
+    style: context.osml
+        .type(step)
+        .copyWith(
+          color: context.osml.color(.text),
+          fontWeight: const FontWeight(520),
+        ),
   );
 }
 

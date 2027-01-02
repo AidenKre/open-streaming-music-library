@@ -4,6 +4,7 @@ import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/sound_levels.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/fake_covers.dart';
@@ -63,6 +64,14 @@ void _smokeTests() {
         'playing': _with(playerWith()),
         'loading': _with(playerWith(loading: true)),
         'everything long': _with(_fullest),
+        'with the picture of the sound': _with(
+          playerWith(
+            title: longTitle,
+            artist: longArtist,
+            unsupportedCodec: unsupportedCodecSentence('ALAC'),
+            visualizerRuns: true,
+          ),
+        ),
         'only a title': _with(
           playerWith(
             artist: null,
@@ -86,6 +95,12 @@ void _smokeTests() {
       overridesFor: (shown) => [
         ...playerOverrides(shown.player),
         ...factsAndQueue(tester, facts: shown.facts, queue: shown.queue),
+        if (shown.player.visualizerRuns) ...[
+          visualizerPlayingProvider.overrideWithValue(false),
+          visualizerLevelsProvider.overrideWithBuild(
+            (_, _) => const LevelBuffer.empty(),
+          ),
+        ],
       ],
       moreWidths: [320, 700],
     );

@@ -1,15 +1,11 @@
 """Typed errors of the upload API. The one home for upload API errors."""
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
 
 from app.core.api_errors import ApiError
 from app.core.byte_sizes import format_bytes
-from app.core.invariant import not_none
 from app.core.permission_refusal import PERMISSION_REFUSED_MESSAGE
-
-if TYPE_CHECKING:
-    from app.services.storage_ledger import InsufficientStorage
+from app.services.storage_ledger import InsufficientStorage, StorageLimitExceeded
 
 
 class UploadError(ApiError):
@@ -84,16 +80,16 @@ def upload_item_not_receivable(state: str) -> UploadError:
     )
 
 
-def upload_storage_refused(exc: "InsufficientStorage") -> UploadError:
+def upload_storage_refused(exc: InsufficientStorage) -> UploadError:
     """An InsufficientStorage from the ledger: 507 for disk, 413 for the caller's own
     storage limit. The disk refusals answer with a fixed message and only the caller's
     own size: remaining room would reveal other users' totals. The limit's refusal
     reports the caller's own numbers."""
-    if exc.code == "storage_limit_exceeded":
+    if isinstance(exc, StorageLimitExceeded):
         return UploadError(
             413,
             exc.code,
-            "This upload would take your library past its storage limit.",
+            exc.message,
             retryable=False,
             used_bytes=exc.used,
             sizes_unknown=exc.sizes_unknown,
@@ -111,23 +107,20 @@ def upload_storage_refused(exc: "InsufficientStorage") -> UploadError:
     raise ValueError(f"unknown storage refusal {exc.code}")
 
 
-def upload_archive_over_limit(exc: "InsufficientStorage", *, unpacked_bytes: int) -> UploadError:
-    """The ledger's storage_limit_exceeded for a received ZIP before it is unpacked. An
-    item error stores no fields, so the message carries the caller's own byte counts."""
-    limit = not_none(exc.limit, "a storage limit refusal's limit")
-    used = not_none(exc.used, "a storage limit refusal's used bytes")
-    left = max(0, limit - used)
+def upload_archive_over_limit(exc: StorageLimitExceeded, *, unpacked_bytes: int) -> UploadError:
+    """The limit's refusal of a received ZIP before it is unpacked. An item error
+    stores no fields, so the message carries the caller's own byte counts."""
     return UploadError(
         413,
-        "storage_limit_exceeded",
+        exc.code,
         "This archive would take your library past its storage limit "
-        f"({format_bytes(unpacked_bytes)} unpacked, {format_bytes(left)} left of "
-        f"{format_bytes(limit)}). Nothing was unpacked. Delete tracks or ask the "
+        f"({format_bytes(unpacked_bytes)} unpacked, {format_bytes(exc.left)} left of "
+        f"{format_bytes(exc.limit)}). Nothing was unpacked. Delete tracks or ask the "
         "server's admin to raise the limit.",
         retryable=False,
-        used_bytes=used,
+        used_bytes=exc.used,
         sizes_unknown=exc.sizes_unknown,
-        limit_bytes=limit,
+        limit_bytes=exc.limit,
         needed_bytes=exc.needed,
     )
 

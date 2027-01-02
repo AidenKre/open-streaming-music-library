@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 /// Every Dart file under `lib/` (generated ones too, so each caller decides
-/// what to leave out), keyed by its lib-relative path (`ui/login_page.dart`)
+/// what to leave out), keyed by its lib-relative path (`ui/search_page.dart`)
 /// and holding its raw text. Read from disk once per isolate, on first use;
 /// the map cannot be changed.
 Map<String, String> libSources() =>

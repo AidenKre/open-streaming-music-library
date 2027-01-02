@@ -13,7 +13,8 @@ enum UploadFilter {
   /// Ready for review, or in need of a decision about a duplicate.
   toReview,
 
-  /// Failed, refused, changed since it was picked, or to be picked again.
+  /// Failed, refused, changed since it was picked, to be picked again, or
+  /// expired, so to be added again.
   failed,
 
   /// Imported, already on the server, or an unpacked ZIP.
