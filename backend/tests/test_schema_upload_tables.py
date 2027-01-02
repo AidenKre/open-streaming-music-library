@@ -1006,7 +1006,7 @@ def test_every_journal_state_is_storable(receipts: sqlite3.Connection, state: st
     _journal(receipts, SAM, "op-1", state=state)
 
 
-@pytest.mark.parametrize("outcome", ["verified", "computed", "unverified", None])
+@pytest.mark.parametrize("outcome", ["verified", "changed", "computed", "unverified", None])
 def test_every_digest_check_outcome_is_storable(
     receipts: sqlite3.Connection, outcome: str | None
 ) -> None:

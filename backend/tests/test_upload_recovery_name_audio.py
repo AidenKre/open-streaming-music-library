@@ -366,11 +366,11 @@ def test_advance_if_placed_without_the_audio_check_leaves_the_journal(
 # ── the digest check and its failures ───────────────────────────────────────
 
 
-@pytest.mark.parametrize("digest_check", ["computed"])
+@pytest.mark.parametrize("digest_check", ["computed", "changed"])
 def test_every_checked_digest_state_finishes_the_import(
     world: World, db: OwnedTestDatabase, music: Path, digest_check: str
 ) -> None:
-    """A computed digest is the work file's, as a verified one is."""
+    """The stored digest is the work file's in all three checked states."""
     commit, final = _hp(db, music, digest_check=digest_check)
 
     world.recover(compute_exact=FakeExact())

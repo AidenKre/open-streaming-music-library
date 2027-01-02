@@ -328,7 +328,8 @@ def _stored_facts(row: dict, checked: bool) -> tuple[str, _Exact | None]:
     return codec, (audio_identity.identity_from_columns(row).exact if checked else None)
 
 
-_DIGEST_CHECKED = ("verified", "computed")
+# "changed" is no longer written; an import interrupted before an update may still say it.
+_DIGEST_CHECKED = ("verified", "computed", "changed")
 
 
 def _digest_verdict(
