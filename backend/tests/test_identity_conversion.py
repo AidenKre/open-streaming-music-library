@@ -1040,11 +1040,12 @@ def _failed(reason: str) -> Callable[[AudioIdentity], AudioIdentity]:
 
 
 @pytest.mark.parametrize("reason", ["tool_missing", "timeout"])
-def test_a_hash_that_cannot_run_is_not_a_mismatch_and_the_job_proceeds(
+def test_a_hash_that_cannot_run_is_not_a_mismatch_and_keeps_the_original(
     tmp_path: Path, tools: _RecordedTools, caplog: pytest.LogCaptureFixture, reason: str
 ) -> None:
     caplog.set_level("INFO", logger=LOGGER)
-    db, track, _source, before, _spy, job = _run_case(
+    original = tools.fixture("flac24.flac").path.read_bytes()
+    db, track, source, before, _spy, job = _run_case(
         tmp_path,
         tools,
         "flac24.flac",
@@ -1052,54 +1053,50 @@ def test_a_hash_that_cannot_run_is_not_a_mismatch_and_the_job_proceeds(
         spy=_ComputeSpy(rewrite_temp=_failed(reason), compute=tools.compute),
     )
 
-    assert (must(job)["status"], must(job)["error_text"]) == ("done", None)
+    _assert_unchecked(must(job))
     assert any(
         r.name == LOGGER
         and "audio check unavailable" in r.getMessage()
         and reason in r.getMessage()
         for r in caplog.records
     )
-    row = must(_identity(db, track.uuid_id))
-    # The new file's identity is unknown: pending for the worker, never `failed`.
-    assert (row["generation"], row["exact_state"], row["exact_digest"], row["fp_state"]) == (
-        must(before)["generation"] + 1,
-        "pending",
-        None,
-        "pending",
-    )
+    conv._assert_track_untouched(db, track, source, original)
+    assert _identity(db, track.uuid_id) == before
 
 
-def test_a_source_hash_that_cannot_run_lets_the_job_proceed(
-    tmp_path: Path, tools: _RecordedTools, caplog: pytest.LogCaptureFixture
+def _assert_unchecked(job: dict) -> None:
+    error = conversion_module.AUDIO_CHECK_STOPPED_ERROR
+    assert (job["status"], job["error_text"], job["retryable"]) == ("failed", error, 1)
+
+
+@pytest.mark.parametrize("reason", ["timeout", "decode_error"])
+def test_a_source_hash_that_cannot_run_keeps_the_original(
+    tmp_path: Path, tools: _RecordedTools, caplog: pytest.LogCaptureFixture, reason: str
 ) -> None:
     caplog.set_level("INFO", logger=LOGGER)
 
     class SourceFails(_ComputeSpy):
         def __call__(self, path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
             if ".tagged." not in Path(path).name:
-                self.calls.append(
-                    (
-                        Path(path).name,
-                        codec_hint,
-                        tool_call(compute_identity, path, codec_hint, **kwargs),
-                    )
-                )
+                tool_call(compute_identity, path, codec_hint, **kwargs)
                 return AudioIdentity(
-                    exact=ExactUnavailable("failed", "timeout"), tool_versions=None, computed_at=1
+                    exact=ExactUnavailable("failed", reason), tool_versions=None, computed_at=1
                 )
             return super().__call__(path, codec_hint, **kwargs)
 
-    db, track, _source, _before, _spy, job = _run_case(
+    original = tools.fixture("flac24.flac").path.read_bytes()
+    db, track, source, before, _spy, job = _run_case(
         tmp_path, tools, "flac24.flac", "alac", spy=SourceFails(compute=tools.compute)
     )
 
-    assert (must(job)["status"], must(job)["error_text"]) == ("done", None)
+    _assert_unchecked(must(job))
     assert any(
-        "audio check unavailable" in r.getMessage() and "timeout" in r.getMessage()
+        "audio check unavailable" in r.getMessage() and reason in r.getMessage()
         for r in caplog.records
         if r.name == LOGGER
     )
-    assert must(_identity(db, track.uuid_id))["exact_state"] == "current"
+    conv._assert_track_untouched(db, track, source, original)
+    assert _identity(db, track.uuid_id) == before
 
 
 def test_a_killed_hash_stops_the_job_and_keeps_the_original(

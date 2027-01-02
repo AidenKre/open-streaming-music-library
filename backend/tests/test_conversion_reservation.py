@@ -633,7 +633,7 @@ def test_a_conversion_that_could_not_be_verified_releases_once(
     _assert_held_once_and_released_once(spy, db)
 
 
-def test_a_check_unable_to_run_lets_the_job_finish_and_releases_once(
+def test_a_check_that_does_not_come_to_its_end_fails_the_job_and_releases_once(
     tmp_path: Path, tools: _RecordedTools
 ) -> None:
     db, _orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, tools)
@@ -641,7 +641,7 @@ def test_a_check_unable_to_run_lets_the_job_finish_and_releases_once(
 
     conv._run_submitted(coordinator)
 
-    assert must(db.get_conversion_job(job_id))["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["error_text"] == conv_mod.AUDIO_CHECK_STOPPED_ERROR
     _assert_held_once_and_released_once(spy, db)
 
 

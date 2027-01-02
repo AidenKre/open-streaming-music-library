@@ -8,9 +8,11 @@ from typing import cast
 
 import pytest
 
+from app.core.media_types import CODEC_TO_EXT
 from app.database.tracks import SIZE_UNCHANGED
 from app.models.track import Track
 from app.services import conversion, track_editor
+from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.track_editor import TrackEditor, reconcile_journal
 from tests.batch_edit_rig import FileRig, written
 from tests.conftest import AppClient
@@ -48,7 +50,7 @@ class _Conversions:
         self.patch = monkeypatch
         self.db, self.orch, self.coordinator = _make_orchestrator(tmp_path)
         install_conversion_tools(monkeypatch, self.orch)
-        self.source = _root(tmp_path) / f"song.{'mp3' if codec == 'mp3' else 'flac'}"
+        self.source = _root(tmp_path) / f"song.{CODEC_TO_EXT.get(codec, 'flac')}"
         write_master(self.source, media)
         self.track = _add_track(self.db, self.source, codec=codec, bitrate_kbps=192.0)
         # What the probe says of the original and of the converted file.
@@ -56,7 +58,9 @@ class _Conversions:
         self.converted_length: str | None = "180.0"
         self.original_codec: str | None = None
         self.original_streams = 1
-        self.unanswered: str | None = None  # the length check's probe that fails
+        # The probe that fails: the length check's ("original", "converted"), or the
+        # look at the original before it is converted ("first_look").
+        self.unanswered: str | None = None
         self.probed: list[Path] = []
         self.stopping = False  # whether the server stops as that probe fails
         monkeypatch.setattr(conversion, "ffprobe_for_metadata", self._probe)
@@ -67,7 +71,7 @@ class _Conversions:
         self.probed.append(path)
         converted = [p for p in self.probed if p != self.source]
         if path == self.source:
-            return self.unanswered == "original" and bool(converted)
+            return self.unanswered == ("original" if converted else "first_look")
         return self.unanswered == "converted" and converted.count(path) == 2
 
     def _probe(self, path: Path) -> dict | None:
@@ -89,6 +93,17 @@ class _Conversions:
             stream["codec_name"] = self.original_codec or stream["codec_name"]
             answer["streams"] += [dict(stream)] * (self.original_streams - 1)
         return answer
+
+    def hash_answers(self, side: str, exact: ExactUnavailable) -> None:
+        """The hash of the original or of the converted file answers ``exact`` from now on."""
+        real = self.orch.compute_identity
+
+        def compute(path: Path, codec: str | None, **kwargs: object) -> AudioIdentity:
+            if (path == self.source) == (side == "original"):
+                return AudioIdentity(exact=exact, tool_versions=None, computed_at=0)
+            return real(path, codec, **kwargs)
+
+        self.orch.compute_identity = compute
 
     def run(self, target: str, bitrate: int | None) -> dict:
         """The job of one conversion, after it ran."""
@@ -153,6 +168,7 @@ def test_an_uncertain_length_of_the_original_refuses_nothing(
     match doubt:
         case "lossy_original":
             rig.original_codec = "mp3"
+            rig.converted_length = "162.0"
         case "no_original_length":
             rig.original_length = None
         case "no_converted_length":
@@ -189,6 +205,108 @@ def test_a_length_check_ended_by_a_stop_of_the_server_leaves_the_job_queued(
 
     assert (job["status"], job["error_text"]) == ("queued", None)
     _assert_track_untouched(rig.db, rig.track, rig.source, original)
+
+
+def test_an_original_that_cannot_be_examined_in_time_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, "flac_24_96", "flac")
+    original = rig.source.read_bytes()
+    rig.unanswered = "first_look"
+
+    rig.assert_nothing_done(rig.run("alac", None), UNCHECKED, original)
+
+    rig.probed.clear()
+    rig.unanswered = None
+    assert rig.run("alac", None)["status"] == "done"
+
+    # Nothing is compared with a format the comparison does not know.
+    (tmp_path / "other").mkdir()
+    unknown = _Conversions(tmp_path / "other", monkeypatch, "flac_24_96", "opus")
+    unknown.original_codec = "opus"
+    unknown.unanswered = "first_look"
+    assert unknown.run("alac", None)["status"] == "done"
+
+
+def test_a_look_at_the_original_ended_by_a_stop_of_the_server_leaves_the_job_queued(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, "flac_24_96", "flac")
+    original = rig.source.read_bytes()
+    rig.unanswered, rig.stopping = "first_look", True
+
+    job = rig.run("alac", None)
+
+    assert (job["status"], job["error_text"]) == ("queued", None)
+    _assert_track_untouched(rig.db, rig.track, rig.source, original)
+
+
+@pytest.mark.parametrize("side", ["original", "converted"])
+def test_only_a_format_without_a_hash_is_converted_without_the_comparison(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, side: str
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, "flac_24_96", "flac")
+    original = rig.source.read_bytes()
+    rig.hash_answers(side, ExactUnavailable("failed", "timeout"))
+
+    rig.assert_nothing_done(rig.run("alac", None), UNCHECKED, original)
+
+    rig.hash_answers(side, ExactUnavailable("unsupported", None))
+    assert rig.run("alac", None)["status"] == "done"
+
+
+@pytest.mark.parametrize(
+    ("length", "too_short", "long_enough"),
+    [("180.0", "161.9", "162.0"), ("20.0", "16.9", "17.0")],
+    ids=["a_tenth", "three_seconds"],
+)
+@pytest.mark.parametrize(
+    ("media", "codec", "target", "bitrate"),
+    [
+        ("mp3_192", "mp3", "mp3", 128),
+        ("aac_192", "aac", "mp3", 128),
+        ("mp3_320", "mp3", "flac", None),
+    ],
+    ids=["mp3_in_place", "aac", "mp3_to_lossless"],
+)
+def test_a_lossy_original_is_kept_when_the_new_file_is_much_shorter(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    media: str,
+    codec: str,
+    target: str,
+    bitrate: int | None,
+    length: str,
+    too_short: str,
+    long_enough: str,
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, media, codec)
+    original = rig.source.read_bytes()
+    rig.original_length, rig.converted_length = length, too_short
+
+    rig.assert_nothing_done(rig.run(target, bitrate), CUT_SHORT, original)
+
+    rig.converted_length = long_enough
+    assert rig.run(target, bitrate)["status"] == "done"
+
+
+@pytest.mark.parametrize("unsure", ["a_second", "no_original_length", "no_converted_length"])
+def test_a_lossy_original_of_an_unsure_length_is_converted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsure: str
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, "aac_192", "aac")
+    rig.converted_length = "90.0"
+    rig.assert_nothing_done(rig.run("mp3", 128), CUT_SHORT, rig.source.read_bytes())
+
+    match unsure:
+        case "a_second":
+            rig.original_length, rig.converted_length = "5.0", "4.0"
+        case "no_original_length":
+            rig.original_length = None
+        case "no_converted_length":
+            rig.converted_length = None
+
+    assert rig.run("mp3", 128)["status"] == "done"
 
 
 def test_an_original_replaced_between_the_save_and_the_swap_is_kept(
