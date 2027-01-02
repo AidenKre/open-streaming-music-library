@@ -8,7 +8,6 @@ import 'dart:async';
 import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
@@ -179,8 +178,12 @@ void main() {
 
   test('a review_ready upload is kept at any age, and so is every state '
       'that is not ended, failed or rejected', () async {
-    final ended = [
-      ...UploadStateGroup.ended.states.wireNames,
+    // By hand: what the app calls ended must not decide what is kept.
+    const ended = [
+      'imported',
+      'duplicate',
+      'cancelled',
+      'expired',
       'failed',
       'rejected',
       // An unpacked ZIP with no file of it left.
