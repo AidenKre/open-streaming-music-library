@@ -30,6 +30,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/no_recovery.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -99,18 +100,9 @@ class _AddressServer extends http.BaseClient {
   }
 }
 
-/// Records the recovery runs the session asks for, and runs nothing.
-class _RecordingRecovery extends RecoveryService {
-  _RecordingRecovery(super.ref, this.runs);
-  final List<RecoveryTrigger> runs;
-
-  @override
-  Future<void> runFor(RecoveryTrigger trigger) async => runs.add(trigger);
-}
-
 void main() {
   late AppDatabase db;
-  late List<RecoveryTrigger> recoveries;
+  late NoRecovery recovery;
   late Directory storeDirectory;
   late CredentialStore store;
   late _AddressServer server;
@@ -128,7 +120,6 @@ void main() {
     store = FakeKeychainStore(FakeSecureBackend(), storeDirectory);
     await store.save(testCredentials);
     server = _AddressServer();
-    recoveries = [];
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-1');
     final originalPoll = OfflineModeNotifier.pollInterval;
@@ -144,11 +135,10 @@ void main() {
         onUnauthorizedProvider.overrideWith(
           (ref) => ref.read(sessionServiceProvider).onUnauthorized,
         ),
-        recoveryServiceProvider.overrideWith(
-          (ref) => _RecordingRecovery(ref, recoveries),
-        ),
+        recoveryServiceProvider.overrideWith(NoRecovery.new),
       ],
     );
+    recovery = c.read(recoveryServiceProvider) as NoRecovery;
     final offlineWatch = c.listen(offlineModeProvider, (_, _) {});
     addTearDown(() async {
       offlineWatch.close();
@@ -223,7 +213,7 @@ void main() {
     expect(c.read(offlineModeProvider), isFalse);
     expect(await api().getJson(['tracks']), isA<Map<String, dynamic>>());
     expect(
-      recoveries,
+      recovery.asked,
       contains(RecoveryTrigger.boundServerBack),
       reason: 'the runners the other server parked are resumed',
     );
@@ -241,7 +231,7 @@ void main() {
     await gate().startConnection('http://s');
     await pumpEventQueue();
     expect(
-      recoveries.where((t) => t == RecoveryTrigger.boundServerBack),
+      recovery.asked.where((t) => t == RecoveryTrigger.boundServerBack),
       hasLength(1),
     );
     expect(gate().state, isA<BindingVerified>());
@@ -260,7 +250,7 @@ void main() {
     await gate().startConnection('http://s'); // later edges change nothing
     await pumpEventQueue();
     expect(
-      recoveries.where((t) => t == RecoveryTrigger.boundServerBack),
+      recovery.asked.where((t) => t == RecoveryTrigger.boundServerBack),
       hasLength(1),
       reason: 'no resume after a real sign-out',
     );
@@ -335,7 +325,7 @@ void main() {
     expect(server.withToken, hasLength(1));
     expect(await store.read(), testCredentials);
     expect(
-      recoveries,
+      recovery.asked,
       isNot(contains(RecoveryTrigger.boundServerBack)),
       reason: 'a real sign-out resumes nothing',
     );
@@ -371,7 +361,7 @@ void main() {
     await pumpEventQueue();
     expect(gate().state, isA<BindingVerified>());
     expect(service().serverBlocked.value, ServerBlockedReason.none);
-    expect(recoveries, contains(RecoveryTrigger.boundServerBack));
+    expect(recovery.asked, contains(RecoveryTrigger.boundServerBack));
     expect(await api().getJson(['tracks']), isA<Map<String, dynamic>>());
   });
 }

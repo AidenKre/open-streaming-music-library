@@ -124,6 +124,7 @@ void _recoveryTest() {
       throwsA(isA<NetworkException>()),
     );
     expect(scope.read(offlineModeProvider), isTrue);
+    expect(scope.read(offlineModeProvider.notifier).isPolling, isTrue);
     await tester.pump();
     expect(recovery.asked, [RecoveryTrigger.coldStart]);
 

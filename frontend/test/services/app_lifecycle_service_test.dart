@@ -12,19 +12,13 @@ import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 
 import '../helpers/devices.dart';
+import '../helpers/no_recovery.dart';
 
 class _Triggers extends HistorySyncTriggers {
   _Triggers() : super(request: (_) {});
   final foreground = <bool>[];
   @override
   void setForeground(bool value) => foreground.add(value);
-}
-
-class _Recovery extends RecoveryService {
-  _Recovery(super.ref);
-  final runs = <RecoveryTrigger>[];
-  @override
-  Future<void> runFor(RecoveryTrigger trigger) async => runs.add(trigger);
 }
 
 class _Recorder implements ListenRecorder {
@@ -52,7 +46,7 @@ void _inFront() {
         overrides: [
           capabilitiesProvider.overrideWithValue(device),
           historySyncTriggersProvider.overrideWithValue(_Triggers()),
-          recoveryServiceProvider.overrideWith(_Recovery.new),
+          recoveryServiceProvider.overrideWith(NoRecovery.new),
         ],
       );
       addTearDown(container.dispose);
@@ -76,7 +70,7 @@ void main() {
   group('in front', _inFront);
 
   late _Triggers triggers;
-  late _Recovery recovery;
+  late NoRecovery recovery;
   late _Recorder recorder;
   var recorderBuilds = 0;
 
@@ -89,7 +83,7 @@ void main() {
         if (device != null) capabilitiesProvider.overrideWithValue(device),
         historySyncTriggersProvider.overrideWithValue(triggers),
         recoveryServiceProvider.overrideWith(
-          (ref) => recovery = _Recovery(ref),
+          (ref) => recovery = NoRecovery(ref),
         ),
         listenRecorderProvider.overrideWith((ref) {
           recorderBuilds++;
@@ -108,7 +102,7 @@ void main() {
       c.listen(listenRecorderProvider, (_, _) {}); // started by the wiring
       c.read(appLifecycleServiceProvider).changed(AppLifecycleState.resumed);
       expect(triggers.foreground, [true]);
-      expect(recovery.runs, [RecoveryTrigger.appResume]);
+      expect(recovery.asked, [RecoveryTrigger.appResume]);
       expect(recorder.states, [AppLifecycleState.resumed]);
     },
   );
@@ -119,7 +113,7 @@ void main() {
     c.listen(listenRecorderProvider, (_, _) {});
     c.read(appLifecycleServiceProvider).changed(AppLifecycleState.paused);
     expect(triggers.foreground, [false]);
-    expect(recovery.runs, isEmpty);
+    expect(recovery.asked, isEmpty);
     expect(recorder.states, [AppLifecycleState.paused]);
   });
 
@@ -142,7 +136,7 @@ void main() {
         c.read(appLifecycleServiceProvider).changed(state);
         expect(triggers.foreground, [state == AppLifecycleState.resumed]);
         expect(
-          recovery.runs,
+          recovery.asked,
           state == AppLifecycleState.resumed
               ? [RecoveryTrigger.appResume]
               : <RecoveryTrigger>[],
@@ -173,7 +167,7 @@ void main() {
         expect(triggers.foreground, [polls]);
         // Recovery still runs only on a real resume (focus regained).
         expect(
-          recovery.runs,
+          recovery.asked,
           state == AppLifecycleState.resumed
               ? [RecoveryTrigger.appResume]
               : <RecoveryTrigger>[],
