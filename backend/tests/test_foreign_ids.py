@@ -1,6 +1,7 @@
-"""Warming, /changes and history changes hold only the caller's rows.
+"""The admin gets no exception for another user's track; warming, /changes and
+history changes hold only the caller's rows.
 
-``test_foreign_id_matrix.py`` probes each route's IDs with another user's.
+``test_foreign_id_matrix.py`` probes each route's IDs as a user who is not the admin.
 These tests send no credentials: every request acts as the master admin (``current_library``).
 The other user exists only as rows a test creates.
 """
@@ -56,6 +57,30 @@ def two_users(app_client: AppClient, tmp_path: Path) -> TwoUsers:
         write=MARKER,
     )
     return app_client, mine, theirs
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", "", None),
+        ("GET", "/stream?quality=original", None),
+        ("PATCH", "", {"title": "Stolen"}),
+        ("PATCH", "", {"title": "Stolen", "write_mode": "db_and_master"}),
+    ],
+    ids=["read", "stream", "edit", "edit with the file"],
+)
+def test_the_admin_finds_no_track_of_another_user(
+    two_users: TwoUsers, method: str, path: str, body: dict[str, str] | None
+) -> None:
+    client, _, theirs = two_users
+    sent = None if body is None else {"base_revision": theirs.revision, **body}
+
+    r = client.request(method, f"/tracks/{theirs.uuid_id}{path}", json=sent)
+
+    assert r.status_code == 404, r.text
+    assert sql_rows(
+        client, "SELECT title FROM trackmetadata WHERE uuid_id = ?", (theirs.uuid_id,)
+    ) == [("Lucky",)]
 
 
 # ── warming and changes: only the caller's rows ─────────────────────────────
