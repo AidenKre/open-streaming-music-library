@@ -9,7 +9,6 @@ import sqlite3
 import uuid
 from collections.abc import Awaitable, Callable, Hashable, Sequence
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, BinaryIO, Literal, NoReturn, Protocol, TypedDict, Unpack, runtime_checkable
 
 import anyio
@@ -27,6 +26,7 @@ from app.services.waiting_work import WaitingWork
 from tests.conftest import AppClient, OpenAppClient
 from tests.rows import must
 from tests.sqlite_helpers import sql_exec, sql_rows, sqlite_error
+from tests.upload_commit_fixtures import make_ledger
 from tests.upload_stream import Sent, put
 
 NOW = 1_700_000_000
@@ -443,24 +443,21 @@ def test_a_declared_length_other_than_the_allocated_one_is_refused_unread(
 
 
 def _ledger_with_disk(
-    client: AppClient, *, free: int | None = None, error: OSError | None = None
+    client: AppClient, *, free: int = 0, error: OSError | None = None
 ) -> StorageLedger:
+    """The app's own ledger on a fake disk; ``error`` is what reading it raises."""
 
-    from app.services.storage_ledger import StorageLedger
-
-    def disk_usage(_path: object) -> SimpleNamespace:
+    def free_bytes() -> int:
         if error is not None:
             raise error
-        return SimpleNamespace(total=free, used=0, free=free)
+        return free
 
     state = client.app.state
-    return StorageLedger(
+    return make_ledger(
         state.database,
-        path=state.settings.music_library_dir,
-        floor_bytes=0,
+        state.settings.music_library_dir,
+        free=free_bytes,
         boot_id=state.boot_id,
-        default_limit_bytes=None,
-        disk_usage=disk_usage,
     )
 
 

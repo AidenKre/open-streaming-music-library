@@ -10,7 +10,7 @@ import json
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Unpack
+from typing import Any, TypedDict, Unpack
 
 import pytest
 
@@ -151,25 +151,22 @@ def test_the_skip_names_the_first_copy_whose_tags_match(db: OwnedTestDatabase, m
     assert item_row(db, commit)["result_track_uuid"] == track
 
 
-@pytest.mark.parametrize("field", ["title", "artist", "album"])
+class _Tags(TypedDict, total=False):
+    title: str
+    artist: str
+    album: str
+
+
+@pytest.mark.parametrize(
+    "other",
+    [{"title": "Something else"}, {"artist": "Something else"}, {"album": "Something else"}],
+    ids=["title", "artist", "album"],
+)
 def test_a_server_made_import_whose_copy_has_other_tags_is_held_with_its_source(
-    db: OwnedTestDatabase, music: Path, field: str
+    db: OwnedTestDatabase, music: Path, other: _Tags
 ) -> None:
     commit = _commit(db, music, decided_by="server")
-    tags = {
-        "title": "Airbag",
-        "artist": "Radiohead",
-        "album": "OK Computer",
-        field: "Something else",
-    }
-    track = library_copy(
-        db,
-        music,
-        commit["content"],
-        title=tags["title"],
-        artist=tags["artist"],
-        album=tags["album"],
-    )
+    track = library_copy(db, music, commit["content"], **other)
 
     outcome, covers = _publish(db, music, commit)
 

@@ -35,11 +35,12 @@ from tests.conftest import ConfigureApp, OpenAppClient, _OpenOptions
 from tests.database_fixtures import OwnedTestDatabase
 from tests.fingerprint_fixtures import EXPLICIT, fp_track, noisy, pin_matcher_settings, random_print
 from tests.generated_rows import fill_user
-from tests.identity_worker_fixtures import add_track, sql
+from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.rows import must
 from tests.sqlite_helpers import sql_rows, sqlite_error
 from tests.upload_commit_fixtures import import_without_review
+from tests.upload_publish_fixtures import library_track
 from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     CheckPool,
@@ -92,20 +93,7 @@ def _world(
     """A library copy (exact), a library print match, an earlier staged print
     match, and the item to check."""
     items = random_print(5)
-    exact_copy = add_track(
-        db,
-        "/m/copy.flac",
-        identity={
-            "exact_state": "current",
-            "exact_kind": "pcm_sha256",
-            "exact_digest": exact_for(b"later").digest,
-            "sample_rate_hz": 44100,
-            "channels": 2,
-            "bits_per_sample": 16,
-            "fp_state": "unavailable",
-            "match_state": "current",
-        },
-    )
+    exact_copy = library_track(db, root.parent, b"later")
     print_copy = fp_track(db, "song", items=noisy(items, 1), duration=200.0)
     compute = FakeCompute()
     compute.prints[b"earlier"] = print_of(noisy(items, 2), 201.0)
@@ -195,23 +183,6 @@ def _between_report_and_finish(
     monkeypatch.setattr(db, "finish_upload_validation", finish)
 
 
-def _library_copy(db: OwnedTestDatabase, content: bytes) -> str:
-    return add_track(
-        db,
-        f"/m/{content.decode()}-copy.flac",
-        identity={
-            "exact_state": "current",
-            "exact_kind": "pcm_sha256",
-            "exact_digest": exact_for(content).digest,
-            "sample_rate_hz": 44100,
-            "channels": 2,
-            "bits_per_sample": 16,
-            "fp_state": "unavailable",
-            "match_state": "current",
-        },
-    )
-
-
 def _matches(db: OwnedTestDatabase, staged: dict) -> list[tuple]:
     return [(m["ref"], m["id"], m["kind"]) for m in must(report_of(db, staged))["matches"]]
 
@@ -221,7 +192,9 @@ def test_a_library_copy_imported_between_the_report_and_the_finish_is_listed(
 ) -> None:
     staged = stage_item(db, root, content=b"same")
     imported = []
-    _between_report_and_finish(db, monkeypatch, lambda: imported.append(_library_copy(db, b"same")))
+    _between_report_and_finish(
+        db, monkeypatch, lambda: imported.append(library_track(db, root.parent, b"same"))
+    )
 
     assert make_worker(db, root).process_one() == "review_ready"
 
@@ -231,7 +204,7 @@ def test_a_library_copy_imported_between_the_report_and_the_finish_is_listed(
 def test_a_library_copy_deleted_between_the_report_and_the_finish_is_not_listed(
     db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    copy = _library_copy(db, b"same")
+    copy = library_track(db, root.parent, b"same")
     staged = stage_item(db, root, content=b"same")
     _between_report_and_finish(
         db, monkeypatch, lambda: sql(db, "DELETE FROM tracks WHERE uuid_id = ?", (copy,))
@@ -413,7 +386,9 @@ def test_an_item_seen_by_the_report_and_the_second_look_appears_once_with_the_st
 # ── what finishing a check does inside the write lock does not grow with the library ──
 
 
-def _waiting_items(db: OwnedTestDatabase, owner: int, tracks: int, waiting: int) -> None:
+def _waiting_items(
+    db: OwnedTestDatabase, root: Path, owner: int, tracks: int, waiting: int
+) -> None:
     """``tracks`` library tracks with prints and ``waiting`` items in review_ready
     with an identity row each, one of them holding the audio of b"same", plus one
     library copy of b"same"."""
@@ -433,25 +408,7 @@ def _waiting_items(db: OwnedTestDatabase, owner: int, tracks: int, waiting: int)
         " (SELECT MIN(item_uuid) FROM upload_items WHERE owner_id = ?)",
         (exact_for(b"same").digest, owner, owner),
     )
-    _library_copy_of(db, owner, b"same")
-
-
-def _library_copy_of(db: OwnedTestDatabase, owner: int, content: bytes) -> str:
-    return add_track(
-        db,
-        f"/m/{owner}/{content.decode()}-copy.flac",
-        owner_id=owner,
-        identity={
-            "exact_state": "current",
-            "exact_kind": "pcm_sha256",
-            "exact_digest": exact_for(content).digest,
-            "sample_rate_hz": 44100,
-            "channels": 2,
-            "bits_per_sample": 16,
-            "fp_state": "unavailable",
-            "match_state": "current",
-        },
-    )
+    library_track(db, root.parent, b"same", owner_id=owner)
 
 
 def _finish_work(
@@ -474,8 +431,8 @@ def test_finishing_a_check_runs_the_same_indexed_statements_for_a_small_and_a_la
     db: OwnedTestDatabase, root: Path, traced: list[list[str]]
 ) -> None:
     small, large = add_test_user(db, "small"), add_test_user(db, "large")
-    _waiting_items(db, small, tracks=30, waiting=10)
-    _waiting_items(db, large, tracks=1_000, waiting=200)
+    _waiting_items(db, root, small, tracks=30, waiting=10)
+    _waiting_items(db, root, large, tracks=1_000, waiting=200)
 
     small_shapes, small_plans, small_matches = _finish_work(db, root, traced, small)
     large_shapes, large_plans, large_matches = _finish_work(db, root, traced, large)
@@ -793,20 +750,7 @@ def _helper_world(
     helper: _FakeHelper | MatchingHelper,
 ) -> tuple[UploadValidationWorker, dict, str, str]:
     items = random_print(11)
-    exact_copy = add_track(
-        db,
-        "/m/copy.flac",
-        identity={
-            "exact_state": "current",
-            "exact_kind": "pcm_sha256",
-            "exact_digest": exact_for(b"checked").digest,
-            "sample_rate_hz": 44100,
-            "channels": 2,
-            "bits_per_sample": 16,
-            "fp_state": "unavailable",
-            "match_state": "current",
-        },
-    )
+    exact_copy = library_track(db, root.parent, b"checked")
     print_copy = fp_track(db, "song", items=noisy(items, 1), duration=200.0)
     compute = FakeCompute()
     compute.prints[b"checked"] = print_of(items, 200.0)
@@ -1025,20 +969,7 @@ def test_a_check_with_the_matching_helper_reads_no_waiting_identity_rows(
     _review_ready_beside(db, root, 5)
     helper = _FakeHelper(WorkPool(hard_maximum=1, base_budget=1).matcher_token)
     items = random_print(13)
-    exact_copy = add_track(
-        db,
-        "/m/copy.flac",
-        identity={
-            "exact_state": "current",
-            "exact_kind": "pcm_sha256",
-            "exact_digest": exact_for(b"checked").digest,
-            "sample_rate_hz": 44100,
-            "channels": 2,
-            "bits_per_sample": 16,
-            "fp_state": "unavailable",
-            "match_state": "current",
-        },
-    )
+    exact_copy = library_track(db, root.parent, b"checked")
     compute = FakeCompute()
     compute.prints[b"checked"] = print_of(items, 200.0)
     staged = stage_item(db, root, content=b"checked", progress_at=2000)

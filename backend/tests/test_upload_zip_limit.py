@@ -7,7 +7,6 @@ sentence and its source given back."""
 import errno
 from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -190,29 +189,6 @@ def disk_of(root: Path, staged: dict, entries: list[Entry]) -> int:
     return sum(disk_cost(len(e.data), block) for e in entries)
 
 
-class Disk:
-    """A fake disk whose free space the test sets."""
-
-    def __init__(self, free: int = 10**12) -> None:
-        self.free = free
-
-    def usage(self, path: object) -> SimpleNamespace:
-        return SimpleNamespace(free=self.free)
-
-
-def ledger_on(
-    db: OwnedTestDatabase, tmp_path: Path, disk: Disk, *, boot_id: str = BOOT
-) -> StorageLedger:
-    return StorageLedger(
-        db,
-        path=tmp_path,
-        floor_bytes=0,
-        boot_id=boot_id,
-        default_limit_bytes=None,
-        disk_usage=disk.usage,
-    )
-
-
 def unpack_rows(db: OwnedTestDatabase) -> list[dict]:
     return sql(
         db,
@@ -264,8 +240,8 @@ def test_an_unpacking_zip_counts_its_declared_bytes_and_reserves_its_disk_cost(
     other = counted(db)
     upload = 2 * SMALL  # fits by the declared bytes, not by the disk cost
     assert upload < cost - declared
-    disk = Disk()
-    ledger = ledger_on(db, tmp_path, disk)
+    free = [10**12]
+    ledger = make_ledger(db, tmp_path, free=lambda: free[0])
     seen = {}
 
     def at_first_member(worker: object) -> None:
@@ -273,7 +249,7 @@ def test_an_unpacking_zip_counts_its_declared_bytes_and_reserves_its_disk_cost(
         seen["reserved"] = db.storage_totals(owner_id=db.owner_id).reserved
         late = stage_zip(db, root, tmp_path, [Entry("late.flac", b"\x07" * SMALL)])
         db.set_storage_limit(StorageLimitKind.BYTES, counted(db) + upload, owner_id=db.owner_id)
-        disk.free = cost + upload
+        free[0] = cost + upload
         try:
             ledger.release(
                 ledger.reserve(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=upload)
@@ -316,9 +292,11 @@ def test_a_refused_unpack_leaves_no_reservation_of_either_kind(
     if why == "limit":
         db.set_storage_limit(StorageLimitKind.BYTES, ENTRIES * SMALL - 1, owner_id=db.owner_id)
     # The declared bytes fit on the disk, the overhead does not.
-    disk = Disk(ENTRIES * SMALL if why == "disk" else 10**12)
+    free = ENTRIES * SMALL if why == "disk" else 10**12
 
-    assert held_run(db, root, tmp_path, None, ledger=ledger_on(db, tmp_path, disk)) == "failed"
+    assert (
+        held_run(db, root, tmp_path, None, ledger=make_ledger(db, tmp_path, free=free)) == "failed"
+    )
 
     expected = "storage_limit_exceeded" if why == "limit" else "insufficient_storage"
     assert item_row(db, staged)["error_code"] == expected
@@ -332,7 +310,7 @@ def test_a_failed_unpack_leaves_no_reservation_of_either_kind(
     broken = FailingFiles("write_block", OSError(errno.EIO, "I/O error"), nth=1)
 
     assert (
-        held_run(db, root, tmp_path, None, ledger=ledger_on(db, tmp_path, Disk()), files=broken)
+        held_run(db, root, tmp_path, None, ledger=make_ledger(db, tmp_path), files=broken)
         == "failed"
     )
 
@@ -363,7 +341,7 @@ def test_a_cancelled_unpack_leaves_no_reservation_of_either_kind(
             root,
             tmp_path,
             at_first_member,
-            ledger=ledger_on(db, tmp_path, Disk()),
+            ledger=make_ledger(db, tmp_path),
             tokens=tokens,
         )
         == "cancelled"
@@ -382,10 +360,10 @@ def test_a_dead_boots_unpack_reservations_are_released_at_the_next_start(
     def at_first_member(worker: object) -> None:
         # What a server that dies here leaves: both rows leased by its boot.
         seen["held"] = unpack_rows(db)
-        ledger_on(db, tmp_path, Disk(), boot_id="boot-next").reconcile()
+        make_ledger(db, tmp_path, boot_id="boot-next").reconcile()
         seen["after"] = unpack_rows(db)
 
-    held_run(db, root, tmp_path, at_first_member, ledger=ledger_on(db, tmp_path, Disk()))
+    held_run(db, root, tmp_path, at_first_member, ledger=make_ledger(db, tmp_path))
 
     assert [(r["purpose"], r["lease_boot_id"]) for r in seen["held"]] == [
         ("import_unpack", BOOT),

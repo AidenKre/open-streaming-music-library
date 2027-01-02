@@ -65,14 +65,15 @@ def make_ledger(
     *,
     free: int | Callable[[], int] = 10**12,
     boot_id: str = BOOT,
+    limit: int | None = None,
 ) -> StorageLedger:
-    """A real StorageLedger with no floor and no limit on a ``FreeSpace`` disk."""
+    """A real StorageLedger with no floor on a ``FreeSpace`` disk."""
     return StorageLedger(
         db,
         path=music,
         floor_bytes=0,
         boot_id=boot_id,
-        default_limit_bytes=None,
+        default_limit_bytes=limit,
         disk_usage=FreeSpace(free),
     )
 

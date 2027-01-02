@@ -38,6 +38,7 @@ from tests.rows import must, stored_tracks
 from tests.sqlite_helpers import sqlite_error
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 from tests.tool_stand_ins import CaptureRunner
+from tests.upload_commit_fixtures import make_ledger
 from tests.upload_zip_fixtures import LedgerSpy, tiny_limits
 
 if TYPE_CHECKING:
@@ -2200,7 +2201,6 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         should_stop: Callable[[], bool] = lambda: False,
     ) -> Ingestor:
         from tests.owned_database import add_test_user
-        from tests.upload_commit_fixtures import make_ledger
 
         self.db = db
         owner = add_test_user(db, "sam")

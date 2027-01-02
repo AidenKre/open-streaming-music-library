@@ -12,17 +12,16 @@ import pytest
 from app.core.fast_upload import ExactMatchTags, FastDecision
 from app.core.upload_states import HoldReason
 from app.services.fast_upload import decide_fast_upload
-from app.services.storage_ledger import UPLOAD_RECEIVE, InsufficientStorage, StorageLedger
+from app.services.storage_ledger import UPLOAD_RECEIVE, InsufficientStorage
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.sqlite_helpers import sql_rows
 from tests.test_uploads_api import allocate, batch, item, snapshot
 from tests.upload_commit_fixtures import (
-    BOOT,
-    FreeSpace,
     import_without_review,
     make_commit_worker,
+    make_ledger,
 )
 from tests.upload_publish_fixtures import library_copy, make_publisher, track_row
 from tests.upload_test_fixtures import BatchFlags
@@ -230,14 +229,7 @@ def test_the_storage_limit_counts_the_second_file(db: OwnedTestDatabase, music: 
     _staged(db, music)
     assert _check(db, music) == "committing"
     assert _import(db, music) == "imported"
-    ledger = StorageLedger(
-        db,
-        path=music,
-        floor_bytes=0,
-        boot_id=BOOT,
-        default_limit_bytes=20,
-        disk_usage=FreeSpace(),
-    )
+    ledger = make_ledger(db, music, limit=20)
 
     ledger.check(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=2)
     with pytest.raises(InsufficientStorage) as refused:
