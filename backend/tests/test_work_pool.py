@@ -1156,6 +1156,14 @@ _FIXED_LEVELS = {
 }
 
 
+@pytest.mark.parametrize("kind", list(work_pool.WorkSource))
+def test_every_kind_of_work_is_per_request_or_has_its_level_listed(
+    kind: work_pool.WorkSource,
+) -> None:
+    level = work_pool.WORK_KINDS[kind].level
+    assert isinstance(level, work_pool.PerRequest) or kind in _FIXED_LEVELS
+
+
 @pytest.mark.parametrize("kind", sorted(_FIXED_LEVELS))
 def test_a_fixed_kind_is_granted_at_its_defined_level(kind: str) -> None:
     pool = _pool(4)

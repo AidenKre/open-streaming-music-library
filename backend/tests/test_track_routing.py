@@ -1,8 +1,7 @@
-"""Every parameterized track route uses the UUID path converter, so a literal
-child of ``/tracks`` (``warm``, ``uploads``, ``deletions``, ``duplicates``)
-is never read as a track ID, whatever the declaration order. A UUID still
-reaches the track route; a non-UUID segment answers 404; a well-formed but
-unknown UUID answers exactly as before."""
+"""Every parameter of a ``/tracks`` route is a UUID, so a literal child of
+``/tracks`` is never read as a track ID, whatever the declaration order. Each
+literal address answers from its own route, a UUID reaches the track route, a
+non-UUID segment answers 404 and an unknown UUID is not found."""
 
 import threading
 import uuid
@@ -12,6 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fastapi.routing import APIRoute
 from httpx import Response
+from starlette.convertors import UUIDConvertor
 
 from app.models import Track, TrackMetaData
 from app.services.encoder_coordinator import EncodeResult
@@ -73,8 +73,8 @@ def _telltale(response: Response) -> object:
 
 
 _WARM = {"quality": "128", "count": 1, "track_uuids": []}
-_BANDS = ["bands", "coverage", "fingerprinter"]
-_USAGE = [
+_SUMMARY_FIELDS = ["bands", "coverage", "fingerprinter"]
+_USAGE_FIELDS = [
     "background_paused",
     "library_bytes",
     "library_sizes_unknown",
@@ -83,7 +83,7 @@ _USAGE = [
     "waiting_bytes",
     "waiting_to_check",
 ]
-_OFF = "library_delete_disabled"
+_DELETION_OFF = "library_delete_disabled"
 
 
 @pytest.mark.parametrize(
@@ -91,16 +91,16 @@ _OFF = "library_delete_disabled"
     [
         ("POST", "/tracks/batch-edit", {}, 422, ["batch_id", "tracks"]),
         ("GET", "/tracks/deletions", None, 200, ["jobs", "next_after"]),
-        ("POST", "/tracks/deletions", {}, 403, _OFF),
-        ("POST", "/tracks/deletions/preview", {}, 403, _OFF),
+        ("POST", "/tracks/deletions", {}, 403, _DELETION_OFF),
+        ("POST", "/tracks/deletions/preview", {}, 403, _DELETION_OFF),
         ("GET", "/tracks/duplicates", None, 200, ["next_after", "pairs"]),
-        ("GET", "/tracks/duplicates/summary", None, 200, _BANDS),
+        ("GET", "/tracks/duplicates/summary", None, 200, _SUMMARY_FIELDS),
         ("POST", "/tracks/duplicates/dismiss", {}, 422, ["uuid_a", "uuid_b"]),
         ("POST", "/tracks/duplicates/restore", {}, 422, ["uuid_a", "uuid_b"]),
         ("GET", "/tracks/uploads", None, 200, ["batches", "next_after"]),
         ("POST", "/tracks/uploads", {}, 422, ["batch_uuid", "items"]),
         ("POST", "/tracks/uploads/known-files", {}, 422, ["files"]),
-        ("GET", "/tracks/uploads/usage", None, 200, _USAGE),
+        ("GET", "/tracks/uploads/usage", None, 200, _USAGE_FIELDS),
         ("POST", "/tracks/warm", _WARM, 200, ["accepted", "prefetch_queued", "prefetch_skipped"]),
     ],
 )
@@ -155,8 +155,6 @@ def test_the_handlers_receive_the_canonical_string(
 # ── non-UUID segments answer 404 ───────────────────────────────────────────
 
 
-# ``uploads`` and ``deletions`` are not in this list: they are real literal
-# children, covered by the literal-address test above.
 @pytest.mark.parametrize("segment", ["nope", "123", UNKNOWN + "x"])
 def test_a_non_uuid_segment_answers_404_on_every_track_route(
     module_app_client: AppClient, segment: str
@@ -204,14 +202,14 @@ def test_an_unknown_uuid_is_not_found_once_the_request_is_valid(
 
 
 def test_the_track_routes_declare_the_uuid_converter(module_app_client: AppClient) -> None:
-    app_client = module_app_client
-    paths = {
-        route.path
-        for route in app_client.app.routes
+    convertors = {
+        type(convertor)
+        for route in module_app_client.app.routes
         if isinstance(route, APIRoute) and route.path.startswith("/tracks/")
+        for convertor in route.param_convertors.values()
     }
 
-    assert not {path for path in paths if "{uuid_id}" in path}
+    assert convertors == {UUIDConvertor}
 
 
 # ── every accepted spelling is keyed by the canonical id ───────────────────
