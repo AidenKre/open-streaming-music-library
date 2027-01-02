@@ -2,8 +2,8 @@ part of '../session_service.dart';
 
 /// Whether an interrupted reset still blocks, after the try to finish it.
 enum _PendingReset {
-  none,
-  finished,
+  none(null),
+  finished(null),
   notFinished(
     'An earlier reset could not finish clearing local data, so no server '
     'can be connected yet. Connecting tries again.',
@@ -13,7 +13,7 @@ enum _PendingReset {
   /// next attempt asks again.
   unreadable(settingsUnreadableMessage);
 
-  const _PendingReset([this.refusal]);
+  const _PendingReset(this.refusal);
 
   /// What the user is told instead of going on; null when nothing blocks.
   final String? refusal;
