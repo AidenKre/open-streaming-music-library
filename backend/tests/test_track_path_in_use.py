@@ -1,8 +1,8 @@
 """Which track holds a name: ``Database.track_path_in_use`` and
 ``Database.track_identities_in_folder``.
 
-The server asks before it deletes a file, so both must find a track under every
-spelling the filesystem treats as the same name. APFS (macOS) folds Unicode case
+The server asks before it deletes, moves or names a file, so both must find a
+track under every spelling the filesystem treats as the same name. APFS (macOS) folds Unicode case
 and ignores the difference between composed and decomposed letters, and ingest
 paths are not normalised, so ``Élan`` and ``élan`` name the same file. On a
 case-sensitive filesystem the answer is then more careful than it needs to be,
@@ -39,6 +39,7 @@ SAME_NAME = {
         "\u1112\u1161\u11ab\u1100\u1173\u11af",
     ),
     "two marks in the other order": ("a\u0323\u0302", "a\u0302\u0323"),
+    "iota below typed before the accent": ("\u03b1\u0345\u0301", "\u0391\u0301\u0345"),
     "letter with two marks stored composed": ("\u1ead", "A\u0302\u0323"),
     "a mark at the start": ("\u0301rt", "\u0301RT"),
     "full-width letter": ("\uff21", "\uff41"),
@@ -101,6 +102,8 @@ def test_the_excluded_track_is_excluded_under_every_spelling(tmp_path: Path) -> 
 
     assert db.track_path_in_use(variant, owner_id=ANY_OWNER)
     assert not db.track_path_in_use(variant, owner_id=ANY_OWNER, exclude_uuid=track.uuid_id)
+    other = _add_track(db, tmp_path / "owner" / "Art" / "song.m4a", "B", "Art")
+    assert db.track_path_in_use(variant, owner_id=ANY_OWNER, exclude_uuid=other.uuid_id)
 
 
 # --- the owner clause --------------------------------------------------------------

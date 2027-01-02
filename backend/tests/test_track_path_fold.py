@@ -2,12 +2,12 @@
 tracks can name one file.
 
 ``tracks.file_path_fold`` holds the path in canonical caseless form (NFD,
-casefold, NFD: the comparison ``track_path_in_use`` always made, one Python call
-per row). It is written in the same statement as every write of ``file_path``,
-and a unique index on it makes the database itself refuse a second row naming
-the same file under any spelling a caseless disk reads as one name.
-``tracks.file_folder_fold`` holds the folder of the path in the same form: what
-``track_identities_in_folder`` compared, also once per row.
+casefold, NFD). It is written in the same statement as every write of
+``file_path``, and a unique index on it makes the database itself refuse a
+second row naming the same file under any spelling a caseless disk reads as one
+name.
+``tracks.file_folder_fold`` holds the folder of the path in the same form, which
+``track_identities_in_folder`` looks up.
 """
 
 import re
@@ -50,7 +50,6 @@ def _stored(db: OwnedTestDatabase, uuid_id: str) -> dict:
     return row
 
 
-# The size of the file at the new path.
 MOVED_SIZE = 7
 
 
