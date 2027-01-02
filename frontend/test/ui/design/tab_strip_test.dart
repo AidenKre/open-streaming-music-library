@@ -48,6 +48,7 @@ void main() {
   _firstWordTests();
   _fewTabsTests();
   _widthTests();
+  _ownWidthTests();
   _countTests();
   _edgeTests();
 }
@@ -284,7 +285,12 @@ void _fewTabsTests() {
       expect(spokenLabels(tester), isEmpty);
 
       await show(const ['Day'], chosen: 'Day');
-      expect(tester.getSize(_strip), const Size(200, 48));
+      final only = _sidesOf(tester, 'Day');
+      expect(
+        tester.getSize(_strip).width,
+        closeTo(only.right + only.left, 0.1),
+      );
+      expect(tester.getSize(_strip).height, 48);
       expect(typedIn(tester, _strip).toLowerCase(), 'day');
       expect(spokenNode('Day'), isSemantics(value: '1 of 1', isSelected: true));
 
@@ -390,6 +396,50 @@ void _widthTests() {
         }
       });
     }
+  }
+}
+
+/// Each look with the margin that the tabs have where they fit with the usual
+/// room between their words, with the tight one, and how much narrower the
+/// five time frames are with the tight one. The page is a compact one.
+const _fits = [
+  (TabStripLook.plain, 14.0, 17.0, 24.0),
+  (TabStripLook.small, 14.0, 14.0, 0.0),
+  (TabStripLook.framed, 14.0, 14.0, 8.0),
+];
+
+void _ownWidthTests() {
+  for (final (look, margin, tightMargin, saved) in _fits) {
+    testWidgets('a ${look.name} strip whose tabs fit is as wide as its tabs, '
+        'and one whose tabs do not fit takes the room', (tester) async {
+      Future<double> widthIn(double room, {List<String> tabs = _frames}) async {
+        await pumpPiece(
+          tester,
+          _timeFrames(look, labels: tabs, chosen: 'Day'),
+          width: room,
+        );
+        await tester.pumpAndSettle();
+        return tester.getSize(_strip).width;
+      }
+
+      final roomy = await widthIn(700);
+      expect(roomy, closeTo(_sidesOf(tester, 'All time').right + margin, 0.1));
+
+      // Too little for the usual room between the words, where that differs.
+      final less = await widthIn(roomy - saved / 2);
+      expect(less, closeTo(roomy - saved, 0.1));
+      expect(
+        less,
+        closeTo(
+          _sidesOf(tester, 'All time').right +
+              (saved == 0 ? margin : tightMargin),
+          0.1,
+        ),
+      );
+
+      expect(await widthIn(200), 200);
+      expect(await widthIn(700, tabs: const []), 0);
+    });
   }
 }
 

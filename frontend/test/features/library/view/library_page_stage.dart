@@ -137,6 +137,7 @@ LibraryState libraryState({
   ),
   SyncLine syncLine = const NoSyncLine(),
   bool canRefresh = true,
+  int openings = 0,
 }) => LibraryState(
   tab: tab,
   sorts: tab.sorts,
@@ -168,7 +169,7 @@ LibraryState libraryState({
   pickedSize: null,
   badges: const {},
   onDeviceIds: const {},
-  openings: 0,
+  openings: openings,
 );
 
 /// The Play and Shuffle of the page. The cards of the artists have a smaller

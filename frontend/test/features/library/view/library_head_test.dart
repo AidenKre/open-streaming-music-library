@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show EditableText;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/features/library/view/library_head_buttons.dart';
@@ -7,6 +8,7 @@ import 'package:frontend/features/library/view/library_sort_and_filter.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/ui/design/chip.dart';
 import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/text_field.dart';
@@ -23,6 +25,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _searchTests();
+  _openingTests();
   _sortMenuTests();
   _sortButtonTests();
   _filterTests();
@@ -86,17 +89,14 @@ void _searchTests() {
     expect(commands.calls.last, 'change search text grey ');
   });
 
-  testWidgets('a search text that was not typed here takes the place of what '
-      'was typed', (tester) async {
+  testWidgets('the field begins with the search text, and a later one does '
+      'not change what stands in it', (tester) async {
     final commands = FakeLibraryCommands();
     await _showSearch(tester, commands, searchText: 'grey');
     expect(shownIn(tester, _field), 'grey');
 
     await _showSearch(tester, commands, searchText: 'lamp');
-    expect(shownIn(tester, _field), 'lamp');
-
-    await _showSearch(tester, commands);
-    expect(shownIn(tester, _field), isEmpty);
+    expect(shownIn(tester, _field), 'grey');
     expect(commands.calls, isEmpty);
   });
 
@@ -132,6 +132,44 @@ void _searchTests() {
     expect(find.bySemanticsLabel('Search artists'), findsWidgets);
     expect(find.bySemanticsLabel('Search albums'), findsNothing);
     expect(shownIn(tester, _field), 'grey');
+  });
+}
+
+void _openingTests() {
+  testWidgets('each opening of the page has an empty field, also for a text '
+      'that no search has yet, and answers leave it as it is', (tester) async {
+    final commands = await showLibrary(
+      tester,
+      libraryState(tab: .albums),
+      window: compactWindow,
+    );
+    await tester.tap(_field);
+    await tester.pump();
+    await typeIn(tester, _field, 'moth');
+
+    // Opened anew before the pause that makes 'moth' the search text.
+    await changeLibrary(tester, libraryState(tab: .albums, openings: 1));
+    expect(shownIn(tester, _field), isEmpty);
+    expect(commands.calls, ['change search text moth']);
+    for (final row in threeAlbums) {
+      expect(find.text((row as LibraryAlbumRow).title), findsOneWidget);
+    }
+
+    await tester.tap(_field);
+    await tester.pump();
+    await typeIn(tester, _field, 'ai');
+    await typeIn(tester, _field, 'air');
+    await changeLibrary(
+      tester,
+      libraryState(tab: .albums, openings: 1, searchText: 'ai'),
+    );
+
+    expect(shownIn(tester, _field), 'air');
+    final typing = find.descendant(
+      of: _field,
+      matching: find.byType(EditableText),
+    );
+    expect(tester.widget<EditableText>(typing).focusNode.hasFocus, isTrue);
   });
 }
 
