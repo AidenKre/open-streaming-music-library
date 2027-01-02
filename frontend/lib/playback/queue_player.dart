@@ -207,11 +207,8 @@ class QueuePlayer extends Notifier<AudioState>
 
     // A stream that failed transiently is rescued once streams can't play.
     ref.listen<bool>(streamsUnavailableNowProvider, (_, unavailable) {
-      if (unavailable) {
-        _rescueFailedStream();
-      } else {
-        _runTask('saved place', _returnToSavedPlace);
-      }
+      if (unavailable) return _rescueFailedStream();
+      _runTask('saved place', _returnToSavedPlace);
     });
 
     // Push stream quality changes into the player so newly-built sources use

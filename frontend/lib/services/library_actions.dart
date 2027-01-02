@@ -468,6 +468,23 @@ String? playOffReasonOfList({
     ? _onlyDownloadsPlayMessage(isOffline: isOffline)
     : null;
 
+/// Whether Play is on for a whole list, and why it is off.
+typedef ListPlay = ({bool canPlay, String? offReason});
+
+/// The [ListPlay] of [list] now, off while it is not known. Has the caller
+/// of [ref] built again when it changes.
+ListPlay watchPlayOfList(Ref ref, PlayableList list) {
+  final canPlay = ref.watch(canPlayListProvider(list));
+  return (
+    canPlay: canPlay ?? false,
+    offReason: playOffReasonOfList(
+      isOffline: ref.watch(offlineModeProvider),
+      onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
+      canPlay: canPlay,
+    ),
+  );
+}
+
 /// Why nothing plays while only downloads can: offline, or else because the
 /// server could not be checked.
 String _onlyDownloadsPlayMessage({required bool isOffline}) => isOffline

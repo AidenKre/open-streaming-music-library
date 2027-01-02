@@ -14,6 +14,14 @@ enum StatsFrame {
 
   const StatsFrame(this.label, {required this.currentLabel});
 
+  static StatsFrame of(StatsRange range) => switch (range) {
+    LocalDayRange() => day,
+    LocalWeekRange() => week,
+    LocalMonthRange() => month,
+    LocalYearRange() => year,
+    LocalAllTimeRange() => allTime,
+  };
+
   final String label;
 
   /// The name of the period that holds today. Null for all time, which is the

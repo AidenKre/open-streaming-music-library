@@ -7,14 +7,15 @@ import 'package:frontend/features/queue/view/queue_heads.dart';
 import 'package:frontend/features/queue/view/queue_item.dart';
 import 'package:frontend/features/queue/view/queue_measures.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// The queue in one of its places, as a sliver of the scroll view it stands in:
-/// its head, but in the tab, whose page has that, and the rows, or what the
-/// state says in their place.
+/// the rows, or what the state says in their place. In the player it has its
+/// head; the tab and the docked panel have one of their own.
 ///
 /// It moves the scroll view to the place that the state names, and tells the
 /// commands what is on screen. The rows before and after are asked for while
@@ -24,8 +25,9 @@ class QueueSection extends ConsumerStatefulWidget {
 
   final QueuePlacement placement;
 
-  /// How much of the top of the scroll view something else covers, besides what
-  /// the slivers before this one keep there.
+  /// How much of the top of the scroll view is covered, at least. A pinned
+  /// sliver before this one covers it only once the view has scrolled, so its
+  /// height belongs in here for the first place to stand right below it.
   final double topInset;
 
   @override
@@ -35,6 +37,10 @@ class QueueSection extends ConsumerStatefulWidget {
 class _QueueSectionState extends ConsumerState<QueueSection> {
   final _held = HeldRows();
   ScrollPosition? _position;
+
+  /// The queue that the list stands in; at first that of the offset which the
+  /// frame has kept.
+  Object? _queueId;
 
   /// The rows that were built last.
   List<QueueRow> _rows = const [];
@@ -69,6 +75,7 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
     if (_position == null) {
       final kept = PageFrameScope.startOffsetOf(context) ?? 0;
       _held.begin(atTop: kept <= 0);
+      _queueId = PageFrameScope.startListValueOf(context);
     }
     if (position == _position) return;
     _position?.removeListener(_onScrolled);
@@ -146,8 +153,9 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
   void _take(QueueState state, QueueRowExtents extents) {
     _isStale = false;
     final ids = {for (final row in state.rows) row.entryId};
-    if (!_rows.any((row) => ids.contains(row.entryId)) && _rows.isNotEmpty) {
-      _held.begin(atTop: true);
+    if (state.queueId != _queueId) {
+      if (_queueId != null) _held.begin(atTop: true);
+      _queueId = state.queueId;
     }
     if (_removing case (:final entryId, :final around)?
         when !ids.contains(entryId)) {
@@ -173,10 +181,8 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
           _take(state, extents);
           return SliverMainAxisGroup(
             slivers: [
-              if (widget.placement != .tab)
-                SliverToBoxAdapter(
-                  child: QueueHead(state, widget.placement, measures: measures),
-                ),
+              if (widget.placement == .player)
+                SliverToBoxAdapter(child: QueueHead(state, measures: measures)),
               PageState(
                 status: _shownStatus(state),
                 onAction: (_) {},
@@ -198,11 +204,19 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
   /// A failure takes the place of the rows only where there are none.
   static LoadStatus _shownStatus(QueueState state) => switch (state.status) {
     _ when state.rows.isNotEmpty => const ReadyStatus(),
-    EmptyStatus() => const EmptyStatus(
-      message: 'Nothing queued.\nPlay or queue music and it shows here.',
-    ),
+    EmptyStatus() => EmptyStatus(message: _emptyWords(state.waitingFrom)),
     final status => status,
   };
+
+  static String _emptyWords(QueueOrigin? waitingFrom) {
+    const back = 'It shows here when you are back online.';
+    return switch (waitingFrom) {
+      null => 'Nothing queued.\nPlay or queue music and it shows here.',
+      LibraryOrigin() => 'Your queue is waiting.\n$back',
+      AlbumOrigin() || ArtistOrigin() =>
+        'Your queue from ${waitingFrom.name} is waiting.\n$back',
+    };
+  }
 
   Widget _part(
     QueueState state,

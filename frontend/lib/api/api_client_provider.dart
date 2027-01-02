@@ -2,6 +2,7 @@ import 'dart:io' show HttpClient;
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
+import 'package:frontend/api/no_redirect_client.dart';
 import 'package:frontend/api/scope_token_route.dart';
 import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/services/credential_store.dart';
@@ -110,10 +111,11 @@ final hasSessionProvider = Provider<bool>(
 /// built; null means no session.
 final sessionUrlProvider = Provider<String?>((ref) => null);
 
-/// A transport to the network that gives up a server it cannot reach after ten
-/// seconds, however long the server may then take to answer.
-http.Client newTransport() =>
-    IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 10));
+/// A transport to the network that follows no redirect. It gives up a server it
+/// cannot reach after ten seconds, however long an answer may then take.
+http.Client newTransport() => NoRedirectClient(
+  IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 10)),
+);
 
 /// The process-lifetime transport shared by every scope's clients.
 /// FrontendApp overrides it with one client for the app's lifetime, so a

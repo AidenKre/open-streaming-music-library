@@ -64,7 +64,7 @@ void _countedPlayTests() {
     final stats = await ListeningStatsRepository(
       db,
       BrowseRepository(db),
-    ).load(StatsRange.allTime, boundary, 2000);
+    ).load(const LocalAllTimeRange(), boundary, 2000);
     expect(stats.totals.qualifiedPlays, 4);
   });
 }

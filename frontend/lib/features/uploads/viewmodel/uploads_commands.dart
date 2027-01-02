@@ -79,6 +79,10 @@ abstract interface class UploadChildrenCommands {
 
   /// Reviews the archive's file [itemUuid] when it is ready for that.
   void pressReview(String itemUuid);
+
+  /// The page is in view again after something lay over all of it, such as
+  /// the review: reads the listed files again.
+  void onShownAgain();
 }
 
 abstract interface class UploadsNoticeCommands {

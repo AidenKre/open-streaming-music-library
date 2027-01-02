@@ -24,8 +24,8 @@ import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/queue_warm_service.dart';
-import 'package:frontend/services/recap_export_files.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/session/known_servers.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -534,7 +534,6 @@ final localResettablesProvider = Provider<List<LocalResettable>>((ref) {
     _OfflineExitResettable(ref),
     ref.read(downloadManagerProvider),
     ref.read(localCoverArtStoreProvider),
-    ref.read(recapExportFilesProvider),
     ref.read(coverArtCacheProvider),
     ref.read(databaseProvider),
     _PrefsClearResettable(ref),
@@ -577,13 +576,13 @@ class _PrefsClearResettable implements LocalResettable {
   @override
   Future<void> resetLocalState() async {
     final prefs = await _ref.read(sharedPreferencesProvider.future);
-    // Everything but the pending-reset marker, which only a completed wipe
-    // removes (LocalResetService._wipe). A key that cannot be removed does
-    // not keep the rest: they go, and the step still fails (the marker
-    // stays, so the next launch tries again).
+    // Everything but the servers signed in to before and the pending-reset
+    // marker, which only a completed wipe removes (LocalResetService._wipe).
+    // A key that cannot be removed does not keep the rest: they go, and the
+    // step still fails (the marker stays, so the next launch tries again).
     final failed = <String>[];
-    for (final key in prefs.getKeys().toList()) {
-      if (key == LocalResetService.resetPendingKey) continue;
+    const kept = {LocalResetService.resetPendingKey, KnownServers.prefsKey};
+    for (final key in prefs.getKeys().difference(kept)) {
       try {
         if (!await prefs.remove(key)) failed.add(key);
       } catch (_) {

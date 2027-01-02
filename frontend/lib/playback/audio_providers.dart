@@ -19,6 +19,15 @@ final audioPositionProvider = Provider<Duration>(
   (ref) => ref.watch(queuePlayerProvider.select((s) => s.playback.position)),
 );
 
+/// Whether the current track is heard now: not while it is paused or loads.
+final audioIsHeardProvider = Provider<bool>(
+  (ref) => ref.watch(
+    queuePlayerProvider.select(
+      (s) => s.playback.status == PlayerStatus.playing,
+    ),
+  ),
+);
+
 /// Best known duration; null = unknown (never zero).
 final audioDurationProvider = Provider<Duration?>(
   (ref) => ref.watch(queuePlayerProvider.select((s) => s.playback.duration)),

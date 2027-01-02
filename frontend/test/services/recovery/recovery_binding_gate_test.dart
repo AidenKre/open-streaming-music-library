@@ -1,6 +1,6 @@
 // Every network-backed RecoveryService member awaits the binding gate before
 // its first request, including the coldStart run that main.dart fires before
-// StartupGate has health-checked. networkRecovered and appResume are connection
+// the launch has health-checked. networkRecovered and appResume are connection
 // edges: each starts a NEW verification. Local-only members (reconcile
 // downloads) never wait.
 import 'dart:async';
