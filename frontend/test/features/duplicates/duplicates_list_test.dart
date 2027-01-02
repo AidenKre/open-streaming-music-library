@@ -50,9 +50,8 @@ void _pairTests() {
     );
     expect(pair.a.fileProblem, isNull);
     expect((pair.a.format, pair.b.format), ('FLAC', 'MP3'));
-    expect((pair.a.isLossless, pair.b.isLossless), (true, false));
-    expect((pair.a.bitrate, pair.b.bitrate), ('900 kbps', '320 kbps'));
-    expect((pair.a.sampleRate, pair.b.sampleRate), ('44.1 kHz', '44.1 kHz'));
+    expect((pair.a.bitrateKbps, pair.b.bitrateKbps), (900, 320));
+    expect((pair.a.sampleRateHz, pair.b.sampleRateHz), (44100, 44100));
     expect((pair.a.added, pair.b.added), ('28 Feb 2026', '28 Feb 2026'));
     // An album that is not known on one side is no difference.
     expect(pair.a.differences, isEmpty);

@@ -3,6 +3,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/known_total.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -13,6 +14,7 @@ import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
+import 'package:frontend/services/quality_presets.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Reads an album or an artist for its Get info page.
@@ -84,6 +86,13 @@ class CollectionInfoRepository {
         downloadedCount: _downloadedOf(tracks),
         addedAt: tracks.map((track) => track.createdAt).max,
         format: _formatOf(tracks),
+        discCount: _discsOf(tracks),
+        downloadedQuality: qualityLabelOrNull(
+          _sharedBy(
+            tracks.where((track) => track.isDownloaded),
+            (track) => track.downloadedQuality,
+          ),
+        ),
       ),
     );
   }
@@ -184,6 +193,30 @@ class CollectionInfoRepository {
     return milliseconds == null ? null : Duration(milliseconds: milliseconds);
   }
 
+  static String _oneFormat(String codec, List<TrackUI> tracks) {
+    final bits = _sharedBy(tracks, (track) => track.bitDepth);
+    final hz = _sharedBy(tracks, (track) => track.sampleRateHz);
+    final format = audioFormatText(codec, bitDepth: bits, sampleRateHz: hz)!;
+    return tracks.length == 1
+        ? format
+        : '$format (all ${formatCount(tracks.length)})';
+  }
+
+  /// The value that every one of [tracks] has; null where one differs or has
+  /// none.
+  static T? _sharedBy<T>(
+    Iterable<TrackUI> tracks,
+    T? Function(TrackUI track) valueOf,
+  ) {
+    final values = tracks.map(valueOf).toSet();
+    return values.length == 1 ? values.single : null;
+  }
+
+  static int? _discsOf(List<TrackUI> tracks) {
+    final discs = {for (final track in tracks) track.discNumber};
+    return discs.contains(null) ? null : discs.length;
+  }
+
   static String? _formatOf(List<TrackUI> tracks) {
     final counts = <String, int>{};
     for (final track in tracks) {
@@ -191,7 +224,9 @@ class CollectionInfoRepository {
       if (codec != null) counts[codec] = (counts[codec] ?? 0) + 1;
     }
     if (counts.isEmpty) return null;
-    if (counts.values.first == tracks.length) return counts.keys.first;
+    if (counts.values.first == tracks.length) {
+      return _oneFormat(counts.keys.first, tracks);
+    }
     final commonFirst = counts.entries.sorted(
       (a, b) => b.value != a.value
           ? b.value.compareTo(a.value)

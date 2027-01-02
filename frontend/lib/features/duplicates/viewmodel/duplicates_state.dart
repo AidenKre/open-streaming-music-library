@@ -124,9 +124,8 @@ final class DuplicateCopy extends ValueEqual {
     required this.title,
     required this.artist,
     required this.format,
-    required this.isLossless,
-    required this.bitrate,
-    required this.sampleRate,
+    required this.bitrateKbps,
+    required this.sampleRateHz,
     required this.added,
     required List<DuplicateFact> differences,
     required this.fileProblem,
@@ -139,14 +138,9 @@ final class DuplicateCopy extends ValueEqual {
   /// 'FLAC', or 'Unknown'.
   final String format;
 
-  /// Null for a codec of which that is not known.
-  final bool? isLossless;
-
-  /// '320 kbps'; null while it is not known.
-  final String? bitrate;
-
-  /// '44.1 kHz'; null while it is not known.
-  final String? sampleRate;
+  /// Both null while they are not known.
+  final double? bitrateKbps;
+  final int? sampleRateHz;
 
   /// '3 Dec 2026'.
   final String added;
@@ -164,9 +158,8 @@ final class DuplicateCopy extends ValueEqual {
     title,
     artist,
     format,
-    isLossless,
-    bitrate,
-    sampleRate,
+    bitrateKbps,
+    sampleRateHz,
     added,
     differences,
     fileProblem,

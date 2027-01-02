@@ -5,7 +5,6 @@ import 'package:frontend/features/duplicates/viewmodel/duplicates_listing.dart';
 import 'package:frontend/features/duplicates/viewmodel/duplicates_reading.dart';
 import 'package:frontend/features/duplicates/viewmodel/duplicates_state.dart';
 import 'package:frontend/models/app/load_status.dart';
-import 'package:frontend/models/app_info.dart' show isLosslessCodec;
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duplicate_pair_status.dart';
@@ -173,9 +172,8 @@ DuplicatePair _pairOf(DuplicatePairDto pair, DeviceTimeFormatter times) {
     title: trackTitleOrUnknown(track.title),
     artist: track.artist ?? unknownArtistName,
     format: duplicateFieldText(track, DuplicateField.format, times: times),
-    isLossless: isLosslessCodec(track.codec),
-    bitrate: knownFieldText(track, DuplicateField.bitrate, times: times),
-    sampleRate: knownFieldText(track, DuplicateField.sampleRate, times: times),
+    bitrateKbps: track.bitrateKbps,
+    sampleRateHz: track.sampleRateHz,
     added: duplicateFieldText(track, DuplicateField.addedDate, times: times),
     differences: [
       for (final field in [DuplicateField.duration, DuplicateField.album])

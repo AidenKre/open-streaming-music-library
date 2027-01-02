@@ -27,7 +27,7 @@ export '../fake_duplicates_commands.dart';
 DuplicateCopy approvedCopy(
   String id, {
   required String format,
-  required String bitrate,
+  required double bitrateKbps,
   required String added,
   String title = 'Glass Harbour',
   String artist = 'Halcyon Pier',
@@ -38,9 +38,8 @@ DuplicateCopy approvedCopy(
   title: title,
   artist: artist,
   format: format,
-  isLossless: format == 'FLAC',
-  bitrate: bitrate,
-  sampleRate: '44.1 kHz',
+  bitrateKbps: bitrateKbps,
+  sampleRateHz: 44100,
   added: added,
   differences: differences,
   fileProblem: fileProblem,
@@ -49,14 +48,14 @@ DuplicateCopy approvedCopy(
 final copyA = approvedCopy(
   'a',
   format: 'FLAC',
-  bitrate: '900 kbps',
+  bitrateKbps: 900,
   added: '3 Dec 2026',
 );
 
 final copyB = approvedCopy(
   'b',
   format: 'MP3',
-  bitrate: '320 kbps',
+  bitrateKbps: 320,
   added: '1 Dec 2026',
 );
 
@@ -110,7 +109,7 @@ const copyCover = 10;
 /// The tracks of the copies where a test gives none, the same each time, as
 /// the library hands them out.
 final _trackA = libraryCopy('a');
-final _trackB = libraryCopy('b', size: 9100000);
+final _trackB = libraryCopy('b', size: 9100000, bitDepth: null);
 
 /// A copy as the library on this device has it, with the cover of the
 /// approved pages.

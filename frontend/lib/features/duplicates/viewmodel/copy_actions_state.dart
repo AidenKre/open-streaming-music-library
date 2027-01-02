@@ -1,7 +1,5 @@
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/audio_preview.dart';
-import 'package:frontend/models/bit_depth_text.dart';
-import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 
 /// What can be done with the two copies of the pair on screen.
@@ -51,16 +49,3 @@ final class CopyActions extends ValueEqual {
   @override
   List<Object?> get fields => [track, preview, canPreview];
 }
-
-/// The bit depth and the size of the file of [track], each null while it is not
-/// known.
-({String? bitDepth, String? size}) fileWordsOf(TrackUI? track) => (
-  bitDepth: switch (track?.bitDepth) {
-    null => null,
-    final bits => formatBitDepth(bits),
-  },
-  size: switch (track?.masterSizeBytes) {
-    null => null,
-    final bytes => formatBytesBriefly(bytes),
-  },
-);

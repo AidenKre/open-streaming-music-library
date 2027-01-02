@@ -4,6 +4,9 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 
+/// What is said while the server saves an edit in the background.
+const serverIsSavingText = 'The server is saving the changes.';
+
 /// What a Get info page shows of anything it can be opened for: its tags, and
 /// how they are being edited.
 abstract class GetInfoEditState extends ValueEqual {
@@ -83,6 +86,7 @@ final class GetInfoState extends GetInfoEditState {
     required super.status,
     required super.tabName,
     required this.title,
+    required this.isSingle,
     required this.facts,
     required super.tags,
     required super.stored,
@@ -99,10 +103,13 @@ final class GetInfoState extends GetInfoEditState {
   /// As a person reads it: a track without a title has its stand-in here.
   final String title;
 
+  /// Whether the track is on no album, so that it has no track or disc number.
+  final bool isSingle;
+
   final GetInfoFacts facts;
 
   @override
-  List<Object?> get fields => [...super.fields, title, facts];
+  List<Object?> get fields => [...super.fields, title, isSingle, facts];
 }
 
 /// What is known of the audio and the files of a track, and cannot be edited.

@@ -44,7 +44,7 @@ ConfirmPrompt mergePrompt(
   final afterwards = formatCount(merge.tracksAfterwards);
   final renamed = [
     for (final album in merge.renamedAlbums)
-      '${album.oldName} becomes ${album.newName}',
+      '“${album.oldName}” becomes “${album.newName}”.',
   ];
   return ConfirmPrompt(
     title: 'Merge two artists?',
@@ -53,9 +53,13 @@ ConfirmPrompt mergePrompt(
           'name changes on $changed, and $into then has $afterwards. $oldName '
           'is no longer listed.',
       if (renamed.isNotEmpty)
-        'Albums with the same name are not combined: ${renamed.join(', ')}.',
+        [
+          'Albums that both have are kept, not combined. These get another '
+              'name:',
+          ...renamed,
+        ].join('\n'),
     ].join('\n\n'),
-    warning: _cannotBeUndone,
+    warning: "A merge can't be undone.",
     confirmLabel: 'Merge and save',
     onConfirm: onConfirm,
     onCancel: onCancel,

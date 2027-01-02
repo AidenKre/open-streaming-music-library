@@ -2,9 +2,9 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/features/album/view/album_facts.dart';
 import 'package:frontend/features/album/view/album_head_parts.dart';
+import 'package:frontend/features/album/view/album_info_button.dart';
 import 'package:frontend/features/album/view/album_wide_buttons.dart';
 import 'package:frontend/features/album/view/album_wide_measures.dart';
-import 'package:frontend/ui/common/facts_line.dart';
 import 'package:frontend/ui/design/beside_staying_column.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/cover_plates.dart';
@@ -55,7 +55,7 @@ class AlbumWideBody extends StatelessWidget {
 
   Widget _bodyIn(AlbumWideMeasures measures) => BesideStayingColumn(
     columnWidth: _coverLeft + measures.cover + measures.besideCover - _rowReach,
-    column: _CoverColumn(header, measures, onArtist: commands.pressArtist),
+    column: _CoverColumn(header, measures, commands),
     sliver: SliverPadding(
       padding: EdgeInsets.only(right: measures.right - _rowReach),
       sliver: SliverMainAxisGroup(
@@ -112,11 +112,11 @@ class AlbumWideBody extends StatelessWidget {
 
 /// The cover, its facts and the way to the artist.
 class _CoverColumn extends StatelessWidget {
-  const _CoverColumn(this.header, this.measures, {required this.onArtist});
+  const _CoverColumn(this.header, this.measures, this.commands);
 
   final AlbumHeader header;
   final AlbumWideMeasures measures;
-  final VoidCallback onArtist;
+  final AlbumCommands commands;
 
   static const _aboveCover = 6.0;
 
@@ -130,7 +130,7 @@ class _CoverColumn extends StatelessWidget {
           width: measures.cover,
           child: CoverPlates(reach: 0.9, child: AlbumCover(header.coverArtId)),
         ),
-        const SizedBox(height: 36),
+        const SizedBox(height: 26),
         Padding(
           padding: EdgeInsets.only(left: context.osml.space(.xxs)),
           child: SizedBox(
@@ -138,12 +138,11 @@ class _CoverColumn extends StatelessWidget {
             child: Column(
               crossAxisAlignment: .start,
               children: [
-                for (final facts in [header.collectionFacts, header.fileFacts])
-                  if (facts.isNotEmpty) ...[
-                    FactsLine(facts),
-                    const SizedBox(height: 4),
-                  ],
-                const SizedBox(height: 2),
+                AlbumInfoButton(
+                  lines: [header.collectionFacts, header.fileFacts],
+                  below: const SizedBox(height: 2),
+                  onTap: commands.pressGetInfo,
+                ),
                 const AlbumFactsEnd(height: 18),
                 SizedBox(
                   height: albumButtonHeight,
@@ -151,7 +150,7 @@ class _CoverColumn extends StatelessWidget {
                     label: 'Go to artist',
                     size: .small,
                     sign: .artist,
-                    onTap: onArtist,
+                    onTap: commands.pressArtist,
                   ),
                 ),
               ],

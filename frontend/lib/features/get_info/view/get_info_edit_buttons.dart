@@ -10,7 +10,7 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 class GetInfoEditButtons {
   const GetInfoEditButtons(this._state, this._commands);
 
-  final GetInfoState _state;
+  final GetInfoEditState _state;
   final GetInfoCommands _commands;
 
   static const _bellWidth = 64.0;

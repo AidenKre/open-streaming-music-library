@@ -81,7 +81,7 @@ final _states = <String, (DuplicatesState, CopyActionsState)>{
           title: _long,
           artist: _long,
           format: 'FLAC',
-          bitrate: '900 kbps',
+          bitrateKbps: 900,
           added: '3 Dec 2026',
           differences: const [DuplicateFact(label: 'Album', value: _long)],
           fileProblem: _long,

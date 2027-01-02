@@ -143,7 +143,7 @@ void _copyTests() {
           b: approvedCopy(
             'b',
             format: 'FLAC',
-            bitrate: '900 kbps',
+            bitrateKbps: 900,
             added: '1 Dec 2026',
           ),
         ),
@@ -291,29 +291,34 @@ List<(String, String)> _linesOfPanel(WidgetTester tester, int panel) => [
 Finder _inPanel(int panel, String text) =>
     find.descendant(of: copyPanels.at(panel), matching: find.text(text));
 
-const _flacLine = 'FLAC  ·  16 bit  ·  44.1 kHz';
-const _mp3Line = 'MP3  ·  320 kbps';
+const _flacLine = 'FLAC · 16 bit · 44.1 kHz';
+const _mp3Line = 'MP3 · 320 kbps · 44.1 kHz';
 
 void _factTests() {
-  testWidgets('each copy lists its format line and size, with the day it was '
-      'added beside Edit tags, compact', (tester) async {
-    await showDuplicates(tester, width: compactWindow.width);
-    expect(_linesOfPanel(tester, 0), [
-      ('Format', _flacLine),
-      ('Size', '27 MB'),
-    ]);
-    expect(_linesOfPanel(tester, 1), [
-      ('Format', _mp3Line),
-      ('Size', '9.1 MB'),
-    ]);
-    expect(_inPanel(0, 'Added 3 Dec 2026'), findsOneWidget);
-    expect(_inPanel(1, 'Added 1 Dec 2026'), findsOneWidget);
-  });
+  testWidgets(
+    'each copy lists its format, its bitrate and its size, with the day '
+    'it was added beside Edit tags, compact',
+    (tester) async {
+      await showDuplicates(tester, width: compactWindow.width);
+      expect(_linesOfPanel(tester, 0), [
+        ('Format', _flacLine),
+        ('Bitrate', '900 kbps'),
+        ('Size', '27 MB'),
+      ]);
+      expect(_linesOfPanel(tester, 1), [
+        ('Format', _mp3Line),
+        ('Size', '9.1 MB'),
+      ]);
+      expect(_inPanel(0, 'Added 3 Dec 2026'), findsOneWidget);
+      expect(_inPanel(1, 'Added 1 Dec 2026'), findsOneWidget);
+    },
+  );
 
   testWidgets('wide lists the day a copy was added as a row', (tester) async {
     await showDuplicates(tester, width: wideWindow.width);
     expect(_linesOfPanel(tester, 0), [
       ('Format', _flacLine),
+      ('Bitrate', '900 kbps'),
       ('Size', '27 MB'),
       ('Added', '3 Dec 2026'),
     ]);
@@ -335,7 +340,7 @@ void _factTests() {
           b: approvedCopy(
             'b',
             format: 'MP3',
-            bitrate: '320 kbps',
+            bitrateKbps: 320,
             added: '1 Dec 2026',
             differences: const [
               DuplicateFact(label: 'Duration', value: '3:49'),
@@ -353,15 +358,16 @@ void _factTests() {
     ]);
   });
 
-  testWidgets('a size or bit depth that is not known is left out', (
-    tester,
-  ) async {
+  testWidgets('a size that is not known is left out, and a bit depth gives its '
+      'place to the bitrate', (tester) async {
     await showDuplicates(
       tester,
       width: compactWindow.width,
       copies: copyState(trackA: libraryCopy('a', size: null, bitDepth: null)),
     );
-    expect(_linesOfPanel(tester, 0), [('Format', 'FLAC  ·  44.1 kHz')]);
+    expect(_linesOfPanel(tester, 0), [
+      ('Format', 'FLAC · 900 kbps · 44.1 kHz'),
+    ]);
   });
 
   testWidgets('a copy says that its file is missing, and compact names a copy '
@@ -375,7 +381,7 @@ void _factTests() {
             'b',
             title: 'Glass Harbour (live)',
             format: 'MP3',
-            bitrate: '320 kbps',
+            bitrateKbps: 320,
             added: '1 Dec 2026',
             fileProblem: 'File missing on the server',
           ),

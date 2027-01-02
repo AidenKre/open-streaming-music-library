@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/duplicates/duplicates_viewmodel.dart';
 import 'package:frontend/features/duplicates/view/duplicates_measures.dart';
 import 'package:frontend/models/audio_preview.dart';
+import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -179,17 +180,12 @@ class DuplicateCopyPanel extends ConsumerWidget {
   }
 
   Widget _facts() {
-    final (:bitDepth, :size) = fileWordsOf(track);
-    // A lossless file is not told by its bitrate, nor a lossy one by more.
-    final quality = switch (copy.isLossless) {
-      true => [bitDepth, copy.sampleRate],
-      false => [copy.bitrate],
-      null => [copy.bitrate, bitDepth, copy.sampleRate],
-    };
-    final format = joinKnownFacts([
+    final format = audioFormatText(
       copy.format,
-      ...quality,
-    ], separator: RowWords.betweenFacts)!;
+      bitDepth: track?.bitDepth,
+      bitrateKbps: copy.bitrateKbps,
+      sampleRateHz: copy.sampleRateHz,
+    )!;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: measures.factsSide),
       child: Column(
@@ -197,7 +193,11 @@ class DuplicateCopyPanel extends ConsumerWidget {
         spacing: measures.betweenFacts,
         children: [
           ValueLine(label: 'Format', value: format),
-          if (size != null) ValueLine(label: 'Size', value: size),
+          // Where the format line gives the bit depth in its place.
+          if (copy.bitrateKbps case final kbps? when track?.bitDepth != null)
+            ValueLine(label: 'Bitrate', value: formatBitrate(kbps)),
+          if (track?.masterSizeBytes case final bytes?)
+            ValueLine(label: 'Size', value: formatBytesBriefly(bytes)),
           for (final fact in copy.differences)
             ValueLine(label: fact.label, value: fact.value),
           if (measures == .wide) ValueLine(label: 'Added', value: copy.added),

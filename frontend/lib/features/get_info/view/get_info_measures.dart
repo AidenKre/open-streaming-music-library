@@ -42,4 +42,55 @@ enum GetInfoMeasures {
 
   /// The room after the switch.
   static const afterSwitch = 11.0;
+
+  /// How far the sentences about the tags stand in from them.
+  static const sentenceInset = 2.0;
+
+  /// The room above the line that says how far an edit reaches, and below it.
+  static const aboveCompactReach = 5.0;
+  static const belowCompactReach = 14.0;
+  static const aboveWideReach = 7.0;
+  static const belowWideReach = 16.0;
+
+  /// The room below the bar of a save that the server still runs.
+  static const belowProgress = 14.0;
+
+  /// The width at which the note below the fields of an album wraps on a wide
+  /// page.
+  static const wideNoteWidth = 488.0;
+
+  /// The room above and below a note below the fields of a compact page.
+  static const aboveNote = 13.0;
+  static const belowNote = 4.0;
+
+  /// The room above that note on a wide page.
+  static const aboveWideNote = 20.0;
+
+  /// The room above the sentence about the places of a name.
+  static const abovePlacesSentence = 5.0;
+
+  /// The room above the frame of a single's note, and inside it.
+  static const aboveSingleBox = 18.0;
+  static const singleBoxLeft = 16.0;
+  static const singleBoxRight = 32.0;
+  static const singleBoxEnds = 12.0;
+
+  /// Between the cover in such a row and the name.
+  static const afterPlaceCover = 14.0;
+
+  /// Where the words of a row of an album and of the singles stand.
+  static const albumWordsDrop = 2.0;
+  static const singlesWordsDrop = 8.0;
+
+  /// Where the sign of the singles stands, in the place of a cover.
+  static const singlesSignInset = 6.0;
+
+  /// The square cover in a row of the places of a name.
+  static const placeCover = 36.0;
+
+  /// The height of such a row.
+  static const placeRow = 46.0;
+
+  /// The room below the head of those rows.
+  static const abovePlaces = 8.0;
 }

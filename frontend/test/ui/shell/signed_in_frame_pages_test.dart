@@ -65,6 +65,7 @@ void _oneTopBarTests() {
           BlockedServerPage,
           DownloadsPage,
           DuplicatesPage,
+          GetInfoCollectionPage,
           GetInfoPage,
           PlayerPage,
           RankingPage,

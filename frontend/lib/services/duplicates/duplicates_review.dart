@@ -5,6 +5,7 @@
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/sample_rate_text.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/feature_providers.dart';
@@ -51,20 +52,19 @@ String duplicateFieldText(
   DuplicatePairTrackDto track,
   DuplicateField field, {
   DeviceTimeFormatter times = const DeviceTimeFormatter(),
-}) => knownFieldText(track, field, times: times) ?? 'Unknown';
+}) => _knownFieldText(track, field, times) ?? 'Unknown';
 
-/// As [duplicateFieldText], but null when it is not known.
-String? knownFieldText(
+String? _knownFieldText(
   DuplicatePairTrackDto t,
-  DuplicateField field, {
-  DeviceTimeFormatter times = const DeviceTimeFormatter(),
-}) {
+  DuplicateField field,
+  DeviceTimeFormatter times,
+) {
   switch (field) {
     case DuplicateField.format:
       return AudioCodecFamily.labelOf(t.codec);
     case DuplicateField.bitrate:
       final kbps = t.bitrateKbps;
-      return kbps == null ? null : '${kbps.round()} kbps';
+      return kbps == null ? null : formatBitrate(kbps);
     case DuplicateField.sampleRate:
       final hz = t.sampleRateHz;
       return hz == null ? null : formatSampleRate(hz);
@@ -95,8 +95,8 @@ bool _differs(
   DuplicateField f,
   DeviceTimeFormatter times,
 ) {
-  final x = knownFieldText(a, f, times: times);
-  final y = knownFieldText(b, f, times: times);
+  final x = _knownFieldText(a, f, times);
+  final y = _knownFieldText(b, f, times);
   return x != null && y != null && x != y;
 }
 
@@ -107,7 +107,7 @@ List<String> copyIdentityLines(
   DeviceTimeFormatter times = const DeviceTimeFormatter(),
 }) => [
   for (final f in DuplicateField.values)
-    if (knownFieldText(track, f, times: times) case final words?)
+    if (_knownFieldText(track, f, times) case final words?)
       '${duplicateFieldLabel(f)}: $words',
 ];
 

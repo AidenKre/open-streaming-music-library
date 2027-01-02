@@ -15,6 +15,7 @@ import 'field_selection.dart';
 import 'field_suggestions.dart';
 import 'key_press.dart';
 import 'layout.dart';
+import 'muted_detail.dart';
 import 'osml_theme.dart';
 import 'selection_tools.dart';
 import 'sign.dart';
@@ -125,6 +126,7 @@ class TextField extends StatefulWidget {
     this.note,
     this.hasClearButton = false,
     this.suggestions = const [],
+    this.hintIsContent = false,
   }) : assert(
          (label ?? hint ?? '') != '',
          'A field without a label is named by its hint.',
@@ -245,6 +247,11 @@ class TextField extends StatefulWidget {
   /// are when that changes: '3 suggestions'.
   final List<String> suggestions;
 
+  /// Whether the [hint] stands for what the field holds, such as several values
+  /// at once. It is then shown whole, and while nothing is typed and the field
+  /// has no focus its frame is fainter and has no ground.
+  final bool hintIsContent;
+
   @override
   State<TextField> createState() => _TextFieldState();
 }
@@ -280,6 +287,8 @@ class _TextFieldState extends State<TextField> {
   };
 
   bool get _isEmpty => _controller.text.isEmpty;
+
+  bool get _isFaint => widget.hintIsContent && _isEmpty && !_focusNode.hasFocus;
 
   bool get _canType => widget.enabled && !widget.isReadOnly;
 
@@ -467,22 +476,23 @@ class _TextFieldState extends State<TextField> {
   }
 
   /// The [line] below the frame. A helper is spoken with the field instead.
-  Widget _buildLine(OsmlTokens osml, String line, {required bool isError}) {
-    final text = Text(
-      line,
-      style: osml
-          .type(.detail)
-          .copyWith(color: osml.color(isError ? .error : .textMuted)),
-    );
-    return isError
-        ? Semantics(container: true, liveRegion: true, child: text)
-        : ExcludeSemantics(child: text);
-  }
+  Widget _buildLine(OsmlTokens osml, String line, {required bool isError}) =>
+      isError
+      ? Semantics(
+          container: true,
+          liveRegion: true,
+          child: Text(
+            line,
+            style: osml.type(.detail).copyWith(color: osml.color(.error)),
+          ),
+        )
+      : ExcludeSemantics(child: MutedDetail(line));
 
   Widget _buildFrame(FieldMeasures measures) {
     final hasFocus = _focusNode.hasFocus;
     final (marks, seed, hasPatch) = switch (widget.label) {
       _ when hasFocus => (FrameMarks.closed, 23, true),
+      _ when _isFaint => (FrameMarks.sparse, 21, false),
       null => (FrameMarks.broken, 21, false),
       final label => (
         measures.marksUnderLabel,
@@ -529,7 +539,7 @@ class _TextFieldState extends State<TextField> {
 
   OsmlColor get _frameInk {
     if (widget.error != null) return .error;
-    if (!widget.enabled) return .border;
+    if (!widget.enabled || _isFaint) return .border;
     final isSearching = widget.sign != null && !_isEmpty;
     return _focusNode.hasFocus || isSearching ? .firstInk : .borderStrong;
   }
@@ -624,7 +634,7 @@ class _TextFieldState extends State<TextField> {
       crossAxisAlignment: _crossAxisAlignment,
       children: [
         Expanded(
-          child: _wraps
+          child: _wraps || widget.hintIsContent
               // Its first line stands where that of a field of one line does.
               ? Padding(
                   padding: .symmetric(vertical: (measures.height - line) / 2),
@@ -669,15 +679,16 @@ class _TextFieldState extends State<TextField> {
       hint: hint == null ? null : TextSpan(text: hint, style: untyped),
     );
 
+    final isHintWhole = widget.isMultiLine || widget.hintIsContent;
     return Stack(
-      alignment: widget.isMultiLine ? .topLeft : .centerLeft,
+      alignment: isHintWhole ? .topLeft : .centerLeft,
       children: [
         if (_isEmpty && hint != null)
           ExcludeSemantics(
             child: Text(
               hint,
-              maxLines: widget.isMultiLine ? null : 1,
-              overflow: widget.isMultiLine ? null : .ellipsis,
+              maxLines: isHintWhole ? null : 1,
+              overflow: isHintWhole ? null : .ellipsis,
               style: untyped,
             ),
           ),

@@ -303,7 +303,7 @@ void _copyStateTests() {
           a: approvedCopy(
             'a',
             format: 'FLAC',
-            bitrate: '900 kbps',
+            bitrateKbps: 900,
             added: '3 Dec 2026',
             fileProblem: 'File missing on the server',
           ),

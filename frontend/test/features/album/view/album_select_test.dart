@@ -158,7 +158,7 @@ void _headerTests() {
 
       expect(
         _pageButtons(tester),
-        unorderedEquals(['Back', ...others, 'Cancel']),
+        unorderedEquals(['Back', ...others, 'Get info', 'Cancel']),
       );
       final cancel = find.byWidgetPredicate(
         (part) =>

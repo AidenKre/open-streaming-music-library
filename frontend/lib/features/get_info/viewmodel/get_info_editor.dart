@@ -213,7 +213,7 @@ const noChangesToast = ToastMessage('No changes to save');
 /// What the user is told of a stored edit; null where the edit needs an answer.
 String? standingMessage(EditStanding standing) => switch (standing) {
   .saved => 'Saved',
-  .saving => 'The server is saving the changes.',
+  .saving => serverIsSavingText,
   .waiting => 'Saved — will sync when online',
   .held => 'Saved on this device. Not on the server yet.',
   .unresolved => null,

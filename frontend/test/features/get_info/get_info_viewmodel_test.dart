@@ -22,6 +22,7 @@ void main() {
   _goneTests();
   _notDrawnTests();
   _suggestionTests();
+  _singleTests();
 }
 
 void _tagTests() {
@@ -261,4 +262,13 @@ void _suggestionTests() {
       expect(h.state.suggestions, isNull);
     }),
   );
+}
+
+void _singleTests() {
+  test('a track on no album is a single, and one on an album is not', () async {
+    for (final (uuid, isSingle) in [('s', true), ('a', false)]) {
+      final h = await GetInfoHarness.create(uuid: uuid);
+      expect((await h.open()).isSingle, isSingle, reason: uuid);
+    }
+  });
 }

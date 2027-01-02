@@ -7,6 +7,7 @@ import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/get_info/viewmodel/get_info_prompts.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/common/tag_form.dart';
 import 'package:frontend/ui/design/dialog.dart';
@@ -27,6 +28,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _approvedTests();
+  _singleTests();
   _withoutBellTests();
   _narrowTests();
   _scrolledTests();
@@ -77,6 +79,78 @@ void _approvedTests() {
         window == compactWindow
             ? _expectCompactHead(tester)
             : _expectWide(tester);
+      },
+    );
+  });
+}
+
+/// 'Tin Lantern' of the approved pages, a track with no album.
+final _single = infoState(
+  isSingle: true,
+  // A single is read without the two numbers.
+  tags: [
+    for (final tag in defaultEditableTrackFields)
+      if (tag.key != 'track_number' && tag.key != 'disc_number') tag,
+  ],
+  stored: const {
+    'title': 'Tin Lantern',
+    'artist': 'Mira Velde',
+    'album_artist': 'Mira Velde',
+    'album': null,
+    'genre': 'Electronic',
+    'year': 2019,
+    'date': null,
+  },
+  facts: const GetInfoFacts(
+    codec: 'FLAC',
+    bitrateKbps: 940,
+    sampleRateHz: 44100,
+    bitDepth: 16,
+    length: Duration(minutes: 3, seconds: 7),
+    channels: 2,
+    serverBytes: 22000000,
+    isOnDevice: false,
+    deviceBytes: null,
+    deviceQuality: null,
+    path: 'New Music/Tin Lantern.flac',
+  ),
+);
+
+void _singleTests() {
+  testWidgets('the page of a single stands where the approved pages have it', (
+    tester,
+  ) async {
+    await _draw(
+      tester,
+      _single,
+      name: 'single',
+      expectDrawn: (window) {
+        expect(factsOn(tester).map((row) => row.$1), const [
+          'Codec',
+          'Quality',
+          'Duration',
+          'Channels',
+          'Size',
+          'On this device',
+          'Path',
+        ]);
+        expectTextsAt(
+          tester,
+          window == compactWindow
+              ? const {
+                  'Tin Lantern  ·  single': Offset(18, 108),
+                  'No track or disc number: a single has no': Offset(18, 678),
+                }
+              : const {
+                  'TRACK  ·  DISC': Offset(64, 574),
+                  'None: a single has no album, so no track or disc number. '
+                      'Type': Offset(
+                    64,
+                    600,
+                  ),
+                  'Path': Offset(662, 474),
+                },
+        );
       },
     );
   });

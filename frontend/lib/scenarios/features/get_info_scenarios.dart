@@ -1,16 +1,19 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/scenarios/fakes/collection_info_fakes.dart';
 import 'package:frontend/scenarios/fakes/edit_fakes.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 
-/// The Get info page of 'Night Drive' of the sample library with its real view
-/// model.
+/// The Get info pages of 'Night Drive', of its album and of its artist in the
+/// sample library, with their real view models.
 ///
 /// - `get_info_edit`: Edit, another title, and Back with its question, which
 ///   drops the change.
@@ -18,27 +21,58 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 ///   question before that, and the save.
 /// - `get_info_offline`: a save that waits for the server.
 /// - `get_info_gone`: a sync removes the track.
+/// - `get_info_album`: Edit, another genre for the album, and Save.
+/// - `get_info_merge`: the artist gets the name of another one, the question
+///   before that, and the save.
 List<Scenario> getInfoScenarios() => const [
   Scenario(name: 'get_info_edit', open: _edit),
   Scenario(name: 'get_info_save', open: _save),
   Scenario(name: 'get_info_offline', open: _offline),
   Scenario(name: 'get_info_gone', open: _gone),
+  Scenario(name: 'get_info_album', open: _album),
+  Scenario(name: 'get_info_merge', open: _merge),
 ];
 
 final _nightDrive = TrackScope(sampleLibrary.playing);
 
-/// The page over [items], and the steps that [stepsOf] makes with what the page
-/// commands.
+/// The page of the track over [items], and the steps that [stepsOf] makes with
+/// what the page commands.
 ScenarioScreen _screen(
   ScenarioItems items,
   List<ScenarioStep> Function(_Page page) stepsOf,
-) {
-  final page = _Page();
+) => _screenOf(
+  GetInfoPage(track: _nightDrive),
+  items,
+  (ref) => ref.read(getInfoCommandsProvider(_nightDrive)),
+  stepsOf,
+);
+
+/// As [_screen], for the page of an album or an artist.
+ScenarioScreen _collectionScreen(
+  CollectionScope collection,
+  List<ScenarioStep> Function(_Page page) stepsOf,
+) => _screenOf(
+  GetInfoCollectionPage(collection: collection),
+  ScenarioItems(),
+  (ref) => ref.read(getInfoCollectionCommandsProvider(collection)),
+  stepsOf,
+  overrides: ScenarioCollections().overrides,
+);
+
+ScenarioScreen _screenOf(
+  Widget home,
+  ScenarioItems items,
+  GetInfoCommands Function(WidgetRef ref) commandsOf,
+  List<ScenarioStep> Function(_Page page) stepsOf, {
+  List<Override> overrides = const [],
+}) {
+  final page = _Page(commandsOf);
   return ScenarioScreen(
-    home: GetInfoPage(track: _nightDrive),
+    home: home,
     overrides: [
       ...items.overrides,
       ...ScenarioEdits(isOffline: items.isOffline).overrides,
+      ...overrides,
     ],
     opener: (context, ref) {
       page.ref = ref;
@@ -52,6 +86,9 @@ ScenarioScreen _screen(
 }
 
 class _Page {
+  _Page(this.commandsOf);
+
+  final GetInfoCommands Function(WidgetRef ref) commandsOf;
   late final WidgetRef ref;
 
   /// Presses what [press] does on the page.
@@ -62,7 +99,7 @@ class _Page {
   }) => ScenarioStep(
     label: label,
     action: action,
-    run: () async => press(ref.read(getInfoCommandsProvider(_nightDrive))),
+    run: () async => press(commandsOf(ref)),
   );
 
   /// Says yes to the question on the screen.
@@ -145,3 +182,45 @@ ScenarioScreen _gone() {
     ],
   );
 }
+
+final _playingAlbum = AlbumScope(
+  artistId: sampleLibrary.playing.artistId!,
+  albumId: sampleLibrary.playing.albumId!,
+);
+
+ScenarioScreen _album() => _collectionScreen(
+  _playingAlbum,
+  (page) => [
+    page.step(
+      'Changed',
+      action: 'press Edit and type another genre',
+      press: (commands) => commands
+        ..pressEdit()
+        ..changeTag('genre', 'Ambient'),
+    ),
+    page.step(
+      'Saved',
+      action: 'press Save',
+      press: (commands) => commands.pressSave(),
+    ),
+  ],
+);
+
+ScenarioScreen _merge() => _collectionScreen(
+  ArtistScope(artistId: sampleLibrary.playing.artistId!),
+  (page) => [
+    page.step(
+      'Typed',
+      action: 'press Edit and type the name of another artist',
+      press: (commands) => commands
+        ..pressEdit()
+        ..changeTag('artist', 'Halcyon Pier'),
+    ),
+    page.step(
+      'Question',
+      action: 'press Save',
+      press: (commands) => commands.pressSave(),
+    ),
+    page.confirms('Merged'),
+  ],
+);

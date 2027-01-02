@@ -145,7 +145,7 @@ final destinationRows = <DestinationRow>[
     SearchPage,
   ),
   _page(OpenGetInfo(songScope), GetInfoPage),
-  _page(const OpenGetInfo(albumScope), AlbumPage),
+  _page(const OpenGetInfo(albumScope), GetInfoCollectionPage),
   _action(const OpenEditConflict()),
   _page(const OpenPlayer(), PlayerPage),
   _root(const OpenQueue(), .queue),
