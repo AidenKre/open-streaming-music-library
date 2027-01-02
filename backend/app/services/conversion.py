@@ -356,9 +356,9 @@ def _probe_intrinsic_fields(
 def _cut_short(original: Path, converted: Path) -> bool | None:
     """Whether the converted file is shorter than its original, by more than a second
     or, for a lossy original (its length may be an estimate), by more than 3 seconds
-    and a tenth: a read error can end a transcode early without an error. False when a
-    length is not known or another audio stream may have been converted. None when a
-    probe gave no answer."""
+    and also more than a tenth of its length: a read error can end a transcode early
+    without an error. False when a length is not known or another audio stream may have
+    been converted. None when a probe gave no answer."""
     raw = ffprobe_for_metadata(original)
     if raw is None:
         return None
