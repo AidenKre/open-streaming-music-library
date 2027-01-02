@@ -43,7 +43,7 @@ from tests.identity_worker_fakes import (
 )
 from tests.identity_worker_fixtures import add_track, identity
 from tests.owned_database import OwnedTestDatabase
-from tests.pool_rig import PoolConditionSpy, spy_pool_condition
+from tests.pool_rig import PoolConditionSpy, never, spy_pool_condition
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
 from tests.test_identity_matching_fingerprint import pairs, printed
@@ -738,10 +738,6 @@ def test_on_one_core_a_checker_and_a_match_step_both_finish(
 # --- On one core: one identity instance, and a wide hash under endless bulk work ---
 
 
-def _never() -> bool:
-    return False
-
-
 class _StillDueArgs(TypedDict):
     uuid_id: str
     owner_id: int
@@ -839,7 +835,7 @@ def test_on_one_core_a_wide_hash_runs_alone_through_the_ageing_turn_under_endles
     pool = WorkPool(hard_maximum=1, base_budget=1, clock=clock, stop_poll_s=0.01)
     spy = spy_pool_condition(pool)
     worker = make_worker(db, compute=compute, shared=shared, pool=pool)
-    holder = pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never)
+    holder = pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=never)
     bulk = _bulk_waiters(pool, 4)
     order = []
     during = {}
@@ -985,7 +981,7 @@ def test_a_still_due_read_that_raises_leaves_no_slot_and_no_token_taken(
     assert pool.snapshot().finished.get("identity", 0) == 0
     assert pool.matcher_token.try_take()
     pool.matcher_token.release()
-    bulk = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never, timeout_s=1.0)
+    bulk = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=never, timeout_s=1.0)
     assert bulk is not None
     bulk.release()
     assert must(identity(db, uuid_id))["attempts"] == attempts

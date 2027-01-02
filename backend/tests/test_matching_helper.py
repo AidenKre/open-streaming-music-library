@@ -1447,22 +1447,11 @@ def test_the_server_starts_and_answers_when_the_helper_never_answers_the_ping(
 # --- a start that uses up the request's time ------------------------------------------------------
 
 
-class _SteppedClock:
-    """Stands in for the helper's ``time``: ``monotonic`` reads ``now``, which
-    only the fake pool's answers move."""
-
-    def __init__(self, now: float) -> None:
-        self.now = now
-
-    def monotonic(self) -> float:
-        return self.now
-
-
 class _Answer:
     """A pool's result that answers once the clock has reached ``ready_at``; a
     wait that ends before then moves the clock to its end and times out."""
 
-    def __init__(self, clock: _SteppedClock, value: object, ready_at: float) -> None:
+    def __init__(self, clock: ManualClock, value: object, ready_at: float) -> None:
         self._clock, self._value, self._ready_at = clock, value, ready_at
 
     def get(self, timeout: float) -> object:
@@ -1482,7 +1471,7 @@ class _SlowStartChild:
     exitcode = None
 
     def __init__(
-        self, clock: _SteppedClock, built: list["_SlowStartChild"], ping_answers_at: float | None
+        self, clock: ManualClock, built: list["_SlowStartChild"], ping_answers_at: float | None
     ) -> None:
         self.killed = False
         self.requests: list[object] = []
@@ -1517,7 +1506,7 @@ def test_a_start_that_uses_the_whole_deadline_does_not_rebuild(
     import app.services.matching_helper as module
     from app.services.matching_helper import MatchingUnavailable
 
-    clock = _SteppedClock(1000.0)
+    clock = ManualClock(1000.0)
     monkeypatch.setattr(module, "time", clock)
     token = MatcherToken()
     helper = MatchingHelper(database_path=str(tmp_path / "x.db"), timeout_s=30.0, token=token)

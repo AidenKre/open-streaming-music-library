@@ -13,11 +13,8 @@ from app.services.load_probe import LoadProbe, read_cpu_max
 from app.services.work_budget import hard_maximum
 from app.services.work_pool import TICK_S, Slot, WorkLevel, WorkPool
 from tests.conftest import acquire_on_own_thread
+from tests.pool_rig import never
 from tests.rows import must
-
-
-def _never() -> bool:
-    return False
 
 
 class _Recorder:
@@ -51,7 +48,7 @@ def _idle_machine_with_own_jobs(
     slots = []
     for width in job_slots:
         slot = acquire_on_own_thread(
-            pool, WorkLevel.BULK, source="identity", should_stop=_never, slots=width
+            pool, WorkLevel.BULK, source="identity", should_stop=never, slots=width
         )
         assert slot is not None
         slots.append(slot)

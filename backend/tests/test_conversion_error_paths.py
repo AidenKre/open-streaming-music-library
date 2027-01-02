@@ -37,6 +37,7 @@ from app.services.waiting_work import RoomNeeded, WaitingWork
 from tests.chmod_denial import without_access
 from tests.conftest import AppClient, OpenAppClient, bearer
 from tests.database_fixtures import OwnedTestDatabase
+from tests.manual_clock import ManualClock
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error, table_count
 from tests.tool_call_capture import bound_to
@@ -1022,13 +1023,7 @@ def test_a_kept_failure_waits_in_the_real_list_and_is_written_at_its_due_time(
     the job's own text and the entry is gone."""
     from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 
-    class Clock:
-        now = 1000.0
-
-        def __call__(self) -> float:
-            return self.now
-
-    clock = Clock()
+    clock = ManualClock()
     real_list = WaitingWork(clock=clock)
     r = _refused_failure(tmp_path, monkeypatch, refusals=2, waiting=real_list)
     write = (r.job_id, TAG_WRITE_FAILED_TEXT, "running")

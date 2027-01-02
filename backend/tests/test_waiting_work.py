@@ -12,17 +12,10 @@ from pathlib import Path
 import pytest
 
 from app.services.waiting_work import LOOK_INTERVAL_S, STOP_JOIN_S, RoomNeeded, WaitingWork
+from tests.manual_clock import ManualClock
 
 OPERATOR = "uvicorn.error"
 _Usage = namedtuple("_Usage", "total used free")
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 class Disk:
@@ -52,8 +45,8 @@ class HandBack:
 
 
 @pytest.fixture
-def clock() -> Clock:
-    return Clock()
+def clock() -> ManualClock:
+    return ManualClock()
 
 
 @pytest.fixture
@@ -62,7 +55,7 @@ def disk() -> Disk:
 
 
 @pytest.fixture
-def work(clock: Clock, disk: Disk) -> WaitingWork:
+def work(clock: ManualClock, disk: Disk) -> WaitingWork:
     return WaitingWork(clock=clock, reader=disk)
 
 
@@ -75,7 +68,7 @@ def test_the_interval_is_ten_minutes() -> None:
 
 
 def test_nothing_is_looked_at_before_the_interval_and_once_at_it(
-    work: WaitingWork, clock: Clock, disk: Disk, tmp_path: Path
+    work: WaitingWork, clock: ManualClock, disk: Disk, tmp_path: Path
 ) -> None:
     disk.free[tmp_path] = 10**9
     back = HandBack()
@@ -91,7 +84,7 @@ def test_nothing_is_looked_at_before_the_interval_and_once_at_it(
 
 
 def test_room_hands_the_work_back_exactly_once(
-    work: WaitingWork, clock: Clock, disk: Disk, tmp_path: Path
+    work: WaitingWork, clock: ManualClock, disk: Disk, tmp_path: Path
 ) -> None:
     disk.free[tmp_path] = 10**9
     back = HandBack()
@@ -107,7 +100,7 @@ def test_room_hands_the_work_back_exactly_once(
 @pytest.mark.parametrize("free", [5, OSError(errno.EIO, "I/O error")])
 def test_not_enough_and_unknown_keep_waiting_with_no_second_line(
     work: WaitingWork,
-    clock: Clock,
+    clock: ManualClock,
     disk: Disk,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
@@ -131,7 +124,7 @@ def test_not_enough_and_unknown_keep_waiting_with_no_second_line(
 
 
 def test_a_missing_directory_keeps_waiting(
-    work: WaitingWork, clock: Clock, disk: Disk, tmp_path: Path
+    work: WaitingWork, clock: ManualClock, disk: Disk, tmp_path: Path
 ) -> None:
     back = HandBack()
     work.wait("a", 1, "A waits for room.", back, room=RoomNeeded(tmp_path / "gone", 10, 0))
@@ -142,7 +135,7 @@ def test_a_missing_directory_keeps_waiting(
 
 
 def test_a_wait_without_room_is_handed_back_when_due_without_asking(
-    work: WaitingWork, clock: Clock, disk: Disk
+    work: WaitingWork, clock: ManualClock, disk: Disk
 ) -> None:
     back = HandBack()
     work.wait("a", 1, "A waits for the database.", back)
@@ -154,7 +147,9 @@ def test_a_wait_without_room_is_handed_back_when_due_without_asking(
     assert disk.asked == []
 
 
-def test_a_hand_back_in_flight_is_not_handed_back_again(work: WaitingWork, clock: Clock) -> None:
+def test_a_hand_back_in_flight_is_not_handed_back_again(
+    work: WaitingWork, clock: ManualClock
+) -> None:
     back = HandBack()
     work.wait("a", 1, "A waits for the database.", back)
     start = clock.now
@@ -166,7 +161,7 @@ def test_a_hand_back_in_flight_is_not_handed_back_again(work: WaitingWork, clock
 
 
 def test_a_failed_attempt_waits_a_full_interval_again_with_no_second_line(
-    work: WaitingWork, clock: Clock, caplog: pytest.LogCaptureFixture
+    work: WaitingWork, clock: ManualClock, caplog: pytest.LogCaptureFixture
 ) -> None:
     back = HandBack()
     with caplog.at_level(logging.INFO, logger=OPERATOR):
@@ -186,7 +181,7 @@ def test_a_failed_attempt_waits_a_full_interval_again_with_no_second_line(
 
 
 def test_a_changed_version_replaces_the_entry_and_writes_its_line(
-    work: WaitingWork, clock: Clock, caplog: pytest.LogCaptureFixture
+    work: WaitingWork, clock: ManualClock, caplog: pytest.LogCaptureFixture
 ) -> None:
     old, new = HandBack(), HandBack()
     with caplog.at_level(logging.INFO, logger=OPERATOR):
@@ -199,7 +194,9 @@ def test_a_changed_version_replaces_the_entry_and_writes_its_line(
     assert len(_lines(caplog, "A waits for the database.")) == 2
 
 
-def test_a_changed_version_while_in_flight_waits_again(work: WaitingWork, clock: Clock) -> None:
+def test_a_changed_version_while_in_flight_waits_again(
+    work: WaitingWork, clock: ManualClock
+) -> None:
     back = HandBack()
     work.wait("a", 1, "A waits for the database.", back)
     clock.now += LOOK_INTERVAL_S
@@ -212,7 +209,7 @@ def test_a_changed_version_while_in_flight_waits_again(work: WaitingWork, clock:
 
 
 def test_forget_ends_the_wait_and_its_record(
-    work: WaitingWork, clock: Clock, caplog: pytest.LogCaptureFixture
+    work: WaitingWork, clock: ManualClock, caplog: pytest.LogCaptureFixture
 ) -> None:
     back = HandBack()
     with caplog.at_level(logging.INFO, logger=OPERATOR):
@@ -231,7 +228,7 @@ def test_forget_of_an_unknown_key_is_quiet(work: WaitingWork) -> None:
 
 
 def test_a_closed_list_hands_nothing_back_and_takes_nothing(
-    work: WaitingWork, clock: Clock, caplog: pytest.LogCaptureFixture
+    work: WaitingWork, clock: ManualClock, caplog: pytest.LogCaptureFixture
 ) -> None:
     due, late = HandBack(), HandBack()
     work.wait("a", 1, "A waits for the database.", due)
@@ -247,7 +244,7 @@ def test_a_closed_list_hands_nothing_back_and_takes_nothing(
 
 
 def test_a_raising_hand_back_is_logged_by_type_and_stays_for_the_next_look(
-    work: WaitingWork, clock: Clock, caplog: pytest.LogCaptureFixture
+    work: WaitingWork, clock: ManualClock, caplog: pytest.LogCaptureFixture
 ) -> None:
     back = HandBack(fail=True)
     work.wait("a", 1, "A waits for the database.", back)
@@ -267,7 +264,7 @@ def test_a_raising_hand_back_is_logged_by_type_and_stays_for_the_next_look(
 
 
 def test_two_keys_on_different_directories_are_asked_separately(
-    work: WaitingWork, clock: Clock, disk: Disk, tmp_path: Path
+    work: WaitingWork, clock: ManualClock, disk: Disk, tmp_path: Path
 ) -> None:
     full, roomy = tmp_path / "full", tmp_path / "roomy"
     full.mkdir()
@@ -312,7 +309,7 @@ def test_the_same_reason_with_another_diagnostic_is_written_once(
 
 
 def test_an_entry_is_stamped_at_its_own_look_not_at_the_start_of_the_pass(
-    work: WaitingWork, clock: Clock, disk: Disk, tmp_path: Path
+    work: WaitingWork, clock: ManualClock, disk: Disk, tmp_path: Path
 ) -> None:
     slow, other = tmp_path / "slow", tmp_path / "other"
     slow.mkdir()
@@ -351,7 +348,7 @@ def test_one_line_per_waiting_item(work: WaitingWork, caplog: pytest.LogCaptureF
 
 
 def test_two_threads_registering_while_a_pass_runs_lose_no_entry(
-    work: WaitingWork, clock: Clock
+    work: WaitingWork, clock: ManualClock
 ) -> None:
     in_pass, release = threading.Event(), threading.Event()
 
@@ -381,7 +378,7 @@ def test_two_threads_registering_while_a_pass_runs_lose_no_entry(
     assert [back.calls for back in backs.values()] == [1, 1]
 
 
-def test_the_lists_loop_passes_it_at_its_own_clock(work: WaitingWork, clock: Clock) -> None:
+def test_the_lists_loop_passes_it_at_its_own_clock(work: WaitingWork, clock: ManualClock) -> None:
     back = HandBack()
     work.wait("a", 1, "A waits.", back)
     clock.now += LOOK_INTERVAL_S - 1
@@ -393,7 +390,7 @@ def test_the_lists_loop_passes_it_at_its_own_clock(work: WaitingWork, clock: Clo
 
 
 def test_the_pool_clocks_tick_only_signals_the_lists_thread(
-    work: WaitingWork, clock: Clock, disk: Disk, tmp_path: Path
+    work: WaitingWork, clock: ManualClock, disk: Disk, tmp_path: Path
 ) -> None:
     disk.free[tmp_path] = 10**9
     room, plain = HandBack(), HandBack()
@@ -411,7 +408,7 @@ def test_the_pool_clocks_tick_only_signals_the_lists_thread(
 
 
 def test_a_look_that_hangs_holds_neither_the_tick_nor_a_registration(
-    clock: Clock, tmp_path: Path
+    clock: ManualClock, tmp_path: Path
 ) -> None:
     entered, release = threading.Event(), threading.Event()
     seen = []
@@ -458,7 +455,7 @@ def test_close_stops_the_lists_thread_within_its_bound(
 
 
 def test_a_list_whose_look_hangs_at_the_stop_is_left_behind_with_one_line(
-    clock: Clock, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    clock: ManualClock, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     entered, release = threading.Event(), threading.Event()
 
@@ -490,7 +487,7 @@ def test_a_list_whose_look_hangs_at_the_stop_is_left_behind_with_one_line(
 
 
 def test_forget_with_an_old_version_keeps_a_newer_registration(
-    work: WaitingWork, clock: Clock
+    work: WaitingWork, clock: ManualClock
 ) -> None:
     old, new = HandBack(), HandBack()
     work.wait("a", 1, "A waits for the database.", old)
@@ -508,7 +505,11 @@ def test_forget_with_an_old_version_keeps_a_newer_registration(
 
 
 def test_a_failing_room_question_keeps_its_entry_and_the_pass_goes_on(
-    work: WaitingWork, clock: Clock, disk: Disk, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    work: WaitingWork,
+    clock: ManualClock,
+    disk: Disk,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     broken, roomy = tmp_path / "broken", tmp_path / "roomy"
     broken.mkdir()
@@ -535,7 +536,9 @@ def test_a_failing_room_question_keeps_its_entry_and_the_pass_goes_on(
     assert first.calls == 1
 
 
-def test_the_room_question_is_asked_outside_the_lists_lock(clock: Clock, tmp_path: Path) -> None:
+def test_the_room_question_is_asked_outside_the_lists_lock(
+    clock: ManualClock, tmp_path: Path
+) -> None:
     held = []
 
     def reader(path: Path) -> _Usage:
@@ -564,7 +567,11 @@ def test_a_new_reason_at_the_same_version_writes_one_new_line(
 
 
 def test_a_handed_back_work_that_could_not_be_tried_waits_again_as_it_was(
-    work: WaitingWork, clock: Clock, disk: Disk, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    work: WaitingWork,
+    clock: ManualClock,
+    disk: Disk,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     disk.free[tmp_path] = 10**9
     back = HandBack()
@@ -587,7 +594,7 @@ def test_a_handed_back_work_that_could_not_be_tried_waits_again_as_it_was(
     assert len(disk.asked) == 3
 
 
-def test_again_for_another_version_ends_the_old_wait(work: WaitingWork, clock: Clock) -> None:
+def test_again_for_another_version_ends_the_old_wait(work: WaitingWork, clock: ManualClock) -> None:
     back = HandBack()
     work.wait("a", 1, "A waits for the database.", back)
     clock.now += LOOK_INTERVAL_S
@@ -600,7 +607,9 @@ def test_again_for_another_version_ends_the_old_wait(work: WaitingWork, clock: C
     assert "a" not in work._entries
 
 
-def test_a_close_during_a_pass_asks_no_further_room_question(clock: Clock, tmp_path: Path) -> None:
+def test_a_close_during_a_pass_asks_no_further_room_question(
+    clock: ManualClock, tmp_path: Path
+) -> None:
     asked = []
 
     def reader(path: Path) -> _Usage:

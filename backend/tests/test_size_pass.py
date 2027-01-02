@@ -532,14 +532,6 @@ def test_readable_rows_behind_unreadable_rows_get_sized(
     assert served[-1] == ["missing0.flac", "missing1.flac"]
 
 
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
 def test_a_repeating_failure_is_logged_once_an_hour(
     sizes_db: _SizeDatabase, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -547,7 +539,7 @@ def test_a_repeating_failure_is_logged_once_an_hour(
         raise RuntimeError("the read broke")
 
     sizes_db.tracks_missing_size = broken
-    clock = _Clock()
+    clock = ManualClock()
     worker = _size_pass(sizes_db, clock=clock)
 
     def warnings() -> list[str]:

@@ -901,12 +901,12 @@ def test_a_job_raising_system_exit_resolves_its_future_and_frees_its_slot(hard_m
 
 def test_close_cancels_the_queued_submitted_jobs_and_not_the_running_one() -> None:
     pool = polling_pool(1, budget=1)
-    started, let_go = threading.Event(), threading.Event()
+    started, finish = threading.Event(), threading.Event()
     called = []
 
     def long_job(slot: object) -> str:
         started.set()
-        let_go.wait(5)
+        finish.wait(5)
         return "done"
 
     running = pool.submit(WorkLevel.BULK, long_job, source="warmup")
@@ -917,7 +917,7 @@ def test_close_cancels_the_queued_submitted_jobs_and_not_the_running_one() -> No
     assert not running.cancelled()
     late = pool.submit(WorkLevel.BULK, called.append, source="warmup")
     assert late.cancelled()
-    let_go.set()
+    finish.set()
     assert running.result(timeout=5) == "done"
     assert called == []
     assert waiting_requests(pool) == 0

@@ -6,8 +6,8 @@ one ``sources`` dict holding it and one ``UserTurns``. ``CommitPool``,
 ``spy_pool_condition`` is opt-in: it lets a test see a worker arrive at the
 pool's wait and wake it there, so a stop is proved without a poll's time.
 
-For the pool's own tests: a pool with a short poll, threads that ask it for a slot and
-hold it until told to let go, and a load probe whose reading the test sets."""
+Also here: a bare pool with a short poll, threads that ask a pool for a slot and hold
+it until told to let go, and a load probe whose reading the test sets."""
 
 import threading
 import time

@@ -43,7 +43,6 @@ from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import MoveResult
 from app.services.journal_recovery import finish_kept_journal_rows
-from app.services.load_probe import LoadProbe
 from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
 from app.services.transcoder import SourceAudioParams, TranscodeResult, transcode
@@ -63,6 +62,7 @@ from tests.conversion_stand_ins import install_conversion_tools, probe_master, w
 from tests.crash import Crash
 from tests.manual_clock import ManualClock
 from tests.owned_database import OwnedTestDatabase, add_test_user
+from tests.pool_rig import SetProbe
 from tests.rows import must
 from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows, sqlite_error
 from tests.tool_call_capture import bound_to, tool_call
@@ -881,15 +881,6 @@ def _flac_track(db: OwnedTestDatabase, tmp_path: Path, name: str = "song") -> Tr
     return _add_track(db, source, codec="flac")
 
 
-class _NoOtherLoad(LoadProbe):
-    """A load probe that reads no other load on the machine."""
-
-    works = True
-
-    def other_load(self, own: float, hard_max: int) -> float:
-        return 0.0
-
-
 def _wait_for_condition(predicate: Callable[[], bool], timeout_s: float = 10.0) -> None:
     deadline = threading.Event()
     waited = 0.0
@@ -910,7 +901,7 @@ class TestAConversionAtBudgetZeroOnOneCore:
             base_budget=1,
             clock=clock,
             stop_poll_s=0.05,
-            load_probe=_NoOtherLoad(),
+            load_probe=SetProbe(),
             adaptive=True,
         )
         orch.encoder_coordinator = SimpleNamespace(

@@ -2,10 +2,7 @@ import threading
 from collections.abc import Callable
 
 from app.services.work_pool import MatcherToken, WorkPool
-
-
-def _never() -> bool:
-    return False
+from tests.pool_rig import never
 
 
 def _token() -> MatcherToken:
@@ -51,7 +48,7 @@ def test_one_holder_at_a_time() -> None:
 
 def test_try_take_never_waits_for_a_held_token() -> None:
     token = _token()
-    assert token.take(_never)
+    assert token.take(never)
     # Answered while the token stays held: a waiting call would never return.
     assert _Call(token.try_take).wait() is False
     token.release()
@@ -60,7 +57,7 @@ def test_try_take_never_waits_for_a_held_token() -> None:
 def test_take_waits_for_the_release_and_then_holds_the_token() -> None:
     token = _token()
     assert token.try_take()
-    call = _Call(token.take, should_stop=_never)
+    call = _Call(token.take, should_stop=never)
     token.release()
     assert call.wait() is True
     assert not token.try_take()
@@ -93,7 +90,7 @@ def test_wait_free_returns_false_on_should_stop() -> None:
 def test_wait_free_returns_true_on_release_and_leaves_the_token_free() -> None:
     token = _token()
     assert token.try_take()
-    call = _Call(token.wait_free, should_stop=_never)
+    call = _Call(token.wait_free, should_stop=never)
     token.release()
     assert call.wait() is True
     # The waiter took nothing: a later try_take gets the token.
@@ -103,6 +100,6 @@ def test_wait_free_returns_true_on_release_and_leaves_the_token_free() -> None:
 
 def test_wait_free_on_a_free_token_returns_at_once_without_taking_it() -> None:
     token = _token()
-    assert token.wait_free(should_stop=_never) is True
+    assert token.wait_free(should_stop=never) is True
     assert token.try_take()
     token.release()

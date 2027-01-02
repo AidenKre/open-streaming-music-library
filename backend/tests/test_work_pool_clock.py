@@ -1,5 +1,4 @@
 import threading
-import time
 from collections.abc import Callable
 from typing import NoReturn
 
@@ -9,26 +8,8 @@ from app.services import work_pool, worker_thread
 from app.services.work_pool import TICK_S, Slot, SourceLevel, WorkLevel, WorkPool
 from app.services.worker_thread import PoolClock, PooledWorker, WorkerThread
 from tests.manual_clock import ManualClock
+from tests.pool_rig import never, polling_pool, wait_until, waiting_requests
 from tests.rows import must
-
-
-def _never() -> bool:
-    return False
-
-
-def _pool(budget: int = 1) -> WorkPool:
-    return WorkPool(hard_maximum=4, base_budget=budget, stop_poll_s=0.01)
-
-
-def _wait_until(predicate: Callable[[], bool], timeout_s: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout_s
-    while not predicate():
-        assert time.monotonic() < deadline, "condition not reached in time"
-        threading.Event().wait(0.002)
-
-
-def _waiting(pool: WorkPool) -> int:
-    return sum(len(q) for queues in pool._queues.values() for q in queues.values())
 
 
 class _Asker:
@@ -41,7 +22,7 @@ class _Asker:
         self.answered = threading.Event()
 
         def run() -> None:
-            self.slot = pool.acquire(level, source=source, should_stop=_never, timeout_s=5.0)
+            self.slot = pool.acquire(level, source=source, should_stop=never, timeout_s=5.0)
             self.answered.set()
 
         self._thread = threading.Thread(target=run, daemon=True)
@@ -55,8 +36,8 @@ class _Asker:
 
 
 def test_tick_refreshes_every_registered_source_level_and_its_waiter_is_granted() -> None:
-    pool = _pool(budget=1)
-    holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never))
+    pool = polling_pool(4, budget=1)
+    holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=never))
     answers = {"upload_check": WorkLevel.BULK, "warmup": WorkLevel.BULK}
     queried = []
 
@@ -76,7 +57,7 @@ def test_tick_refreshes_every_registered_source_level_and_its_waiter_is_granted(
     queried.clear()
     asker = _Asker(pool, check.current, "upload_check")
     try:
-        _wait_until(lambda: _waiting(pool) == 1)
+        wait_until(lambda: waiting_requests(pool) == 1)
         answers["upload_check"] = WorkLevel.INTERACTIVE
         assert not asker.answered.is_set()
         pool.tick()
@@ -91,12 +72,12 @@ def test_tick_refreshes_every_registered_source_level_and_its_waiter_is_granted(
 
 
 def test_tick_evaluates_even_with_no_source_level_registered() -> None:
-    pool = _pool(budget=1)
-    holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never))
+    pool = polling_pool(4, budget=1)
+    holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=never))
     level = {"value": WorkLevel.BULK}
     asker = _Asker(pool, lambda: level["value"], "upload_check")
     try:
-        _wait_until(lambda: _waiting(pool) == 1)
+        wait_until(lambda: waiting_requests(pool) == 1)
         level["value"] = WorkLevel.INTERACTIVE
         assert not asker.answered.is_set()
         pool.tick()
@@ -110,7 +91,7 @@ def test_tick_evaluates_even_with_no_source_level_registered() -> None:
 
 
 def test_tick_refreshes_a_source_level_without_holding_the_pool_lock() -> None:
-    pool = _pool()
+    pool = polling_pool(4, budget=1)
     lock_free = []
 
     def query() -> WorkLevel:
@@ -155,7 +136,7 @@ def test_the_running_clock_ticks_each_interval_and_ends_on_request_stop() -> Non
     clock = PoolClock(pool, interval_s=0.01)
     clock.start()
     try:
-        _wait_until(lambda: pool.ticks >= 3)
+        wait_until(lambda: pool.ticks >= 3)
     finally:
         clock.request_stop()
     assert clock.join(5.0)
@@ -179,7 +160,7 @@ class _TickedWorker(PooledWorker):
 
 
 def test_tick_wakes_every_registered_worker_without_holding_the_pool_lock() -> None:
-    pool = _pool()
+    pool = polling_pool(4, budget=1)
     lock_free = []
     workers = [_TickedWorker(pool, lock_free) for _ in range(2)]
 
@@ -204,11 +185,11 @@ def test_a_raising_on_tick_leaves_the_tick_going_and_its_grant_made(
     lock_free = []
     failing = _FailingTickWorker(pool, lock_free)
     second = _TickedWorker(pool, lock_free)
-    holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never))
+    holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=never))
     level = {"value": WorkLevel.BULK}
     asker = _Asker(pool, lambda: level["value"], "upload_check")
     try:
-        _wait_until(lambda: _waiting(pool) == 1)
+        wait_until(lambda: waiting_requests(pool) == 1)
         level["value"] = WorkLevel.INTERACTIVE
         assert not asker.answered.is_set()
         with caplog.at_level("ERROR", logger=work_pool.__name__):
@@ -271,7 +252,7 @@ def test_a_wait_with_a_deadline_shorter_than_the_poll_returns_at_the_deadline() 
     # A budget of 0: the request waits until its deadline.
     pool = WorkPool(hard_maximum=4, base_budget=0, clock=clock, stop_poll_s=1.0)
     pool._cond = _SteppingCondition(clock)
-    slot = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never, timeout_s=0.25)
+    slot = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=never, timeout_s=0.25)
     assert slot is None
     assert pool._cond.timeouts == [0.25]
     assert clock.now == 0.25
