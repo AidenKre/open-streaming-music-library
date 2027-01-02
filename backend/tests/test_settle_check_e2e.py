@@ -226,7 +226,7 @@ def _warm_in_step(self: EncoderCoordinator, uuid_id: str, quality: str, generati
     """Library warm-up on the work pool, waited for: at once, or, when an
     import job holds its slot, once the job has given it back (a waiting job
     would keep the slot the warm needs)."""
-    warm = must(self.pool).submit(
+    warm = self.pool.submit(
         WorkLevel.MAINTENANCE,
         self._warm_one,
         uuid_id,

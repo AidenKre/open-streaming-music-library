@@ -432,18 +432,20 @@ class TestTwoTierCache:
         )
         assert default_cache.has("uuid-0", "192")
 
-        # Track encodes via side-channel: count cache insertions after startup
-        calls_before = sum(1 for uid in uuids if default_cache.has(uid, "192"))
+        queued: list[str] = []
+        submit = c._submit_warm
 
+        def noting(uuid_id: str, quality: str, generation: int) -> None:
+            queued.append(uuid_id)
+            submit(uuid_id, quality, generation)
+
+        c._submit_warm = noting
         c.startup()
         assert c.pool.wait_idle(10)
         c.drain()
 
-        now_cached = [uid for uid in uuids if default_cache.has(uid, "192")]
-        assert len(now_cached) == 3  # all three cached after startup
-        # uuid-0 was pre-cached; only uuid-1 and uuid-2 should have been encoded by startup
-        new_encodes = len(now_cached) - calls_before
-        assert new_encodes == 2
+        assert sorted(queued) == ["uuid-1", "uuid-2"]
+        assert all(default_cache.has(uid, "192") for uid in uuids)
 
     def test_startup__no_op_when_all_cached(self, tmp_path: Path) -> None:
         source = tmp_path / "t.mp3"

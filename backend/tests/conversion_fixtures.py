@@ -110,6 +110,7 @@ class _FakeCoordinator:
 
     def __init__(self) -> None:
         self.submitted = []
+        self.pool = WorkPool(hard_maximum=1, base_budget=1)
 
     def submit_conversion(self, fn: Callable[[Slot], None]) -> None:
         self.submitted.append((fn, (_FakeSlot(),), {}))

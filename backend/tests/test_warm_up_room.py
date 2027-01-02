@@ -21,6 +21,7 @@ from tests.encoder_pool_fixtures import (
     make_encoder,
     # Reason: The import alone applies this autouse fixture to the module.
     stop_every_encoder_pool,  # noqa: F401
+    write_an_encode,
 )
 from tests.rows import must
 
@@ -39,17 +40,11 @@ class Disk:
         return SimpleNamespace(free=self.free)
 
 
-def _encode(_src: Path, dest: Path, _bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
-    dest.write_bytes(b"encoded")
-    return True
-
-
 def _coordinator(tmp_path: Path, disk: Disk) -> EncoderCoordinator:
     return make_encoder(
         tmp_path,
         workers=2,
         default_quality=ORIGINAL_QUALITY,
-        transcode_fn=_encode,
         all_uuids_fn=lambda: ["a", "b", "c"],
         warm_up_room=WarmUpRoom(floor_bytes=GIB, disk_usage=disk),
     )
@@ -121,7 +116,7 @@ def test_a_new_quality_is_prepared_in_the_room_that_the_former_ones_files_took(
         if bitrate == 128:
             all_busy.wait(10)
             assert release.wait(10)
-        return _encode(src, dest, bitrate, options)
+        return write_an_encode(src, dest, bitrate, options)
 
     coordinator.transcode_fn = held
     coordinator.enqueue_prefetch(["d", "e"], "128")
@@ -161,7 +156,7 @@ def test_without_room_a_track_that_is_asked_for_goes_to_the_cache_with_a_limit(
     coordinator.enqueue_prefetch(["b"], "192")
     coordinator.drain()
 
-    assert must(streamed).path.read_bytes() == b"encoded"
+    assert must(streamed).path.read_bytes() == b"encoded" * 10
     assert [coordinator.cache.has(uuid_id, "192") for uuid_id in "abc"] == [True, True, False]
     assert _prepared(coordinator, "192") == []
 
@@ -179,7 +174,7 @@ def test_the_library_is_no_longer_prepared_while_an_upload_still_fits(
     with open_app_client(env={"STORAGE_FREE_SPACE_FLOOR_BYTES": str(upload_floor)}) as client:
         state = client.app.state
         assert state.admin_library.add_track(track=track)
-        state.encoder_coordinator.transcode_fn = _encode
+        state.encoder_coordinator.transcode_fn = write_an_encode
         state.encoder_coordinator.warm_up_room.disk_usage = Disk(free)
         state.storage_ledger._disk_usage = Disk(free)
 
@@ -192,4 +187,4 @@ def test_the_library_is_no_longer_prepared_while_an_upload_still_fits(
             owner_id=state.admin_user_id, purpose=UPLOAD_RECEIVE, nbytes=2 * GIB
         )
         stream = client.get(f"/tracks/{track.uuid_id}/stream", params={"quality": "192"})
-        assert (stream.status_code, stream.content) == (200, b"encoded")
+        assert (stream.status_code, stream.content) == (200, b"encoded" * 10)

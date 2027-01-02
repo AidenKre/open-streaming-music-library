@@ -11,7 +11,7 @@ from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from tests.batch_edit_rig import Rig
 from tests.conftest import AppClient
-from tests.rows import must, track_of
+from tests.rows import track_of
 
 LOW = [("alac", ".m4a"), ("flac", ".flac"), ("pcm_u8", ".wav"), ("mp3", ".mp3"), ("aac", ".m4a")]
 
@@ -93,7 +93,7 @@ def test_files_prepared_ahead_follow_the_same_rule(rig: PresetRig, ahead: str) -
     else:
         rig.encoder.set_default_quality("320")
 
-    assert must(rig.encoder.pool).wait_idle(30)
+    assert rig.encoder.pool.wait_idle(30)
     rig.encoder.drain()
 
     assert sorted(rig.converted) == ["alac", "flac", "pcm_u8"]

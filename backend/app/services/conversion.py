@@ -798,13 +798,11 @@ class ConversionOrchestrator:
             _KeptFailure(self.database, self.waiting_work, job_id, owner_id, text, retryable).wait()
 
     def _join_pool_clock(self) -> None:
-        pool = getattr(self.encoder_coordinator, "pool", None)
         with self._retries_lock:
-            register = pool is not None and not self._on_pool_clock
-            if register:
-                self._on_pool_clock = True
-        if register and pool is not None:
-            pool.register_worker(self)
+            register = not self._on_pool_clock
+            self._on_pool_clock = True
+        if register:
+            self.encoder_coordinator.pool.register_worker(self)
 
     def _claim_failed(self, e: Exception) -> None:
         """A failed claim named no job: its call is owed and submitted again at
