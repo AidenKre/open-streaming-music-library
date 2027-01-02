@@ -1,9 +1,8 @@
 """Before a lossless conversion (lossless source, lossless target: where the audio
 check applies) the original is decoded once in strict mode. Damaged audio refuses
-the conversion before any work on the new file. A strict decode that cannot run
-is logged and the conversion goes ahead when it is unavailable; when it is killed
-the job stops and the original is kept. Hashing, uploads, imports and lossy
-conversions are unchanged.
+the conversion before any work on the new file. A strict decode that cannot run or
+does not come to its end fails the job, which can be tried again, and the original is
+kept. Hashing, uploads, imports and lossy conversions are unchanged.
 
 ffmpeg conceals damaged FLAC frames by default (the CRC is not even checked)
 and exits 0; ``-err_detect crccheck+explode -max_error_rate 0`` makes it verify
@@ -528,8 +527,10 @@ def test_a_conversion_outside_the_lossless_check_never_decodes_strictly(
     assert order.strict_calls == []
 
 
-@pytest.mark.parametrize("reason", ["tool_missing", "timeout", "internal_error", "output_error"])
-def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
+@pytest.mark.parametrize(
+    "reason", ["killed", "tool_missing", "timeout", "internal_error", "output_error"]
+)
+def test_a_strict_decode_without_a_verdict_stops_the_job_and_keeps_the_original(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     audio: dict[str, Path],
@@ -537,40 +538,26 @@ def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
     reason: str,
 ) -> None:
     caplog.set_level("INFO", logger=LOGGER)
-    db, _orch, coordinator, track, _source, _before, order, job_id = _world(
-        tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: reason
-    )
-
-    conv._run_submitted(coordinator)
-
-    assert (
-        must(db.get_conversion_job(job_id))["status"],
-        must(db.get_conversion_job(job_id))["error_text"],
-    ) == ("done", None)
-    assert any(
-        r.name == LOGGER
-        and "audio check unavailable" in r.getMessage()
-        and reason in r.getMessage()
-        for r in caplog.records
-    )
-    # The hash check still ran and passed (fingerprint kept as verified unchanged).
-    assert order.events == ["strict decode", "source hash", "transcode"]
-    assert must(_identity(db, track.uuid_id))["fp_state"] == "current"
-
-
-def test_a_killed_strict_decode_stops_the_job_and_keeps_the_original(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, audio: dict[str, Path]
-) -> None:
     db, _orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: "killed"
+        tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: reason
     )
     original = source.read_bytes()
 
     conv._run_submitted(coordinator)
 
     job = must(db.get_conversion_job(job_id))
-    assert (job["status"], job["error_text"]) == ("failed", AUDIO_CHECK_STOPPED_ERROR)
-    assert order.events == ["strict decode"]
+    assert (job["status"], job["error_text"], job["retryable"]) == (
+        "failed",
+        AUDIO_CHECK_STOPPED_ERROR,
+        1,
+    )
+    assert any(
+        r.name == LOGGER
+        and "audio check unavailable" in r.getMessage()
+        and reason in r.getMessage()
+        for r in caplog.records
+    )
+    assert order.events == ["strict decode"]  # no source hash, no transcode
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
 
 

@@ -1498,9 +1498,9 @@ class ConversionOrchestrator:
     def _check_source_decodes(
         self, library: Library, uuid_id: str, source: Path, job_id: int, codec: str, slot: Slot
     ) -> None:
-        """Strict decode of the original: damaged audio fails the
-        job, a killed decode stops it, any other failure only logs (the hash
-        check still runs). A FLAC that fails it is decoded once more without a
+        """Strict decode of the original: damaged audio fails the job, and so does
+        a decode that did not come to its end (the hash check does not notice
+        damage). A FLAC that fails it is decoded once more without a
         recognised trailing tag or padding (ffmpeg reads FLAC to the end of the
         file); that second result is the verdict when it is one (a pass, damaged
         or killed), else the first stands. The retry tries each candidate audio
@@ -1529,10 +1529,7 @@ class ConversionOrchestrator:
             return
         if reason == identity_reasons.REASON_DECODE_ERROR:
             raise ConversionFailed(SOURCE_DAMAGED_ERROR, retryable=False)
-        self._stop_if_killed(library, job_id, uuid_id, reason)
-        logger.warning(
-            "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
-        )
+        raise self._check_unfinished(library, job_id, uuid_id, f"strict decode {reason}")
 
     def _stop_if_killed(
         self, library: Library, job_id: int, uuid_id: str, reason: str | None
