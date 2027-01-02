@@ -341,7 +341,7 @@ def test_an_open_exact_pair_survives_an_exact_layer_that_fails(
     assert (row["status"], row["kind"]) == ("open", "exact")
 
 
-# --- the conversion writer (the upload path reaches it) --------------------------------------
+# --- the conversion writer ---------------------------------------------------------------
 
 
 def _unsupported() -> AudioIdentity:
