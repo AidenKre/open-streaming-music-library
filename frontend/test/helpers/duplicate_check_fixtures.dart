@@ -99,13 +99,14 @@ Map<String, dynamic> duplicateCheckJson({
 }
 
 /// A review item of batch [batchUuid] with [check] as its `duplicate_check`
-/// (null = not validated yet).
+/// (null = not validated yet). A value that is no report stands for a garbled
+/// one.
 UploadItem reviewItem(
   String uuid, {
   String batchUuid = 'b-1',
   String state = 'review_ready',
   int version = 1,
-  Map<String, dynamic>? check,
+  Object? check,
   List<Map<String, dynamic>>? conflicts,
   Map<String, dynamic>? detected,
   int index = 0,

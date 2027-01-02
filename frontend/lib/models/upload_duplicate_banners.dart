@@ -18,7 +18,10 @@ enum DuplicateBannerKind {
   exactLibrary,
   exactStaged,
   fingerprintLibrary,
-  fingerprintStaged,
+  fingerprintStaged;
+
+  /// Null for a match by sound, which needs no answer.
+  DuplicateGroup? get group => throw UnimplementedError();
 }
 
 /// One match as the banner shows it.

@@ -7,16 +7,24 @@ were built. The staged lookup runs through ``idx_upload_identity_exact``.
 
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from app.core.upload_states import STAGED_MATCH_STATES
 from app.services import duplicate_detection
-from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, ExactUnavailable
+from app.services.audio_identity import (
+    KIND_PCM,
+    AudioIdentity,
+    ExactAudioHash,
+    ExactUnavailable,
+    FingerprintIdentity,
+)
 from app.services.duplicate_detection import (
     DuplicateMatch,
     DuplicateReport,
+    StagedIdentity,
     StagedRef,
     TrackRef,
     coverage,
@@ -26,6 +34,7 @@ from app.services.duplicate_detection import (
     find_matches,
 )
 from tests.database_fixtures import OwnedTestDatabase
+from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track, noisy
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, sql
 from tests.owned_database import add_test_user
 from tests.upload_validation_fixtures import stage_item
@@ -195,13 +204,29 @@ def test_the_coverage_is_the_reports_coverage(
 def test_find_matches_returns_the_reports_matches(
     db: OwnedTestDatabase, conn: sqlite3.Connection
 ) -> None:
+    def printed(digest: str, bits: int) -> AudioIdentity:
+        items = noisy(BASE, bits)
+        print_ = FingerprintIdentity("current", "fpcalc", ALGO, 200.0, items)
+        return replace(ident(pcm(digest)), fingerprint=print_)
+
     track(db, "a")
     track(db, "b")
+    # The library's print is compared before the staged one: the possible match is found first.
+    possible = fp_track(db, "possible", noisy(BASE, 4))
+    strong = StagedIdentity(StagedRef("strong"), printed(DIGEST_B, 2))
 
-    matches = find_matches(conn, ident(pcm()), owner_id=db.owner_id)
+    matches = find_matches(
+        conn, printed(DIGEST_A, 0), owner_id=db.owner_id, extra_subjects=[strong], params=EXPLICIT
+    )
 
-    assert matches == find_duplicates(conn, ident(pcm()), owner_id=db.owner_id).matches
-    assert len(matches) == 2
+    report = find_duplicates(
+        conn, printed(DIGEST_A, 0), owner_id=db.owner_id, extra_subjects=[strong], params=EXPLICIT
+    )
+    assert matches == report.matches
+    assert [(m.band, m.subject) for m in matches[2:]] == [
+        ("strong", strong.ref),
+        ("possible", TrackRef(possible)),
+    ]
 
 
 # --- the helper's lookup of the waiting prints ---------------------------------------------------
@@ -233,7 +258,6 @@ def test_one_unreadable_waiting_row_among_three_is_logged_and_skipped(
     import logging
 
     from app.services.duplicate_detection import fingerprint_matches
-    from tests.fingerprint_fixtures import BASE, EXPLICIT
     from tests.test_duplicate_finder_fingerprint import subject, waiting_print
 
     readable = [waiting_print(db, tmp_path, BASE) for _ in range(2)]
@@ -254,7 +278,6 @@ def test_a_request_without_waiting_prints_reads_no_upload_identity_row(
     db: OwnedTestDatabase, tmp_path: Path, helper_side: str
 ) -> None:
     from app.services.duplicate_detection import _helper_connection_to, fingerprint_matches
-    from tests.fingerprint_fixtures import BASE, EXPLICIT, fp_track
     from tests.test_duplicate_finder_fingerprint import subject, waiting_print
 
     library = fp_track(db, "lib", BASE)

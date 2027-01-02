@@ -32,6 +32,7 @@ void main() {
   _soundLibraryTrackTests();
   _soundAndExactTests();
   _noMatchTests();
+  _kindTests();
 }
 
 void _exactLibraryTests() {
@@ -267,65 +268,43 @@ void _soundLibraryTests() {
 
 void _soundLibraryTrackTests() {
   group('fingerprint library match', () {
-    test("Don't import resolves to the best available match: the strongest "
-        'band, then the highest score, whatever the list order', () {
+    test("the rows keep the server's order, and the first still available "
+        "one names the headline and is what Don't import uses", () {
+      Map<String, dynamic> sound(
+        String uuid,
+        String band,
+        double score, {
+        bool available = true,
+      }) => libraryMatchJson(
+        uuid,
+        kind: 'fingerprint',
+        band: band,
+        score: score,
+        available: available,
+      );
+      // No server sends this order: it shows that the app takes what it gets.
       final item = reviewItem(
         'i-1',
         check: duplicateCheckJson(
           matches: [
-            libraryMatchJson(
-              'p-95',
-              kind: 'fingerprint',
-              band: 'possible',
-              score: 0.95,
-            ),
-            libraryMatchJson(
-              's-70-gone',
-              kind: 'fingerprint',
-              band: 'strong',
-              score: 0.70,
-              available: false,
-            ),
-            libraryMatchJson(
-              's-60',
-              kind: 'fingerprint',
-              band: 'strong',
-              score: 0.60,
-            ),
-            libraryMatchJson(
-              's-65',
-              kind: 'fingerprint',
-              band: 'strong',
-              score: 0.65,
-            ),
-            libraryMatchJson(
-              'p-99',
-              kind: 'fingerprint',
-              band: 'possible',
-              score: 0.99,
-            ),
+            sound('z-gone', 'strong', 0.9, available: false),
+            sound('y-possible', 'possible', 0.6),
+            sound('x-strong', 'strong', 0.7),
+            sound('w-strong', 'strong', 0.8),
           ],
         ),
       );
 
       final b = DuplicateBanners.of(item);
-      expect(b.dontImportTrackUuid, 's-65');
+      expect(b.dontImportTrackUuid, 'y-possible');
       final fp = bannerOf(b, DuplicateBannerKind.fingerprintLibrary);
       expect(
         fp.headline,
-        startsWith(
-          'Very likely the same recording as '
-          'Title s-65',
-        ),
-      );
-      // The rows read best first; the gone one stays listed.
-      expect(
-        [for (final r in fp.rows) r.available],
-        [false, true, true, true, true],
+        startsWith('Possibly the same song as Title y-possible'),
       );
       expect(
-        [for (final r in fp.rows.skip(1)) r.trackUuid],
-        ['s-65', 's-60', 'p-99', 'p-95'],
+        [for (final r in fp.rows) r.trackUuid],
+        [null, 'y-possible', 'x-strong', 'w-strong'],
       );
     });
 
@@ -485,5 +464,41 @@ void _equalityTests() {
     );
     expect(conflict('Airbag'), conflict('Airbag'));
     expect(conflict('Airbag'), isNot(conflict('Creep')));
+  });
+}
+
+void _kindTests() {
+  test('only a banner of the same audio names a group, and needs an answer '
+      'until that group is chosen', () {
+    final item = reviewItem(
+      'i-1',
+      check: duplicateCheckJson(
+        matches: [
+          libraryMatchJson('t-1'),
+          stagedMatchJson('i-2'),
+          libraryMatchJson('t-2', kind: 'fingerprint'),
+          stagedMatchJson('i-3', kind: 'fingerprint'),
+        ],
+      ),
+    );
+    Map<DuplicateBannerKind, (DuplicateGroup?, bool)> answers(
+      Set<DuplicateGroup> chosen,
+    ) => {
+      for (final b in DuplicateBanners.of(item, chosen: chosen).banners)
+        b.kind: (b.kind.group, b.needsChoice),
+    };
+
+    expect(answers({DuplicateGroup.library}), {
+      DuplicateBannerKind.exactLibrary: (DuplicateGroup.library, false),
+      DuplicateBannerKind.exactStaged: (DuplicateGroup.staged, true),
+      DuplicateBannerKind.fingerprintLibrary: (null, false),
+      DuplicateBannerKind.fingerprintStaged: (null, false),
+    });
+    expect(answers({DuplicateGroup.staged}), {
+      DuplicateBannerKind.exactLibrary: (DuplicateGroup.library, true),
+      DuplicateBannerKind.exactStaged: (DuplicateGroup.staged, false),
+      DuplicateBannerKind.fingerprintLibrary: (null, false),
+      DuplicateBannerKind.fingerprintStaged: (null, false),
+    });
   });
 }
