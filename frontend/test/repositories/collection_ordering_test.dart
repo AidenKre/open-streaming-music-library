@@ -89,9 +89,7 @@ void main() {
     setUp(() => seedLibrary(db, seed));
 
     test('watchTracks applies the keys', () async {
-      final rows = await db
-          .watchTracks(orderBy: order(), artistId: 1, albumId: 1)
-          .first;
+      final rows = await db.watchTracks(orderBy: order(), albumId: 1).first;
       expect(rows.map((r) => r.read<String>('uuid_id')), expected);
     });
 

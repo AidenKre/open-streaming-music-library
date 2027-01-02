@@ -94,8 +94,7 @@ class BrowseRepository {
   }
 
   /// The live summary of [album], over the tracks [watchTracks] lists for it.
-  /// An album that got another artist is found by the one it had. Null while
-  /// the library has no such album or no track of it. With
+  /// Null while the library has no such album or no track of it. With
   /// [downloadedArtFirst] a cover that is on the device is taken before others.
   Stream<AlbumSummary?> watchAlbumSummary(
     AlbumScope album, {
@@ -401,13 +400,6 @@ class BrowseRepository {
     final (:artistIds, :albumIds, :uuids) = picked;
     final byArtist = await getTrackUuidsByArtist(artistIds, filters: const {});
     final byAlbum = await getTrackUuidsByAlbum(albumIds, filters: const {});
-    // The library also lists an album that has only tracks of other artists.
-    final empty = albumIds.where((id) => !byAlbum.containsKey(id)).toList();
-    for (final ids in empty.slices(idsPerStatement)) {
-      for (final album in await getAlbumsByIds(ids)) {
-        byAlbum[album.id] = const [];
-      }
-    }
     final tracks = await getTracksByUuids([
       ...{...byArtist.values.flattened, ...byAlbum.values.flattened, ...uuids},
     ]);
@@ -447,7 +439,6 @@ class BrowseRepository {
     return _db
         .watchTracks(
           orderBy: CollectionOrdering.tracksFor(album),
-          artistId: album?.artistId,
           albumId: album?.albumId,
           limit: limit,
           downloadedOnly: downloadedOnly,
@@ -504,8 +495,8 @@ class BrowseRepository {
     required bool offline,
   }) async {
     switch (scope) {
-      case AlbumScope(:final artistId, :final albumId):
-        return _tracksForAlbum(artistId, albumId, downloadedOnly: offline);
+      case AlbumScope(:final albumId):
+        return _tracksForAlbum(albumId, downloadedOnly: offline);
       case ArtistScope(:final artistId):
         return _tracksForArtist(artistId, downloadedOnly: offline);
       case TrackScope(:final track):
@@ -519,13 +510,11 @@ class BrowseRepository {
 
   /// An album's tracks in [CollectionOrdering.albumTracks].
   Future<List<TrackUI>> _tracksForAlbum(
-    int artistId,
     int albumId, {
     required bool downloadedOnly,
   }) async {
     final rows = await _db.getTracks(
       orderBy: CollectionOrdering.albumTracks,
-      artistId: artistId,
       albumId: albumId,
       downloadedOnly: downloadedOnly,
     );

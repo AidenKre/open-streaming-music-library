@@ -109,9 +109,6 @@ ItemMenuReading _watchAlbum(
 }) {
   final read = ref.watch(albumSummaryProvider(scope));
   final counts = ref.watch(albumDownloadCountsProvider(scope.albumId)).value;
-  // The counts are of a guest's tracks too, which a delete leaves. Waiting for
-  // both has Play and Delete downloads come on together.
-  final downloaded = counts == null ? null : read.value?.downloadedCount;
   return (
     subject: switch (read.value) {
       final summary? => LibraryItemSubject(
@@ -132,7 +129,7 @@ ItemMenuReading _watchAlbum(
       ),
       null => null,
     },
-    facts: _collectionFacts(ref, scope, downloaded),
+    facts: _collectionFacts(ref, scope, counts?.downloaded),
     isGone: read.isGone,
   );
 }

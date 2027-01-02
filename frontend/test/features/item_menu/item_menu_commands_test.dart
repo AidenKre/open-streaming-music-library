@@ -333,9 +333,13 @@ void _questionTests() {
   test('it also says how many downloads of the album or the artist it cancels, '
       'those that wait or run', () async {
     final h = await ItemMenuHarness.create();
-    await CatalogSeed(
-      h.db,
-    ).track('of-bo', artistId: 9, albumId: 9, downloaded: true);
+    await CatalogSeed(h.db).track(
+      'with-bo',
+      artistId: 4,
+      albumId: 9,
+      artistName: 'Ann feat. Bo',
+      downloaded: true,
+    );
     await h.removeDownload('a3');
     h.downloads.put([
       for (var n = 3; n <= 12; n++)
@@ -347,7 +351,7 @@ void _questionTests() {
         ),
       trackJob('m1', albumId: 7, artistId: 4),
       trackJob('z1', albumId: 4, artistId: 9),
-      trackJob('of-bo', albumId: 9, artistId: 9),
+      trackJob('with-bo', albumId: 9, artistId: 4),
       trackJob(
         'a1',
         albumId: 9,
@@ -359,8 +363,8 @@ void _questionTests() {
         'They are removed from this device only. The tracks stay in your '
         'library.';
     for (final (subject, title, unfinished) in [
-      (_air, 'Delete 2 downloads?', 10),
-      (_ann, 'Delete 3 downloads?', 11),
+      (_air, 'Delete 3 downloads?', 11),
+      (_ann, 'Delete 4 downloads?', 12),
     ]) {
       final question = await h.question(subject);
       expect(question.title, title);

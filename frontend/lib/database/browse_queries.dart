@@ -3,12 +3,6 @@ part of 'database.dart';
 mixin _BrowseQueries on _$AppDatabase {
   // ── Track queries ─────────────────────────────────────────────────────
 
-  /// Keeps the tracks `tm` that are on an album and by the artist it has now,
-  /// so not those of a guest. Takes the id of the album twice.
-  static const _ofAlbum =
-      'tm."album_id" = ? '
-      'AND tm."artist_id" = (SELECT artist_id FROM albums WHERE id = ?)';
-
   /// The rows of [filter] as `FROM ... WHERE ...` with its variables: a track
   /// is `tm` and `t`, with [withAlbums] its album, if any, is `a`, and with a
   /// search text its match is `found` (see [_foundJoin]). [joins] are
@@ -21,10 +15,6 @@ mixin _BrowseQueries on _$AppDatabase {
     bool byAddedIndex = false,
   }) {
     final _TrackFilter(:artistId, :albumId, :singlesOnly) = filter;
-    if (albumId != null && artistId == null) {
-      throw ArgumentError('Cannot filter by album without artist');
-    }
-
     var from =
         'FROM trackmetadata AS tm '
         'INNER JOIN tracks AS t '
@@ -48,8 +38,8 @@ mixin _BrowseQueries on _$AppDatabase {
     }
 
     if (albumId != null) {
-      whereClauses.add(_ofAlbum);
-      vars.addAll([Variable.withInt(albumId), Variable.withInt(albumId)]);
+      whereClauses.add('tm."album_id" = ?');
+      vars.add(Variable.withInt(albumId));
     } else if (artistId != null) {
       whereClauses.add('tm."artist_id" = ?');
       vars.add(Variable.withInt(artistId));
@@ -65,8 +55,7 @@ mixin _BrowseQueries on _$AppDatabase {
 
   /// The tracks [filter] keeps, in [orderBy] order: after [offset], at most
   /// [limit] (null: all the rest). With [albumOrder] they come album by album
-  /// in that order, each album in [orderBy] order; a track on another artist's
-  /// album follows, then one on no album.
+  /// in that order, each album in [orderBy] order; a track on no album follows.
   Selectable<QueryRow> _selectTracks(
     _TrackFilter filter, {
     String columns = trackSelectColumns,
@@ -83,10 +72,11 @@ mixin _BrowseQueries on _$AppDatabase {
         for (final join in joins) join.sql('uuid_id', 'tm.uuid_id'),
       ].join(),
       // Left to choose, SQLite sorts the whole library. The tracks of one
-      // artist or of a search are few, and found by their own index.
+      // artist, album or search are few, and found by their own index.
       byAddedIndex:
           orderBy.firstOrNull?.column == 'created_at' &&
           filter.artistId == null &&
+          filter.albumId == null &&
           _SearchTable.tracks.matches(filter.text) == null,
     );
     var sql = 'SELECT $columns $rows';
@@ -105,10 +95,7 @@ mixin _BrowseQueries on _$AppDatabase {
       readsFrom: {
         trackmetadata,
         tracks,
-        if (albumOrder.isNotEmpty ||
-            filter.singlesOnly ||
-            filter.albumId != null)
-          albums,
+        if (albumOrder.isNotEmpty || filter.singlesOnly) albums,
         ..._readBy(joins),
       },
     );
@@ -139,13 +126,11 @@ mixin _BrowseQueries on _$AppDatabase {
   /// any write to the read tables, so edits/sync reflect without a refresh.
   Stream<List<QueryRow>> watchTracks({
     List<OrderParameter> orderBy = const [],
-    int? artistId,
     int? albumId,
     int? limit,
     bool downloadedOnly = false,
   }) {
     final filter = _TrackFilter(
-      artistId: artistId,
       albumId: albumId,
       filters: {LibraryFilter.ofDownloadedOnly(downloadedOnly)},
     );
@@ -635,31 +620,29 @@ mixin _BrowseQueries on _$AppDatabase {
       'AS downloaded_quality '
       'FROM trackmetadata AS tm '
       'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
-      'WHERE $_ofAlbum) AS facts '
+      'WHERE tm.album_id = ?) AS facts '
       'ON facts.track_count > 0',
-      variables: [for (var i = 0; i < 3; i++) Variable.withInt(albumId)],
+      variables: [for (var i = 0; i < 2; i++) Variable.withInt(albumId)],
       readsFrom: {albums, artists, trackmetadata, tracks},
     ).watch();
   }
 
   /// Reactive rows of the file facts of [albumIds], for
   /// `AlbumFileFacts.fromQueryRow`, each with the album's `id`; no row for an
-  /// album without a track of its own artist. The ids are one variable, as in
+  /// album without a track. The ids are one variable, as in
   /// [watchArtistFacts].
   Stream<List<QueryRow>> watchAlbumFileFacts(Iterable<int> albumIds) {
     return customSelect(
       'WITH asked AS (SELECT DISTINCT value AS id FROM json_each(?)) '
-      'SELECT a.id, ${_sharedValue('tm.codec')} AS codec, '
+      'SELECT asked.id, ${_sharedValue('tm.codec')} AS codec, '
       '${_completeSum('t.master_size_bytes')} AS master_size_bytes '
-      'FROM asked INNER JOIN albums AS a ON a.id = asked.id '
-      'INNER JOIN trackmetadata AS tm '
-      'ON tm.artist_id = a.artist_id AND tm.album_id = a.id '
+      'FROM asked INNER JOIN trackmetadata AS tm ON tm.album_id = asked.id '
       'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
-      'GROUP BY a.id',
+      'GROUP BY asked.id',
       variables: [
         Variable.withString(jsonEncode([...albumIds])),
       ],
-      readsFrom: {albums, trackmetadata, tracks},
+      readsFrom: {trackmetadata, tracks},
     ).watch();
   }
 

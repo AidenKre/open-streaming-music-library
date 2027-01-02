@@ -185,8 +185,8 @@ class _TrackFilter {
   final String? uuid;
   final int? artistId;
 
-  /// Needs an [artistId], which does not count: the album may have got another
-  /// artist since that was read.
+  /// With an album the [artistId] does not count: it may be the one the album had
+  /// before.
   final int? albumId;
   final Set<LibraryFilter> filters;
 
@@ -270,15 +270,14 @@ String _artistOrderTerm(ArtistOrderParameter o) => _orderTerm(
 );
 
 /// The ORDER BY terms of a track query, over a track `tm` and `t` and its album
-/// `a`: with [albumOrder] album by album in that order, a track on another
-/// artist's album after those, then one on no album.
+/// `a`: with [albumOrder] album by album in that order, then the tracks on no
+/// album.
 List<String> _trackOrderTerms(
   List<AlbumOrderParameter> albumOrder,
   List<OrderParameter> orderBy,
 ) => [
   if (albumOrder.isNotEmpty) ...[
     'a.id IS NULL',
-    'a.artist_id IS NOT tm.artist_id',
     for (final o in albumOrder) _albumOrderTerm(o, _albumColRef(o.column)),
   ],
   if (orderBy.isNotEmpty) _trackOrderClause(orderBy),

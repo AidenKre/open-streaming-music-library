@@ -35,9 +35,8 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
     filters: filters,
   );
 
-  /// The uuids of the tracks of each of [albumIds] that all [filters] keep and
-  /// that are by the album's own artist, in [orderBy] order; an album without
-  /// one is left out.
+  /// The uuids of the tracks of each of [albumIds] that all [filters] keep, in
+  /// [orderBy] order; an album without one is left out.
   Future<Map<int, List<String>>> getTrackUuidsByAlbum(
     List<int> albumIds, {
     required List<OrderParameter> orderBy,
@@ -45,7 +44,6 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
   }) => _trackUuidsBy(
     'album_id',
     albumIds,
-    albumsJoin: _ownAlbumJoin,
     order: _trackOrderTerms(const [], orderBy),
     filters: filters,
   );
@@ -53,7 +51,7 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
   Future<Map<int, List<String>>> _trackUuidsBy(
     String ownerColumn,
     List<int> ids, {
-    required String albumsJoin,
+    String albumsJoin = '',
     required List<String> order,
     required Set<LibraryFilter> filters,
   }) async {
@@ -79,35 +77,30 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
     return uuids;
   }
 
-  static const _ownAlbumJoin =
-      'INNER JOIN albums AS a '
-      'ON tm.album_id = a.id AND tm.artist_id = a.artist_id';
-
-  /// Whether [filter] keeps any track of [artistIds], of [albumIds] as in
-  /// [getTrackUuidsByAlbum], or of [uuids]. The ids are one variable each, a
-  /// JSON list.
+  /// Whether [filter] keeps any track of [artistIds], of [albumIds], or of
+  /// [uuids]. The ids are one variable each, a JSON list.
   Future<bool> hasTrackAmong({
     required List<int> artistIds,
     required List<int> albumIds,
     required List<String> uuids,
     required LibraryFilter filter,
   }) async {
-    String anyWith(String column, {String join = ''}) => [
+    String anyWith(String column) => [
       'EXISTS (SELECT 1 FROM trackmetadata AS tm',
-      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id $join',
+      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id',
       'WHERE tm.$column IN (SELECT value FROM json_each(?))',
       for (final predicate in _filterPredicates({filter})) 'AND $predicate',
       ')',
     ].join(' ');
     final row = await customSelect(
       'SELECT ${anyWith('artist_id')} '
-      'OR ${anyWith('album_id', join: _ownAlbumJoin)} '
+      'OR ${anyWith('album_id')} '
       'OR ${anyWith('uuid_id')} AS has_track',
       variables: [
         for (final keys in [artistIds, albumIds, uuids])
           Variable.withString(jsonEncode(keys)),
       ],
-      readsFrom: {trackmetadata, tracks, albums},
+      readsFrom: {trackmetadata, tracks},
     ).getSingle();
     return row.read<bool>('has_track');
   }

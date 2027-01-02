@@ -2833,20 +2833,6 @@
     {
       "id": 36,
       "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_tm_album_queue_order",
-        "sql": "CREATE INDEX idx_tm_album_queue_order ON trackmetadata (artist_id, album_id, disc_number, track_number, uuid_id)",
-        "unique": false,
-        "columns": []
-      }
-    },
-    {
-      "id": 37,
-      "references": [
         5
       ],
       "type": "index",
@@ -2868,7 +2854,7 @@
       }
     },
     {
-      "id": 38,
+      "id": 37,
       "references": [
         7
       ],
@@ -2887,7 +2873,7 @@
       }
     },
     {
-      "id": 39,
+      "id": 38,
       "references": [
         8
       ],
@@ -2906,7 +2892,7 @@
       }
     },
     {
-      "id": 40,
+      "id": 39,
       "references": [
         11
       ],
@@ -2929,7 +2915,7 @@
       }
     },
     {
-      "id": 41,
+      "id": 40,
       "references": [
         11
       ],
@@ -2943,7 +2929,7 @@
       }
     },
     {
-      "id": 42,
+      "id": 41,
       "references": [
         15
       ],
@@ -2957,7 +2943,7 @@
       }
     },
     {
-      "id": 43,
+      "id": 42,
       "references": [
         16
       ],
@@ -2984,7 +2970,7 @@
       }
     },
     {
-      "id": 44,
+      "id": 43,
       "references": [
         17
       ],
@@ -3011,7 +2997,7 @@
       }
     },
     {
-      "id": 45,
+      "id": 44,
       "references": [
         17
       ],
@@ -3050,7 +3036,7 @@
       }
     },
     {
-      "id": 46,
+      "id": 45,
       "references": [
         17
       ],
@@ -3073,7 +3059,7 @@
       }
     },
     {
-      "id": 47,
+      "id": 46,
       "references": [
         17
       ],
@@ -3096,7 +3082,7 @@
       }
     },
     {
-      "id": 48,
+      "id": 47,
       "references": [
         17
       ],
@@ -3127,7 +3113,7 @@
       }
     },
     {
-      "id": 49,
+      "id": 48,
       "references": [
         17
       ],
@@ -3504,15 +3490,6 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE INDEX idx_tm_artist_queue_order ON trackmetadata (artist_id, album, disc_number, track_number, uuid_id)"
-        }
-      ]
-    },
-    {
-      "name": "idx_tm_album_queue_order",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_tm_album_queue_order ON trackmetadata (artist_id, album_id, disc_number, track_number, uuid_id)"
         }
       ]
     },

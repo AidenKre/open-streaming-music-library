@@ -150,10 +150,6 @@ class Tracks extends Table {
   'CREATE INDEX idx_tm_artist_queue_order '
   'ON trackmetadata (artist_id, album, disc_number, track_number, uuid_id)',
 )
-@TableIndex.sql(
-  'CREATE INDEX idx_tm_album_queue_order '
-  'ON trackmetadata (artist_id, album_id, disc_number, track_number, uuid_id)',
-)
 class Trackmetadata extends Table {
   TextColumn get uuidId => text().references(Tracks, #uuidId)();
   TextColumn get title => text().nullable()();
