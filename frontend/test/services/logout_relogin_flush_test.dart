@@ -39,7 +39,9 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/taken_history.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
@@ -53,6 +55,9 @@ const _oldCredentials = Credentials(
 /// Every request the model sends, as "METHOD /path [Authorization]", plus
 /// "wipe" markers: one ordered log.
 final _log = <String>[];
+
+/// The listens the server has.
+final _history = TakenHistory();
 
 class _Wipe implements LocalResettable {
   @override
@@ -96,6 +101,7 @@ void main() {
 
   setUp(() async {
     _log.clear();
+    _history.clear();
     rebuilds = 0;
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
     db = testDatabase(closeAtEnd: false);
@@ -103,7 +109,7 @@ void main() {
     gateC = ControlledGate(db, signedInUserId: 7);
     dir = await Directory.systemTemp.createTemp('osml-relogin-');
     secure = FakeSecureBackend();
-    store = CredentialStore(secure: secure, directory: dir);
+    store = FakeKeychainStore(secure, dir);
     await store.save(_oldCredentials);
   });
 
@@ -147,22 +153,15 @@ void main() {
           headers: json,
         );
       case 'POST /history':
-        final events =
-            ((jsonDecode(req.body) as Map<String, Object?>)['events'] as List)
-                .map((e) => (e as Map)['event_uuid'] as String)
-                .toList();
         return http.Response(
-          jsonEncode({'acknowledged': events}),
+          jsonEncode(_history.post(req.body)),
           200,
           headers: json,
         );
       case 'GET /history/changes':
+        final after = int.parse(req.url.queryParameters['after']!);
         return http.Response(
-          jsonEncode({
-            'events': <dynamic>[],
-            'nextCursor': null,
-            'latestRevision': 0,
-          }),
+          jsonEncode(_history.changes(after)),
           200,
           headers: json,
         );
@@ -304,9 +303,9 @@ void main() {
     _log.clear();
 
     // --- Scope C: the next launch reads what was stored. ---
-    final stored = await CredentialStore(secure: secure, directory: dir).read();
+    final stored = await FakeKeychainStore(secure, dir).read();
     expect(stored, isNotNull);
-    expect(stored!.token, 'tok-new');
+    expect(stored!.sessionToken, 'tok-new');
     final c = signedInScope(stored, gateC);
     await verifyGate(gateC, url: 'http://s', instanceId: 'inst-1');
 
@@ -325,7 +324,7 @@ void main() {
     final snapshot = await queue.getActiveSessionSnapshot();
     expect(snapshot, isNotNull);
     expect(snapshot!.session.id, sessionId);
-    final tracks = await queue.getSessionTracksInPlayOrder(sessionId);
+    final tracks = await queue.tracksInPlayOrder(sessionId);
     expect(tracks.map((t) => t.uuidId), ['u1']);
   });
 }

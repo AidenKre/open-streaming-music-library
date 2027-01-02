@@ -1,4 +1,4 @@
-"""The journal fields of an accepted upload commit and the master's extension."""
+"""The journal fields of an accepted upload commit, its edits, and the master's extension."""
 
 import json
 from pathlib import Path
@@ -15,6 +15,22 @@ _EXTENSIONS = {
 }
 
 
+def writes_tags(claimed: dict) -> bool:
+    """Whether the claimed import writes tags into its copy of the file."""
+    return bool(claimed["write_tags"] and json.loads(claimed["edits"]))
+
+
+def copy_needs_no_decode(claimed: dict) -> bool:
+    """An import that writes no tags, whose staged exact hash is current and
+    whose received SHA-256 is known: comparing its byte copy with that is enough."""
+    staged_row = claimed["identity"]
+    return (
+        not writes_tags(claimed)
+        and (staged_row["exact_state"] if staged_row is not None else None) == "current"
+        and claimed["received_sha256"] is not None
+    )
+
+
 def validated_extension(detected: dict | None) -> str | None:
     """The master's file extension from the probed container, or None."""
     if not detected:
@@ -28,6 +44,16 @@ def tag_write_supported(detected: dict | None) -> bool | None:
     if extension is None:
         return None
     return not is_wav(Path("x" + extension))
+
+
+def with_typed_tags(row: dict, edits: dict) -> dict:
+    """``edits`` over the tags typed for an earlier, failed commit of the item; an edit of
+    year or date replaces both."""
+    stored = row["detected_metadata"]
+    typed = {} if stored is None else json.loads(stored).get("typed_tags", {})
+    if edits.keys() & {"year", "date"}:
+        typed = {k: v for k, v in typed.items() if k not in ("year", "date")}
+    return {**typed, **edits}
 
 
 def commit_journal_fields(

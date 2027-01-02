@@ -15,6 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/auth/auth_viewmodel.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
@@ -31,13 +33,15 @@ import 'package:frontend/services/recap_export_files.dart';
 import 'package:frontend/services/recap_export_platform.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:frontend/ui/session_controller.dart';
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/auth/auth_harness.dart' show launched, nextQuestion;
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
 class _StillQueuePlayer extends QueuePlayer {
@@ -86,8 +90,11 @@ class _Device {
       Directory(p.join(temp.path, RecapExportFiles.folderName));
   final secure = FakeSecureBackend();
 
-  CredentialStore credentials() =>
-      CredentialStore(secure: secure, directory: support);
+  CredentialStore credentials() => FakeKeychainStore(secure, support);
+  RecapExportPlatform recapExport() => NativeRecapExportPlatform(
+    capabilities: macDevice,
+    temporaryDirectory: () async => temp,
+  );
   SessionEventLogFile sessionLog() => SessionEventLogFile(support);
 
   Future<void> fill({
@@ -170,11 +177,7 @@ void main() {
         localCoverArtStoreProvider.overrideWithValue(covers),
         downloadManagerProvider.overrideWithValue(downloads),
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        recapExportPlatformProvider.overrideWithValue(
-          NativeRecapExportPlatform(
-            temporaryDirectory: () async => device.temp,
-          ),
-        ),
+        recapExportPlatformProvider.overrideWithValue(device.recapExport()),
         queuePlayerProvider.overrideWith(_StillQueuePlayer.new),
         offlineModeProvider.overrideWith(() => TestOffline(false)),
         credentialStoreProvider.overrideWithValue(device.credentials()),
@@ -196,11 +199,8 @@ void main() {
       );
 
   for (final (name, QueryExecutor Function(File) open) in [
-    (
-      'on the background isolate (as the app)',
-      NativeDatabase.createInBackground,
-    ),
-    ('on this isolate', NativeDatabase.new),
+    ('on the background isolate (as the app)', backgroundExecutor),
+    ('on this isolate', fileExecutor),
   ]) {
     test(
       '$name: Reset deletes the refused file and every other piece of '
@@ -242,28 +242,23 @@ void main() {
     );
   }
 
-  // The whole path through the real controller, on the app's own
+  // The whole path through the auth view model, on the app's own
   // connection setup (the refusal arrives wrapped from the background
   // isolate): the refusal screen, Reset, then the server-address screen.
-  test('the controller: launch shows the refusal; Reset ends at the server '
-      'address with nothing to report', () async {
+  test('the auth view model: launch shows the refusal; Reset ends at '
+      'the server address with nothing to report', () async {
     await device.fill();
     await _writeOtherBuild(device.dbFile);
     final (c, _) = await launch(
-      open: NativeDatabase.createInBackground,
+      open: backgroundExecutor,
       credentials: await device.credentials().read(),
     );
-    final controls = c.read(sessionControlsProvider);
+    expect(await launched(c), const AuthDatabaseNewer());
 
-    await controls.start();
-    expect(controls.phase, SessionPhase.credentialsUnavailable);
-    expect(controls.databaseRefused, isTrue);
-
-    await controls.disconnect();
-    expect(controls.phase, SessionPhase.resetComplete);
-    expect(controls.resetFailure, isNull);
-    await controls.acknowledgeReset();
-    expect(controls.phase, SessionPhase.serverAddress);
+    final reset = c.read(authCommandsProvider).reset();
+    c.read(promptCommandsProvider).confirm(await nextQuestion(c));
+    await reset;
+    expect(c.read(authStateProvider), isA<AuthConnect>());
     await device.expectClean();
   });
 
@@ -272,11 +267,8 @@ void main() {
   // second Reset in the same run finishes the job, and a third (on the fresh
   // database) is an ordinary reset.
   for (final (name, QueryExecutor Function(File) open) in [
-    (
-      'on the background isolate (as the app)',
-      NativeDatabase.createInBackground,
-    ),
-    ('on this isolate', NativeDatabase.new),
+    ('on the background isolate (as the app)', backgroundExecutor),
+    ('on this isolate', fileExecutor),
   ]) {
     test(
       '$name: a discard that fails part-way can be retried in the same run',
@@ -372,19 +364,19 @@ void main() {
           case 'refused':
             await _writeOtherBuild(device.dbFile);
           case 'fresh':
-            final fresh = AppDatabase(NativeDatabase(device.dbFile));
+            final fresh = AppDatabase(fileExecutor(device.dbFile));
             await fresh.customSelect('SELECT 1').get();
             await fresh.close();
         }
 
-        final (c, db) = await launch(open: NativeDatabase.createInBackground);
+        final (c, db) = await launch(open: backgroundExecutor);
         final start = await c.read(sessionServiceProvider).resumeSavedSession();
 
         expect(start.kind, SessionStartKind.resetFinished);
         await device.expectClean();
         expect(await userVersion(db), 1);
 
-        final (next, _) = await launch(open: NativeDatabase.createInBackground);
+        final (next, _) = await launch(open: backgroundExecutor);
         final again = await next
             .read(sessionServiceProvider)
             .resumeSavedSession();

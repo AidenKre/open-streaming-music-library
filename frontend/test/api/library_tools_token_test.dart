@@ -133,7 +133,7 @@ void main() {
         await read(api);
         expect(
           wire.requests.single.headers['Authorization'],
-          'Bearer ${testCredentials.token}',
+          'Bearer ${testCredentials.sessionToken}',
         );
       },
     );

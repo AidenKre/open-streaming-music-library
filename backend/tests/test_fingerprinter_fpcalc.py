@@ -42,7 +42,9 @@ def fixtures(tmp_path_factory: pytest.TempPathFactory) -> dict[str, FingerprintF
 @pytest.fixture(scope="module")
 def fp() -> FpcalcFingerprinter:
     exe = shutil.which("fpcalc")
+    assert exe is not None
     version = probe_fpcalc_version(exe)
+    assert version is not None
     return FpcalcFingerprinter(exe, version, timeout_s=60)
 
 
@@ -74,11 +76,11 @@ def test_every_fixture_gets_its_expected_class(
 
 
 def test_the_30s_melody_prints_about_7_items_per_second_with_its_measured_duration(
-    # Reason: the dict also holds failures; this test reads prints
-    results,  # noqa: ANN001
+    results: Results,
 ) -> None:
     raw = results["melody30.flac"]
 
+    assert isinstance(raw, RawFingerprint)
     assert raw.duration_s == pytest.approx(30.0, abs=0.05)
     assert 200 <= len(raw.items) <= 250
     assert all(0 <= item <= 0xFFFFFFFF for item in raw.items)
@@ -90,12 +92,10 @@ def test_fingerprinting_is_deterministic(
     assert fp.fingerprint(fixtures["melody30.flac"].path) == results["melody30.flac"]
 
 
-def test_silence_is_low_information_not_too_short(
-    # Reason: the dict also holds failures; this test reads prints
-    results,  # noqa: ANN001
-) -> None:
+def test_silence_is_low_information_not_too_short(results: Results) -> None:
     raw = results["silence30.flac"]
 
+    assert isinstance(raw, RawFingerprint)
     assert len(raw.items) >= PARAMS.min_items
     assert len(set(raw.items)) == 1
     assert classify(raw, PARAMS) == "low_information"
@@ -124,15 +124,20 @@ def test_auto_detects_the_installed_fpcalc(monkeypatch: pytest.MonkeyPatch) -> N
     detected = detect_fingerprinter(Settings(_env_file=None))
 
     assert isinstance(detected, FpcalcFingerprinter)
-    assert Path(detected.executable).resolve() == Path(shutil.which("fpcalc")).resolve()
+    installed = shutil.which("fpcalc")
+    assert installed is not None
+    assert Path(detected.executable).resolve() == Path(installed).resolve()
     assert fpcalc_version_supported(detected.tool_version)
 
 
 def test_a_stream_written_flac_keeps_its_print_with_an_unknown_duration(
-    # Reason: the dict also holds failures; this test reads prints
-    results,  # noqa: ANN001
+    results: Results,
 ) -> None:
     raw = results["melody30_streamed.flac"]
 
+    reference = results["melody30.flac"]
+
+    assert isinstance(raw, RawFingerprint)
+    assert isinstance(reference, RawFingerprint)
     assert raw.duration_s is None
-    assert raw.items == results["melody30.flac"].items
+    assert raw.items == reference.items

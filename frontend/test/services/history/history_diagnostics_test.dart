@@ -149,7 +149,7 @@ void main() {
     expect(d.pending, 1);
   });
 
-  test('frozen listens and the last listen error are shown (§7)', () async {
+  test('frozen listens and the last listen error are shown', () async {
     final c = scope(runner: _RecordingRunner());
     c.listen(historyDiagnosticsProvider, (_, _) {});
     await next(c, (d) => d.frozenListens == 0 && d.listenError == null);
@@ -288,7 +288,7 @@ void main() {
     );
     final d = await next(c, (d) => d.conflicts.length == 2);
     expect(d.trackNames['t-1'], 'Aria — Artist 01');
-    expect(d.trackNames['t-gone'], anyOf(isNull, 'Unknown track'));
+    expect(d.trackNames['t-gone'], 'Unknown track');
     expect(d.trackNames.values, isNot(contains('t-gone')));
   });
 

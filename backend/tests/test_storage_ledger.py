@@ -31,6 +31,7 @@ from app.services.storage_ledger import (
     CONVERSION,
     InsufficientStorage,
     StorageLedger,
+    StorageLimitExceeded,
 )
 from tests.generated_rows import fill_user
 from tests.owned_database import OwnedTestDatabase
@@ -166,6 +167,25 @@ def test_a_release_frees_the_bytes_and_happens_exactly_once(
     assert ledger.release(first) is False
     assert _rows(db) == []
     ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=900, subject_ref="2")
+
+
+def test_a_lowered_reservation_leaves_the_rest_held_and_the_room_to_others(
+    db: OwnedTestDatabase, library_dir: Path
+) -> None:
+    ledger = _ledger(db, library_dir, FakeDisk(1000), floor=100)
+    other = ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=300, subject_ref="1")
+    lowered = ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=600, subject_ref="2")
+
+    ledger.lower(lowered, 250)
+
+    assert [(row[0], row[4]) for row in _rows(db)] == [(other, 300), (lowered, 350)]
+    with pytest.raises(InsufficientStorage):
+        ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=251, subject_ref="3")
+    ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=250, subject_ref="3")
+
+    ledger.lower(lowered, 351)
+
+    assert [row[4] for row in _rows(db)] == [300, 0, 250]
 
 
 def test_releasing_an_id_nobody_holds_touches_nothing(
@@ -500,7 +520,7 @@ def test_a_users_limit_holds_at_the_exact_boundary(
     ledger = _ledger(db, library_dir, FakeDisk(BIG_DISK), floor=0, limit=500)
     _counted(ledger, db.owner_id, 300, "a")
 
-    with pytest.raises(InsufficientStorage) as refused:
+    with pytest.raises(StorageLimitExceeded) as refused:
         _counted(ledger, db.owner_id, 201, "b")
     assert (
         refused.value.code,
@@ -526,7 +546,7 @@ def test_another_users_bytes_never_count_against_my_limit_or_show_in_my_error(
     _counted(ledger, other, 450, "o")
 
     _counted(ledger, db.owner_id, 400, "m")
-    with pytest.raises(InsufficientStorage) as refused:
+    with pytest.raises(StorageLimitExceeded) as refused:
         _counted(ledger, db.owner_id, 101, "n")
 
     # My own numbers only: 500 - 400, never the other user's 450.
@@ -763,7 +783,7 @@ def test_a_users_own_limit_admits_up_to_it_and_refuses_one_byte_more(
     set_storage_limit(db, db.owner_id, 1000)
     ledger = _limited(db, library_dir, default=10**9)
 
-    with pytest.raises(InsufficientStorage) as refused:
+    with pytest.raises(StorageLimitExceeded) as refused:
         _receive(ledger, db.owner_id, 601)
     _receive(ledger, db.owner_id, 600)
 
@@ -788,7 +808,7 @@ def test_while_sizes_are_unknown_the_limit_is_checked_against_the_known_bytes(
     set_storage_limit(db, db.owner_id, 500)
     ledger = _limited(db, library_dir)
 
-    with pytest.raises(InsufficientStorage) as refused:
+    with pytest.raises(StorageLimitExceeded) as refused:
         _receive(ledger, db.owner_id, 301)
     _receive(ledger, db.owner_id, 300)
 
@@ -811,7 +831,7 @@ def test_without_a_row_the_constructors_default_applies(
     _unknown_tracks(db, db.owner_id, 2)
     ledger = _limited(db, library_dir, default=500)
 
-    with pytest.raises(InsufficientStorage) as refused:
+    with pytest.raises(StorageLimitExceeded) as refused:
         _receive(ledger, db.owner_id, 301)
     _receive(ledger, db.owner_id, 300)
 
@@ -905,7 +925,7 @@ def test_a_credit_is_subtracted_once_from_the_owners_bytes(
     ledger = _limited(db, library_dir, default=1000)
     _receive(ledger, db.owner_id, 400)  # the bytes the next reservation replaces
 
-    with pytest.raises(InsufficientStorage) as refused:
+    with pytest.raises(StorageLimitExceeded) as refused:
         ledger.reserve(
             owner_id=db.owner_id,
             purpose=UPLOAD_SOURCE,

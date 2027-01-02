@@ -27,6 +27,7 @@ TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   title: 'Title $uuid',
   artist: 'Artist',
   duration: 120,
@@ -40,7 +41,7 @@ Future<List<Map<String, Object?>>> _cleanupRows(AppDatabase db) =>
     ownedFileCleanupRows(db, const ['id', 'path', 'attempts']);
 
 Future<void> _waitForFinish(DownloadManager m) {
-  bool done() => !m.snapshot().any((j) => j.isActive || j.isQueued);
+  bool done() => !m.state.jobs.any((j) => j.isActive || j.isQueued);
   if (done()) return Future.value();
   final finished = Completer<void>();
   void check() {
@@ -283,8 +284,8 @@ void main() {
       uuidId: uuid,
       createdAt: 0,
       lastUpdated: 0,
+      revision: 1,
       title: 'Title $uuid',
-      artist: 'Artist',
       duration: 120,
       bitrateKbps: 320,
       sampleRateHz: 44100,
