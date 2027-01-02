@@ -79,7 +79,7 @@ from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import flush_move
-from app.services.identity_reasons import is_content_failure
+from app.services.identity_reasons import REASON_PROBE_ERROR, is_content_failure
 from app.services.import_outcome import FileSignature, file_signature, is_replaced
 from app.services.journal_recovery import (
     PendingOldMasters,
@@ -354,24 +354,31 @@ def _probe_intrinsic_fields(
 
 
 def _cut_short(original: Path, converted: Path) -> bool | None:
-    """Whether the converted file is more than a second shorter than its lossless
-    original: a read error can end a transcode early without an error. False when a
-    length is not certain: a lossy file may state an estimate, and of several audio
-    streams another one may have been converted. None when a probe gave no answer."""
+    """Whether the converted file is shorter than its original, by more than a second
+    or, for a lossy original (its length may be an estimate), by more than 3 seconds
+    and a tenth: a read error can end a transcode early without an error. False when a
+    length is not known or another audio stream may have been converted. None when a
+    probe gave no answer."""
     raw = ffprobe_for_metadata(original)
     if raw is None:
         return None
     if _audio_stream_count(raw) != 1:
         return False
     stated = build_track_metadata(raw)
-    if stated is None or stated.duration is None or not is_lossless(stated.codec or ""):
+    if stated is None or stated.duration is None or stated.codec is None:
+        return False
+    if is_lossless(stated.codec):
+        allowed = 1.0
+    elif is_lossy(stated.codec):
+        allowed = max(3.0, stated.duration / 10)
+    else:
         return False
     converted_raw = ffprobe_for_metadata(converted)
     if converted_raw is None:
         return None
     read_back = build_track_metadata(converted_raw)
     length = None if read_back is None else read_back.duration
-    return length is not None and length < stated.duration - 1
+    return length is not None and length < stated.duration - allowed
 
 
 def _resolve_dest(
@@ -466,7 +473,7 @@ class _SourceSide:
     generation it was taken under, whether the hash came from storage (rather
     than being computed in this job), and the file and codec it describes."""
 
-    exact: Any
+    exact: ExactAudioHash
     generation: int | None
     stored: bool
     path: Path
@@ -933,7 +940,7 @@ class ConversionOrchestrator:
             converted = self._read_converted(library, run, source_side)
             # A changed original is no measure of the new file: the last check names it.
             if not converted.audio_unchanged and file_signature(source) == run.original_signature:
-                self._refuse_cut_short(source, run.tagged_temp)
+                self._refuse_cut_short(library, run, source)
             with self.track_locks.lock(uuid_id):
                 current = self._recheck(library, run, track, converted.source_side)
                 if dest != source:
@@ -943,15 +950,12 @@ class ConversionOrchestrator:
         finally:
             self._clean_up(run, reservation)
 
-    def _refuse_cut_short(self, original: Path, converted: Path) -> None:
-        short = _cut_short(original, converted)
-        if short is False:
-            return
+    def _refuse_cut_short(self, library: Library, run: _Run, original: Path) -> None:
+        short = _cut_short(original, run.tagged_temp)
+        if short is None:
+            raise self._unchecked(library, run.job_id, run.uuid_id, REASON_PROBE_ERROR)
         if short:
             raise ConversionFailed(CUT_SHORT_ERROR)
-        if self._registry.closed:
-            raise _StoppedByShutdown()
-        raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
 
     def _preflight(self, library: Library, job: dict) -> tuple[Track, Path, Path, Path]:
         """Every check ``enqueue`` made, made again: a queued job can sit behind
@@ -1046,9 +1050,7 @@ class ConversionOrchestrator:
         transcoder reads."""
         raw_probe = ffprobe_for_metadata(source) if is_lossless(run.target_codec) else None
         source_params = _source_params_from_probe(raw_probe, track.metadata.codec)
-        source_side = self._source_exact(
-            library, run.uuid_id, source, track, run.target_codec, run.job_id, raw_probe, run.slot
-        )
+        source_side = self._source_exact(library, run, track, source, raw_probe)
         result = transcode(
             source,
             run.transcoded_temp,
@@ -1113,7 +1115,7 @@ class ConversionOrchestrator:
             run.tagged_temp, run.target_codec, options=self._tool_options(run)
         )
         self._raise_if_cancelled(library, run.job_id)
-        self._require_readable(library, run.job_id, identity.exact)
+        self._require_readable(library, run, identity.exact)
         audio_unchanged, source_side = self._verify_lossless(
             library, run.uuid_id, run.job_id, source_side, identity, run.slot
         )
@@ -1441,22 +1443,14 @@ class ConversionOrchestrator:
         logger.info("conversion audio check skipped for %s: %s", uuid_id, reason)
 
     def _source_exact(
-        self,
-        library: Library,
-        uuid_id: str,
-        source: Path,
-        track: Track,
-        target_codec: str,
-        job_id: int,
-        raw_probe: dict | None,
-        slot: Slot,
+        self, library: Library, run: _Run, track: Track, source: Path, raw_probe: dict | None
     ) -> _SourceSide | None:
         """The source side, taken before the transcode, or None when the check
         cannot apply (logged). Where it applies, the original is first decoded
         strictly: damaged audio refuses the conversion. Uses the stored digest
         when it is current (and records that it did), else computes it in this job."""
-        codec = track.metadata.codec
-        if not is_lossless(target_codec):
+        uuid_id, job_id, codec = run.uuid_id, run.job_id, track.metadata.codec
+        if not is_lossless(run.target_codec):
             self._skip_check(uuid_id, "lossy target")
             return None
         if codec is not None and is_lossy(codec):
@@ -1469,13 +1463,12 @@ class ConversionOrchestrator:
             self._skip_check(uuid_id, "unknown source codec")
             return None
         if raw_probe is None:
-            logger.warning("conversion audio check unavailable for %s: %s", uuid_id, "probe_error")
-            return None
+            raise self._unchecked(library, job_id, uuid_id, REASON_PROBE_ERROR)
         if _audio_stream_count(raw_probe) > 1:
             # The transcoder may not pick the stream the hash reads (0:a:0).
             self._skip_check(uuid_id, "multiple audio streams")
             return None
-        self._check_source_decodes(library, uuid_id, source, job_id, codec, slot)
+        self._check_source_decodes(library, uuid_id, source, job_id, codec, run.slot)
         row = library.get_audio_identity(uuid_id)
         generation = row["generation"] if row is not None else None
         if (
@@ -1493,11 +1486,10 @@ class ConversionOrchestrator:
             )
         else:
             stored = False
-            exact = self.compute_identity(
-                source,
-                codec,
-                options=ToolOptions(registry=self._registry, job_id=job_id, held=slot),
-            ).exact
+            identity = self.compute_identity(source, codec, options=self._tool_options(run))
+            exact = self._known_hash(library, uuid_id, job_id, identity.exact)
+            if exact is None:
+                return None
         return _SourceSide(exact, generation, stored, source, codec)
 
     def _check_source_decodes(
@@ -1540,25 +1532,30 @@ class ConversionOrchestrator:
             return
         if reason == audio_identity.REASON_DECODE_ERROR:
             raise ConversionFailed(SOURCE_DAMAGED_ERROR, retryable=False)
-        self._stop_if_killed(library, job_id, reason)
+        if reason == audio_identity.REASON_KILLED:
+            raise self._unchecked(library, job_id, uuid_id, reason)
         logger.warning(
             "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
         )
 
-    def _stop_if_killed(self, library: Library, job_id: int, reason: str | None) -> None:
-        """A killed check stops the job: it says nothing about the file."""
-        if reason == audio_identity.REASON_KILLED:
-            self._raise_if_cancelled(library, job_id)
-            if self._registry.closed:
-                raise _StoppedByShutdown()
-            raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
+    def _unchecked(
+        self, library: Library, job_id: int, uuid_id: str, reason: str | None
+    ) -> Exception:
+        """What ends a job whose audio check did not come to its end: that says
+        nothing about the file, so the original stays and the job can be retried."""
+        self._raise_if_cancelled(library, job_id)
+        if self._registry.closed:
+            return _StoppedByShutdown()
+        logger.warning("conversion audio check unavailable for %s: %s", uuid_id, reason)
+        return ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
 
     def _require_readable(
-        self, library: Library, job_id: int, exact: ExactAudioHash | ExactUnavailable
+        self, library: Library, run: _Run, exact: ExactAudioHash | ExactUnavailable
     ) -> None:
         """Refuse a new file whose audio cannot be read, whatever its format."""
         if isinstance(exact, ExactUnavailable):
-            self._stop_if_killed(library, job_id, exact.reason)
+            if exact.reason == audio_identity.REASON_KILLED:
+                raise self._unchecked(library, run.job_id, run.uuid_id, exact.reason)
             if is_content_failure(exact.reason):
                 raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
 
@@ -1573,8 +1570,8 @@ class ConversionOrchestrator:
     ) -> tuple[bool, _SourceSide | None]:
         """The check: ``(audio_unchanged, source_side)``. ``audio_unchanged`` is
         True when the PCM digest is unchanged (fingerprint kept), False when the
-        check does not apply or cannot run. Raises ``ConversionFailed`` on a
-        killed source check, a source change or a digest mismatch.
+        check does not apply. Raises ``ConversionFailed`` on a check that did not
+        come to its end, a source change or a digest mismatch.
 
         A stored source hash that disagrees with the converted audio in any way
         (digest or sample rate/channels) is not trusted yet: the source is hashed
@@ -1585,19 +1582,15 @@ class ConversionOrchestrator:
         skipped (a real parameter change), with the same digest it passes, and
         otherwise it fails. A re-hash that cannot run (and was
         not killed) leaves the mismatch unexplained: the identity row is marked
-        stale so it is recomputed, and the job fails as unverified. When the
-        source digest was unusable from the start, nothing was compared and the
-        check is simply unavailable. A hash computed in this job is trusted: a
-        parameter change skips the check and a digest mismatch fails at once."""
+        stale so it is recomputed, and the job fails as unverified. A hash
+        computed in this job is trusted: a parameter change skips the check and a
+        digest mismatch fails at once."""
         if source_side is None:
             return False, None
         source_hash, generation = source_side.exact, source_side.generation
-        temp_hash = identity.exact
-        if not isinstance(source_hash, ExactAudioHash):
-            self._stop_if_killed(library, job_id, source_hash.reason)
-            return self._check_unavailable(uuid_id, source_hash, source_side)
-        if not isinstance(temp_hash, ExactAudioHash):
-            return self._check_unavailable(uuid_id, temp_hash, source_side)
+        temp_hash = self._known_hash(library, uuid_id, job_id, identity.exact)
+        if temp_hash is None:
+            return False, source_side
         if not source_side.stored:
             if not self._same_parameters(source_hash, temp_hash):
                 self._skip_check(uuid_id, "parameter change")
@@ -1619,7 +1612,8 @@ class ConversionOrchestrator:
             options=ToolOptions(registry=self._registry, job_id=job_id, held=slot),
         ).exact
         if not isinstance(fresh, ExactAudioHash):
-            self._stop_if_killed(library, job_id, fresh.reason)
+            if fresh.reason == audio_identity.REASON_KILLED:
+                raise self._unchecked(library, job_id, uuid_id, fresh.reason)
             # The stored digest disagreed with the converted audio and nothing
             # clears that: mark the stored identity stale so it is recomputed,
             # and fail so the original is kept.
@@ -1654,13 +1648,17 @@ class ConversionOrchestrator:
             and source.channels == converted.channels
         )
 
-    @staticmethod
-    def _check_unavailable(
-        uuid_id: str, exact: ExactUnavailable, source_side: _SourceSide
-    ) -> tuple[bool, _SourceSide | None]:
-        reason = "unsupported" if exact.state == "unsupported" else exact.reason
-        logger.warning("conversion audio check unavailable for %s: %s", uuid_id, reason)
-        return False, source_side
+    def _known_hash(
+        self, library: Library, uuid_id: str, job_id: int, exact: ExactAudioHash | ExactUnavailable
+    ) -> ExactAudioHash | None:
+        """The hash, or None for a format that has none. A hash that did not come
+        to its end refuses the conversion."""
+        if isinstance(exact, ExactAudioHash):
+            return exact
+        if exact.state == "unsupported":
+            self._skip_check(uuid_id, "no hash for this format")
+            return None
+        raise self._unchecked(library, job_id, uuid_id, exact.reason)
 
     def _mark_identity_stale(self, library: Library, uuid_id: str, generation: int | None) -> None:
         if self._generation(library, uuid_id) != generation:
