@@ -128,9 +128,9 @@ class Library:
     ``owner_id`` bound; callers cannot pass their own. ``current_library``
     binds the request principal's Library.
 
-    ``tests/test_ownership_inventory.py`` holds the same list from the other
-    side: every public Database method classified, and the owned methods a
-    Library does not offer, each with its reason.
+    ``tests/test_ownership_inventory.py`` classifies every public Database
+    method: an owned one is on this list, or named there with the reason a
+    Library does not offer it.
     """
 
     def __init__(self, db: Database, owner_id: int, root: Path | None = None) -> None:
