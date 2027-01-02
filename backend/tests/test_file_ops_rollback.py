@@ -69,6 +69,18 @@ def test_a_file_already_at_the_original_path_is_kept_and_so_is_the_moved_one(
     }
 
 
+def test_a_broken_link_at_the_original_path_is_kept_and_so_is_the_moved_file(
+    tmp_path: Path,
+) -> None:
+    original, destination = _moved(tmp_path)
+    original.symlink_to("nowhere.flac")
+
+    assert file_ops.move_back(destination, original) is False
+
+    assert os.readlink(original) == "nowhere.flac"
+    assert destination.read_bytes() == b"moved bytes"
+
+
 def test_a_move_back_that_the_disk_refuses_leaves_the_file_at_the_destination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

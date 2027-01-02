@@ -31,7 +31,7 @@ from app.services.keyed_locks import KeyedLocks
 # The lines these helpers log keep the logger name they had in organizer.py.
 logger = logging.getLogger("app.services.organizer")
 
-# Per-directory mutual exclusion for move_file/prune_empty_dirs: without it,
+# Per-directory mutual exclusion for moves and prune_empty_dirs: without it,
 # one track's prune of a now-empty shared album directory can race another
 # track's move into that same directory (removing it out from under a
 # concurrent mkdir+replace), and two concurrent moves to the same destination
