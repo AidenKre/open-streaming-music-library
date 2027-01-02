@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
-import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/scope_token_route.dart';
 import 'package:frontend/database/database.dart';
@@ -70,12 +69,8 @@ Future<void> main() async {
       androidNotificationOngoing: true,
     ),
   );
-  // Which codecs this device can decode, asked once.
   final codecSupport = await CodecSupport.probe(capabilities);
-  // The app's support folder holds the credential fallback file and the
-  // session log file.
   final supportDirectory = await getApplicationSupportDirectory();
-  // One credential store for the process.
   final credentialStore = CredentialStore(
     secure: FlutterSecureCredentialBackend(),
     directory: supportDirectory,
@@ -286,29 +281,17 @@ class Frontend extends ConsumerStatefulWidget {
 
 class _FrontendState extends ConsumerState<Frontend>
     with WidgetsBindingObserver {
-  // Stored so dispose can deregister exactly the same listener. Doing
-  // `ref.read(...).enterOffline` twice yields equal tear-offs in practice,
-  // but capturing once removes any doubt.
-  late final void Function() _offlineListener;
-  late final ApiClient _apiClient;
-  // Keeps the OS media-session wiring alive for this provider scope;
-  // a reset builds a new keyed scope, and so a fresh subscription.
-  late final ProviderSubscription<PlaybackWiring> _playbackWiring;
-
   @override
   void initState() {
     super.initState();
-    // Bridge ApiClient's transport-failure hook into the offline-mode notifier.
-    // Lives here (not in main()) because the notifier requires a ProviderScope.
-    _offlineListener = ref.read(offlineModeProvider.notifier).enterOffline;
-    _apiClient = ref.read(apiClientProvider);
-    _apiClient.addNetworkFailureListener(_offlineListener);
+    // Here, not in main(): the offline notifier needs a ProviderScope.
+    ref
+        .read(apiClientProvider)
+        .addNetworkFailureListener(
+          ref.read(offlineModeProvider.notifier).enterOffline,
+        );
     WidgetsBinding.instance.addObserver(this);
-    _playbackWiring = ref.listenManual(playbackWiringProvider, (_, _) {});
-    // Cold-start recovery. On this edge that means reconciling stale
-    // `tracks.file_path` rows whose underlying files were removed outside the
-    // app; UI consumers refresh through `downloadStatusVersionProvider` when
-    // something actually changes. Fire-and-forget — recovery never throws.
+    ref.listenManual(playbackWiringProvider, (_, _) {});
     unawaited(
       ref.read(recoveryServiceProvider).runFor(RecoveryTrigger.coldStart),
     );
@@ -319,9 +302,7 @@ class _FrontendState extends ConsumerState<Frontend>
 
   @override
   void dispose() {
-    _playbackWiring.close();
     WidgetsBinding.instance.removeObserver(this);
-    _apiClient.removeNetworkFailureListener(_offlineListener);
     super.dispose();
   }
 
@@ -336,16 +317,8 @@ class _FrontendState extends ConsumerState<Frontend>
 
   @override
   Widget build(BuildContext context) {
-    // Recovery side effects live here, not inside the offline notifier, so the
-    // notifier stays focused on local-only state. When the app leaves offline
-    // mode, kick the work that was paused while we were dark (sync, then resume
-    // downloads) through the recovery registry.
-    //
-    // This `true → false` transition is the *only* firing of
-    // `networkRecovered`, which is what keeps the reset carve-out working: a
-    // local reset cancels health polling via `cancelOfflinePolling()` WITHOUT
-    // flipping the flag, so this listener never runs mid-wipe. See
-    // `_OfflineExitResettable` in `local_reset_service.dart`.
+    // A reset stops the offline polling without leaving offline mode, so this
+    // does not run in the middle of a wipe.
     ref.listen<bool>(offlineModeProvider, (prev, next) {
       if (prev == true && next == false) {
         unawaited(
