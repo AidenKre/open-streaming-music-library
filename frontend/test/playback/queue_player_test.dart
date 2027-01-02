@@ -1523,41 +1523,44 @@ void main() {
     );
   });
 
-  group('failure recovery: a rebased target', () {
-    test(
-      "a rebase's failed load is attributed to the rebased target",
-      () async {
-        final uuids = List.generate(120, (i) => 'u$i');
-        await fixture.insertSingles(uuids);
-        trackStatuses['u99'] = 404;
-        final c = createContainer();
-        final issues = <PlaybackIssue>[];
-        c.read(playbackIssueBusProvider).issues.listen(issues.add);
-        final notifier = c.read(queuePlayerProvider.notifier);
-        await playFromTrackList(
-          c,
-          uuids,
-          await fixture.track('u0'),
-          sourceType: 'test',
-        );
-        final tracks = await sessionTracksOf(c);
-        final gate = repo.trackReadGate = Completer<void>();
-        repo.trackReadGateItem = tracks[99].itemId;
-        final skipping = notifier.skipToTrack(tracks[99].itemId);
-        await repo.trackReadEntered.future; // seeded; state not yet published
-        fakePlayer.emitLoadFailure();
-        await pumpEventQueue();
-        gate.complete();
-        await skipping;
-        await pumpEventQueue();
-        expect(
-          issues.whereType<PlaybackSourceFailed>().map((i) => i.trackUuid),
-          ['u99'],
-        );
-        expect(c.read(currentTrackProvider)?.uuidId, 'u100');
-      },
-    );
-  });
+  group(
+    'failure recovery: a failed load after a jump to a far, rebased target',
+    () {
+      test(
+        "a rebase's failed load is attributed to the rebased target",
+        () async {
+          final uuids = List.generate(120, (i) => 'u$i');
+          await fixture.insertSingles(uuids);
+          trackStatuses['u99'] = 404;
+          final c = createContainer();
+          final issues = <PlaybackIssue>[];
+          c.read(playbackIssueBusProvider).issues.listen(issues.add);
+          final notifier = c.read(queuePlayerProvider.notifier);
+          await playFromTrackList(
+            c,
+            uuids,
+            await fixture.track('u0'),
+            sourceType: 'test',
+          );
+          final tracks = await sessionTracksOf(c);
+          final gate = repo.trackReadGate = Completer<void>();
+          repo.trackReadGateItem = tracks[99].itemId;
+          final skipping = notifier.skipToTrack(tracks[99].itemId);
+          await repo.trackReadEntered.future; // seeded; state not yet published
+          fakePlayer.emitLoadFailure();
+          await pumpEventQueue();
+          gate.complete();
+          await skipping;
+          await pumpEventQueue();
+          expect(
+            issues.whereType<PlaybackSourceFailed>().map((i) => i.trackUuid),
+            ['u99'],
+          );
+          expect(c.read(currentTrackProvider)?.uuidId, 'u100');
+        },
+      );
+    },
+  );
 
   group(
     'a confirmed missing file: catalog clean-up and the stream fallback',
