@@ -14,7 +14,6 @@ import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
-import 'package:frontend/services/uploads/upload_zip_children.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/fake_uploads_api.dart' show FakeUploadsApi, itemJson;
@@ -226,13 +225,12 @@ void main() {
       ],
       'next_after': null,
     });
-    final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
+    final result = await zipReader(api).loadAll();
     final [refused, ready] = result.children;
     expect(refused.offersReviewTags, isFalse);
     expect(refused.needsAttention, isTrue);
     expect(refused.detailText, _archiveWords);
     expect(ready.offersReviewTags, isTrue);
-    expect(result.valid, 1);
-    expect(result.failed, 1);
+    expect(result.countsText, '2 files · 2 need review');
   });
 }

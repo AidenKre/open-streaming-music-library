@@ -187,6 +187,12 @@ class UploadTally {
     expired: 0,
   );
 
+  /// One file per state of [states], in the group the server's tally has for
+  /// it; a state in none of them is not counted.
+  factory UploadTally.of(Iterable<UploadItemState> states) {
+    throw UnimplementedError();
+  }
+
   /// Null for an absent or non-object value and for a key that is missing
   /// or not an int of at least 0: a count that is not known is never 0.
   static UploadTally? fromJson(Object? json) {

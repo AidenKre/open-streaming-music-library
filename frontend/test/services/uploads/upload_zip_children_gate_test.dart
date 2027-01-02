@@ -226,7 +226,7 @@ void main() {
         ),
         gate: gate,
       );
-      children = UploadZipChildren(api);
+      children = zipReader(api, batch: _batch);
       // Runs before the database closes (registered after it).
       addTearDown(() async {
         gate.dispose();
@@ -240,7 +240,7 @@ void main() {
     });
 
     _Read load() {
-      final read = _Read(children.loadAll(_batch, 'zip'));
+      final read = _Read(children.loadAll());
       reads.add(read);
       return read;
     }
@@ -318,11 +318,7 @@ void main() {
         offline = true;
 
         expect(
-          await _refusedAtOnce(
-            gateTimers,
-            reads,
-            () => children.loadAll(_batch, 'zip'),
-          ),
+          await _refusedAtOnce(gateTimers, reads, () => children.loadAll()),
           refused(BindingRefusal.notYet),
         );
         expect(wire.requests, isEmpty);
@@ -338,11 +334,7 @@ void main() {
       expect(gate.state, isA<BindingDifferentServer>());
 
       expect(
-        await _refusedAtOnce(
-          gateTimers,
-          reads,
-          () => children.loadAll(_batch, 'zip'),
-        ),
+        await _refusedAtOnce(gateTimers, reads, () => children.loadAll()),
         refused(BindingRefusal.differentServer),
       );
       expect(wire.requests, isEmpty);
@@ -353,11 +345,7 @@ void main() {
       gate.closeSignedOut();
 
       expect(
-        await _refusedAtOnce(
-          gateTimers,
-          reads,
-          () => children.loadAll(_batch, 'zip'),
-        ),
+        await _refusedAtOnce(gateTimers, reads, () => children.loadAll()),
         refused(BindingRefusal.noSession),
       );
       expect(wire.requests, isEmpty);
@@ -385,9 +373,10 @@ void main() {
         await _refusedAtOnce(
           gateTimers,
           reads,
-          () => UploadZipChildren(
+          () => zipReader(
             UploadsApi(api: client, gate: noSession),
-          ).loadAll(_batch, 'zip'),
+            batch: _batch,
+          ).loadAll(),
         ),
         refused(BindingRefusal.noSession),
       );
@@ -435,11 +424,7 @@ void main() {
       permit.refuse = true;
 
       expect(
-        await _refusedAtOnce(
-          gateTimers,
-          reads,
-          () => children.loadAll(_batch, 'zip'),
-        ),
+        await _refusedAtOnce(gateTimers, reads, () => children.loadAll()),
         refused(BindingRefusal.notYet),
       );
       expect(wire.requests, isEmpty);
@@ -450,7 +435,7 @@ void main() {
       () async {
         await verify();
 
-        final zip = await children.loadAll(_batch, 'zip');
+        final zip = await children.loadAll();
         expect([for (final c in zip.children) c.itemUuid], ['c1']);
         expect(wire.requests, hasLength(1));
         expect(wire.requests.single.url.path, '/tracks/uploads/$_batch/items');
@@ -563,7 +548,7 @@ void main() {
           'items': <Object>[],
           'next_after': after == null ? 'k1' : null,
         });
-        await UploadZipChildren(api).loadAll('b-1', 'zip');
+        await zipReader(api).loadAll();
         expect(api.listItemsWaits, [
           BindingWait.forPendingVerdict,
           BindingWait.forPendingVerdict,

@@ -61,7 +61,14 @@ class UploadChildrenHarness {
             id == 'zip' ? intentRecord(id, displayName: 'Jazz.zip') : null,
       ),
       newUploadZipChildrenProvider.overrideWithValue(
-        () => UploadZipChildren(api, timer: timers.call),
+        ({required batchUuid, required parentItemUuid, required onRefreshed}) =>
+            UploadZipChildren(
+              api,
+              batchUuid: batchUuid,
+              parentItemUuid: parentItemUuid,
+              onRefreshed: onRefreshed,
+              timer: timers.call,
+            ),
       ),
     ],
   );

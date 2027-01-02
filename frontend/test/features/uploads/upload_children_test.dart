@@ -90,7 +90,11 @@ void _pagingTests() {
     final last = await h.shows((state) => state.files.length == 3);
     expect(h.ids, ['c', 'b', 'a']);
     expect(last.nextPage, isNull);
-    expect(last.countsText, '2 valid · 1 failed · 2 other files ignored');
+    expect(
+      last.countsText,
+      '3 files · 1 imported · 1 needs review · 1 failed · '
+      '2 other files ignored',
+    );
     h.commands.loadMore();
     await h.container.pump();
     expect(h.reads, [null, 'k1', 'k2']);
@@ -246,7 +250,7 @@ void _readAgainTests() {
     h.answer = (_) => page([archive(), file('c')]);
     h.timers.fire();
     final ready = await h.shows((state) => state.files.single.offersReview);
-    expect(ready.countsText, '1 valid · 0 failed');
+    expect(ready.countsText, '1 file · 1 needs review');
     expect(h.timers.active, isEmpty);
   });
 }

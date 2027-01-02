@@ -17,7 +17,6 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/server_binding_gate.dart';
-import 'package:frontend/services/uploads/upload_zip_children.dart';
 import 'package:http/http.dart' as http;
 
 import '../../helpers/server_binding.dart';
@@ -94,8 +93,7 @@ void main() {
   );
 
   final reads = <String, Future<Object?> Function()>{
-    'Files in this archive': () =>
-        UploadZipChildren(api).loadAll(_batch, 'zip'),
+    'Files in this archive': () => zipReader(api, batch: _batch).loadAll(),
     "the review page's read (listItems as a person's own action)": () =>
         api.listItems(_batch, wait: BindingWait.forPendingVerdict),
   };

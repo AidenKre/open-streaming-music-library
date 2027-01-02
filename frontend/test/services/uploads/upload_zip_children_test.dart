@@ -1,6 +1,6 @@
 // An unpacked ZIP's files, read from every page of the batch's items, in
-// the server's stable order, with valid / failed / skipped counts. The
-// skipped count is the archive item's own `skipped_members`, listed in the
+// the server's stable order, with the line over them. The ignored files'
+// count is the archive item's own `skipped_members`, listed in the
 // same pages; null (or no archive item listed) is unknown and shows
 // nothing, never 0.
 import 'dart:async';
@@ -31,6 +31,7 @@ UploadItemPage _page(List<Map<String, dynamic>> items, {String? next}) =>
 void main() {
   late FakeUploadsApi api;
   setUp(() => api = FakeUploadsApi());
+  _countTests();
 
   test(
     'reads every page and keeps only this parent\'s children, in order',
@@ -51,17 +52,18 @@ void main() {
           _ => _page([_child('c4', 'imported'), _child('c5', 'cancelled')]),
         };
       };
-      final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
+      final result = await zipReader(api).loadAll();
       expect(seen, [null, 'k1', 'k2']);
       expect(
         [for (final c in result.children) c.itemUuid],
         ['c1', 'c2', 'c3', 'c4', 'c5'],
       );
       expect(result.children.first.displayName, 'Disc/01 Intro.flac');
-      expect(result.valid, 2); // review_ready, imported
-      expect(result.failed, 1);
-      expect(result.checking, 1);
-      expect(result.cancelled, 1);
+      expect(
+        result.countsText,
+        '5 files · 1 imported · 1 needs review · 1 failed · '
+        '1 waiting to be checked · 1 cancelled',
+      );
       expect(result.skipped, isNull);
     },
   );
@@ -83,9 +85,12 @@ void main() {
         ], next: 'k1'),
         _ => _page([archive('zip', 2), _child('c2', 'failed')]),
       };
-      final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
+      final result = await zipReader(api).loadAll();
       expect(result.skipped, 2);
-      expect(result.countsText, '1 valid · 1 failed · 2 other files ignored');
+      expect(
+        result.countsText,
+        '2 files · 1 needs review · 1 failed · 2 other files ignored',
+      );
       // The archive itself is not one of its files.
       expect([for (final c in result.children) c.itemUuid], ['c1', 'c2']);
     });
@@ -93,25 +98,25 @@ void main() {
     test('a known zero is shown as 0 other files ignored', () async {
       api.onListItems = (batch, after) async =>
           _page([archive('zip', 0), _child('c1', 'review_ready')]);
-      final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
+      final result = await zipReader(api).loadAll();
       expect(result.skipped, 0);
-      expect(result.countsText, '1 valid · 0 failed · 0 other files ignored');
+      expect(
+        result.countsText,
+        '1 file · 1 needs review · 0 other files ignored',
+      );
     });
 
     test('unknown stays unknown: a null count or an archive not listed is '
         'null, never 0', () async {
       api.onListItems = (batch, after) async =>
           _page([archive('zip', null), _child('c1', 'review_ready')]);
-      expect(
-        (await UploadZipChildren(api).loadAll('b-1', 'zip')).skipped,
-        isNull,
-      );
+      expect((await zipReader(api).loadAll()).skipped, isNull);
 
       api.onListItems = (batch, after) async =>
           _page([archive('other-zip', 3), _child('c1', 'review_ready')]);
-      final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
+      final result = await zipReader(api).loadAll();
       expect(result.skipped, isNull);
-      expect(result.countsText, '1 valid · 0 failed');
+      expect(result.countsText, '1 file · 1 needs review');
     });
   });
 
@@ -131,10 +136,10 @@ void main() {
         _ => _page([_child('b2', 'validating', parent: 'zip-b')], next: 'k2'),
       };
     };
-    final reader = UploadZipChildren(api);
-    final first = await reader.open('b-1', 'zip');
+    final reader = zipReader(api);
+    final first = await reader.read();
     expect(reader.hasMore, isFalse);
-    expect(first.countsText, '2 valid · 0 failed · 0 other files ignored');
+    expect(first.countsText, '2 files · 2 need review · 0 other files ignored');
     await reader.loadMore();
     expect(seen, [null]);
     expect(reader.hasMore, isFalse);
@@ -149,7 +154,7 @@ void main() {
         error: {'code': 'upload_write_failed', 'message': 'disk /srv/x full'},
       ),
     ]);
-    final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
+    final result = await zipReader(api).loadAll();
     expect(result.children[0].statusText, 'Ready for review');
     expect(result.children[0].needsAttention, isFalse);
     expect(result.children[1].statusText, 'Failed');
@@ -166,97 +171,31 @@ void main() {
       {..._child('h2', 'review_ready'), 'hold_reason': 'needs_tags'},
       _child('h3', 'review_ready'),
     ]);
-    final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
+    final result = await zipReader(api).loadAll();
     expect(result.children[0].statusText, 'Import failed');
     expect(result.children[1].statusText, 'Missing a title or an artist');
     expect(result.children[2].statusText, 'Ready for review');
   });
 
-  test('which states count as valid', () async {
-    api.onListItems = (batch, after) async => _page([
-      for (final s in [
-        'review_ready',
-        'committing',
-        'imported',
-        'duplicate',
-        'duplicate_conflict',
-      ])
-        _child(s, s),
-      _child('e', 'expired'),
-      _child('r', 'receiving'),
-    ]);
-    final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
-    expect(result.valid, 5);
-    expect(result.cancelled, 1);
-    expect(result.checking, 1);
-  });
-
   test(
     'no children (absent manifest) is an empty list, not an error',
     () async {
-      final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
+      final result = await zipReader(api).loadAll();
       expect(result.children, isEmpty);
-      expect(result.valid, 0);
-      expect(result.failed, 0);
+      expect(result.countsText, '0 files');
     },
   );
 
   test('a failed page reaches the caller', () async {
     api.onListItems = (batch, after) async => throw apiError(500, 'boom');
-    await expectLater(
-      UploadZipChildren(api).loadAll('b-1', 'zip'),
-      throwsA(anything),
-    );
-  });
-
-  test('counts text', () {
-    ZipChildren z({
-      int valid = 0,
-      int failed = 0,
-      int checking = 0,
-      int cancelled = 0,
-      int? skipped,
-    }) => ZipChildren(
-      children: const [],
-      valid: valid,
-      failed: failed,
-      checking: checking,
-      cancelled: cancelled,
-      skipped: skipped,
-    );
-    expect(
-      z(valid: 3, failed: 1, skipped: 2).countsText,
-      '3 valid · 1 failed · 2 other files ignored',
-    );
-    // The word "skipped" belongs to duplicates on the tally line; and one
-    // ignored file is singular.
-    expect(
-      z(valid: 3, failed: 1, skipped: 2).countsText,
-      isNot(contains('skipped')),
-    );
-    expect(
-      z(valid: 3, skipped: 1).countsText,
-      '3 valid · 0 failed · 1 other file ignored',
-    );
-    // Unknown skipped: nothing for it; valid and failed always shown.
-    expect(z(valid: 3).countsText, '3 valid · 0 failed');
-    expect(
-      z(valid: 1, checking: 2, cancelled: 1, skipped: 0).countsText,
-      '1 valid · 0 failed · 0 other files ignored · 2 still checking '
-      '· 1 cancelled',
-    );
-    // Large counts carry their separators, as every count on the page.
-    expect(
-      z(valid: 12000, failed: 1500, checking: 1000).countsText,
-      '12,000 valid · 1,500 failed · 1,000 still checking',
-    );
+    await expectLater(zipReader(api).loadAll(), throwsA(anything));
   });
 
   // A ready child carrying an error code the app does not know is a ready
   // child like the others, as for a top-level row: it offers Review tags,
-  // needs no attention, and counts as valid.
+  // needs no attention, and counts with it.
   test('a ready child with an error code the app does not know offers '
-      'review and counts as valid', () async {
+      'review and counts as ready', () async {
     api.onListItems = (batch, after) async => _page([
       _child(
         'c1',
@@ -265,15 +204,14 @@ void main() {
       ),
       _child('c2', 'review_ready'),
     ]);
-    final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
+    final result = await zipReader(api).loadAll();
     final [coded, ready] = result.children;
 
     expect(coded.offersReviewTags, isTrue);
     expect(coded.needsAttention, isFalse);
     expect(ready.offersReviewTags, isTrue);
     expect(ready.needsAttention, isFalse);
-    expect(result.valid, 2);
-    expect(result.failed, 0);
+    expect(result.countsText, '2 files · 2 need review');
   });
 
   // A file of an archive whose received copy the server lost cannot be sent
@@ -289,7 +227,7 @@ void main() {
         error: {'code': 'upload_source_missing', 'retryable': true},
       ),
     ]);
-    final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
+    final result = await zipReader(api).loadAll();
     expect(result.children.single.statusText, 'Failed');
     expect(
       result.children.single.detailText,
@@ -328,18 +266,18 @@ void main() {
     // paged to stay, each as the server now reports it.
     test('a refresh reads as many pages as were loaded and the list does not '
         'shrink', () async {
-      final reader = UploadZipChildren(api);
-      await reader.open('b-1', 'zip');
+      final reader = zipReader(api);
+      await reader.read();
       await reader.loadMore();
       await reader.loadMore();
       expect(reader.snapshot.children[4].offersReviewTags, isTrue);
       imported.add('c4');
-      final again = await reader.refresh('b-1', 'zip');
+      final again = await reader.read();
       expect(asked, [null, 'p1', 'p2', null, 'p1', 'p2']);
       expect(again.children, hasLength(9));
       expect(again.children[4].itemUuid, 'c4');
       expect(again.children[4].offersReviewTags, isFalse);
-      expect(again.valid, 9);
+      expect(again.countsText, '9 files · 1 imported · 8 need review');
       expect(reader.snapshot.children, same(again.children));
       expect(reader.hasMore, isTrue);
       await reader.loadMore();
@@ -349,8 +287,8 @@ void main() {
 
     test('the list shown does not change until the refresh ends, and a '
         'loadMore asked meanwhile joins it', () async {
-      final reader = UploadZipChildren(api);
-      await reader.open('b-1', 'zip');
+      final reader = zipReader(api);
+      await reader.read();
       await reader.loadMore();
       final shown = reader.snapshot.children;
       final held = Completer<void>();
@@ -363,7 +301,7 @@ void main() {
         }
         return ok(batch, after);
       };
-      final refreshing = reader.refresh('b-1', 'zip');
+      final refreshing = reader.read();
       await reached.future;
       expect(asked, [null, 'p1', null]);
       expect(reader.snapshot.children, same(shown));
@@ -378,15 +316,15 @@ void main() {
     test(
       'a refresh that fails reaches the caller and keeps the list read',
       () async {
-        final reader = UploadZipChildren(api);
-        await reader.open('b-1', 'zip');
+        final reader = zipReader(api);
+        await reader.read();
         await reader.loadMore();
         final ok = api.onListItems;
         api.onListItems = (batch, after) async {
           if (after == 'p1') throw StateError('down');
           return ok(batch, after);
         };
-        await expectLater(reader.refresh('b-1', 'zip'), throwsStateError);
+        await expectLater(reader.read(), throwsStateError);
         expect(reader.snapshot.children, hasLength(6));
         expect(reader.hasMore, isTrue);
         api.onListItems = ok;
@@ -395,9 +333,9 @@ void main() {
       },
     );
 
-    test('opening it reads the first page only', () async {
-      final reader = UploadZipChildren(api);
-      final first = await reader.open('b-1', 'zip');
+    test('the first read reads one page only', () async {
+      final reader = zipReader(api);
+      final first = await reader.read();
       expect(asked, [null]);
       expect(first.children, hasLength(3));
       expect(first.children.first.itemUuid, 'c0');
@@ -407,8 +345,8 @@ void main() {
     test(
       'loadMore reads the next page, and never one nobody scrolled to',
       () async {
-        final reader = UploadZipChildren(api);
-        await reader.open('b-1', 'zip');
+        final reader = zipReader(api);
+        await reader.read();
         await reader.loadMore();
         await reader.loadMore();
         expect(asked, [null, 'p1', 'p2']);
@@ -419,44 +357,45 @@ void main() {
     );
 
     test('a loadMore asked while one is running joins it', () async {
-      final reader = UploadZipChildren(api);
-      await reader.open('b-1', 'zip');
+      final reader = zipReader(api);
+      await reader.read();
       await Future.wait([reader.loadMore(), reader.loadMore()]);
       expect(asked, [null, 'p1']);
     });
 
-    test(
-      'loadMore asked while open runs joins the open and reads nothing more',
-      () async {
-        final reader = UploadZipChildren(api);
-        final held = Completer<void>();
-        final ok = api.onListItems;
-        api.onListItems = (batch, after) async {
-          await held.future;
-          return ok(batch, after);
-        };
-        final opened = reader.open('b-1', 'zip');
-        final more = reader.loadMore();
-        held.complete();
-        await Future.wait([opened, more]);
-        expect(asked, [null]);
-        expect(reader.snapshot.children, hasLength(3));
-        expect(reader.snapshot.valid, 3);
-      },
-    );
+    test('loadMore asked while the first read runs joins it', () async {
+      final reader = zipReader(api);
+      final held = Completer<void>();
+      final ok = api.onListItems;
+      api.onListItems = (batch, after) async {
+        await held.future;
+        return ok(batch, after);
+      };
+      final first = reader.read();
+      final more = reader.loadMore();
+      held.complete();
+      await Future.wait([first, more]);
+      expect(asked, [null]);
+      expect(reader.snapshot.children, hasLength(3));
+      expect(reader.snapshot.countsText, '3 files · 3 need review');
+    });
 
     test(
-      'an open that was superseded does not answer with the newer list',
+      'a read that was superseded does not answer with the newer list',
       () async {
-        final reader = UploadZipChildren(api);
+        final reader = zipReader(api);
         final held = Completer<void>();
         final ok = api.onListItems;
+        var isFirst = true;
         api.onListItems = (batch, after) async {
-          if (batch == 'b-a') await held.future;
+          if (isFirst) {
+            isFirst = false;
+            await held.future;
+          }
           return ok(batch, after);
         };
-        final older = reader.open('b-a', 'zip');
-        final newer = await reader.open('b-b', 'zip');
+        final older = reader.read();
+        final newer = await reader.read();
         held.complete();
         await expectLater(older, throwsA(isA<ListSuperseded>()));
         expect(reader.snapshot.children, hasLength(3));
@@ -468,8 +407,8 @@ void main() {
     test(
       'the last page ends the list, and loadMore then reads nothing',
       () async {
-        final reader = UploadZipChildren(api);
-        await reader.open('b-1', 'zip');
+        final reader = zipReader(api);
+        await reader.read();
         for (var k = 1; k < pages; k++) {
           await reader.loadMore();
         }
@@ -485,8 +424,8 @@ void main() {
     test(
       'a failed page reaches the caller and the list stays as it was',
       () async {
-        final reader = UploadZipChildren(api);
-        await reader.open('b-1', 'zip');
+        final reader = zipReader(api);
+        await reader.read();
         final ok = api.onListItems;
         api.onListItems = (batch, after) async => throw StateError('down');
         await expectLater(reader.loadMore(), throwsStateError);
@@ -498,25 +437,22 @@ void main() {
       },
     );
 
-    test(
-      'opening again starts over; an answer for the older list is dropped',
-      () async {
-        final reader = UploadZipChildren(api);
-        await reader.open('b-1', 'zip');
-        final late = Completer<UploadItemPage>();
-        final ok = api.onListItems;
-        api.onListItems = (batch, after) => late.future;
-        final stale = reader.loadMore();
-        api.onListItems = ok;
-        await reader.open('b-1', 'zip');
-        late.complete(_page([_child('stale', 'review_ready')]));
-        await stale;
-        expect(reader.snapshot.children, hasLength(3));
-        expect([
-          for (final c in reader.snapshot.children) c.itemUuid,
-        ], isNot(contains('stale')));
-      },
-    );
+    test('reading again drops the answer to a page asked before', () async {
+      final reader = zipReader(api);
+      await reader.read();
+      final late = Completer<UploadItemPage>();
+      final ok = api.onListItems;
+      api.onListItems = (batch, after) => late.future;
+      final stale = reader.loadMore();
+      api.onListItems = ok;
+      await reader.read();
+      late.complete(_page([_child('stale', 'review_ready')]));
+      await stale;
+      expect(reader.snapshot.children, hasLength(3));
+      expect([
+        for (final c in reader.snapshot.children) c.itemUuid,
+      ], isNot(contains('stale')));
+    });
   });
 
   // A ZIP's files are checked after the unpack: while any file shown is
@@ -539,13 +475,13 @@ void main() {
       '5 seconds later it shows the files as the server reports them '
       'now, and with none still being checked it is not read again',
       () async {
-        final reader = UploadZipChildren(api, timer: timers.call);
         var refreshed = Completer<ZipChildren>();
-        final first = await reader.open(
-          'b-1',
-          'zip',
+        final reader = zipReader(
+          api,
+          timer: timers.call,
           onRefreshed: (z) => refreshed.complete(z),
         );
+        final first = await reader.read();
         expect(
           [for (final c in first.children) c.statusText],
           ['Checking', 'Checking'],
@@ -569,7 +505,10 @@ void main() {
           [for (final c in second.children) c.offersReviewTags],
           [true, false],
         );
-        expect(second.checking, 1);
+        expect(
+          second.countsText,
+          '2 files · 1 needs review · 1 waiting to be checked',
+        );
         expect(reader.snapshot.children, same(second.children));
 
         refreshed = Completer<ZipChildren>();
@@ -581,7 +520,7 @@ void main() {
           [for (final c in third.children) c.offersReviewTags],
           [true, true],
         );
-        expect(third.countsText, '2 valid · 0 failed');
+        expect(third.countsText, '2 files · 2 need review');
         expect(reads(), 3);
 
         // Nothing is being checked: no further read.
@@ -594,13 +533,13 @@ void main() {
     test('a list whose only unfinished file is being imported is read again '
         'until it is imported, then no more', () async {
       states = {'c1': 'committing', 'c2': 'review_ready'};
-      final reader = UploadZipChildren(api, timer: timers.call);
       final refreshed = Completer<ZipChildren>();
-      final first = await reader.open(
-        'b-1',
-        'zip',
+      final reader = zipReader(
+        api,
+        timer: timers.call,
         onRefreshed: refreshed.complete,
       );
+      final first = await reader.read();
       expect(
         [for (final c in first.children) c.statusText],
         ['Importing', 'Ready for review'],
@@ -615,26 +554,31 @@ void main() {
         ['Imported', 'Ready for review'],
       );
       expect(reads(), 2);
-      expect(second.countsText, '2 valid · 0 failed');
+      expect(second.countsText, '2 files · 1 imported · 1 needs review');
       expect(timers.active, isEmpty);
     });
 
     test('a list with nothing still being checked is not read again', () async {
       states = {'c1': 'review_ready', 'c2': 'failed'};
-      final reader = UploadZipChildren(api, timer: timers.call);
-      await reader.open('b-1', 'zip', onRefreshed: (_) => fail('read again'));
+      final reader = zipReader(
+        api,
+        timer: timers.call,
+        onRefreshed: (_) => fail('read again'),
+      );
+      await reader.read();
       expect(timers.all, isEmpty);
       expect(reads(), 1);
     });
 
     test('closing the page stops the reads', () async {
-      final reader = UploadZipChildren(api, timer: timers.call);
-      await reader.open('b-1', 'zip', onRefreshed: (_) => fail('read again'));
+      final reader = zipReader(
+        api,
+        timer: timers.call,
+        onRefreshed: (_) => fail('read again'),
+      );
+      await reader.read();
       expect(timers.active, hasLength(1));
-      // Another archive's page closing changes nothing.
-      reader.close('other-zip');
-      expect(timers.active, hasLength(1));
-      reader.close('zip');
+      reader.close();
       expect(timers.active, isEmpty);
       timers.fire();
       expect(reads(), 1);
@@ -643,8 +587,8 @@ void main() {
     test(
       'a page closed while it is being read again is not read after it',
       () async {
-        final reader = UploadZipChildren(api, timer: timers.call);
-        await reader.open('b-1', 'zip', onRefreshed: (_) {});
+        final reader = zipReader(api, timer: timers.call, onRefreshed: (_) {});
+        await reader.read();
         final held = Completer<void>();
         final ok = api.onListItems;
         api.onListItems = (batch, after) async {
@@ -653,7 +597,7 @@ void main() {
         };
         timers.fire(gap);
         expect(reads(), 2);
-        reader.close('zip');
+        reader.close();
         held.complete();
         await reader.loadMore(); // joins the read in flight
         expect(timers.active, isEmpty);
@@ -664,24 +608,21 @@ void main() {
     test('a read that fails leaves the list as it was and tries again at the '
         'next tick', () async {
       var scheduled = Completer<void>();
-      final reader = UploadZipChildren(
+      var refreshes = 0;
+      final shown = Completer<void>();
+      final reader = zipReader(
         api,
         timer: (d, f) {
           final t = timers.call(d, f);
           if (!scheduled.isCompleted) scheduled.complete();
           return t;
         },
-      );
-      var refreshes = 0;
-      final shown = Completer<void>();
-      await reader.open(
-        'b-1',
-        'zip',
         onRefreshed: (_) {
           refreshes++;
           shown.complete();
         },
       );
+      await reader.read();
       final before = reader.snapshot.children;
       expect(before, hasLength(2));
 
@@ -714,17 +655,17 @@ void main() {
 
     test('a reload that fails reaches the caller, keeps the list shown and '
         'is tried again at the next tick', () async {
-      final reader = UploadZipChildren(api, timer: timers.call);
-      await reader.open('b-1', 'zip');
-      final before = reader.snapshot.children;
-      expect(timers.all, isEmpty);
       final refreshed = Completer<ZipChildren>();
+      final reader = zipReader(
+        api,
+        timer: timers.call,
+        onRefreshed: refreshed.complete,
+      );
+      await reader.read();
+      final before = reader.snapshot.children;
       final ok = api.onListItems;
       api.onListItems = (batch, after) async => throw StateError('offline');
-      await expectLater(
-        reader.refresh('b-1', 'zip', onRefreshed: refreshed.complete),
-        throwsStateError,
-      );
+      await expectLater(reader.read(), throwsStateError);
       expect(reads(), 2);
       expect(reader.snapshot.children, same(before));
       expect([for (final t in timers.active) t.duration], [gap]);
@@ -740,34 +681,24 @@ void main() {
       );
     });
 
-    test(
-      'a reload that fails after another list was opened arms nothing',
-      () async {
-        final reader = UploadZipChildren(api, timer: timers.call);
-        await reader.open('b-1', 'zip');
-        final held = Completer<void>();
-        final reached = Completer<void>();
-        final ok = api.onListItems;
-        var first = true;
-        api.onListItems = (batch, after) async {
-          if (!first) return ok(batch, after);
-          first = false;
-          reached.complete();
-          await held.future;
-          throw StateError('offline');
-        };
-        final failing = expectLater(
-          reader.refresh('b-1', 'zip', onRefreshed: (_) {}),
-          throwsStateError,
-        );
-        await reached.future;
-        states = {'c1': 'review_ready', 'c2': 'review_ready'};
-        await reader.open('b-1', 'other');
-        held.complete();
-        await failing;
-        expect(timers.active, isEmpty);
-      },
-    );
+    test('a reload that fails after the reader was closed arms '
+        'nothing', () async {
+      final reader = zipReader(api, timer: timers.call, onRefreshed: (_) {});
+      await reader.read();
+      final held = Completer<void>();
+      final reached = Completer<void>();
+      api.onListItems = (batch, after) async {
+        reached.complete();
+        await held.future;
+        throw StateError('offline');
+      };
+      final failing = expectLater(reader.read(), throwsStateError);
+      await reached.future;
+      reader.close();
+      held.complete();
+      await failing;
+      expect(timers.active, isEmpty);
+    });
 
     test('a tick that fires while another page is being read reads nothing, '
         'and the next tick is scheduled when that read ends', () async {
@@ -777,8 +708,8 @@ void main() {
           _child('c$k', 'validating'),
         ], next: k < 3 ? 'p${k + 1}' : null);
       };
-      final reader = UploadZipChildren(api, timer: timers.call);
-      await reader.open('b-1', 'zip', onRefreshed: (_) {});
+      final reader = zipReader(api, timer: timers.call, onRefreshed: (_) {});
+      await reader.read();
       expect(reads(), 1);
 
       final held = Completer<void>();
@@ -810,9 +741,13 @@ void main() {
               _child('c${k * 100 + n}', n == 0 ? 'validating' : 'review_ready'),
           ], next: k < 4 ? 'p${k + 1}' : null);
         };
-        final reader = UploadZipChildren(api, timer: timers.call);
         final refreshed = Completer<ZipChildren>();
-        await reader.open('b-1', 'zip', onRefreshed: refreshed.complete);
+        final reader = zipReader(
+          api,
+          timer: timers.call,
+          onRefreshed: refreshed.complete,
+        );
+        await reader.read();
         await reader.loadMore();
         await reader.loadMore();
         expect(reader.snapshot.children, hasLength(300));
@@ -852,8 +787,12 @@ void main() {
       Future<UploadZipChildren> openTenPages(
         void Function(ZipChildren) onRefreshed,
       ) async {
-        final reader = UploadZipChildren(api, timer: timers.call);
-        await reader.open('b-1', 'zip', onRefreshed: onRefreshed);
+        final reader = zipReader(
+          api,
+          timer: timers.call,
+          onRefreshed: onRefreshed,
+        );
+        await reader.read();
         for (var k = 1; k < 10; k++) {
           await reader.loadMore();
         }
@@ -867,7 +806,10 @@ void main() {
         final reader = await openTenPages(refreshed.complete);
         final before = reader.snapshot.children;
         expect(reads(), 10);
-        expect(reader.snapshot.checking, 1);
+        expect(
+          reader.snapshot.countsText,
+          '30 files · 29 need review · 1 waiting to be checked',
+        );
 
         states = {'c1': 'review_ready'};
         timers.fire(gap);
@@ -880,8 +822,7 @@ void main() {
           [for (final c in before) c.itemUuid],
         );
         expect(again.children[1].statusText, 'Ready for review');
-        expect(again.checking, 0);
-        expect(again.valid, 30);
+        expect(again.countsText, '30 files · 30 need review');
         expect(reader.snapshot.children, same(again.children));
         expect(before[1].statusText, 'Checking');
         expect(timers.active, isEmpty);
@@ -912,7 +853,10 @@ void main() {
         ]);
         expect(again.children, hasLength(30));
         expect(again.children[12].itemUuid, 'moved');
-        expect(again.checking, 2);
+        expect(
+          again.countsText,
+          '30 files · 28 need review · 2 waiting to be checked',
+        );
         expect(reader.snapshot.children, same(again.children));
       });
 
@@ -941,8 +885,12 @@ void main() {
         _child('b1', 'validating', parent: 'zip2'),
       ], next: next);
       final refreshed = Completer<ZipChildren>();
-      final reader = UploadZipChildren(api, timer: timers.call);
-      await reader.open('b-1', 'zip', onRefreshed: refreshed.complete);
+      final reader = zipReader(
+        api,
+        timer: timers.call,
+        onRefreshed: refreshed.complete,
+      );
+      await reader.read();
       expect(reads(), 1);
       expect(reader.hasMore, isFalse);
 
@@ -953,5 +901,106 @@ void main() {
       expect(reads(), 2);
       expect(again.children.single.statusText, 'Ready for review');
     });
+  });
+}
+
+/// [count] files in [state], with ids of their own.
+List<Map<String, dynamic>> _children(String state, int count) => [
+  for (var n = 0; n < count; n++) _child('$state-$n', state),
+];
+
+void _countTests() {
+  group('the line over the files', () {
+    late FakeUploadsApi api;
+    setUp(() => api = FakeUploadsApi());
+
+    test('11 imported and 1 whose import failed are 11 imported and 1 for '
+        'review, before the ignored files', () async {
+      api.onListItems = (batch, after) async => _page([
+        {...itemJson('zip', state: 'expanded'), 'skipped_members': 2},
+        ..._children('imported', 11),
+        {..._child('held', 'review_ready'), 'hold_reason': 'import_failed'},
+      ]);
+      final result = await zipReader(api).loadAll();
+      expect(result.children.last.statusText, 'Import failed');
+      expect(
+        result.countsText,
+        '12 files · 11 imported · 1 needs review · 2 other files ignored',
+      );
+    });
+
+    test('each file is counted in the group the server counts its state '
+        'in', () async {
+      api.onListItems = (batch, after) async => _page([
+        ..._children('imported', 1),
+        ..._children('duplicate', 2),
+        ..._children('review_ready', 2),
+        ..._children('duplicate_conflict', 1),
+        ..._children('failed', 4),
+        ..._children('validating', 5),
+        ..._children('allocated', 6),
+        ..._children('receiving', 7),
+        ..._children('committing', 8),
+        ..._children('cancelled', 9),
+        ..._children('expired', 10),
+        // In no group, but a file of the archive.
+        ..._children('a_later_state', 1),
+      ]);
+      final result = await zipReader(api).loadAll();
+      expect(
+        result.countsText,
+        '56 files · 1 imported · 2 skipped (already in your library) · '
+        '3 need review · 4 failed · 5 waiting to be checked · 6 queued · '
+        '7 uploading · 8 importing · 9 cancelled · 10 expired',
+      );
+    });
+
+    test('the files of every page are counted, each once after a page is read '
+        'again', () async {
+      final timers = ManualTimers();
+      var state = 'validating';
+      api.onListItems = (batch, after) async => after == null
+          ? _page([_child('c1', state), _child('c2', 'imported')], next: 'k1')
+          : _page([_child('c3', 'failed')]);
+      final refreshed = Completer<ZipChildren>();
+      final reader = zipReader(
+        api,
+        timer: timers.call,
+        onRefreshed: refreshed.complete,
+      );
+      final first = await reader.loadAll();
+      expect(
+        first.countsText,
+        '3 files · 1 imported · 1 failed · 1 waiting to be checked',
+      );
+      state = 'review_ready';
+      timers.fire();
+      expect(
+        (await refreshed.future).countsText,
+        '3 files · 1 imported · 1 needs review · 1 failed',
+      );
+      expect(timers.active, isEmpty);
+    });
+
+    test(
+      'a first read that failed is read from the start by the next',
+      () async {
+        final asked = <(String, String?)>[];
+        api.onListItems = (batch, after) async {
+          asked.add((batch, after));
+          if (asked.length == 1) throw StateError('down');
+          return _page([
+            _child('a', 'imported', parent: 'first'),
+            _child('b', 'failed', parent: 'second'),
+          ]);
+        };
+        final reader = zipReader(api, batch: 'b-7', item: 'second');
+        await expectLater(reader.read(), throwsStateError);
+        expect(reader.hasMore, isFalse);
+        final result = await reader.read();
+        expect(asked, [('b-7', null), ('b-7', null)]);
+        expect(result.countsText, '1 file · 1 failed');
+      },
+    );
   });
 }

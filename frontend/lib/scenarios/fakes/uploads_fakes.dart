@@ -177,7 +177,13 @@ class ScenarioUploads implements UploadManager {
     ),
     uploadRunsProvider.overrideWith((_) => _runs.watch()),
     newUploadZipChildrenProvider.overrideWithValue(
-      () => UploadZipChildren(_Api(this)),
+      ({required batchUuid, required parentItemUuid, required onRefreshed}) =>
+          UploadZipChildren(
+            _Api(this),
+            batchUuid: batchUuid,
+            parentItemUuid: parentItemUuid,
+            onRefreshed: onRefreshed,
+          ),
     ),
     dismissedUploadsProvider.overrideWithBuild((_, _) => const {}),
     uploadTallyReadsProvider.overrideWith(
@@ -277,30 +283,20 @@ class ScenarioUploads implements UploadManager {
       _files.value.where((file) => file.runId == run.runId),
       (file) => file.state,
     );
-    int count(List<UploadItemState> states) =>
-        states.fold(0, (sum, state) => sum + (counts[state] ?? 0));
     return UploadBatch(
       batchUuid: 'batch of ${run.runId}',
       label: run.label,
       createdAt: 0,
       updatedAt: 0,
-      itemCount: count(UploadItemState.values),
+      itemCount: counts.values.fold(0, (a, b) => a + b),
       stateCounts: {
         for (final MapEntry(key: state, value: n) in counts.entries)
           state.wireName: n,
       },
-      tally: UploadTally(
-        imported: count([.imported]),
-        skipped: count([.duplicate]),
-        needReview: count([.reviewReady, .duplicateConflict]),
-        failed: count([.failed]),
-        waitingToCheck: count([.validating]),
-        queued: count([.allocated]),
-        uploading: count([.transferring, .receiving]),
-        importing: count([.committing]),
-        cancelled: count([.cancelled]),
-        expired: count([.expired]),
-      ),
+      tally: UploadTally.of([
+        for (final MapEntry(key: state, value: n) in counts.entries)
+          ...List.filled(n, state),
+      ]),
     );
   }
 

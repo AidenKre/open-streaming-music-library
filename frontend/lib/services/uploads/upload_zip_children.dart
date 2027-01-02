@@ -8,11 +8,8 @@ import 'dart:developer' as developer;
 
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
-import 'package:frontend/models/count_text.dart' show formatCount;
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadItemPage;
 import 'package:frontend/models/upload_item_state.dart';
-import 'package:frontend/services/uploads/upload_folder_walk.dart'
-    show otherFilesIgnoredText;
 import 'package:frontend/services/uploads/upload_item_pages.dart'
     show uploadItemPageSize;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
@@ -42,45 +39,20 @@ class UploadChildRow {
   final bool needsAttention;
 }
 
-/// The archive's files in the server's order, and their outcome counts.
+/// The archive's files in the server's order.
 class ZipChildren {
-  const ZipChildren({
-    required this.children,
-    required this.valid,
-    required this.failed,
-    required this.checking,
-    required this.cancelled,
-    required this.skipped,
-  });
+  const ZipChildren({required this.children, required this.skipped});
 
   final List<UploadChildRow> children;
-
-  /// Passed validation (ready for review, importing, imported, duplicate,
-  /// or waiting for a duplicate decision).
-  final int valid;
-  final int failed;
-
-  /// Not validated yet.
-  final int checking;
-
-  /// Cancelled or expired.
-  final int cancelled;
 
   /// Non-audio entries the server ignored, from the archive item's
   /// `skipped_members`; null = unknown (not reported or the archive item
   /// wasn't listed), which shows nothing.
   final int? skipped;
 
-  /// "3 valid · 1 failed · 2 other files ignored"; empty groups except valid
-  /// and failed left out; an unknown ignored count is left out. "Skipped" is
-  /// not used: on the tally line it means already in the library.
-  String get countsText => [
-    '${formatCount(valid)} valid',
-    '${formatCount(failed)} failed',
-    if (skipped != null) otherFilesIgnoredText(skipped!),
-    if (checking > 0) '${formatCount(checking)} still checking',
-    if (cancelled > 0) '${formatCount(cancelled)} cancelled',
-  ].join(' · ');
+  /// The line the Uploads page has over an upload, over these files, then the
+  /// ignored ones; an unknown ignored count is left out.
+  String get countsText => throw UnimplementedError();
 }
 
 /// [UploadZipChildren.open] was overtaken by a newer open, or closed, before
@@ -159,16 +131,19 @@ class _ReadSoFar {
 class UploadZipChildren {
   UploadZipChildren(
     this._api, {
+    required this.batchUuid,
+    required this.parentItemUuid,
+    void Function(ZipChildren snapshot)? onRefreshed,
     Timer Function(Duration, void Function()) timer = Timer.new,
-  }) : _timer = timer;
+  }) : _onRefreshed = onRefreshed,
+       _timer = timer;
   final UploadsApi _api;
+  final String batchUuid;
+  final String parentItemUuid;
   final Timer Function(Duration, void Function()) _timer;
 
   static const _refreshGap = Duration(seconds: 5);
 
-  // The list opened last.
-  String? _batchUuid;
-  String? _parentItemUuid;
   var _list = _ReadSoFar(more: false);
   // Bumped by [open], [refresh] and [close]: a page that answers for an older
   // list is dropped.
@@ -182,94 +157,10 @@ class UploadZipChildren {
 
   /// What has been read of the opened list so far. The counts cover only the
   /// files read so far while [hasMore].
-  ZipChildren get snapshot => ZipChildren(
-    children: _list.children,
-    valid: _list.valid,
-    failed: _list.failed,
-    checking: _list.checking,
-    cancelled: _list.cancelled,
-    skipped: _list.skipped,
-  );
+  ZipChildren get snapshot =>
+      ZipChildren(children: _list.children, skipped: _list.skipped);
 
-  /// Starts the list of [parentItemUuid]'s files in [batchUuid] and reads its
-  /// first server page. Errors reach the caller; the list is then not open.
-  /// A [loadMore] asked meanwhile joins this read. Throws [ListSuperseded]
-  /// when a newer [open] or [close] came before this one's page answered.
-  /// [onRefreshed] receives the list each time it was read again.
-  Future<ZipChildren> open(
-    String batchUuid,
-    String parentItemUuid, {
-    void Function(ZipChildren snapshot)? onRefreshed,
-  }) async {
-    final generation = ++_generation;
-    _batchUuid = batchUuid;
-    _parentItemUuid = parentItemUuid;
-    _list = _ReadSoFar();
-    _onRefreshed = onRefreshed;
-    _refreshTimer?.cancel();
-    _refreshTimer = null;
-    Future<void> read() async {
-      try {
-        await _readPage(generation);
-      } catch (_) {
-        if (generation == _generation) _list.more = false;
-        rethrow;
-      } finally {
-        if (generation == _generation) _loading = null;
-      }
-      _scheduleRefresh(generation);
-    }
-
-    final future = read();
-    _loading = future;
-    await future;
-    if (generation != _generation) throw const ListSuperseded();
-    return snapshot;
-  }
-
-  /// Reads [parentItemUuid]'s list again, as many server pages as were read
-  /// of it, and shows the new list once every page answered: the rows a
-  /// person paged to stay, and the list shown does not change until then. A
-  /// [loadMore] asked meanwhile joins this read. Errors reach the caller and
-  /// keep the list as it was. When another list is open, or none of this one
-  /// was read, it opens the list as [open] does. Throws [ListSuperseded] as
-  /// [open] does.
-  Future<ZipChildren> refresh(
-    String batchUuid,
-    String parentItemUuid, {
-    void Function(ZipChildren snapshot)? onRefreshed,
-  }) async {
-    if (batchUuid != _batchUuid ||
-        parentItemUuid != _parentItemUuid ||
-        _list.pages == 0) {
-      return open(batchUuid, parentItemUuid, onRefreshed: onRefreshed);
-    }
-    final generation = ++_generation;
-    _onRefreshed = onRefreshed;
-    _refreshTimer?.cancel();
-    _refreshTimer = null;
-    final pages = _list.pages;
-    Future<void> read() async {
-      final fresh = _ReadSoFar();
-      try {
-        while (fresh.more && fresh.pages < pages) {
-          if (!await _readOne(generation, fresh)) return;
-        }
-        _list = fresh;
-      } finally {
-        if (generation == _generation) _loading = null;
-        // A failed reload keeps the list as it was, and the list is still
-        // read again at the next tick.
-        _scheduleRefresh(generation);
-      }
-    }
-
-    final future = read();
-    _loading = future;
-    await future;
-    if (generation != _generation) throw const ListSuperseded();
-    return snapshot;
-  }
+  Future<ZipChildren> read() => throw UnimplementedError();
 
   /// Reads the next server page of the opened list, if there is one. Errors
   /// reach the caller; the list stays as it was and [hasMore] stays true.
@@ -286,10 +177,9 @@ class UploadZipChildren {
     return future;
   }
 
-  /// [parentItemUuid]'s list is no longer shown: no more of it is read, and
-  /// what a read under way still answers is dropped.
-  void close(String parentItemUuid) {
-    if (parentItemUuid != _parentItemUuid) return;
+  /// The list is no longer shown: no more of it is read, and what a read
+  /// under way still answers is dropped.
+  void close() {
     _generation++;
     _loading = null;
     _onRefreshed = null;
@@ -388,7 +278,7 @@ class UploadZipChildren {
     // a different server, signed out, or offline with the server still
     // verified.
     return _api.listItems(
-      _batchUuid!,
+      batchUuid,
       after: after,
       limit: uploadItemPageSize,
       wait: BindingWait.forPendingVerdict,
@@ -402,7 +292,6 @@ class UploadZipChildren {
     String? start, {
     required bool inBlock,
   }) {
-    final parentItemUuid = _parentItemUuid!;
     final into = _PageRead(start, inBlockAtStart: inBlock)
       ..firstItemUuid = page.items.isEmpty ? null : page.items.first.itemUuid
       ..nextAfter = page.nextAfter
@@ -464,13 +353,21 @@ class UploadZipChildren {
   }
 }
 
-final uploadZipChildrenProvider = Provider<UploadZipChildren>(
-  (ref) => ref.read(newUploadZipChildrenProvider)(),
-);
+typedef NewUploadZipChildren =
+    UploadZipChildren Function({
+      required String batchUuid,
+      required String parentItemUuid,
+      required void Function(ZipChildren snapshot) onRefreshed,
+    });
 
-/// Makes a reader of its own for each page of an archive's files, as the pages
-/// of several archives can be open at once.
-final newUploadZipChildrenProvider = Provider<UploadZipChildren Function()>(
+/// Makes the reader of one archive's files.
+final newUploadZipChildrenProvider = Provider<NewUploadZipChildren>(
   (ref) =>
-      () => UploadZipChildren(ref.read(uploadsApiProvider)),
+      ({required batchUuid, required parentItemUuid, required onRefreshed}) =>
+          UploadZipChildren(
+            ref.read(uploadsApiProvider),
+            batchUuid: batchUuid,
+            parentItemUuid: parentItemUuid,
+            onRefreshed: onRefreshed,
+          ),
 );

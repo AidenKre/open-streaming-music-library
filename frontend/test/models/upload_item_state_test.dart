@@ -65,13 +65,6 @@ const _groups = <UploadStateGroup, Set<String>>{
     'rejected',
     'on_other_device',
   },
-  .archiveChildValid: {
-    'review_ready',
-    'committing',
-    'imported',
-    'duplicate',
-    'duplicate_conflict',
-  },
   .reviewInFlight: {'review_submitted', 'committing'},
   .reviewResolved: {'imported', 'duplicate'},
   .noArrival: {'cancelled', 'cancelling', 'expired'},

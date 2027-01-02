@@ -134,7 +134,6 @@ void _boundaryTests() {
       'uploadReviewIntentsProvider',
       'uploadStateCountsProvider',
       'uploadIntentStoreProvider',
-      'uploadZipChildrenProvider',
       'uploadsOverviewProvider',
       'uploadOtherDeviceSendingProvider',
     ];

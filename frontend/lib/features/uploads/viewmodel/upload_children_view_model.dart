@@ -40,8 +40,12 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
   /// It watches nothing, so it is built once.
   @override
   UploadChildrenState build() {
-    final reader = _reader = ref.read(newUploadZipChildrenProvider)();
-    ref.onDispose(() => reader.close(opened.itemUuid));
+    final reader = _reader = ref.read(newUploadZipChildrenProvider)(
+      batchUuid: opened.batchUuid,
+      parentItemUuid: opened.itemUuid,
+      onRefreshed: (_) => _show(),
+    );
+    ref.onDispose(reader.close);
     keepWhileOpen(ref, opened);
     // Another tab or page no longer lies over this one.
     listenForArrivals(ref, opened, () {
@@ -107,13 +111,8 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
   /// listed stay until the answer, and when there is none.
   Future<void> _read() async {
     final number = ++_reads;
-    final read = _listing == _Listing.listed ? _reader.refresh : _reader.open;
     try {
-      await read(
-        opened.batchUuid,
-        opened.itemUuid,
-        onRefreshed: (_) => _show(),
-      );
+      await _reader.read();
       _listing = _Listing.listed;
       _hasNextFailed = false;
     } on ListSuperseded {
@@ -134,7 +133,7 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
     developer.log('${error.runtimeType}', name: 'Uploads');
     if (!isBatchForgotten(error)) return false;
     _listing = _Listing.gone;
-    _reader.close(opened.itemUuid);
+    _reader.close();
     return true;
   }
 

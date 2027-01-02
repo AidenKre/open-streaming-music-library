@@ -2,7 +2,6 @@
 // its state.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/services/uploads/upload_zip_children.dart';
 
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/zip_children_load_all.dart';
@@ -26,7 +25,7 @@ void main() {
       'next_after': null,
     });
 
-    final zip = await UploadZipChildren(api).loadAll('b-1', 'zip');
+    final zip = await zipReader(api).loadAll();
 
     expect(
       [for (final c in zip.children) c.offersReviewTags],
