@@ -4,10 +4,9 @@ sentence), with the operator's line naming the path and what was tried. Nothing
 is journaled, moved or changed; any other rejection stays ``path_rejected``.
 """
 
-import contextlib
 import logging
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
@@ -15,6 +14,7 @@ import pytest
 
 from app.core import permission_refusal
 from app.services.file_ops import MoveResult
+from tests.chmod_denial import without_access
 from tests.deletion_world import (
     World,
     accept_job,
@@ -40,19 +40,6 @@ def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
 
 
-@contextlib.contextmanager
-def _mode_000(path: Path) -> Iterator[None]:
-    """``path`` at mode 000, its mode given back before the test ends."""
-    if os.geteuid() == 0:
-        pytest.skip("root is not stopped by a folder's mode")
-    original = path.stat().st_mode & 0o7777
-    path.chmod(0)
-    try:
-        yield
-    finally:
-        path.chmod(original)
-
-
 def _lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
@@ -71,7 +58,7 @@ def _delete_under(
     rev = revision(world, uuid_id)
     op = accept_job(world, (uuid_id, rev))
     before = _disk(world)
-    with _mode_000(folder), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with without_access(folder), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         make_executor(world).run_one()
     return op, rev, before
 

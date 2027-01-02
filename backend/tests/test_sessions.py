@@ -36,14 +36,6 @@ def db(tmp_path: Path) -> Database:
     return plain_database(tmp_path)
 
 
-def _dump(db: Database) -> str:
-    conn = sqlite3.connect(db.context.database_path)
-    try:
-        return "\n".join(conn.iterdump())
-    finally:
-        conn.close()
-
-
 def _lookup(db: Database, token: str) -> LiveSession | None:
     return anyio.run(lookup_session, db, token)
 

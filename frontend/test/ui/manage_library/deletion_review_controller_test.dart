@@ -39,7 +39,7 @@ import 'package:frontend/ui/selection/track_selection_controller.dart';
 import '../../helpers/delete_jobs_harness.dart';
 import '../../helpers/run_once_track_sync.dart';
 
-TrackUI _track(String uuid, {int? revision}) => TrackUI(
+TrackUI _track(String uuid, {int revision = 1}) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
@@ -80,10 +80,10 @@ void main() {
     await h.dispose();
   });
 
-  void select(String uuid, int? revision) =>
+  void select(String uuid, int revision) =>
       sel.toggle(_track(uuid, revision: revision));
 
-  List<(String, int?)> selected() => [
+  List<(String, int)> selected() => [
     for (final e in sel.selection.entries) (e.uuid, e.baseRevision),
   ];
 
@@ -122,7 +122,7 @@ void main() {
     });
 
     test('a file the server could not check can still be confirmed: the '
-        'server decides (sign-off OPEN-8-07 row 2)', () async {
+        'server decides', () async {
       select('a', 1);
       select('b', 2);
       serverSays({
@@ -423,25 +423,6 @@ void main() {
       expect(review.canConfirm, isTrue);
     });
 
-    test('an unknown revision is never confirmable until Refresh supplies '
-        'it', () async {
-      serverSays({'a': (base) => previewTargetJson('a', base, revision: 9)});
-      select('a', null);
-      await review.requestPreview();
-      await h.pump();
-      expect(
-        review.preview!.targets.single.verdict,
-        PreviewVerdict.revisionUnknown,
-      );
-      expect(review.canConfirm, isFalse);
-      expect(review.blockedReason!.toLowerCase(), contains('refresh'));
-
-      await review.refreshTarget('a');
-      await h.pump();
-      expect(selected(), [('a', 9)]);
-      expect(review.canConfirm, isTrue);
-    });
-
     test(
       'Refresh of a ready target changes nothing and sends nothing',
       () async {
@@ -620,7 +601,7 @@ void main() {
       expect(h.api.callsOf('createJob'), isEmpty);
     });
 
-    test('8-V01: the switch turned off between preview and confirm is '
+    test('the switch turned off between preview and confirm is '
         'refused and explained', () async {
       select('a', 1);
       final shown = await previewed();
@@ -643,7 +624,7 @@ void main() {
     });
   });
 
-  test('review r1-3: when the awaited answer arrives, the block lifts and '
+  test('when the awaited answer arrives, the block lifts and '
       'the page is notified', () async {
     final store = h.api.onCreateJob;
     h.api.onCreateJob = (body) async {

@@ -15,12 +15,12 @@ class _Binding extends ServerBindingRepository {
   String token = 'b1';
   @override
   Future<ServerBindingRecord?> current() async => ServerBindingRecord(
-    instanceId: null,
+    instanceId: 'inst-1',
     localBindingId: token,
     lastBaseUrl: 'http://x',
     boundAtMs: 0,
     catalogReconciled: false,
-    userId: null,
+    userId: 1,
   );
 }
 
@@ -97,7 +97,7 @@ void main() {
     expect(history.inserted, [('b2', 'b')]);
   });
 
-  test('review: a click that can never be valid is dropped, not retried '
+  test('a click that can never be valid is dropped, not retried '
       'ahead of the rest', () async {
     final db = testDatabase();
     final history = _GatedHistory(db);

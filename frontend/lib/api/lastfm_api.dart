@@ -1,10 +1,9 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The `/settings/integrations/lastfm` transport.
 ///
@@ -46,7 +45,7 @@ class LastfmApi {
   /// device being offline.
   static const _slowOnce = RetryPolicy(
     maxAttempts: 1,
-    perAttemptTimeout: Duration(seconds: 45),
+    silenceLimit: Duration(seconds: 45),
     triggerOfflineHook: false,
   );
 
