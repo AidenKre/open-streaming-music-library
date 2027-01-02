@@ -31,24 +31,7 @@ class DuplicatePairButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final decide = ConstrainedBox(
-      constraints: const BoxConstraints(
-        minWidth: DuplicatesMeasures.decideWidth,
-        minHeight: DuplicatesMeasures.buttonHeight,
-      ),
-      child: Button(
-        label: switch (state.filter) {
-          DuplicatePairStatus.open => 'Not duplicates',
-          DuplicatePairStatus.dismissed => 'Restore',
-        },
-        kind: .primary,
-        enabled: state.canDecide,
-        onTap: () => switch (state.filter) {
-          DuplicatePairStatus.open => commands.pressSetAside(pair.id),
-          DuplicatePairStatus.dismissed => commands.pressRestore(pair.id),
-        },
-      ),
-    );
+    final decide = _decide();
     return Padding(
       padding: EdgeInsets.fromLTRB(
         measures.panelLeft,
@@ -91,6 +74,26 @@ class DuplicatePairButtons extends StatelessWidget {
             ),
     );
   }
+
+  /// 'Not duplicates' for an open pair, 'Restore' for a dismissed one.
+  Widget _decide() => ConstrainedBox(
+    constraints: const BoxConstraints(
+      minWidth: DuplicatesMeasures.decideWidth,
+      minHeight: DuplicatesMeasures.buttonHeight,
+    ),
+    child: Button(
+      label: switch (state.filter) {
+        DuplicatePairStatus.open => 'Not duplicates',
+        DuplicatePairStatus.dismissed => 'Restore',
+      },
+      kind: .primary,
+      enabled: state.canDecide,
+      onTap: () => switch (state.filter) {
+        DuplicatePairStatus.open => commands.pressSetAside(pair.id),
+        DuplicatePairStatus.dismissed => commands.pressRestore(pair.id),
+      },
+    ),
+  );
 }
 
 /// Deletes [copy], and says how a deletion of the pair stands. The
