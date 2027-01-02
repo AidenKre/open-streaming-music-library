@@ -1,18 +1,19 @@
-"""An upload of Import without review: the check result the server decides on, what it
-does with the file, and the steps ``finish_upload_validation`` runs for it."""
+"""An upload of Import without review: what the server does with a checked file, and
+the steps ``finish_upload_validation`` runs for it."""
 
 import json
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from app.core.auto_import import AutoImportDecision, Decide, ExactMatchTags, UploadCheckResult
+from app.core.auto_import import AutoImportDecision, Decide, ExactMatchTags
+from app.core.upload_check import UploadCheckResult
 from app.core.upload_states import HoldReason
 from app.database.core import tag_match_key
 from app.database.database import Database
-from app.services.duplicate_detection import DuplicateReport, TrackRef
-from app.services.duplicate_report_json import duplicate_report_to_json
+from app.services.duplicate_detection import DuplicateReport
 from app.services.lost_tracks import gone_tracks_of
+from app.services.upload_check import exact_library_copies
 from app.services.upload_journal import (
     commit_journal_fields,
     validated_extension,
@@ -20,24 +21,6 @@ from app.services.upload_journal import (
 )
 
 _CommitFields = Callable[[dict, str, str], dict]
-
-
-def _exact_library_copies(report: DuplicateReport) -> tuple[str, ...]:
-    """The library tracks of ``report`` with the same audio, in its order."""
-    return tuple(
-        m.subject.uuid_id
-        for m in report.matches
-        if m.kind == "exact" and isinstance(m.subject, TrackRef)
-    )
-
-
-def check_result(report: DuplicateReport | None) -> UploadCheckResult:
-    """The result of a check that ended with ``report`` (None: a finder error)."""
-    return UploadCheckResult(
-        report_json=duplicate_report_to_json(report),
-        complete=report is not None,
-        exact_copies=() if report is None else _exact_library_copies(report),
-    )
 
 
 def decide_auto_import(
@@ -91,7 +74,7 @@ def auto_import_steps(
 
     The files are looked at here, before the transaction of the finish."""
     detected = json.loads(detected_json)
-    exact = () if outside is None else _exact_library_copies(outside[1])
+    exact = () if outside is None else exact_library_copies(outside[1])
     gone = gone_tracks_of(database, music_library_dir, claimed["owner_id"], exact)
 
     def decide(

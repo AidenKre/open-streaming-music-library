@@ -15,11 +15,12 @@ from pydantic import BaseModel
 
 import app.database.core as database_core
 from app.core import job_runtime
-from app.core.auto_import import AutoImportDecision, Decide, ExactMatchTags, UploadCheckResult
+from app.core.auto_import import AutoImportDecision, Decide, ExactMatchTags
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.publish_facts import FoundOnDisk
 from app.core.storage_purposes import ALL_PURPOSES, UPLOAD_RECEIVE, UPLOAD_SOURCE, UPLOAD_WORK
+from app.core.upload_check import UploadCheckResult
 from app.core.upload_states import (
     CANCELLABLE,
     ENDED_STATES,

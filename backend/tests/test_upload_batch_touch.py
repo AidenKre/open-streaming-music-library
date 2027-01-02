@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from app.core.auto_import import UploadCheckResult
 from app.core.storage_purposes import UPLOAD_RECEIVE, UPLOAD_SOURCE
+from app.core.upload_check import UploadCheckResult
 from app.library import Library
 from app.models.uploads import CommitRequest, ResolveDuplicateOperation, ResolveDuplicateRequest
 from app.services import upload_commit

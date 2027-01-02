@@ -1,13 +1,13 @@
 """The types the database and the checker share for an upload that is
-imported without review. A leaf: imports only ``HoldReason`` from
-``app/core/upload_states.py``, so that ``database/uploads.py`` and
-``services/auto_import.py`` can both name them (a database module may not
-import ``app.services``)."""
+imported without review. A leaf: imports only from ``app.core``, so that
+``database/uploads.py`` and ``services/auto_import.py`` can both name them (a
+database module may not import ``app.services``)."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from app.core.upload_check import UploadCheckResult
 from app.core.upload_states import HoldReason
 
 
@@ -20,17 +20,6 @@ class ExactMatchTags:
     title: str | None
     artist: str | None
     album: str | None
-
-
-@dataclass(frozen=True)
-class UploadCheckResult:
-    """What the duplicate check of an upload found: the report to store, whether
-    the check could be completed, and the library tracks with the same audio, in
-    the report's order."""
-
-    report_json: str
-    complete: bool
-    exact_copies: tuple[str, ...]
 
 
 @dataclass(frozen=True)

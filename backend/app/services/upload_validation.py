@@ -16,12 +16,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
 from app.config import Settings
-from app.core.auto_import import AutoImportDecision, Decide, UploadCheckResult
+from app.core.auto_import import AutoImportDecision, Decide
 from app.core.disk_full import is_disk_full
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelToken, CancelTokens
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
+from app.core.upload_check import UploadCheckResult
 from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS
 from app.database.database import Database
 from app.models.edit_fields import EDIT_FIELD_SPECS
@@ -35,7 +36,7 @@ from app.services.audio_identity import (
     identity_from_columns,
     identity_to_columns,
 )
-from app.services.auto_import import auto_import_steps, check_result
+from app.services.auto_import import auto_import_steps
 from app.services.duplicate_detection import (
     DuplicateMatch,
     DuplicateReport,
@@ -73,6 +74,7 @@ from app.services.metadata import METADATA_PROBE_MAX_STDOUT_BYTES, build_track_m
 from app.services.path_sanitize import assert_within
 
 # Importing upload_receipt also registers the upload_items job table.
+from app.services.upload_check import check_result
 from app.services.upload_receipt import (
     ReceiptFiles,
     discard_child_files,

@@ -53,7 +53,7 @@ def test_every_phase10_object_is_in_a_fresh_database(conn: _Conn, tmp_path: Path
     assert "file_size IS NULL OR file_size >= 0" in _table_sql(conn, "tracks")
     assert _index_columns(conn, "idx_tracks_owner_size") == ["owner_id", "file_size"]
 
-    # 2, 3: the fast-upload flag on the batch and on the item
+    # 2, 3: the auto import flag on the batch and on the item
     for table in ("upload_batches", "upload_items"):
         flag = _columns(conn, table)["auto_import"]
         assert (flag[2], flag[3], flag[4]) == ("INTEGER", 1, "0")

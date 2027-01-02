@@ -1,7 +1,7 @@
 """The upload check queue's claim: users in turn, the oldest item of a user
 first and a ZIP's files in ``member_order_key`` order, at the level the slot
 was granted. A reviewed item is interactive while its owner has fewer than 20
-reviewed items ready for review (files held from a fast upload do not count);
+reviewed items ready for review (files held from an Import without review upload do not count);
 every other item is bulk. The claim lives in the
 database layer and needs nothing from ``app.services``."""
 
@@ -148,12 +148,12 @@ def test_an_interactive_claim_skips_bulk_items_and_a_bulk_claim_skips_reviewed_o
     db: Database,
 ) -> None:
     sam = user(db, "sam")
-    fast = item(db, sam, auto_import=1, progress_at=1)
+    auto = item(db, sam, auto_import=1, progress_at=1)
     reviewed = item(db, sam, auto_import=0, progress_at=2)
 
     assert claimed(db, level="interactive") == (sam, reviewed)
     assert claimed(db, level="interactive") is None
-    assert claimed(db, level="bulk") == (sam, fast)
+    assert claimed(db, level="bulk") == (sam, auto)
     assert claimed(db, level="bulk") is None
 
 
@@ -256,13 +256,13 @@ def test_many_held_fast_upload_files_keep_reviewed_items_interactive(db: Databas
 def test_the_bulk_claim_takes_the_older_of_its_two_probes(db: Database) -> None:
     sam = user(db, "sam")
     ready(db, sam, 20)
-    fast_new = item(db, sam, auto_import=1, progress_at=9)
+    auto_new = item(db, sam, auto_import=1, progress_at=9)
     reviewed_old = item(db, sam, auto_import=0, progress_at=5)
-    fast_old = item(db, sam, auto_import=1, progress_at=1)
+    auto_old = item(db, sam, auto_import=1, progress_at=1)
 
-    assert claimed(db, level="bulk") == (sam, fast_old)
+    assert claimed(db, level="bulk") == (sam, auto_old)
     assert claimed(db, level="bulk") == (sam, reviewed_old)
-    assert claimed(db, level="bulk") == (sam, fast_new)
+    assert claimed(db, level="bulk") == (sam, auto_new)
 
 
 def test_a_zips_files_are_claimed_in_member_order(db: Database) -> None:
@@ -611,7 +611,7 @@ def test_the_level_agrees_with_the_claim(db: Database) -> None:
     sam, alex = user(db, "sam"), user(db, "alex")
     assert _agrees(db) is None
 
-    fast = item(db, sam, auto_import=1)
+    auto = item(db, sam, auto_import=1)
     assert _agrees(db) == "bulk"
 
     reviewed = item(db, sam)
@@ -623,7 +623,7 @@ def test_the_level_agrees_with_the_claim(db: Database) -> None:
     run(
         db,
         "UPDATE upload_items SET cancel_requested = 1 WHERE item_uuid IN (?, ?)",
-        (fast, reviewed),
+        (auto, reviewed),
     )
     assert _agrees(db) is None
 

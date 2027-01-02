@@ -220,7 +220,7 @@ def test_an_unknown_duration_reads_as_none(db: OwnedTestDatabase) -> None:
     assert must(db.get_identity_subject(uuid_id, owner_id=ANY_OWNER))["duration"] is None
 
 
-# --- a fast upload's near copy is found by the worker after the import ----------------------------
+# --- a near copy imported without review is found by the worker after the import -----------------
 
 
 def test_the_worker_pairs_a_fast_imports_near_copy_with_the_library_track_after_the_import(
@@ -249,7 +249,7 @@ def test_the_worker_pairs_a_fast_imports_near_copy_with_the_library_track_after_
         (library,),
     )
 
-    # A fast item as the real path makes it: the checker computes no print, so the
+    # An auto import item as the real path makes it: the checker computes no print, so the
     # staged row says "unavailable"; the importer then publishes it as a library track.
     staged = stage_item(db, music / ".uploads", content=b"fast")
     sql(

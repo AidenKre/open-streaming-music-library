@@ -1057,7 +1057,7 @@ def test_a_check_with_the_matching_helper_reads_no_waiting_identity_rows(
     assert report["fingerprint"]["subject_state"] == "current"
 
 
-def test_a_fast_item_reads_no_waiting_identity_rows(
+def test_an_auto_import_item_reads_no_waiting_identity_rows(
     db: OwnedTestDatabase, root: Path, traced: list[list[str]]
 ) -> None:
     _review_ready_beside(db, root, 5)

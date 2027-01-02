@@ -851,7 +851,7 @@ def test_a_zip_waiting_for_an_unpack_slot_does_not_hold_back_another_users_bulk_
     audio = stage_item(
         db, root, owner_id=owner_b, content=b"audio-B", filename="b.mp3", progress_at=2000
     )
-    _make_fast(db, audio)
+    _make_auto_import(db, audio)
     setup.level.refresh()
     worker = setup.worker(
         db, root, zip_handler=Expansion(setup.pool, no_free_unpack_slot), probe=FakeProbe(LOSSY)
@@ -903,7 +903,7 @@ class CountingHelper:
         return []
 
 
-def _make_fast(db: OwnedTestDatabase, staged: dict) -> None:
+def _make_auto_import(db: OwnedTestDatabase, staged: dict) -> None:
     sql(
         db,
         "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
@@ -955,7 +955,7 @@ def test_a_fast_item_is_checked_on_its_exact_layer_only(
     db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     staged = stage_item(db, root)
-    _make_fast(db, staged)
+    _make_auto_import(db, staged)
     compute, helper, coverage_calls = (
         FakeCompute(),
         CountingHelper(),
@@ -976,7 +976,7 @@ def test_with_the_identity_worker_off_a_fast_item_computes_the_print_and_the_cov
     db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     staged = stage_item(db, root)
-    _make_fast(db, staged)
+    _make_auto_import(db, staged)
     compute, helper, coverage_calls = (
         FakeCompute(),
         CountingHelper(),
@@ -1006,7 +1006,7 @@ def test_a_fast_items_stored_report_holds_unknown_counts_and_a_fingerprint_layer
     db: OwnedTestDatabase, root: Path
 ) -> None:
     staged = stage_item(db, root)
-    _make_fast(db, staged)
+    _make_auto_import(db, staged)
     worker = make_worker(db, root, fingerprinter=FINGERPRINTER)
 
     worker.process_one()

@@ -37,7 +37,7 @@ _boots = itertools.count(1)
 FAR = 10**10  # the janitor's expiry and retention: nothing here ages out
 
 
-def _fast_item(
+def _auto_import_item(
     db: OwnedTestDatabase,
     music: Path,
     content: bytes = b"fast",
@@ -233,7 +233,7 @@ def test_a_crash_after_the_skip_at_the_check_is_released_by_the_janitor(
     source_left: bool,
 ) -> None:
     track = _library_copy(db)
-    staged = _fast_item(db, music)
+    staged = _auto_import_item(db, music)
     monkeypatch.setattr(upload_validation, "remove_verified", crash)
 
     with pytest.raises(SimulatedCrash):
@@ -258,7 +258,7 @@ def test_a_crash_after_the_skip_at_the_check_is_released_by_the_janitor(
 def test_a_crash_after_the_decision_to_import_is_resumed_by_the_importer(
     db: OwnedTestDatabase, music: Path
 ) -> None:
-    staged = _fast_item(db, music)
+    staged = _auto_import_item(db, music)
     checker = make_worker(
         db,
         music / ".uploads",
@@ -322,7 +322,7 @@ def test_a_crash_after_the_decision_to_import_is_resumed_by_the_importer(
 
 
 def _decided_to_import(db: OwnedTestDatabase, music: Path) -> dict:
-    staged = _fast_item(db, music)
+    staged = _auto_import_item(db, music)
     assert make_worker(db, music / ".uploads").process_one() == "committing"
     return staged
 
@@ -339,7 +339,7 @@ def test_a_wanted_copy_is_imported_once_after_a_stop_between_its_check_and_its_i
     db: OwnedTestDatabase, music: Path, crash_at: str | None
 ) -> None:
     track = _library_copy(db)
-    staged = _fast_item(db, music, import_duplicates=True)
+    staged = _auto_import_item(db, music, import_duplicates=True)
     assert make_worker(db, music / ".uploads").process_one() == "committing"
     [journal] = _journals(db, staged)
     if crash_at is not None:

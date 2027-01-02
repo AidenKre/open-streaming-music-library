@@ -441,7 +441,7 @@ def test_the_items_page_carries_the_same_fields(env: Env) -> None:
     assert item["detected_metadata"] == detected()
 
 
-def _make_fast(env: Env, staged: dict) -> None:
+def _make_auto_import(env: Env, staged: dict) -> None:
     sql(
         env.db,
         "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
@@ -461,7 +461,7 @@ def test_a_held_fast_items_answer_has_unknown_counts_and_a_fingerprint_layer_tha
     env: Env,
 ) -> None:
     staged = env.stage(content=b"a")
-    _make_fast(env, staged)
+    _make_auto_import(env, staged)
     env.track(b"a", title="Another title")
     env.validate(fingerprinter=FINGERPRINTER)
 
@@ -478,7 +478,7 @@ def test_an_imported_fast_items_answer_has_unknown_counts_and_a_fingerprint_laye
     env: Env,
 ) -> None:
     staged = env.stage(content=b"a")
-    _make_fast(env, staged)
+    _make_auto_import(env, staged)
     env.validate(fingerprinter=FINGERPRINTER)
     # The identity row goes when the item is imported: read before the import.
     stored_identity = sql(

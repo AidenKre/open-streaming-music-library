@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.auto_import import UploadCheckResult
+from app.core.upload_check import UploadCheckResult
 from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS
 from app.services.audio_identity import (
     AudioIdentity,

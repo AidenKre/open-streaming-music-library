@@ -11,14 +11,15 @@ from typing import Any, NoReturn, Unpack
 
 import pytest
 
-from app.core.auto_import import AutoImportDecision, ExactMatchTags, UploadCheckResult
+from app.core.auto_import import AutoImportDecision, ExactMatchTags
+from app.core.upload_check import UploadCheckResult
 from app.core.upload_states import HoldReason
 from app.database import core
 from app.database.core import _track_search_text
 from app.models.uploads import AllocationRequest
 from app.services import upload_validation
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
-from app.services.auto_import import check_result, decide_auto_import
+from app.services.auto_import import decide_auto_import
 from app.services.duplicate_detection import (
     DuplicateMatch,
     DuplicateReport,
@@ -28,6 +29,7 @@ from app.services.duplicate_detection import (
 )
 from app.services.identity_reasons import REASON_INTERNAL_ERROR
 from app.services.storage_ledger import UPLOAD_SOURCE
+from app.services.upload_check import check_result
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_validation import (
@@ -865,7 +867,7 @@ class _ProbeByContent(FakeProbe):
         return super().__call__(path, **kwargs)
 
 
-def test_the_members_of_a_zip_in_a_fast_upload_are_each_decided_and_the_zip_is_not(
+def test_the_members_of_a_zip_imported_without_review_are_each_decided_and_the_zip_is_not(
     db: OwnedTestDatabase, root: Path, tmp_path: Path
 ) -> None:
     copy, untagged, new = b"zip-member-copy", b"zip-member-untagged", b"zip-member-new"
