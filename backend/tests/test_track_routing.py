@@ -4,9 +4,9 @@ is never read as a track ID, whatever the declaration order. A UUID still
 reaches the track route; a non-UUID segment answers 404; a well-formed but
 unknown UUID answers exactly as before."""
 
+import threading
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING
 
 import pytest
@@ -157,7 +157,7 @@ def test_the_warm_literal_is_never_read_as_a_track_id(module_app_client: AppClie
     assert app_client.get("/tracks/warm").status_code == 405
     assert app_client.patch("/tracks/warm", json={}).status_code == 405
     response = app_client.post(
-        "/tracks/warm", json={"current_index": 0, "quality": "128", "count": 1, "track_uuids": []}
+        "/tracks/warm", json={"quality": "128", "count": 1, "track_uuids": []}
     )
     assert response.status_code == 200, response.text
 
@@ -284,7 +284,7 @@ def test_every_spelling_reaches_downstream_as_the_canonical_id(
     real_encode, real_edit, real_lock = (
         coordinator.encode_for_stream,
         editor.apply_edit,
-        locks.lock,
+        locks.lock_for,
     )
 
     def encode(uuid_id: str, *args: object, **kwargs: object) -> EncodeResult | None:
@@ -295,13 +295,13 @@ def test_every_spelling_reaches_downstream_as_the_canonical_id(
         seen["edit"].append(uuid_id)
         return real_edit(library, uuid_id=uuid_id, **kwargs)
 
-    def lock(uuid_id: str) -> AbstractContextManager[None]:
+    def lock(uuid_id: str) -> threading.Lock:
         seen["lock"].append(uuid_id)
         return real_lock(uuid_id)
 
     monkeypatch.setattr(coordinator, "encode_for_stream", encode)
     monkeypatch.setattr(editor, "apply_edit", edit)
-    monkeypatch.setattr(locks, "lock", lock)
+    monkeypatch.setattr(locks, "lock_for", lock)
 
     revision = track.revision
     for spelling in _spellings(track.uuid_id):

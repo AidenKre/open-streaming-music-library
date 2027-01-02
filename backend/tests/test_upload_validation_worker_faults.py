@@ -3,7 +3,6 @@
 import json
 import logging
 import os
-import sqlite3
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -25,8 +24,11 @@ from app.services.upload_validation import (
     ValidationInterrupted,
     probe_upload,
 )
+from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from tests.identity_worker_fixtures import sql
+from tests.pool_rig import no_room_question
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import tool_call
 from tests.upload_test_fixtures import ApiClient, UploadApi
 from tests.upload_validation_fixtures import (
@@ -72,7 +74,7 @@ def test_a_claim_that_raises_is_survived_and_the_item_validated_next(env: Env) -
     def flaky(**kwargs: object) -> dict | None:
         calls.append(1)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(**kwargs)
 
     env.db.claim_upload_validation = flaky
@@ -94,7 +96,7 @@ def test_the_thread_lives_through_a_database_error(env: Env) -> None:
         calls.append(1)
         if len(calls) == 1:
             check_pool.level.refresh()  # ends the busy wait at once
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real_claim(**kwargs)
 
     def finish(**kwargs: object) -> bool | FastDecision | None:
@@ -385,15 +387,9 @@ def test_a_corrupted_report_reads_as_a_failed_check(env: Env, report: dict) -> N
     assert item.json()["duplicate_check"]["no_duplicates_found"] is False
 
 
-from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork  # noqa: E402
-
 UNRECORDED_CHECK_LINE = (
     "An upload's file check could not be recorded now (the disk is full); it is tried again later."
 )
-
-
-def _no_room_question(path: object) -> NoReturn:
-    raise AssertionError("a refused bookkeeping write asks no room question")
 
 
 def _full_database_at_the_outcome(
@@ -406,7 +402,7 @@ def _full_database_at_the_outcome(
 
     def refusing(**kwargs: object) -> list[dict] | None:
         if full[0]:
-            raise sqlite3.OperationalError("database or disk is full")
+            raise sqlite_error("database or disk is full")
         result = real(**kwargs)
         if result is not None:
             written.append(kwargs["review_version"])
@@ -419,7 +415,7 @@ def _full_database_at_the_outcome(
 def _waiting_worker(
     env: Env, probe: FakeProbe, now: list[float]
 ) -> tuple[WaitingWork, UploadValidationWorker, list[float]]:
-    waiting = WaitingWork(clock=lambda: now[0], reader=_no_room_question)
+    waiting = WaitingWork(clock=lambda: now[0], reader=no_room_question)
     worker = env.worker(probe=probe, waiting_work=waiting)
     woken = []
     worker.wake = lambda: woken.append(now[0])
@@ -523,7 +519,7 @@ def _outcome_refused(
 
     def refusing(**kwargs: object) -> list[dict] | None:
         if reason[0] is not None:
-            raise sqlite3.OperationalError(reason[0])
+            raise sqlite_error(reason[0])
         result = real(**kwargs)
         if result is not None:
             written.append(kwargs["review_version"])

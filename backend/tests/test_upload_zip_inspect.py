@@ -49,11 +49,10 @@ def _fail(
     code: str,
     tmp_path: Path,
     *names: str,
-    **kw: ArchiveLimits,
+    limits: ArchiveLimits | None = None,
 ) -> UploadError:
-    limits = kw.pop("limits", None) or tiny_limits()
     with pytest.raises(ValidationFailed) as ei:
-        inspect_archive(path, limits, **kw)
+        inspect_archive(path, limits or tiny_limits())
     err = ei.value.error
     assert err.code == code
     assert err.retryable is False
@@ -443,8 +442,18 @@ class _ReadFailsOnce(io.BufferedReader):
 
 @pytest.mark.parametrize(
     "err",
-    [errno.EIO, errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN],
-    ids=["EIO", "EMFILE", "ENFILE", "ENOMEM", "EAGAIN"],
+    [
+        errno.EIO,
+        errno.EMFILE,
+        errno.ENFILE,
+        errno.ENOMEM,
+        errno.EAGAIN,
+        errno.ESTALE,
+        errno.ETIMEDOUT,
+        errno.ENXIO,
+        errno.EACCES,
+    ],
+    ids=errno.errorcode.get,
 )
 def test_a_passing_read_error_is_a_retryable_failure(tmp_path: Path, err: int) -> None:
     p = _zip(tmp_path, [Entry("a.flac", AUDIO)])
@@ -460,8 +469,9 @@ def test_a_passing_read_error_is_a_retryable_failure(tmp_path: Path, err: int) -
 
 
 def test_another_read_error_is_still_an_invalid_archive(tmp_path: Path) -> None:
+    """EINVAL is zipfile's own seek to a place a broken archive names."""
     p = _zip(tmp_path, [Entry("a.flac", AUDIO)])
-    fp = _ReadFailsOnce(p, errno.EACCES)
+    fp = _ReadFailsOnce(p, errno.EINVAL)
     try:
         _fail(fp, "upload_archive_invalid", tmp_path)
     finally:
@@ -556,7 +566,7 @@ def test_a_member_whose_local_header_size_is_wrong_is_unpacked_by_the_central_di
     assert reserve["nbytes"] + overhead["nbytes"] == disk_blocks.disk_cost(
         80, disk_blocks.block_size(root)
     )
-    assert reserve["counts"] == 80
+    assert reserve.get("counts") == 80
 
 
 def test_a_member_whose_central_directory_size_is_wrong_is_refused_as_corrupt(

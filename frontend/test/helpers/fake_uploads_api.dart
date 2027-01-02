@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
@@ -98,7 +99,11 @@ class FakePut {
   bool get isSettled => _done.isCompleted;
 
   /// The server stored the body: answers the item in [state].
-  void complete({String state = 'validating', String batchUuid = 'b-1'}) {
+  void complete({
+    String state = 'validating',
+    String batchUuid = 'b-1',
+    Map<String, dynamic>? error,
+  }) {
     if (!_done.isCompleted) {
       _done.complete(
         UploadItem.fromJson(
@@ -107,6 +112,7 @@ class FakePut {
             batchUuid: batchUuid,
             state: state,
             receivedBytes: expectedLength,
+            error: error,
           ),
         ),
       );
@@ -166,6 +172,11 @@ class FakeUploadsApi implements UploadsApi {
     _putMade();
     return done.future;
   }
+
+  /// No file has a picture.
+  @override
+  Future<Uint8List> itemCover(String itemUuid) async =>
+      throw apiError(404, 'not_found');
 
   void _putMade() {
     _putWaiters.removeWhere((w) {

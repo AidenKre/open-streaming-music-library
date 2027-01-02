@@ -1,47 +1,23 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/history/history_providers.dart';
+import 'package:frontend/services/live_value.dart';
+import 'package:riverpod/riverpod.dart';
 
-/// The library (catalog) sync as the user should see it (the session host's
-/// sync has bounded loading/error/retry feedback).
-enum LibrarySyncStatus {
-  /// Nothing to show: no result yet, the last sync succeeded, or offline
-  /// (the offline banner explains, and a sync can't run).
-  idle,
-
-  /// A sync is running.
-  syncing,
-
-  /// The last sync failed while online; the user can retry.
-  failed,
-
-  /// The last sync failed because the server's library looks restored from
-  /// an older backup: retrying cannot help, only a reset of this device.
-  serverRestored,
-}
-
-/// One model status for every surface that shows sync feedback.
-final librarySyncStatusProvider = Provider<LibrarySyncStatus>((ref) {
-  if (ref.watch(offlineModeProvider)) return LibrarySyncStatus.idle;
-  final state = ref.watch(trackSyncProvider).value;
-  if (state == null) return LibrarySyncStatus.idle;
-  // Library (catalog) syncs only: a conflict's single-track refresh neither
-  // shows progress nor sets or clears the library's error.
-  if (state.librarySyncing) return LibrarySyncStatus.syncing;
-  if (state.libraryServerRestored) return LibrarySyncStatus.serverRestored;
-  if (state.libraryError != null) return LibrarySyncStatus.failed;
-  return LibrarySyncStatus.idle;
-});
-
-/// The server's own sentence for the last library sync's refusal, when the
-/// server said a retry cannot help (`retryable: false`); null while offline,
-/// while a sync runs, and whenever the status is not
-/// [LibrarySyncStatus.failed]. The status itself stays `failed`.
-final librarySyncRefusalProvider = Provider<String?>((ref) {
-  if (ref.watch(librarySyncStatusProvider) != LibrarySyncStatus.failed) {
-    return null;
-  }
-  return ref.watch(trackSyncProvider).value?.libraryRefusal;
+/// What every page says about the sync: nothing offline, where the offline
+/// banner explains and no sync can run. Listens that the server lost are said
+/// only while there is nothing to say about the library.
+final syncLineProvider = Provider<SyncLine>((ref) {
+  if (ref.watch(offlineModeProvider)) return const NoSyncLine();
+  final library =
+      ref.watch(trackSyncProvider.select((sync) => sync.value?.library)) ??
+      const NoSyncLine();
+  if (library is! NoSyncLine) return library;
+  final history = liveValue(ref, ref.watch(historySyncStatusProvider));
+  return history.serverRegressed ? const ListensRestoredLine() : library;
 });
 
 /// Whether a complete library (catalog) sync has finished since this device
@@ -51,7 +27,70 @@ final librarySyncRefusalProvider = Provider<String?>((ref) {
 /// Only then does an empty device library mean an empty library. Read again
 /// whenever a library sync starts or ends; false with no binding.
 final libraryCatalogSyncedProvider = FutureProvider<bool>((ref) async {
-  ref.watch(trackSyncProvider.select((a) => a.value?.librarySyncing));
+  ref.watch(trackSyncProvider.select((a) => a.value?.library is SyncingLine));
   final binding = await ref.read(serverBindingRepositoryProvider).current();
   return binding?.catalogReconciled ?? false;
 });
+
+/// What stands in place of a list while this device has no tracks. [hasSynced]
+/// is what [libraryCatalogSyncedProvider] gives, null while that is not known;
+/// [actions] are those of a library that is known to be empty,
+/// [notSyncedActions] those of one that has not synced and is not syncing.
+LoadStatus statusOfEmptyLibrary({
+  required bool? hasSynced,
+  required SyncLine syncLine,
+  List<PageAction> actions = const [],
+  List<PageAction> notSyncedActions = const [],
+}) => switch (hasSynced) {
+  true => EmptyStatus(actions: actions),
+  false when syncLine is! SyncingLine => EmptyStatus(
+    message: libraryNotSyncedMessage,
+    actions: notSyncedActions,
+  ),
+  _ => const LoadingStatus(),
+};
+
+/// What stands in place of a library that cannot be shown, which [message]
+/// tells of. With downloads on this device, [downloadedCount] so many, they can
+/// still be shuffled and, when the page [offersFilter] to narrow its lists to
+/// them, be shown.
+LoadStatus statusOfFailedLibrary({
+  required int? downloadedCount,
+  required bool offersFilter,
+  String message = libraryLoadFailedMessage,
+  bool canRetry = true,
+}) {
+  final hasDownloads = (downloadedCount ?? 0) > 0;
+  return ErrorStatus(
+    message: message,
+    canRetry: canRetry,
+    actions: [
+      if (hasDownloads && offersFilter) PageAction.playOffline,
+      if (hasDownloads) PageAction.shuffleDownloaded,
+    ],
+  );
+}
+
+/// What stands in place of a list that was read and has no row. [hasMusic] is
+/// what `libraryHasMusicProvider` gives, [message] says what is missing in a
+/// library that has music. It is said only after a whole sync, as until then
+/// the row may still come; the rest is as for [statusOfEmptyLibrary].
+LoadStatus statusOfEmptyList({
+  required String message,
+  required bool? hasMusic,
+  required bool? hasSynced,
+  required SyncLine syncLine,
+  List<PageAction> actions = const [],
+  List<PageAction> emptyLibraryActions = const [],
+}) => switch (hasMusic) {
+  null => const LoadingStatus(),
+  true when hasSynced ?? false => EmptyStatus(
+    message: message,
+    actions: actions,
+  ),
+  _ => statusOfEmptyLibrary(
+    hasSynced: hasSynced,
+    syncLine: syncLine,
+    actions: emptyLibraryActions,
+  ),
+};

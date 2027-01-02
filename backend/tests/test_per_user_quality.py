@@ -208,7 +208,7 @@ class TestCacheContents:
 
         response = client.post(
             "/tracks/warm",
-            json={"track_uuids": [sam_track], "current_index": 0, "quality": "192"},
+            json={"track_uuids": [sam_track], "quality": "192"},
             headers=sam,
         )
         _drain(client)

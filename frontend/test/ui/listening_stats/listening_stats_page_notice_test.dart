@@ -101,7 +101,7 @@ void main() {
         StatsReady(sevenDays(), hasHistory: true, pendingListens: pending);
 
     testWidgets('the snapshot\'s unsent listens are counted and said to be '
-        'included (review r1 F2)', (tester) async {
+        'included', (tester) async {
       await h.open(tester);
       await h.show(tester, ready(pending: 3));
       // Known from the snapshot even before the diagnostics arrive.
@@ -117,9 +117,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('unsent clicks are not reported as listens (review r1 F2)', (
-      tester,
-    ) async {
+    testWidgets('unsent clicks are not reported as listens', (tester) async {
       await h.open(tester);
       await h.show(tester, ready());
       await diagnose(tester, const HistoryDiagnostics(pending: 4));
@@ -204,8 +202,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a diagnostics error after a value drops the old claim '
-        '(review r1 F6)', (tester) async {
+    testWidgets('a diagnostics error after a value drops the old claim', (
+      tester,
+    ) async {
       await h.open(tester);
       await h.show(tester, ready());
       await diagnose(tester, const HistoryDiagnostics());
