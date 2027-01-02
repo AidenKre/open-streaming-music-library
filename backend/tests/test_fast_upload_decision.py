@@ -114,7 +114,7 @@ def test_one_differing_tag_holds_the_file_for_review(field: str) -> None:
     assert decide(exact_matches=[other]) == hold(HoldReason.SAME_AUDIO_OTHER_TAGS)
 
 
-def test_several_matches_skip_when_any_one_matches_by_tags() -> None:
+def test_several_matches_skip_with_the_first_that_matches_by_tags() -> None:
     matches = [match("lib-1", title="Other"), match("lib-2"), match("lib-3")]
     assert decide(exact_matches=matches) == FastDecision("skip", track_uuid="lib-2")
 

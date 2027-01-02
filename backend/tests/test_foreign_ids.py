@@ -1,6 +1,6 @@
-"""Lists and windows that take no single ID still hold only the caller's rows.
+"""Warming, /changes and history changes hold only the caller's rows.
 
-Routes that are handed another user's ID are in ``test_foreign_id_matrix.py``.
+``test_foreign_id_matrix.py`` probes each route's IDs with another user's.
 These tests send no credentials: every request acts as the master admin (``current_library``).
 The other user exists only as rows a test creates.
 """
