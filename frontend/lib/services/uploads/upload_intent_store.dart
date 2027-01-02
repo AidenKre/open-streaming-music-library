@@ -1049,22 +1049,13 @@ class UploadIntentStore {
     List<String> batchUuids,
   ) {
     if (batchUuids.isEmpty) return Stream.value(const []);
-    final Stream<List<UploadIntent>> rows;
+    final select = _query(bindingToken);
     if (batchUuids.length <= idsPerStatement) {
-      rows = _throttled(
-        _query(bindingToken)..where((t) => t.batchUuid.isIn(batchUuids)),
-        {_db.uploadIntents},
-      );
-    } else {
-      final listed = batchUuids.toSet();
-      rows = _throttled(_query(bindingToken), {_db.uploadIntents}).map(
-        (all) => [
-          for (final r in all)
-            if (listed.contains(r.batchUuid)) r,
-        ],
-      );
+      select.where((t) => t.batchUuid.isIn(batchUuids));
     }
-    return rows
+    final listed = batchUuids.toSet();
+    return _throttled(select, {_db.uploadIntents})
+        .map((all) => [...all.where((r) => listed.contains(r.batchUuid))])
         .distinct(listEquals)
         .map((rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)]);
   }
@@ -1322,10 +1313,9 @@ class UploadIntentStore {
   /// fenced transaction it deletes the runs in a final state (`done`,
   /// `cancelled`, `stopped_at_limit`) last updated before the cutoff that
   /// hold no intent after this; a `preparing`, `sending` or `needs_folder`
-  /// run is kept. Returns the operation ids that the remaining intents still
-  /// reference (their review, transfer and allocation (batch) ids) among the
-  /// request records last updated before the cutoff: with no such record no
-  /// row is read.
+  /// run is kept. Returns which operation ids of the request records older
+  /// than the cutoff a remaining intent still references (as its review,
+  /// transfer or allocation (batch) id): with no such record no row is read.
   Future<Set<String>> pruneEnded(
     String bindingToken, {
     required int updatedBeforeMs,
@@ -1370,17 +1360,13 @@ class UploadIntentStore {
     _db.markTablesUpdated([_db.uploadIntents, _db.uploadRuns]);
     final rows = await _db
         .customSelect(
-          [
-            for (final column in const [
-              'batch_uuid',
-              'operation_uuid',
-              'transfer_operation_uuid',
-            ])
-              'SELECT $column AS id FROM upload_intents '
-                  'WHERE local_binding_id = ?1 AND $column IN '
-                  '(SELECT operation_uuid FROM durable_submissions '
-                  'WHERE local_binding_id = ?1 AND updated_at < ?2)',
-          ].join(' UNION '),
+          'WITH old AS (SELECT operation_uuid FROM durable_submissions '
+          'WHERE local_binding_id = ?1 AND updated_at < ?2), mine AS '
+          '(SELECT * FROM upload_intents WHERE local_binding_id = ?1) '
+          'SELECT batch_uuid AS id FROM mine WHERE batch_uuid IN old '
+          'UNION SELECT operation_uuid FROM mine WHERE operation_uuid IN old '
+          'UNION SELECT transfer_operation_uuid FROM mine '
+          'WHERE transfer_operation_uuid IN old',
           variables: [Variable(bindingToken), Variable(updatedBeforeMs)],
         )
         .get();
