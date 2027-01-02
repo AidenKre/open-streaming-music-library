@@ -1062,8 +1062,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
     ) -> CheckOutcome:
         """Writes the failure; interrupted while the music disk is away, and the caller
         gives the item back. A write the full database refused (later: or the busy one)
-        keeps this boot's lease and waits on the list; the same failure is written again,
-        never a new check, until it lands or is no longer this boot's to write."""
+        waits on the list under this boot's lease until the same failure is written."""
         key = ("upload check failure", claimed["owner_id"], claimed["item_uuid"])
         late = key in self._unrecorded
         if not late and not self._disk_there():  # no fault of the file
