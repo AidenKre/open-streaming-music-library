@@ -727,7 +727,7 @@ class SetAsideRefused(Exception):
 
 
 class SetAsideChanged(Exception):
-    """It is no longer the file that was looked at first (its folder
+    """The file is no longer the one that was looked at first (its folder
     cannot be opened, another file is at its name, or it is gone): nothing was
     moved, and nothing is kept for a reason of its own."""
 
