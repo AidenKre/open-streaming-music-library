@@ -10,7 +10,13 @@ import 'package:frontend/features/duplicates/duplicates.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
+import 'package:frontend/features/player/player.dart';
+import 'package:frontend/features/recently_added/recently_added.dart';
+import 'package:frontend/features/recently_played/recently_played.dart';
+import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
+import 'package:frontend/features/stats/stats.dart';
+import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -23,19 +29,16 @@ import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/convert_flow.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
-import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/app_root.dart';
+import 'package:frontend/ui/shell/blocked_server_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
-import 'package:frontend/ui/uploads/uploads_page.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 
 /// Answers every [Destination]: the one place that knows its page. Where there
@@ -56,41 +59,38 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
     (above, ref) => unawaited(startConversion(above, ref, track.uuidId)),
   ),
   OpenConvert(:final scope) => _scopePage(scope),
-  OpenRecentlyPlayed(:final downloadedOnly) => _oldPage(
-    SeeAllRecentsPage(initialDownloaded: downloadedOnly),
+  OpenRecentlyPlayed(:final downloadedOnly) => _playedPage(
+    RecentlyPlayedOverview(downloadedOnly: downloadedOnly),
   ),
-  OpenRecentlyAdded() => _oldPage(const TracksBrowsePage()),
+  OpenRecentlyAdded(:final downloadedOnly) => OpensPage(
+    RecentlyAddedPage(downloadedOnly: downloadedOnly),
+  ),
   OpenSearch() => const ShowsTabRoot(ShellTab.search),
-  OpenSeeAll() => _oldPage(_seeAllPage(destination)),
-  OpenStats() || OpenRanking() => _oldPage(const ListeningStatsPage()),
+  OpenSeeAll() => _seeAllPage(destination),
+  OpenStats() => const OpensPage(StatsPage()),
+  OpenRanking() => OpensPage(RankingPage(destination)),
   OpenQueue() => const ShowsTabRoot(ShellTab.queue),
-  OpenPlayer() => _above(
-    (above, _) => showFullPlayer(above),
-    takesPlaceOfScreen: true,
-  ),
+  OpenPlayer() => const OpensPage(PlayerPage()),
   OpenEditConflict() => _above((above, _) => showEditIssues(above)),
-  OpenSettings() || OpenChangeServer() => const OpensAboveFrame(SettingsPage()),
+  OpenSettings() => const OpensAboveFrame(SettingsPage()),
+  OpenChangeServer() => const OpensAboveFrame(BlockedServerPage()),
   OpenSyncDiagnostics() => const OpensPage(SyncStoragePage()),
   OpenLicences() => const OpensAboveFrame(LicensePage()),
   OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),
-  OpenUploads() || OpenUploadChildren() => const OpensAboveFrame(UploadsPage()),
+  OpenUploads() => const OpensPage(UploadsPage()),
+  OpenUploadChildren() => OpensPage(UploadChildrenPage(destination)),
   OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),
   OpenManageLibrary() ||
   OpenDeletionJobs() => const OpensAboveFrame(ManageLibraryPage()),
-  OpenDeletionReview(:final request) => RunsAction(
-    openDeletionReview(request),
-    takesPlaceOfScreen: false,
-  ),
+  OpenDeletionReview(:final request) => RunsAction(openDeletionReview(request)),
   OpenDuplicates() => const OpensPage(DuplicatesPage()),
   OpenDownloads() => const OpensPage(DownloadsPage()),
   OpenConversions() => const OpensAboveFrame(ConversionsPage()),
   OpenItemMenu(:final subject, :final anchor) => RunsAction(
     openItemMenu(subject, anchor),
-    takesPlaceOfScreen: false,
   ),
   OpenExternalLink(:final link) => RunsAction(
     (_, ref) => unawaited(_openLink(ref, link)),
-    takesPlaceOfScreen: false,
   ),
 };
 
@@ -218,13 +218,8 @@ OpensPage _oldPage(Widget page, {ShellTab? tab}) =>
 
 /// An action whose sheets and dialogs open above the frame, on the session's
 /// navigator.
-RunsAction _above(
-  void Function(BuildContext above, WidgetRef ref) run, {
-  bool takesPlaceOfScreen = false,
-}) => RunsAction(
-  (context, ref) => run(SessionHost.sheetContext(context), ref),
-  takesPlaceOfScreen: takesPlaceOfScreen,
-);
+RunsAction _above(void Function(BuildContext above, WidgetRef ref) run) =>
+    RunsAction((context, ref) => run(SessionHost.sheetContext(context), ref));
 
 /// Opens [link] in the browser of the system, or says that none has opened.
 Future<void> _openLink(WidgetRef ref, LastfmLink link) async {
@@ -250,14 +245,21 @@ DestinationAnswer _answerToLibrary(OpenLibrary library) => switch (library) {
 
 OpensPage _inLibrary(Widget page) => _oldPage(page, tab: ShellTab.library);
 
-Widget _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
-  RecentlyPlayedSeeAll() => SeeAllRecentsPage(
-    initialDownloaded: seeAll.downloadedOnly,
+OpensPage _playedPage(RecentlyPlayedPagePlace place) =>
+    OpensPage(RecentlyPlayedPage(place: place));
+
+OpensPage _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
+  RecentlyPlayedSeeAll(:final media) => _playedPage(
+    RecentlyPlayedFullList(media, downloadedOnly: seeAll.downloadedOnly),
   ),
-  RecentlyAddedSeeAll() => const TracksBrowsePage(),
-  SearchSeeAll() => Scaffold(
-    appBar: AppBar(title: const Text('Search')),
-    body: const SearchPage(underAppBar: true),
+  RecentlyAddedSeeAll(:final media) => OpensPage(
+    RecentlyAddedPage(tab: media, downloadedOnly: seeAll.downloadedOnly),
+  ),
+  SearchSeeAll() => _oldPage(
+    Scaffold(
+      appBar: AppBar(title: const Text('Search')),
+      body: const SearchPage(underAppBar: true),
+    ),
   ),
 };
 

@@ -7,7 +7,6 @@ import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
-import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -144,7 +143,7 @@ void _expiredPlayTests() {
     await h.shows(
       overview,
       (state) =>
-          state.list(.albums).moreStatus is ErrorStatus &&
+          state.list(.albums).failedUpdate != null &&
           state.names(.artists).first == 'Echo' &&
           state.names(.singles).first == 'Hail' &&
           state.names(.tracks).first == 'Hail',

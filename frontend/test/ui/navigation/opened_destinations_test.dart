@@ -38,7 +38,6 @@ const _browsed = {
   BrowseDestination.albums: OpenLibrary(tab: MediaKind.albums),
   BrowseDestination.tracks: OpenLibrary(tab: MediaKind.tracks),
   BrowseDestination.downloaded: OpenLibrary(downloadedOnly: true),
-  BrowseDestination.listeningStats: OpenStats(),
 };
 
 const _ofSession = {

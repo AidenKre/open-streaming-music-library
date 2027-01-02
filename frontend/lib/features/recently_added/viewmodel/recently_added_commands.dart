@@ -36,8 +36,11 @@ abstract interface class RecentlyAddedCommands {
   /// Plays the tracks of [pressPlayAll] in a random order.
   void pressShuffleAll();
 
-  /// Syncs the library.
-  void pressRefresh();
+  /// Syncs the library. Completes when the sync has ended.
+  Future<void> pressRefresh();
+
+  /// Opens Settings, where a device whose server was restored can be reset.
+  void pressSettings();
 
   /// Reads again what could not be read. The rows stay meanwhile.
   void retry();

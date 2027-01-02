@@ -325,20 +325,6 @@ mixin _BatchEditQueries
     ..where((t) => t.status.equals(PendingEditStatus.sent))
     ..orderBy([(t) => OrderingTerm.asc(t.id)]);
 
-  /// The codecs of those of [uuids] this device has.
-  Future<Set<String?>> codecsOf(Set<String> uuids) async {
-    final codecs = <String?>{};
-    for (final chunk in uuids.slices(idsPerStatement)) {
-      final query = selectOnly(trackmetadata, distinct: true)
-        ..addColumns([trackmetadata.codec])
-        ..where(trackmetadata.uuidId.isIn(chunk));
-      for (final row in await query.get()) {
-        codecs.add(row.read(trackmetadata.codec));
-      }
-    }
-    return codecs;
-  }
-
   /// The server saved a batch: [revisions] are its tracks' new ones. A track
   /// that a sync has brought at that revision or a newer one shows what the
   /// server has: the names a rename gets there can differ from those worked out

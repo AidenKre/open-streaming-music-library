@@ -82,7 +82,10 @@ def module_app_seed(seeded: dict[str, Track]) -> Callable[[AppClient], None]:
     def seed(client: AppClient) -> None:
         library = client.app.state.admin_library
         seeded["track"] = library_track(
-            library, library.root / "Radiohead" / "Airbag.flac", title="Airbag", write=MARKER
+            library,
+            client.app.state.settings.music_library_dir / "admin" / "Radiohead" / "Airbag.flac",
+            title="Airbag",
+            write=MARKER,
         )
 
     return seed
@@ -251,7 +254,7 @@ def test_a_history_route_answers_500_for_a_fault_that_is_not_busy(
     response = getattr(lenient_client, verb)(path, **kwargs)
 
     assert response.status_code == 500
-    assert "history_unavailable" not in response.text
+    assert "database_busy" not in response.text
     assert "Retry-After" not in response.headers
 
 

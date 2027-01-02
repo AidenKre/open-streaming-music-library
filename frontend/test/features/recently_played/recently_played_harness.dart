@@ -394,6 +394,10 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
   RecentlyPlayedCommands commands(RecentlyPlayedPlace place) =>
       container.read(recentlyPlayedCommandsProvider(place));
 
+  /// Presses Refresh in [place] and does not wait for the end of the sync.
+  void pressRefresh(RecentlyPlayedPlace place) =>
+      unawaited(commands(place).pressRefresh());
+
   bool isKept(RecentlyPlayedPlace place) =>
       container.exists(recentlyPlayedStateProvider(place));
 

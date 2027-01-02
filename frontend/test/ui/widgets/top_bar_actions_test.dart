@@ -3,13 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/uploads/uploads_controller.dart';
-import 'package:frontend/ui/uploads/uploads_page.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,7 +16,6 @@ import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
-import '../fake_uploads_controls.dart';
 import '../shell/destination_switch_harness.dart' show pageOf;
 
 /// The top bar renders the derived TopBarAction list and navigates through
@@ -111,7 +109,6 @@ void main() {
   const uploads = FeatureBlocks(uploads: UploadsFeature(version: 1));
 
   Widget uploadsShell({AppInfo appInfo = const AppInfo()}) {
-    final fake = FakeUploadsControls(overview: fakeUploadsOverview(const []));
     return harness.wrap(
       signedInApp(
         root: Navigator(
@@ -127,7 +124,6 @@ void main() {
       ),
       appInfo: appInfo,
       overrides: [
-        uploadsControllerFactoryProvider.overrideWithValue(() => fake),
         sessionControlsProvider.overrideWithValue(FakeSessionControls()),
       ],
     );
@@ -165,20 +161,18 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('Uploads opens the Uploads page above the shell; back returns', (
-    tester,
-  ) async {
+  testWidgets('Uploads asks for its page on the shown tab, and covers '
+      'nothing', (tester) async {
     await tester.pumpWidget(
       uploadsShell(appInfo: const AppInfo(features: uploads)),
     );
     await tester.pump();
     await tester.tap(find.byTooltip('Uploads'));
     await tester.pumpAndSettle();
-    expect(find.byType(UploadsPage), findsOneWidget);
-    expect(find.text('tab root'), findsNothing);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('tab root'), findsOneWidget);
+    final container = ProviderScope.containerOf(
+      tester.element(find.text('tab root')),
+    );
+    expect(container.read(navigationProvider).pages, const [OpenUploads()]);
     await teardownTree(tester);
   });
 

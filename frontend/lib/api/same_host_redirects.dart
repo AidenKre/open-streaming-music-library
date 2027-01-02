@@ -1,7 +1,8 @@
 import 'package:http/http.dart' as http;
 
-/// Sends a GET and follows its redirects only on the same host, and never
-/// from https to http: any other target is not asked, and the send fails.
+/// Sends a GET and follows the redirects that the app's transport leaves alone,
+/// only on the same host and never from https to http: any other target is not
+/// asked, and the send fails.
 class SameHostRedirects extends http.BaseClient {
   SameHostRedirects(this._inner);
 
@@ -19,8 +20,6 @@ class SameHostRedirects extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     var next = request;
     for (var hops = 0; hops <= request.maxRedirects; hops++) {
-      // The transport's own redirects go to any host.
-      next.followRedirects = false;
       final response = await _inner.send(next);
       answeredAt = next.url;
       final location = response.headers['location'];

@@ -23,6 +23,20 @@ final _originProvider = StreamProvider.autoDispose.family<QueueOrigin?, int>(
       ref.watch(queueFactsRepositoryProvider).watchOrigin(sessionId),
 );
 
+/// Where the tracks come from of a stored queue that nothing shows while
+/// streams cannot be played. Null when there is none, and until it is read.
+final waitingQueueOriginProvider = Provider.autoDispose<QueueOrigin?>((ref) {
+  if (ref.watch(_sessionIdProvider) != null ||
+      !ref.watch(streamsUnavailableNowProvider)) {
+    return null;
+  }
+  return ref.watch(_savedOriginProvider).value;
+});
+
+final _savedOriginProvider = StreamProvider.autoDispose<QueueOrigin?>(
+  (ref) => ref.watch(queueFactsRepositoryProvider).watchSavedOrigin(),
+);
+
 /// Whether the user added the current entry to the queue by hand, so that it is
 /// not of [queueOriginProvider]. Null without a queue, and until it is read.
 /// For a moment after a skip it is still that of the entry before.

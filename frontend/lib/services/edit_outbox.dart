@@ -115,7 +115,7 @@ class EditOutbox implements LossReporter {
     ref: ref,
     sendTrackEdits: _flushTrackEdits,
     onSaving: () => _follower.wake(),
-    onFilesLeft: (batchId) => _follower.askForFiles(batchId),
+    onFilesSaved: (batchId, saved) => _follower.followFiles(batchId, saved),
   );
 
   late final BatchEditFollower _follower = BatchEditFollower(

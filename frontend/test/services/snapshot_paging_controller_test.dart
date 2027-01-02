@@ -426,9 +426,36 @@ void _renewFailureTests() {
 
       pager.retry();
       expect(pager.failed, isFalse);
+      expect(pager.hasFailedRenewal, isFalse);
       expect([for (final c in owner.captures) c.limit], [3, 3]);
       await owner.grant(_token(8), const SnapshotPage(['n', 'a', 'b'], 3));
       expect(pager.rows, ['n', 'a', 'b']);
+    });
+
+    test('is told apart from a page after the rows and from a first read, '
+        'also when it fails again', () async {
+      final owner = _Owner()..pager.startOn(_token(5));
+      final pager = owner.pager;
+      await owner.fail();
+      expect((pager.failed, pager.hasFailedRenewal), (true, false));
+
+      pager.retry();
+      await owner.answer(['a', 'b'], 2);
+      pager.loadMore();
+      for (var times = 0; times < 2; times++) {
+        await owner.fail();
+        expect((pager.failed, pager.hasFailedRenewal), (true, false));
+        pager.retry();
+      }
+
+      pager.renew();
+      await owner.grant(_token(8));
+      for (var times = 0; times < 2; times++) {
+        await owner.fail();
+        expect((pager.failed, pager.hasFailedRenewal), (true, true));
+        pager.retry();
+        expect(pager.hasFailedRenewal, isFalse);
+      }
     });
 
     test('keeps the rows, and retry reads as many of them', () async {

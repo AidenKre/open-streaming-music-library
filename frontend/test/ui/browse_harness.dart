@@ -158,7 +158,9 @@ class BrowseHarness {
   final Directory tempDir;
   final LocalCoverArtStore coverStore;
   final DownloadManager manager;
-  final audio = RecordingAudio();
+
+  /// A wrap in a new scope takes a new one.
+  RecordingAudio audio = RecordingAudio();
   final bool _ownsDirectory;
   late TestOffline offline;
 
@@ -244,6 +246,8 @@ class BrowseHarness {
         conversionJobsProvider.overrideWith(EmptyConversionJobs.new),
         activitySourcesProvider.overrideWithValue(const []),
         queuePlayerProvider.overrideWith(() => audio),
+        // The real one makes an engine.
+        playingSoundProvider.overrideWithBuild((_, _) => null),
         playbackRequestsProvider.overrideWith(
           (ref) => RecordingRequests(ref, audio),
         ),

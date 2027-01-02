@@ -1,8 +1,8 @@
 // The body that announces a batch: stored when its files were prepared, and
 // built again from their rows after a kill.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/uploads/upload_allocation.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
 import '../../helpers/upload_manager_harness.dart';

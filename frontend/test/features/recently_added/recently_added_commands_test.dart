@@ -20,6 +20,7 @@ void main() {
   _busyTests();
   _offTests();
   _openTests();
+  _settingsTests();
   _filteredMenuTests();
   _rowActionTests();
   _unplayableRowTests();
@@ -167,6 +168,13 @@ void _offTests() {
     expect(on.playOffReason, isNull);
     await h.run((commands) => commands.pressPlayAll());
     expect(h.actions.calls, ['playList']);
+
+    final single = await RecentlyAddedHarness.create(
+      offline: true,
+      onDevice: {'x1'},
+    );
+    single.listen();
+    await single.shows((state) => state.canPlay);
   });
 
   test('a server that does not answer has its own reason, and neither turns '
@@ -206,6 +214,15 @@ void _openTests() {
       OpenItemMenu(LibraryItemSubject(await h.track('x1')), at(300)),
     ]);
     expect(h.actions.calls, isEmpty);
+  });
+}
+
+void _settingsTests() {
+  test('the button of a restored server opens Settings', () async {
+    final h = await RecentlyAddedHarness.create();
+    await h.open();
+    h.commands().pressSettings();
+    expect(h.destinations, const [OpenSettings()]);
   });
 }
 

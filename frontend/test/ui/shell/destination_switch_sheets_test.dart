@@ -7,7 +7,6 @@ import 'package:frontend/services/lastfm/lastfm_links.dart';
 import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/toast.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../helpers/pump_app.dart';
 import 'destination_switch_harness.dart';
@@ -22,16 +21,6 @@ void main() {
 
 void _sheets() {
   group('old sheets', () {
-    testWidgets('the player opens the full player above the shell, and the '
-        'queue closes it', (tester) async {
-      final h = await SwitchHarness.pump(tester);
-      expect(await h.onSession(const OpenPlayer()), isA<FullPlayer>());
-      await h.open(const OpenQueue());
-      await tester.pumpAndSettle();
-      expect(find.byType(FullPlayer), findsNothing);
-      await teardownTree(tester);
-    });
-
     testWidgets('the edit conflict opens the old review list', (tester) async {
       final h = await SwitchHarness.pump(tester);
       await h.open(const OpenEditConflict());

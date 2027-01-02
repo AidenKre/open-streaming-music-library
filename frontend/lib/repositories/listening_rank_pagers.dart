@@ -8,7 +8,7 @@ import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// Entities per ranking page behind "See all" (the top lists show 10).
+/// Entities per ranking page behind "See all".
 const rankingPageSize = 50;
 
 /// One page of a ranking for a range, boundary and captured now.

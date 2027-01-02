@@ -43,7 +43,7 @@ void _firstUploadTests() {
 
     final (:sources, :unreadable) = await walk.openAll(open: h.openWalked!);
     expect([for (final s in sources) s.displayName], ['c.flac', 'a.flac']);
-    expect(unreadable, ['b.flac']);
+    expect(unreadable, ['$path/b.flac']);
 
     final added = await h.manager.addFolder(path, walk, autoImport: false);
     expect(

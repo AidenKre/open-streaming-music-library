@@ -10,8 +10,6 @@ List<UploadRowButton> uploadRowButtons(
   UploadsOverview overview, {
   required bool hasFileManager,
 }) {
-  // A file of an archive is listed under the archive, never as a row.
-  if (upload.parentItemUuid != null) return const [];
   final row = overview.rowFor(upload);
   return [
     for (final action in UploadRowAction.values)

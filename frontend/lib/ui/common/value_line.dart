@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/common/menu_press.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pressable.dart';
@@ -14,9 +15,9 @@ import 'package:frontend/ui/design/typed_width.dart';
 /// the value stands under the label, at the right end and without dots. Both go
 /// on in more lines and are never cut.
 ///
-/// One with an [onTap] is at least 48 pixels high where the parent leaves the
-/// room. In a higher place the line stands in the middle, and all of the place
-/// can be pressed.
+/// One that can be pressed is at least [minHeight] high where the parent leaves
+/// the room. In a higher place the line stands in the middle, and all of the
+/// place can be pressed.
 ///
 /// A screen reader hears one item, '1, Mira Velde, 78 plays', which is a button
 /// where there is an [onTap]. The dots are painted and no text.
@@ -28,7 +29,11 @@ class ValueLine extends StatelessWidget {
     required this.label,
     required this.value,
     this.mark,
+    this.shortValue,
     this.onTap,
+    this.onLongPress,
+    this.onRightClick,
+    this.minHeight = 48,
   }) : assert(label != '', 'A value needs a label.');
 
   /// Its place in a list, typed before the [label]; null for none.
@@ -52,36 +57,60 @@ class ValueLine extends StatelessWidget {
   /// typed bold in another ink, and the word is spoken after it.
   final String? mark;
 
-  /// Null for a line that cannot be pressed.
+  /// Stands in the place of [value] on a line too short for both the label and
+  /// [value]. A screen reader hears [value] all the same.
+  final String? shortValue;
+
+  /// Null for a line that cannot be tapped.
   final VoidCallback? onTap;
+
+  /// Given where the menu belongs. A screen reader has it as 'More actions'.
+  final ValueChanged<Rect>? onLongPress;
+
+  /// As [onLongPress], for a right-click and the menu key.
+  final ValueChanged<Rect>? onRightClick;
+
+  /// The least height of a line that can be pressed.
+  final double minHeight;
+
+  bool get _takesPresses =>
+      onTap != null || onLongPress != null || onRightClick != null;
 
   @override
   Widget build(BuildContext context) {
-    final onTap = this.onTap;
     return OsmlTextScaleCap(
-      child: onTap == null
+      child: !_takesPresses
           ? Semantics(
               container: true,
               label: _spokenText,
               excludeSemantics: true,
               child: _line(),
             )
-          : Pressable(
-              onTap: onTap,
-              ringOutside: 4,
-              builder: (_, states) => Semantics(
-                button: true,
-                label: _spokenText,
-                excludeSemantics: true,
-                child: PressedGround(
-                  isPressed: states.contains(WidgetState.pressed),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: _line(),
-                  ),
-                ),
-              ),
-            ),
+          : _pressable(context),
+    );
+  }
+
+  Widget _pressable(BuildContext context) {
+    final longPress = pressForMenu(context, onLongPress);
+    return Pressable(
+      onTap: onTap ?? () {},
+      onLongPress: longPress,
+      onRightClick: pressForMenu(context, onRightClick),
+      ringOutside: 4,
+      minHeight: minHeight,
+      builder: (_, states) => Semantics(
+        button: onTap != null,
+        label: _spokenText,
+        excludeSemantics: true,
+        customSemanticsActions: moreActionsOf(longPress),
+        child: PressedGround(
+          isPressed: onTap != null && states.contains(WidgetState.pressed),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: _line(),
+          ),
+        ),
+      ),
     );
   }
 
@@ -114,12 +143,20 @@ class ValueLine extends StatelessWidget {
       '${hasBullet ? bullet : ''}${[?number, label].join('  ')}',
       .textMuted,
     );
-    final end = mark == null
-        ? typed(value, .text)
-        : typed(value, .secondInk, weight: FontWeight.w700);
-
+    TextSpan typedValue(String text) => mark == null
+        ? typed(text, .text)
+        : typed(text, .secondInk, weight: FontWeight.w700);
     final dotsFrom = typedWidth(context, start) + _besideDots;
-    final dotsTo = width - typedWidth(context, end) - _besideDots;
+    double dotsToBefore(TextSpan end) =>
+        width - typedWidth(context, end) - _besideDots;
+    var end = typedValue(value);
+    var dotsTo = dotsToBefore(end);
+    if (dotsTo - dotsFrom < _leastDots) {
+      if (shortValue case final shortValue?) {
+        end = typedValue(shortValue);
+        dotsTo = dotsToBefore(end);
+      }
+    }
     if (dotsTo - dotsFrom < _leastDots) {
       return Column(
         mainAxisSize: MainAxisSize.min,
