@@ -27,8 +27,8 @@ def _system_loadavg() -> tuple[float, float, float]:
 
 
 class LoadProbe:
-    """Reads the one-minute load average. When it cannot be read, the rest of
-    the machine's load is 0 for that tick, with one WARNING an hour."""
+    """Reads the one-minute load average. When it cannot be read, there is no
+    figure for that tick, with one WARNING an hour."""
 
     def __init__(
         self,
@@ -41,32 +41,30 @@ class LoadProbe:
         self._cpu_count = cpu_count
         self._clock = clock
         self._last_warning: float | None = None
-        self.works = True  # the last read succeeded
 
     def other_load(self, own: float, hard_max: int) -> float | None:
         """Cores' worth of work by the rest of the machine: the one-minute load
-        less the pool's own load and the cores the pool never uses, never below 0."""
+        less the pool's own load and the cores the pool never uses, never below 0.
+        None when the load cannot be read."""
         load = self._read()
         if load is None:
             self._warn()
-            return 0.0
+            return None
         cores = self._cpu_count()
         spare = max(0, cores - hard_max) if cores is not None else 0
         return max(0.0, load - own - spare)
 
     def check(self) -> bool:
-        """One read with no warning (the start-up read, which has its own line)."""
-        self._read()
-        return self.works
+        """Whether the load can be read, with no warning (the start-up read, which
+        has its own line)."""
+        return self._read() is not None
 
     def _read(self) -> float | None:
         try:
             load = float(self._loadavg()[0])
-        # Reason: Any failure to read the load average marks the probe as not working.
+        # Reason: Any failure to read the load average means there is no figure.
         except Exception:  # noqa: BLE001
-            self.works = False
             return None
-        self.works = True
         return load
 
     def _warn(self) -> None:

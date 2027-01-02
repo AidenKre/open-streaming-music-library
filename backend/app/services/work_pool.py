@@ -173,7 +173,7 @@ class PoolSnapshot:
     seconds_at_zero: float
     adaptive: bool
     playback: int  # stream and prefetch transcodes running now
-    other_load: float | None  # the rest of the machine's load; None for a fixed pool: not measured
+    other_load: float | None  # the rest of the machine's load; None: not known
     finished_by_level: dict[str, int] = field(default_factory=dict)  # per "source/level"
 
 
@@ -228,9 +228,8 @@ class WorkPool:
         self._clock = clock
         self._adaptive = adaptive
         self._load_probe = load_probe
-        self._other_load = 0.0  # the rest of the machine's load, as last read
-        # True while the last tick's probe read a real figure; a failing probe's 0.0 is not one
-        self._other_load_measured = False
+        # The rest of the machine's load as the last tick read it; None: not known.
+        self._other_load: float | None = None
         self._own_load = 0.0  # the pool's own load: running slots and playback, averaged
         # The budget a rise would apply: the computed budget at the last tick if
         # it was above the budget then, else None.
@@ -494,14 +493,17 @@ class WorkPool:
         self._budget = max(0, min(n, self._hard_maximum))
         self._zero_since = now if self._budget == 0 else None
 
+    def _computed_budget_locked(self) -> int:
+        """The adaptive budget now; a load that is not known takes nothing off it."""
+        other_load = 0.0 if self._other_load is None else self._other_load
+        return budget_from(self._base_budget, self._playback, other_load, self._hard_maximum)
+
     def _lower_budget_locked(self) -> None:
         """With an adaptive budget, apply at once a computed budget below the
         present one; a higher one waits for the clock's ticks."""
         if not self._adaptive:
             return
-        computed = budget_from(
-            self._base_budget, self._playback, self._other_load, self._hard_maximum
-        )
+        computed = self._computed_budget_locked()
         if computed < self._budget:
             self._set_budget_locked(computed)
             self._rise_pending = None
@@ -510,9 +512,7 @@ class WorkPool:
         """At a tick: apply a computed budget below the present one at once, and
         one above it only when the budget computed at the tick before was above
         it too (the lower of the two applies)."""
-        computed = budget_from(
-            self._base_budget, self._playback, self._other_load, self._hard_maximum
-        )
+        computed = self._computed_budget_locked()
         if computed <= self._budget:
             self._rise_pending = None
             if computed < self._budget:
@@ -546,9 +546,7 @@ class WorkPool:
                 seconds_at_zero=seconds_at_zero,
                 adaptive=self._adaptive,
                 playback=self._playback,
-                other_load=(
-                    self._other_load if self._adaptive and self._other_load_measured else None
-                ),
+                other_load=self._other_load,
                 finished_by_level=dict(self._finished_by_level),
             )
 
@@ -599,8 +597,6 @@ class WorkPool:
                 )
             own = self._own_load
         other_load = self._read_other_load(own)
-        probe = self._load_probe
-        measured = other_load is not None and probe is not None and bool(probe.works)
         for level in levels:
             level.refresh()
         for worker in workers:
@@ -615,20 +611,18 @@ class WorkPool:
                     name,
                     type(e).__name__,
                 )
-        if other_load is not None:
+        if self._adaptive:
             with self._cond:
                 self._other_load = other_load
-                self._other_load_measured = measured
                 self._follow_load_locked()
         self.evaluate()
 
     def _read_other_load(self, own: float) -> float | None:
         """The rest of the machine's load for an adaptive pool, read outside the
-        pool's lock; None for a fixed pool. Without a probe it is 0."""
-        if not self._adaptive:
+        pool's lock; None for a fixed pool, without a probe and when the probe
+        cannot read it."""
+        if not self._adaptive or self._load_probe is None:
             return None
-        if self._load_probe is None:
-            return 0.0
         return self._load_probe.other_load(own, self._hard_maximum)
 
     def evaluate(self) -> None:
