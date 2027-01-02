@@ -62,9 +62,7 @@ def _world(tmp_path: Path) -> tuple[OwnedTestDatabase, Path, Track, dict | None]
     return db, path, track, _settle(db, track.uuid_id)
 
 
-def _refresh(
-    db: OwnedTestDatabase, path: Path, track: Track, owner_id: int | None = None
-) -> int | None:
+def _refresh(db: OwnedTestDatabase, track: Track, owner_id: int | None = None) -> int | None:
     return db.refresh_track_audio_properties(
         track.uuid_id,
         codec="flac",
@@ -85,15 +83,15 @@ def _duration(db: OwnedTestDatabase, uuid_id: str) -> float | None:
 
 
 def test_a_settle_refresh_marks_every_identity_layer_stale(tmp_path: Path) -> None:
-    db, path, track, _ = _world(tmp_path)
+    db, _, track, _ = _world(tmp_path)
 
-    assert _refresh(db, path, track) is not None
+    assert _refresh(db, track) is not None
 
     assert _settle_marked(must(_identity(db, track.uuid_id)))
 
 
 def test_a_settle_refresh_never_claims_a_fingerprinter_exists(tmp_path: Path) -> None:
-    db, path, track, _ = _world(tmp_path)
+    db, _, track, _ = _world(tmp_path)
     conn = sqlite3.connect(db.context.database_path)
     conn.execute(
         "UPDATE track_audio_identity SET fp_state = 'unavailable' WHERE uuid_id = ?",
@@ -102,23 +100,23 @@ def test_a_settle_refresh_never_claims_a_fingerprinter_exists(tmp_path: Path) ->
     conn.commit()
     conn.close()
 
-    _refresh(db, path, track)
+    _refresh(db, track)
 
     assert _settle_marked(must(_identity(db, track.uuid_id)), fp_state="unavailable")
 
 
 def test_another_owners_refresh_marks_nothing(tmp_path: Path) -> None:
-    db, path, track, before = _world(tmp_path)
+    db, _, track, before = _world(tmp_path)
     alex = add_test_user(db, "Alex")
 
-    assert _refresh(db, path, track, owner_id=alex) is None
+    assert _refresh(db, track, owner_id=alex) is None
     assert _identity(db, track.uuid_id) == before
 
 
 def test_the_mark_and_the_refresh_commit_together(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    db, path, track, before = _world(tmp_path)
+    db, _, track, before = _world(tmp_path)
     duration_before = _duration(db, track.uuid_id)
 
     def crash(conn: sqlite3.Connection, uuid_id: str, reason: str) -> NoReturn:
@@ -126,7 +124,7 @@ def test_the_mark_and_the_refresh_commit_together(
 
     monkeypatch.setattr(Database, "_mark_audio_identity_stale_in", staticmethod(crash))
     with pytest.raises(sqlite3.OperationalError):
-        _refresh(db, path, track)
+        _refresh(db, track)
 
     assert _identity(db, track.uuid_id) == before
     assert _duration(db, track.uuid_id) == duration_before

@@ -1,24 +1,13 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// Download-queue, stale- and damaged-download input
-/// (`DownloadsController`): the Downloading page, the stale-downloads sheet
-/// and the Downloaded page's damaged section. Library-scope
-/// downloads/deletes stay on `LibraryActions`.
+/// Stale- and damaged-download input (`DownloadsController`): the
+/// stale-downloads sheet and the Downloaded page's damaged section.
+/// Library-scope downloads/deletes stay on `LibraryActions`.
 abstract interface class DownloadsControls {
-  void clearFinished();
-
-  void cancelQueued(String uuidId);
-
-  /// Cancels a download in progress: its row leaves the list as a
-  /// cancelled queued row does, unless it had already finished.
-  void cancelActive(String uuidId);
-
   Future<void> dismissStale(String uuidId);
 
   Future<void> dismissAllStale(Iterable<String> uuidIds);
@@ -44,17 +33,6 @@ class DownloadsController implements DownloadsControls {
   DownloadsController(this._ref);
 
   final Ref _ref;
-
-  @override
-  void clearFinished() => _ref.read(downloadManagerProvider).clearFinished();
-
-  @override
-  void cancelQueued(String uuidId) =>
-      _ref.read(downloadManagerProvider).cancelQueued(uuidId);
-
-  @override
-  void cancelActive(String uuidId) =>
-      unawaited(_ref.read(downloadManagerProvider).cancelActive(uuidId));
 
   @override
   Future<void> dismissStale(String uuidId) =>

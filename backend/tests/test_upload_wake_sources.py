@@ -15,7 +15,6 @@ from httpx import Response
 from starlette.datastructures import State
 
 from app.library import Library
-from app.models.api_return_models import UploadLimitsInfo
 from app.routers.uploads import refresh_upload_sources
 from app.services.upload_errors import probe_timeout
 from app.services.upload_receipt import ReceiptRuntime
@@ -23,13 +22,17 @@ from app.services.upload_validation import ValidationFailed
 from app.services.work_pool import Slot, SourceLevel, WorkLevel, WorkPool
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
+from tests.identity_worker_fixtures import add_track, sql
 from tests.upload_stream import put
 from tests.upload_test_fixtures import Wakes
 from tests.upload_validation_fixtures import (
     CheckPool,
     FakeProbe,
+    detected,
+    exact_for,
     item_row,
     make_worker,
+    new_uuid,
     stage_item,
 )
 
@@ -198,7 +201,7 @@ def test_the_commit_route_refreshes_the_import_source_once_it_is_registered(
 # ── the checkers ─────────────────────────────────────────────────────────
 
 
-_ReceiveArgs = tuple[ReceiptRuntime, Library, UploadLimitsInfo, str, AsyncIterator[bytes]]
+_ReceiveArgs = tuple[ReceiptRuntime, Library, str, AsyncIterator[bytes]]
 
 
 class _ReceiveOptions(TypedDict):
@@ -350,9 +353,6 @@ def test_nothing_outside_a_checkers_source_calls_a_checkers_wake() -> None:
 
 
 # ── after an automatic commit ────────────────────────────────────────────
-
-from tests.identity_worker_fixtures import add_track, sql  # noqa: E402
-from tests.upload_validation_fixtures import detected, exact_for, new_uuid  # noqa: E402
 
 
 def _same_audio_in_the_library(db: OwnedTestDatabase) -> None:
