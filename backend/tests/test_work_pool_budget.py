@@ -43,13 +43,6 @@ def _wait_until(predicate: Callable[[], bool], timeout_s: float = 5.0) -> None:
         threading.Event().wait(0.002)
 
 
-class _Probe(LoadProbe):
-    """A load probe that reads no other load."""
-
-    def other_load(self, own: float, hard_max: int) -> float:
-        return 0.0
-
-
 def _waiting_bulk(pool: WorkPool) -> int:
     return sum(n for (level, _), n in pool.snapshot().waiting.items() if level is WorkLevel.BULK)
 
@@ -68,7 +61,7 @@ def _bulk_waiter(pool: WorkPool, granted: list[Slot | None]) -> threading.Thread
 def test_playback_starting_sets_the_budget_to_zero_at_once_and_ending_does_not_raise_it(
     hard_maximum: int,
 ) -> None:
-    pool = WorkPool(hard_maximum=hard_maximum, base_budget=1, load_probe=_Probe(), adaptive=True)
+    pool = WorkPool(hard_maximum=hard_maximum, base_budget=1, load_probe=_SetProbe(), adaptive=True)
     holder = must(pool.acquire(WorkLevel.BULK, source="warmup", should_stop=_never))
     granted = []
     waiter = _bulk_waiter(pool, granted)
@@ -402,7 +395,7 @@ def test_a_stream_is_counted_as_playback_while_its_encode_runs(
 ) -> None:
     with open_app_client() as client:
         pool = client.app.state.work_pool
-        monkeypatch.setattr(pool, "_load_probe", _Probe())
+        monkeypatch.setattr(pool, "_load_probe", _SetProbe())
         track = _add_track_with_file(client, tmp_path)
         coordinator = _install_fake_coordinator(
             client, payload_for_quality=lambda bitrate: b"ENCODED" * 10

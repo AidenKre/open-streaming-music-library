@@ -61,11 +61,10 @@ class LoadProbe:
 
     def _read(self) -> float | None:
         try:
-            load = float(self._loadavg()[0])
+            return float(self._loadavg()[0])
         # Reason: Any failure to read the load average means there is no figure.
         except Exception:  # noqa: BLE001
             return None
-        return load
 
     def _warn(self) -> None:
         now = self._clock()

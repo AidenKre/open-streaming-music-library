@@ -176,6 +176,7 @@ def test_a_missing_load_average_gives_no_figure() -> None:
     probe = LoadProbe(loadavg=loadavg, cpu_count=lambda: 4)
     assert probe.other_load(0.0, 4) is None
     assert probe.check() is False
+    assert LoadProbe(loadavg=lambda: (0.0, 0.0, 0.0)).check() is True  # 0 is a figure
 
 
 def test_a_system_without_a_load_average_still_imports_and_gives_no_figure_with_one_warning(
