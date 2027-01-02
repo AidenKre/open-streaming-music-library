@@ -421,9 +421,7 @@ void main() {
     (tester) async {
       final h = jobsHarness(baseUrl: ''); // first install / Disconnect
       var networkFailures = 0;
-      void onFailure() => networkFailures++;
-      h.api.addNetworkFailureListener(onFailure);
-      addTearDown(() => h.api.removeNetworkFailureListener(onFailure));
+      h.api.addNetworkFailureListener(() => networkFailures++);
       final timers = _TimerTracker();
 
       await timers.run(h.notifier.refreshAll);

@@ -1429,40 +1429,6 @@ void main() {
     );
 
     test(
-      'removing a listener stops it from firing; re-adding restores it',
-      () async {
-        var calls = 0;
-        void listener() => calls++;
-
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async => throw const SocketException('down')),
-        );
-        api.addNetworkFailureListener(listener);
-
-        await expectLater(
-          api.getJson(['tracks']),
-          throwsA(isA<NetworkException>()),
-        );
-        expect(calls, 1);
-
-        api.removeNetworkFailureListener(listener);
-        await expectLater(
-          api.getJson(['tracks']),
-          throwsA(isA<NetworkException>()),
-        );
-        expect(calls, 1, reason: 'removed listener must not fire');
-
-        api.addNetworkFailureListener(listener);
-        await expectLater(
-          api.getJson(['tracks']),
-          throwsA(isA<NetworkException>()),
-        );
-        expect(calls, 2, reason: 'listener re-added → fires again');
-      },
-    );
-
-    test(
       'adding the same listener twice does NOT double-fire (Set semantics)',
       () async {
         var calls = 0;
@@ -1589,7 +1555,6 @@ void main() {
         }),
       );
       api.addNetworkFailureListener(listener);
-      addTearDown(() => api.removeNetworkFailureListener(listener));
 
       await expectLater(
         api.getJson(

@@ -78,17 +78,13 @@ class ApiClient {
     _networkFailureListeners.add(listener);
   }
 
-  void removeNetworkFailureListener(void Function() listener) {
-    _networkFailureListeners.remove(listener);
-  }
-
   @visibleForTesting
   void clearNetworkFailureListenersForTest() {
     _networkFailureListeners.clear();
   }
 
   void _fireNetworkFailure() {
-    // Snapshot to tolerate listeners that remove themselves during dispatch.
+    // Snapshot to tolerate listeners that change the set during dispatch.
     for (final listener in _networkFailureListeners.toList()) {
       listener();
     }
