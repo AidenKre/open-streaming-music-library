@@ -239,11 +239,11 @@ void _uploadCountTests() {
       final read = containerOn(db);
       final counts = read.listen(uploadStateCountsProvider.future, (_, _) {});
       expect(await counts.read(), isNull);
-      final page = Completer<UploadsOverview>();
-      read.listen(uploadsOverviewProvider, (_, overview) {
-        if (overview != null && !page.isCompleted) page.complete(overview);
-      }, fireImmediately: true);
-      expect((await page.future).counts.total, 0);
+      final page = await read.shows<UploadsOverview?>(
+        uploadsOverviewProvider,
+        (overview) => overview != null,
+      );
+      expect(page!.counts.total, 0);
     });
   });
 }

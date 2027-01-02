@@ -15,6 +15,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/shown_states.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
@@ -185,14 +186,16 @@ void _runningTests() {
     ]) {
       final held = Completer<void>();
       library.hold = held.future;
-      final running = Completer<void>();
-      final states = library.container.listen(trackSyncProvider, (_, next) {
-        if (next.value!.isSyncing) running.complete();
-      });
-      final end = run();
-      await running.future;
+      late final Future<void> end;
+      await library.container.shows(
+        trackSyncProvider,
+        (next) => next.value!.isSyncing,
+        trigger: () {
+          end = run();
+        },
+        onlyChanges: true,
+      );
       expect(library.end, during);
-      states.close();
       held.complete();
       await end;
     }
