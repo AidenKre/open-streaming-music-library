@@ -706,7 +706,7 @@ OWNER_CHECK_FILES = {
     "database/cover_art.py",
     "database/tracks.py",
     "database/deletion.py",
-    "database/browse.py",
+    "database/changes.py",
 }
 
 

@@ -23,7 +23,7 @@ class TrackChange:
     track: Track | None = None
 
 
-class BrowsePart(DatabaseCore):
+class ChangesPart(DatabaseCore):
     """The revision-ordered change stream."""
 
     def get_changes(
@@ -31,24 +31,19 @@ class BrowsePart(DatabaseCore):
     ) -> tuple[list[TrackChange], int, int | None]:
         """Return up to ``limit`` change entries with ``revision >
         after_revision`` (ascending), the current latest revision, and the
-        next cursor (the highest revision consumed, or ``None`` once caught up).
+        next cursor (the last entry's revision, or ``None`` on a short page).
+        The answer is the library at one moment.
 
         Upserts (live ``tracks``, by ``change_revision``) and deletes
         (``track_tombstones``, by ``revision``) take their numbers from one
         counter and interleave by them, so a single ordered stream carries both.
 
-        ``next_cursor`` is derived from the *raw* stream length, not the
-        returned ``changes``: an upsert whose track was concurrently deleted
-        between this query and the hydration JOIN is dropped from ``changes``,
-        which would otherwise shrink the page below ``limit`` and falsely
-        signal "caught up", stranding higher-revision rows until the next
-        sync. Advancing past the consumed revision is safe — the dropped
-        row's delete carries a higher revision and arrives on a later page.
-
         Only the owner's rows stream, and ``latest`` is the owner's highest
         revision (the revision counter itself stays global)."""
         _require_owner(owner_id)
         with self._connection(timeout=timeout) as conn:
+            # A connection context alone does not give SELECTs a shared snapshot.
+            conn.execute("BEGIN")
             # Two single-table MAX subqueries, so each is one seek on its
             # owner-and-number index; a MAX over a UNION ALL reads every
             # one of the owner's rows.
@@ -82,42 +77,14 @@ class BrowsePart(DatabaseCore):
                 ).fetchall()
                 track_by_uuid = {row["uuid_id"]: _row_to_track(row) for row in hydrated}
 
-            changes: list[TrackChange] = []
-            for r in stream:
-                if r["change_type"] == "upsert":
-                    track = track_by_uuid.get(r["uuid_id"])
-                    if track is None:
-                        continue
-                    changes.append(
-                        TrackChange(
-                            type="upsert",
-                            revision=r["revision"],
-                            uuid_id=r["uuid_id"],
-                            track=track,
-                        )
-                    )
-                else:
-                    changes.append(
-                        TrackChange(
-                            type="delete",
-                            revision=r["revision"],
-                            uuid_id=r["uuid_id"],
-                        )
-                    )
-
-            # Normally, a cursor is needed only when the raw stream hit
-            # the page limit. If hydration dropped raw upsert rows, return
-            # a cursor even on a short final page so clients can advance
-            # past the consumed revision instead of requesting it forever.
-            last_consumed_revision = stream[-1]["revision"] if stream else None
-            last_returned_revision = changes[-1].revision if changes else after_revision
-            should_advance_past_dropped_rows = (
-                last_consumed_revision is not None
-                and last_consumed_revision > last_returned_revision
-            )
-            next_cursor = (
-                last_consumed_revision
-                if len(stream) == limit or should_advance_past_dropped_rows
-                else None
-            )
+            changes = [
+                TrackChange(
+                    type=r["change_type"],
+                    revision=r["revision"],
+                    uuid_id=r["uuid_id"],
+                    track=track_by_uuid[r["uuid_id"]] if r["change_type"] == "upsert" else None,
+                )
+                for r in stream
+            ]
+            next_cursor = changes[-1].revision if len(changes) == limit else None
             return changes, latest, next_cursor

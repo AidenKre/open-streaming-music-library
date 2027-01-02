@@ -13,7 +13,7 @@ from typing import cast
 
 import pytest
 
-from app.database.browse import TrackChange
+from app.database.changes import TrackChange
 from app.database.revisions import FileFacts, Revisions
 from app.database.size_pass_queries import FoundSize
 from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo

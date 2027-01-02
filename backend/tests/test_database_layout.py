@@ -87,7 +87,7 @@ EXPECTED_PARTS = [
     "ConversionQueuePart",
     "SizePassQueriesPart",
     "DeletionPart",
-    "BrowsePart",
+    "ChangesPart",
 ]
 
 

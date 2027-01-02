@@ -21,7 +21,7 @@ from unittest.mock import patch
 
 from app.core.publish_facts import FoundOnDisk
 from app.database import ANY_OWNER
-from app.database.browse import TrackChange
+from app.database.changes import TrackChange
 from app.database.database import Database
 from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
@@ -55,6 +55,11 @@ def _seed_revisions(
                     (f"t-{owner_id}-{r}", *path_values(f"/m/{owner_id}/{r}.flac"), r, owner_id)
                     for r in tracks
                 ],
+            )
+            conn.execute(
+                "INSERT INTO trackmetadata (track_id, uuid_id, has_album_art, cover_art_unusable)"
+                " SELECT rowid, uuid_id, 0, 0 FROM tracks WHERE owner_id = ?",
+                (owner_id,),
             )
             conn.executemany(
                 "INSERT INTO track_tombstones (uuid_id, deleted_at, revision, owner_id) "

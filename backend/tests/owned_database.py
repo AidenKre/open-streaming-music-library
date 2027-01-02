@@ -17,7 +17,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any, cast
 
-from app.database.browse import TrackChange
+from app.database.changes import TrackChange
 from app.database.database import Database
 from app.database.track_writes import JournalRow
 from app.database.tracks import EditApplied

@@ -13,7 +13,6 @@ from app.models import (
 )
 from app.services.track_edit import TrackPatchRequest
 from tests.conftest import AppClient
-from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.track_removal import delete_track
 
 
@@ -166,71 +165,6 @@ class TestGetChanges:
         # Every added track appears exactly once across the paged stream.
         upserted = sorted(e["uuid_id"] for e in entries if e["type"] == "upsert")
         assert upserted == sorted(t.uuid_id for t in tracks)
-
-    def test_changes__upsert_unhydratable_on_full_page__still_paginates(
-        self, client: AppClient
-    ) -> None:
-        # An upsert whose metadata can't hydrate (simulating a track
-        # concurrently hard-deleted between the stream query and the hydration
-        # JOIN) is dropped from `changes`, shrinking the page below the limit.
-        # nextCursor must still be derived from the raw stream so pagination
-        # does not falsely report "caught up" and strand newer rows.
-        tracks = add_tracks_to_client(client=client, amount_to_add=2)
-
-        # Insert a bare `tracks` row (revision 3, no trackmetadata) so the
-        # change stream lists it as an upsert but the hydration JOIN misses it.
-        # Advance the counter past it so the next real add gets revision 4.
-        db = client.app.state.database
-        with db._connection(commit=True) as conn:
-            conn.execute(
-                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, created_at, "
-                "last_updated, revision, change_revision, owner_id) VALUES "
-                f"('orphan', {PATH_MARKS}, 0, 0, 3, 3, ?)",
-                (*path_values("/o"), client.app.state.admin_user_id),
-            )
-            conn.execute("UPDATE revision_counter SET value = 3 WHERE id = 0")
-
-        # A full raw page (limit == 3) that yields only 2 hydrated entries.
-        r = client.get("/changes", params={"after_revision": 0, "limit": 3})
-        body = GetChangesResponse.model_validate(r.json())
-        assert len(body.changes) == 2
-        assert {c.uuid_id for c in body.changes} == {t.uuid_id for t in tracks}
-        assert body.nextCursor == 3
-
-        # A later real change is reachable by resuming from the cursor.
-        newer = add_tracks_to_client(client=client, amount_to_add=1)[0]
-        r = client.get("/changes", params={"after_revision": body.nextCursor})
-        body = GetChangesResponse.model_validate(r.json())
-        assert [c.uuid_id for c in body.changes] == [newer.uuid_id]
-
-    def test_changes__unhydratable_final_page_still_advances_cursor(
-        self, client: AppClient
-    ) -> None:
-        # Same raw-row drop as above, but on a final short page. Even when no
-        # newer rows remain, the client still needs a cursor so it can advance
-        # past the consumed raw revision instead of requesting it forever.
-        tracks = add_tracks_to_client(client=client, amount_to_add=1)
-
-        db = client.app.state.database
-        with db._connection(commit=True) as conn:
-            conn.execute(
-                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, created_at, "
-                "last_updated, revision, change_revision, owner_id) VALUES ('final-orphan', "
-                f"{PATH_MARKS}, 0, 0, 2, 2, ?)",
-                (*path_values("/o"), client.app.state.admin_user_id),
-            )
-            conn.execute("UPDATE revision_counter SET value = 2 WHERE id = 0")
-
-        r = client.get("/changes", params={"after_revision": 0, "limit": 500})
-        body = GetChangesResponse.model_validate(r.json())
-        assert [c.uuid_id for c in body.changes] == [tracks[0].uuid_id]
-        assert body.nextCursor == 2
-
-        r = client.get("/changes", params={"after_revision": body.nextCursor})
-        body = GetChangesResponse.model_validate(r.json())
-        assert body.changes == []
-        assert body.nextCursor is None
-        assert body.latestRevision == 2
 
     def test_changes__db_error__returns_500(self, client: AppClient) -> None:
         # A DB failure must surface as a 5xx, not a silent empty page that the

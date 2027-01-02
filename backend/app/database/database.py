@@ -3,8 +3,8 @@ from pathlib import Path
 from app.database.batch_edit_jobs import (
     BatchEditJobsPart,
 )
-from app.database.browse import (
-    BrowsePart,
+from app.database.changes import (
+    ChangesPart,
 )
 from app.database.conversion_jobs import (
     ConversionJobsPart,
@@ -86,7 +86,7 @@ class Database(
     ConversionQueuePart,
     SizePassQueriesPart,
     DeletionPart,
-    BrowsePart,
+    ChangesPart,
 ):
     """The server's database: one class, composed from one part per domain.
 

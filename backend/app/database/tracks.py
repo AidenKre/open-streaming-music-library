@@ -169,7 +169,7 @@ def normalize_edit_fields(fields: dict) -> dict:
 class TracksPart(DatabaseCore):
     """A track's rows: add, the tag-edit spine, the edit journal, conversion jobs,
     the file-derived fields, delete; and the reads by uuid and by path. The
-    change stream is in ``browse.py``."""
+    change stream is in ``changes.py``."""
 
     def add_track(
         self,
