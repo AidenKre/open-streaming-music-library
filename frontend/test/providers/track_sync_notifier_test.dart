@@ -1890,6 +1890,8 @@ void main() {
       );
       await notifier.sync();
 
+      final left = await db.select(db.tracks).get();
+      expect(left.map((t) => t.uuidId), ['uuid-n']);
       final state = c.read(trackSyncProvider).value!;
       expect(state.affectedQueueSessionIds, {id});
       expect(state.endedQueueSessionIds, isEmpty);
