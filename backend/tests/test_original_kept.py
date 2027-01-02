@@ -290,15 +290,15 @@ def test_a_lossy_original_is_kept_when_the_new_file_is_much_shorter(
     assert rig.run(target, bitrate)["status"] == "done"
 
 
-@pytest.mark.parametrize("unsure", ["a_second", "no_original_length", "no_converted_length"])
-def test_a_lossy_original_of_an_unsure_length_is_converted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsure: str
+@pytest.mark.parametrize("difference", ["a_second", "no_original_length", "no_converted_length"])
+def test_a_small_or_unknown_difference_in_length_converts_a_lossy_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, difference: str
 ) -> None:
     rig = _Conversions(tmp_path, monkeypatch, "aac_192", "aac")
     rig.converted_length = "90.0"
     rig.assert_nothing_done(rig.run("mp3", 128), CUT_SHORT, rig.source.read_bytes())
 
-    match unsure:
+    match difference:
         case "a_second":
             rig.original_length, rig.converted_length = "5.0", "4.0"
         case "no_original_length":

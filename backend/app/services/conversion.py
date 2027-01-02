@@ -79,7 +79,7 @@ from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import flush_move
-from app.services.identity_reasons import REASON_PROBE_ERROR, is_content_failure
+from app.services.identity_reasons import is_content_failure
 from app.services.import_outcome import FileSignature, file_signature, is_replaced
 from app.services.journal_recovery import (
     PendingOldMasters,
@@ -953,7 +953,9 @@ class ConversionOrchestrator:
     def _refuse_cut_short(self, library: Library, run: _Run, original: Path) -> None:
         short = _cut_short(original, run.tagged_temp)
         if short is None:
-            raise self._unchecked(library, run.job_id, run.uuid_id, REASON_PROBE_ERROR)
+            raise self._unchecked(
+                library, run.job_id, run.uuid_id, audio_identity.REASON_PROBE_ERROR
+            )
         if short:
             raise ConversionFailed(CUT_SHORT_ERROR)
 
@@ -1463,7 +1465,7 @@ class ConversionOrchestrator:
             self._skip_check(uuid_id, "unknown source codec")
             return None
         if raw_probe is None:
-            raise self._unchecked(library, job_id, uuid_id, REASON_PROBE_ERROR)
+            raise self._unchecked(library, job_id, uuid_id, audio_identity.REASON_PROBE_ERROR)
         if _audio_stream_count(raw_probe) > 1:
             # The transcoder may not pick the stream the hash reads (0:a:0).
             self._skip_check(uuid_id, "multiple audio streams")
