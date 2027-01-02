@@ -610,14 +610,15 @@ void _syncTests() {
   test('Refresh syncs the library once, and not offline', () async {
     final h = await RecentlyAddedHarness.create();
     expect((await h.open()).canRefresh, isTrue);
-    expect(h.session.syncs, 0);
-    await h.commands().pressRefresh();
-    expect(h.session.syncs, 1);
+    expect(h.sync.userSyncs, isEmpty);
+    final refresh = h.commands().pressRefresh();
+    h.sync.userSyncs.single.complete(const NoSyncLine());
+    await refresh;
 
     h.goOffline();
     await h.shows((state) => !state.canRefresh);
     await h.commands().pressRefresh();
-    expect(h.session.syncs, 1);
+    expect(h.sync.userSyncs, hasLength(1));
   });
 
   test('each line about the sync stands beside the rows, which stay', () async {

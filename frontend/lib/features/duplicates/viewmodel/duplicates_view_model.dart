@@ -376,9 +376,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   }
 
   @override
-  void pressRefresh() {
-    if (state.canRefresh) unawaited(_refresh.press());
-  }
+  Future<void> pressRefresh() => throw UnimplementedError('$_refresh');
 
   @override
   void retry() {

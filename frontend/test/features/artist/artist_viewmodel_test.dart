@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -505,27 +503,14 @@ void _syncTests() {
   test('Refresh syncs the library once, and is off offline', () async {
     final h = await ArtistHarness.create();
     expect((await h.open()).canRefresh, isTrue);
-    await h.commands().pressRefresh();
+    final refresh = h.commands().pressRefresh();
+    h.sync.userSyncs.single.complete(const NoSyncLine());
+    await refresh;
 
     h.goOffline();
     await h.shows((state) => !state.canRefresh);
     await h.commands().pressRefresh();
-    expect(h.session.syncs, 1);
-  });
-
-  test('Refresh is over when the sync it asked for is', () async {
-    final h = await ArtistHarness.create();
-    await h.open();
-    final gate = h.session.syncGate = Completer();
-    var isOver = false;
-    final refresh = h.commands().pressRefresh().then((_) => isOver = true);
-    await turnsUntil(() => h.session.syncs > 0, reason: 'the sync');
-    await h.container.pump();
-    expect(isOver, isFalse);
-
-    gate.complete();
-    await refresh;
-    expect(isOver, isTrue);
+    expect(h.sync.userSyncs, hasLength(1));
   });
 
   test('each line about the sync stands beside the rows and changes nothing '

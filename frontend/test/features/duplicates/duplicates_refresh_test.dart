@@ -1,4 +1,6 @@
 // What reads the page again, and what a library sync changes on it.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -9,6 +11,7 @@ import 'duplicates_harness.dart';
 
 void main() {
   _refreshTests();
+  _heldSyncTests();
   _returnTests();
   _lostConnectionTests();
   _syncTests();
@@ -22,9 +25,8 @@ void _refreshTests() {
     await h.goTo('x');
     expect(h.sync.userSyncs, isEmpty);
     expect(h.deletions.unfinishedReads, 1);
-    h.commands
-      ..pressRefresh()
-      ..pressRefresh();
+    unawaited(h.commands.pressRefresh());
+    unawaited(h.commands.pressRefresh());
     expect(h.sync.userSyncs, hasLength(1));
     expect((h.lists.length, h.summaries), (2, 1));
 
@@ -49,7 +51,7 @@ void _refreshTests() {
       {for (final state in h.states) state.summaryStatus},
       {const ReadyStatus()},
     );
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     expect(h.sync.userSyncs, hasLength(2));
   });
 
@@ -62,7 +64,7 @@ void _refreshTests() {
       final h = await DuplicatesHarness.opened();
       await h.goTo('f');
       h.server.pairs = [];
-      h.commands.pressRefresh();
+      unawaited(h.commands.pressRefresh());
       h.runSync(line: line);
       h.sync.userSyncs.single.complete(line);
       await h.shows((state) => state.syncLine == line);
@@ -79,7 +81,7 @@ void _refreshTests() {
     h.goOffline();
     expect(h.state.canRefresh, isFalse);
     expect(h.state.summed, 'm 1 of 5, 0 dismissed');
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     expect(h.sync.userSyncs, isEmpty);
   });
 
@@ -91,7 +93,7 @@ void _refreshTests() {
       DuplicatesCall.list: apiError(500, 'boom'),
       DuplicatesCall.summary: apiError(500, 'boom'),
     });
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     h.sync.userSyncs.single.complete(const NoSyncLine());
     await h.shows((state) => state.moreStatus is ErrorStatus);
     expect(h.state.moreError, "Couldn't load possible duplicates.");
@@ -279,7 +281,7 @@ void _syncTests() {
     await h.goTo('a');
     expect(h.server.limits, everyElement(isNull));
     h.server.limits.clear();
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     h.runSync();
     h.sync.userSyncs.single.complete(const NoSyncLine());
     await turnsUntil(
@@ -317,4 +319,34 @@ void _signOutTests() {
     expect(next.state.summed, 'm 1 of 5, 0 dismissed');
     expect(next.toasts, isEmpty);
   });
+}
+
+void _heldSyncTests() {
+  for (final (how, end) in <(String, void Function(Completer<SyncLine?>))>[
+    ('well', (sync) => sync.complete(const NoSyncLine())),
+    ('with a failure', (sync) => sync.complete(const SyncFailedLine())),
+    ('with an error', (sync) => sync.completeError(StateError('no server'))),
+  ]) {
+    test('a refresh is over once its sync has ended $how, and a second press '
+        'starts none', () async {
+      final h = await DuplicatesHarness.opened();
+      final ended = <String>[];
+      final presses = [
+        for (final press in ['first', 'second'])
+          h.commands.pressRefresh().then((_) => ended.add(press)),
+      ];
+      await h.container.pump();
+      expect(h.sync.userSyncs, hasLength(1));
+      expect(ended, isEmpty);
+
+      end(h.sync.userSyncs.single);
+      await Future.wait(presses);
+      expect(ended, ['first', 'second']);
+
+      final next = h.commands.pressRefresh();
+      expect(h.sync.userSyncs, hasLength(2));
+      h.sync.userSyncs.last.complete(const NoSyncLine());
+      await next;
+    });
+  }
 }

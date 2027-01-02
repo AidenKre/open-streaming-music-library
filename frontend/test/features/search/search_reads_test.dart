@@ -230,9 +230,8 @@ void _refreshTests() {
     withoutShortWaits(() async {
       final h = await SearchHarness.create();
       await h.search('bo');
-      h.commands
-        ..pressRefresh()
-        ..pressRefresh();
+      unawaited(h.commands.pressRefresh());
+      unawaited(h.commands.pressRefresh());
       await h.container.pump();
       expect(h.sync.userSyncs, hasLength(1));
       await h.search('moth');
@@ -244,7 +243,7 @@ void _refreshTests() {
       expect(h.reads.listReads, reads + 4);
       expect(state.searchText, 'moth');
 
-      h.commands.pressRefresh();
+      unawaited(h.commands.pressRefresh());
       expect(h.sync.userSyncs, hasLength(2));
     }),
   );
@@ -262,7 +261,7 @@ void _refreshTests() {
         (sync) => sync.completeError(StateError('')),
       ]) {
         final reads = h.reads.listReads;
-        h.commands.pressRefresh();
+        unawaited(h.commands.pressRefresh());
         h.sync.set(const TrackSyncState(library: SyncFailedLine()));
         end(h.sync.userSyncs.last);
         await turnsUntil(
@@ -281,7 +280,7 @@ void _refreshTests() {
         (await h.shows((state) => !state.canRefresh)).syncLine,
         const NoSyncLine(),
       );
-      h.commands.pressRefresh();
+      unawaited(h.commands.pressRefresh());
       expect(h.sync.userSyncs, hasLength(2));
 
       h.commands.pressSettings();
@@ -297,12 +296,12 @@ void _unstartedSyncTests() {
     withoutShortWaits(() async {
       final h = await SearchHarness.create();
       await h.search('moth');
-      h.commands.pressRefresh();
+      unawaited(h.commands.pressRefresh());
       h.sync.userSyncs.last.complete(null);
       await turnsUntil(() => h.toasts.isNotEmpty, reason: 'the message');
       expect(h.toasts, ["Couldn't sync your library."]);
 
-      h.commands.pressRefresh();
+      unawaited(h.commands.pressRefresh());
       final reads = h.reads.listReads;
       h.goOffline();
       h.sync.userSyncs.last.complete(null);

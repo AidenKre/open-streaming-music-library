@@ -20,7 +20,7 @@ abstract interface class DuplicatesCommands {
   void pressRestore(String id);
 
   /// Syncs the library, and then reads the page again.
-  void pressRefresh();
+  Future<void> pressRefresh();
 
   /// Asks again for what could not be read.
   void retry();

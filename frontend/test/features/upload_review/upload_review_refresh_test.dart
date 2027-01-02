@@ -12,6 +12,7 @@ import 'upload_review_harness.dart';
 
 void main() {
   _refreshTests();
+  _heldSyncTests();
   _readAgainTests();
 }
 
@@ -39,9 +40,8 @@ void _refreshTests() {
     for (final end in ends) {
       final h = await _editedSecondFile();
       expect(h.sync.userSyncs, isEmpty);
-      h.commands
-        ..pressRefresh()
-        ..pressRefresh();
+      unawaited(h.commands.pressRefresh());
+      unawaited(h.commands.pressRefresh());
       h.review.snap = [...h.review.snap, file('u0')];
       final before = h.state;
       expect(before.positionText, 'File 2 of 3');
@@ -65,7 +65,7 @@ void _refreshTests() {
     expect((h.fileOnScreen, state.status), ('u2', const ReadyStatus()));
 
     h.review.snapshotError = noConnection;
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     h.sync.userSyncs.single.complete(null);
     final failed = await h.shows((state) => state.notice != null);
     expect(failed.notice, "Can't reach your server right now.");
@@ -79,7 +79,7 @@ void _refreshTests() {
     expect((await h.opens()).canRefresh, isTrue);
     h.offline.set(true);
     await h.shows((state) => !state.canRefresh);
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     expect(h.sync.userSyncs, isEmpty);
   });
 }
@@ -128,4 +128,34 @@ void _readAgainTests() {
     expect(state.positionText, 'File 2 of 2');
     expect((state.edit.isEmpty, state.tagWriting.isOn), (true, false));
   });
+}
+
+void _heldSyncTests() {
+  for (final (how, end) in <(String, void Function(Completer<SyncLine?>))>[
+    ('well', (sync) => sync.complete(const NoSyncLine())),
+    ('with a failure', (sync) => sync.complete(const SyncFailedLine())),
+    ('with an error', (sync) => sync.completeError(StateError('no server'))),
+  ]) {
+    test('a refresh is over once its sync has ended $how, and a second press '
+        'starts none', () async {
+      final h = await _editedSecondFile();
+      final ended = <String>[];
+      final presses = [
+        for (final press in ['first', 'second'])
+          h.commands.pressRefresh().then((_) => ended.add(press)),
+      ];
+      await h.container.pump();
+      expect(h.sync.userSyncs, hasLength(1));
+      expect(ended, isEmpty);
+
+      end(h.sync.userSyncs.single);
+      await Future.wait(presses);
+      expect(ended, ['first', 'second']);
+
+      final next = h.commands.pressRefresh();
+      expect(h.sync.userSyncs, hasLength(2));
+      h.sync.userSyncs.last.complete(const NoSyncLine());
+      await next;
+    });
+  }
 }

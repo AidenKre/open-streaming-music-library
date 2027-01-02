@@ -32,7 +32,7 @@ abstract interface class UploadReviewCommands {
   void pressTryAgain();
 
   /// Syncs the library, and then reads the files again.
-  void pressRefresh();
+  Future<void> pressRefresh();
 
   /// Adds the files that became ready since the last read.
   void pressShowNewFiles();

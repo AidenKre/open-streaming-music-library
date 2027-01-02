@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/search/search_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -211,9 +213,8 @@ void _refreshTests() {
       h.on(_swarm).loadMore();
       await h.pageShows(_swarm, (state) => state.rows.length == 100);
       final reads = h.reads.listReads;
-      h.on(_swarm)
-        ..pressRefresh()
-        ..pressRefresh();
+      unawaited(h.on(_swarm).pressRefresh());
+      unawaited(h.on(_swarm).pressRefresh());
       h.sync.userSyncs.single.complete(const NoSyncLine());
       await turnsUntil(() => h.reads.listReads > reads, reason: 'a read');
       expect(h.reads.listReads, reads + 1);

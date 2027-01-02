@@ -54,9 +54,7 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
   }
 
   @override
-  void pressRefresh() {
-    if (!reading.isOffline) unawaited(_refresh.press());
-  }
+  Future<void> pressRefresh() => throw UnimplementedError('$_refresh');
 
   void _readAgain() {
     for (final list in reading.lists.values) {
@@ -89,7 +87,7 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
           runner.run((actions) => actions.shuffleList(downloadedLibrary)),
         );
       case PageAction.retrySync:
-        pressRefresh();
+        unawaited(pressRefresh());
     }
   }
 

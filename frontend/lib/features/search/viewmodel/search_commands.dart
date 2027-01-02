@@ -14,7 +14,7 @@ abstract interface class SearchListCommands {
   void pressDownloaded();
 
   /// Syncs the library, and then reads what is shown again.
-  void pressRefresh();
+  Future<void> pressRefresh();
 
   /// Opens the settings.
   void pressSettings();
