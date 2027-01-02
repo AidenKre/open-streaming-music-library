@@ -11,6 +11,8 @@ of them is missing. These places name each field by hand:
 - the ``trackmetadata`` column in ``database/init.sql``, and the statements in
   ``app/database/`` that add a track and read one;
 - ``TrackMetaData``;
+- the two tables in ``services/kept_tags.py`` that name the field's tag in an M4A and
+  in an MP3 file (``tests/test_kept_tags.py`` fails without them);
 - the Flutter app's database table and track models.
 
 ``tests/test_edit_field_round_trip.py`` sends every field through an edit, a batch and

@@ -11,10 +11,11 @@ from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
 
+from app.core.disk_full import DISK_FULL_CATEGORY, is_disk_full
 from app.database.tracks import year_from_date
 from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_NUMBER_MAX, TAG_TEXT_MAX_CHARS
 from app.models.track_meta_data import TrackMetaData
-from app.services import audio_identity
+from app.services import audio_identity, kept_tags
 from app.services.ffmpeg_runner import (
     CONTENT_FAILURES,
     NO_OPTIONS,
@@ -51,7 +52,8 @@ _NUMBER_TAGS = frozenset(spec.file_tag for spec in EDIT_FIELD_SPECS if spec.valu
 
 class TagWriteError(Exception):
     """Raised when writing tags to a master file fails (ffmpeg non-zero exit,
-    timeout, or the re-probe verification did not confirm the change).
+    timeout, tags that could not be kept, or the re-probe verification did not
+    confirm the change).
     ``category`` is the tool's own, when it was the tool that failed. ``is_final``:
     it comes from the file itself, so the same write fails every time."""
 
@@ -139,6 +141,36 @@ def nfc_text[T](value: T) -> T | str:
     return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
 
 
+def _put_back_tags(source: Path, dest: Path, edited: Collection[str]) -> None:
+    """``kept_tags.put_back_tags``; raises ``TagWriteError``, ``dest`` removed."""
+    try:
+        kept_tags.put_back_tags(source, dest, edited)
+    except (kept_tags.UnreadableTags, OSError) as e:
+        dest.unlink(missing_ok=True)
+        raise TagWriteError(
+            "the file's tags could not be kept",
+            category=DISK_FULL_CATEGORY if is_disk_full(e) else None,
+            is_final=isinstance(e, kept_tags.UnreadableTags) and _are_in_reach(source, dest),
+        ) from e
+
+
+def _require_readable(source: Path, dest: Path, options: ToolOptions) -> None:
+    """Raises ``TagReadbackError``, ``dest`` removed, unless ``dest`` is a probe-able
+    audio file (catches a silently corrupt remux). Field-level verification is
+    intentionally light: ffmpeg normalizes some tag spellings, so this confirms
+    probe-ability, not equality."""
+    try:
+        reprobed = _probe_for_write(dest, options)
+    except ProbeUnavailable as e:
+        dest.unlink(missing_ok=True)
+        raise TagReadbackError("re-probe of written file failed") from e
+    if reprobed is None:
+        dest.unlink(missing_ok=True)
+        raise TagReadbackError(
+            "re-probe of written file failed", is_final=_are_in_reach(source, dest)
+        )
+
+
 def _blames_the_file(returncode: int | None) -> bool:
     """Whether a hash that failed did so by the file's content: a tool that ended
     well and named no audio, or an exit a tag write takes as such."""
@@ -181,12 +213,13 @@ def write_metadata_tags(
 
     ``tags`` maps ffmpeg metadata keys to values; ``None`` (or "") clears the
     tag. Uses ``-map 0 -c copy -map_metadata 0`` so every stream — including the
-    attached-pic cover-art stream — and every tag not named is preserved. The tags
-    of ``unedited`` are the library's values of fields nobody edited: each is written
-    only where the file says something else. A number keeps the total the file has
-    after it ("5/12"). Because the audio bytes are unchanged, the
-    ``(uuid, quality)``-keyed encoded cache stays valid across an edit. Verifies
-    by re-probing ``dest`` and, with ``check_audio``, by comparing both files' audio packets.
+    attached-pic cover-art stream — and every tag not named is preserved; the tags
+    that ffmpeg leaves out of an M4A or MP3 file are put back. The tags of ``unedited``
+    are the library's values of fields nobody edited: each is written only where the
+    file says something else. A number keeps the total the file has after it ("5/12").
+    Because the audio bytes are unchanged, the ``(uuid, quality)``-keyed encoded cache
+    stays valid across an edit. Verifies by re-probing ``dest`` and, with ``check_audio``,
+    by comparing both files' audio packets.
     Raises ``TagWriteError`` on any failure; ``dest`` is removed, so nothing is left behind.
     ``options.registry``/``options.job_id`` (both required together) allow a
     conversion job's tag-baking pass to be cancelled — see
@@ -232,20 +265,8 @@ def write_metadata_tags(
             category=e.category,
             is_final=e.category in CONTENT_FAILURES and _are_in_reach(source, dest),
         ) from e
-
-    # Verify the output is still a probe-able audio file (catches a silently
-    # corrupt remux). Field-level verification is intentionally light — ffmpeg
-    # normalizes some tag spellings, so we confirm probe-ability, not equality.
-    try:
-        reprobed = _probe_for_write(dest, options)
-    except ProbeUnavailable as e:
-        dest.unlink(missing_ok=True)
-        raise TagReadbackError("re-probe of written file failed") from e
-    if reprobed is None:
-        dest.unlink(missing_ok=True)
-        raise TagReadbackError(
-            "re-probe of written file failed", is_final=_are_in_reach(source, dest)
-        )
+    _put_back_tags(source, dest, tags.keys())
+    _require_readable(source, dest, options)
     if check_audio:
         _require_same_audio(source, dest, options)
 

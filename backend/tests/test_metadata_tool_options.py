@@ -129,6 +129,7 @@ def test_a_tag_write_puts_the_index_of_an_m4a_file_at_its_start(
 
     def fake_run_ffmpeg(cmd: list[str], output_path: Path, **_options: object) -> None:
         commands[output_path.name] = cmd
+        output_path.write_bytes(b"written")
 
     monkeypatch.setattr(metadata, "run_ffmpeg", fake_run_ffmpeg)
     monkeypatch.setattr(metadata, "ffprobe_for_metadata", lambda *_args: {"format": {}})

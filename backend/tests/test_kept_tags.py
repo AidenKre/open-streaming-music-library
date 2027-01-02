@@ -76,6 +76,11 @@ def id3(*frames: bytes, version: int = 4, flags: int = 0) -> bytes:
     return b"ID3" + bytes([version, 0, flags]) + synchsafe(len(body)) + body + MP3_SOUND
 
 
+def utf_16(name: str, text: str) -> bytes:
+    """The body of a free-form text frame."""
+    return b"\1" + f"\ufeff{name}\0\ufeff{text}".encode("utf-16-le")
+
+
 def put_back(tmp_path: Path, old: bytes, copy: bytes, *edited: str) -> bytes:
     """What ``copy`` holds once it has the tags of ``old``."""
     source, dest = tmp_path / "old", tmp_path / "copy"
@@ -254,7 +259,7 @@ OLD_FRAMES = {
     ),
     "genre": (
         frame(b"TCON", b"\0Rock", 3),
-        frame(b"TXXX", b"\1" + "Genre\0Rock".encode("utf-16"), 3),
+        frame(b"TXXX", utf_16("Genre", "Rock"), 3),
     ),
     "track": (frame(b"TRCK", b"\x002/11", 3),),
     "disc": (frame(b"TPOS", b"\x001/2", 3),),
@@ -272,6 +277,16 @@ def test_no_spelling_of_an_edited_field_comes_back(tmp_path: Path, field: str) -
     assert after == id3(frame(b"POPM", STARS), encoder)
 
 
+def test_the_name_of_a_free_form_tag_is_read_through_its_marks(tmp_path: Path) -> None:
+    # The body has its length in front, and a zero after each byte 0xff.
+    stored = synchsafe(35) + utf_16("Genre", "Rock").replace(b"\xff", b"\xff\0")
+    old = id3(frame(b"TXXX", stored, flags=b"\0\3"), frame(b"POPM", STARS))
+
+    after = put_back(tmp_path, old, id3(TITLE_FRAME), "title", "genre")
+
+    assert after == id3(frame(b"POPM", STARS), TITLE_FRAME)
+
+
 def test_a_tag_the_copy_holds_in_another_spelling_is_not_put_back(tmp_path: Path) -> None:
     genre = text_atom(b"\xa9gen", b"Rock")
     mine = free_form(b"Genre", b"Mine")
@@ -281,7 +296,7 @@ def test_a_tag_the_copy_holds_in_another_spelling_is_not_put_back(tmp_path: Path
     kept = (frame(b"TDRC", b"\x031999\0"), frame(b"TXXX", b"\3Mood\0calm\0"))
     old = id3(
         frame(b"TYER", b"\x001999", 3),
-        frame(b"TXXX", b"\1" + "Mood\0calm".encode("utf-16"), 3),
+        frame(b"TXXX", utf_16("Mood", "calm"), 3),
         frame(b"TXXX", b"\0MOOD\0wild", 3),
         version=3,
     )
@@ -386,6 +401,7 @@ _STARS_FRAME = frame(b"POPM", STARS)
         pytest.param(b"ID3\4\0\0\0\0\0\x80" + b"\0" * 200, id="a size that is none"),
         pytest.param(id3(b"POPM\0\0\0\x7f\0\0" + STARS), id="a tag longer than the block"),
         pytest.param(id3(_STARS_FRAME, b"?!#\1" + b"\0" * 9), id="a name that is none"),
+        pytest.param(b"ID3\4\0\0\0\0\0\x09POPM\0\0\0\0\1", id="a tag without its marks"),
         pytest.param(id3(_STARS_FRAME, version=5), id="a version that is not known"),
         pytest.param(id3(frame(b"XYZ", b"x", 2), version=2), id="a short name that is not known"),
         pytest.param(id3(frame(b"POP", STARS, 2), version=2, flags=0x40), id="2.2 compressed"),
