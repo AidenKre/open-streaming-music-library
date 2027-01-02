@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.auto_import import UploadCheckResult
 from app.core.storage_purposes import UPLOAD_RECEIVE, UPLOAD_SOURCE
 from app.library import Library
 from app.models.uploads import CommitRequest, ResolveDuplicateOperation, ResolveDuplicateRequest
@@ -96,7 +97,7 @@ def _finish_validation(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
         review_version=0,
         detected_metadata=json.dumps(detected()),
         identity_columns=None,
-        check=lambda conn, own, newer: REPORT,
+        check=lambda conn, own, newer: UploadCheckResult(REPORT, complete=False, exact_copies=()),
         watermark=0,
         now=NOW,
     )

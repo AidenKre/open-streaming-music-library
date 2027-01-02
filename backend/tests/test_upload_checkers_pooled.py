@@ -13,7 +13,7 @@ from typing import NoReturn, Protocol, TypedDict, Unpack
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.fast_upload import FastDecision
+from app.core.auto_import import AutoImportDecision
 from app.core.job_runtime import CancelTokens
 from app.database.database import Database
 from app.services import upload_validation
@@ -110,14 +110,14 @@ class Finished:
     """Wraps ``finish_upload_validation``: sets ``all_done`` once ``count`` checks finished."""
 
     def __init__(self, db: OwnedTestDatabase, count: int) -> None:
-        self._real: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
+        self._real: Callable[..., bool | AutoImportDecision | None] = db.finish_upload_validation
         self._count = count
         self._lock = threading.Lock()
         self.done = 0
         self.all_done = threading.Event()
         db.finish_upload_validation = self
 
-    def __call__(self, **kwargs: object) -> bool | FastDecision | None:
+    def __call__(self, **kwargs: object) -> bool | AutoImportDecision | None:
         try:
             return self._real(**kwargs)
         finally:
@@ -439,11 +439,11 @@ def test_a_held_write_lock_during_the_finish_leaves_the_item_validating_and_it_i
     setup.level.refresh()
     worker = setup.worker(db, root)
     waits = recorded_waits(worker)
-    real_finish: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
+    real_finish: Callable[..., bool | AutoImportDecision | None] = db.finish_upload_validation
     real_connection = db._connection
     held = []
 
-    def finish_under_a_held_lock(**kwargs: object) -> bool | FastDecision | None:
+    def finish_under_a_held_lock(**kwargs: object) -> bool | AutoImportDecision | None:
         if held:
             return real_finish(**kwargs)
         holder = sqlite3.connect(db.context.database_path)

@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 
-from app.core.fast_upload import FastDecision
+from app.core.auto_import import AutoImportDecision
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.ffmpeg_runner import run_capture
 from app.services.storage_ledger import UPLOAD_SOURCE
@@ -88,7 +88,7 @@ def test_the_thread_lives_through_a_database_error(env: Env) -> None:
     staged = env.stage()
     finished = threading.Event()
     real_claim: Callable[..., dict | None] = env.db.claim_upload_validation
-    real_finish: Callable[..., bool | FastDecision | None] = env.db.finish_upload_validation
+    real_finish: Callable[..., bool | AutoImportDecision | None] = env.db.finish_upload_validation
     calls = []
     check_pool = CheckPool(env.db)
 
@@ -99,7 +99,7 @@ def test_the_thread_lives_through_a_database_error(env: Env) -> None:
             raise sqlite_error("database is locked")
         return real_claim(**kwargs)
 
-    def finish(**kwargs: object) -> bool | FastDecision | None:
+    def finish(**kwargs: object) -> bool | AutoImportDecision | None:
         try:
             return real_finish(**kwargs)
         finally:

@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.fast_upload import FastDecision
+from app.core.auto_import import AutoImportDecision
 from app.models.history import HistoryEvent
 from app.services import upload_validation
 from app.services.audio_identity import FingerprintIdentity
@@ -98,7 +98,7 @@ class Finish:
     def __init__(self, item_uuid: str) -> None:
         self.item_uuid = item_uuid
         self.go, self.returned, self.back = threading.Event(), threading.Event(), threading.Event()
-        self.result: bool | FastDecision | None = None
+        self.result: bool | AutoImportDecision | None = None
 
     def open(self) -> None:
         self.back.set()
@@ -175,13 +175,13 @@ def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checker
 
     monkeypatch.setattr(upload_validation, "_fingerprint_matches", matches)
 
-    real_finish: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
+    real_finish: Callable[..., bool | AutoImportDecision | None] = db.finish_upload_validation
     finish_lock = threading.Lock()
     finishes: list[Finish] = []
     all_entered = threading.Event()
     releasing = threading.Event()  # set at the end: every gate opens
 
-    def finish(**kwargs: object) -> bool | FastDecision | None:
+    def finish(**kwargs: object) -> bool | AutoImportDecision | None:
         call = Finish(str(kwargs["item_uuid"]))
         with finish_lock:
             finishes.append(call)

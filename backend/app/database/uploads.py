@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 import app.database.core as database_core
 from app.core import job_runtime
-from app.core.fast_upload import ExactMatchTags, FastDecision
+from app.core.auto_import import AutoImportDecision, Decide, ExactMatchTags, UploadCheckResult
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.publish_facts import FoundOnDisk
@@ -189,23 +189,23 @@ class UploadsPart(DatabaseCore):
         review_version: int,
         detected_metadata: str,
         identity_columns: dict | None,
-        check: Callable[[Connection, sqlite3.Row, list[sqlite3.Row]], str],
+        check: Callable[[Connection, sqlite3.Row, list[sqlite3.Row]], UploadCheckResult],
         watermark: int,
         now: int,
-        decide: Callable[[Sequence[ExactMatchTags], str], FastDecision] | None = None,
+        decide: Decide | None = None,
         commit_fields: Callable[[dict, str, str], dict] | None = None,
-    ) -> bool | FastDecision | None:
+    ) -> bool | AutoImportDecision | None:
         """validating -> review_ready in one transaction, guarded by this boot's
         lease and the claimed review_version (False, nothing written, when it no
         longer holds). Stores the identity (when given), runs
-        ``check(conn, own_identity_row, newer_rows) -> report_json`` and stores
-        the report and detected metadata. ``newer_rows`` are the identity rows of
+        ``check(conn, own_identity_row, newer_rows)`` and stores its report and the
+        detected metadata. ``newer_rows`` are the identity rows of
         the owner's other waiting items written after ``watermark`` (an
         ``upload_identity_watermark`` read before the report was computed).
 
         With ``decide`` (an item of an Import without review upload) the
-        library copies of the report found under the lock are read with their
-        tags and handed to ``decide`` with the report; its decision is written
+        exact copies of the result found under the lock are read with their
+        tags and handed to ``decide`` with the result; its decision is written
         in the same transaction and returned (None, nothing written, when the
         lease no longer holds): ``skip`` ends the item ``duplicate`` of that track,
         ``hold`` leaves it ``review_ready`` with the reason, if any, ``commit`` accepts a
@@ -225,11 +225,11 @@ class UploadsPart(DatabaseCore):
             own, newer = self._store_identity_and_read_newer_in(
                 conn, owner, key, identity_columns, watermark
             )
-            report_json = check(conn, own, newer)
+            result = check(conn, own, newer)
             decision = (
                 None
                 if decide is None
-                else decide(self._exact_match_tags_in(conn, owner, report_json), report_json)
+                else decide(self._exact_match_tags_in(conn, owner, result.exact_copies), result)
             )
             outcome = None if decision is None else decision.outcome
             conn.execute(
@@ -240,7 +240,7 @@ class UploadsPart(DatabaseCore):
                 (
                     "validating" if outcome == "skip" else "review_ready",
                     detected_metadata,
-                    report_json,
+                    result.report_json,
                     (
                         HoldReason(decision.hold_reason).value
                         if decision is not None and decision.hold_reason is not None
@@ -331,22 +331,16 @@ class UploadsPart(DatabaseCore):
 
     @staticmethod
     def _exact_match_tags_in(
-        conn: Connection, owner: int, report_json: str
+        conn: Connection, owner: int, exact_copies: Sequence[str]
     ) -> list[ExactMatchTags]:
-        """The library copies of a report (its exact library matches, finder
-        order) that are still live tracks of ``owner``, with their own title,
-        artist and album; inside the caller's transaction."""
-        report = json.loads(report_json)
-        found = [
-            m["id"]
-            for m in report.get("matches", ())
-            if m.get("ref") == "library_track" and m.get("kind") == "exact"
-        ]
-        if not found:
+        """The ``exact_copies`` that are still live tracks of ``owner``, in
+        their order, with their own title, artist and album; inside the
+        caller's transaction."""
+        if not exact_copies:
             return []
         rows = conn.execute(
-            _EXACT_MATCH_TAGS_SQL.format(marks=", ".join("?" * len(found))),
-            (owner, *found),
+            _EXACT_MATCH_TAGS_SQL.format(marks=", ".join("?" * len(exact_copies))),
+            (owner, *exact_copies),
         ).fetchall()
         tags = {row["uuid_id"]: row for row in rows}
         return [
@@ -356,7 +350,7 @@ class UploadsPart(DatabaseCore):
                 artist=tags[u]["artist"],
                 album=tags[u]["album"],
             )
-            for u in found
+            for u in exact_copies
             if u in tags
         ]
 

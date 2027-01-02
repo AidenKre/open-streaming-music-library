@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
 from app.config import Settings
+from app.core.auto_import import AutoImportDecision, Decide, UploadCheckResult
 from app.core.disk_full import is_disk_full
-from app.core.fast_upload import FastDecision
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelToken, CancelTokens
 from app.core.operator_log import operator_logger
@@ -35,6 +35,7 @@ from app.services.audio_identity import (
     identity_from_columns,
     identity_to_columns,
 )
+from app.services.auto_import import auto_import_steps
 from app.services.duplicate_detection import (
     DuplicateMatch,
     DuplicateReport,
@@ -51,7 +52,6 @@ from app.services.duplicate_detection import (
     merge_duplicate_report,
     prepare_fingerprint,
 )
-from app.services.fast_upload import Decide, fast_upload_steps
 from app.services.ffmpeg_runner import (
     NO_OPTIONS,
     CaptureResult,
@@ -162,7 +162,7 @@ class ZipHandler(Protocol):
     ) -> CheckOutcome: ...
 
 
-_Check = Callable[[sqlite3.Connection, sqlite3.Row, list[sqlite3.Row]], str]
+_Check = Callable[[sqlite3.Connection, sqlite3.Row, list[sqlite3.Row]], UploadCheckResult]
 _ReadRows = Callable[[], list[sqlite3.Row]]
 _Outside = tuple[AudioIdentity, DuplicateReport]
 
@@ -358,6 +358,11 @@ def duplicate_report_to_json(report: DuplicateReport | None) -> str:
     )
 
 
+def check_result(report: DuplicateReport | None) -> UploadCheckResult:
+    """The result of a check that ended with ``report`` (None: a finder error)."""
+    raise NotImplementedError
+
+
 def duplicate_report_from_json(text: str) -> DuplicateReport | None:
     """Inverse of ``duplicate_report_to_json``; None for a failed report.
     Raises ValueError for anything in an unknown version or shape."""
@@ -504,8 +509,8 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         self._matching_helper = matching_helper
         self._database = database
         self._uploads_root = uploads_root
-        self._fast_upload_steps = partial(
-            fast_upload_steps,
+        self._auto_import_steps = partial(
+            auto_import_steps,
             database,
             uploads_root=uploads_root,
             music_library_dir=settings.music_library_dir,
@@ -514,7 +519,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         self._tokens = tokens
         self._registry = registry
         self._fingerprinter = fingerprinter
-        # With the identity worker off nothing would compute a fast item's print later.
+        # With the identity worker off nothing would compute a print left for later.
         self._identity_worker_enabled = identity_worker_enabled
         self._params = params or MatcherParams.from_settings(settings)
         self._clock = clock
@@ -532,9 +537,9 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
 
         def check(
             conn: sqlite3.Connection, own_row: sqlite3.Row, newer_rows: list[sqlite3.Row]
-        ) -> str:
+        ) -> UploadCheckResult:
             if outside is None:
-                return duplicate_report_to_json(None)
+                return check_result(None)
             identity, report = outside
             try:
                 exact = exact_upload_matches(conn, identity, owner, item)
@@ -551,7 +556,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                     raise
                 log.warning("duplicate finder failed: %s", type(e).__name__)
                 merged = None
-            return duplicate_report_to_json(merged)
+            return check_result(merged)
 
         return check
 
@@ -585,7 +590,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         exact = identity.exact
         exact_matches = exact_upload_matches(conn, identity, owner, item)
         seen = {m.subject for m in exact_matches}
-        if self._exact_layer_only(claimed):
+        if self._fingerprint_later(claimed):
             # The exact layer only: no fingerprint lookup and no coverage scan.
             # What was not computed is unknown, never zero.
             exact_state = "current" if isinstance(exact, ExactAudioHash) else exact.state
@@ -646,8 +651,8 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                 raise ValidationInterrupted("stopped during the fingerprint comparison") from e
             return [], True
 
-    def _exact_layer_only(self, claimed: dict) -> bool:
-        """Whether a fast item's print is left to the identity worker."""
+    def _fingerprint_later(self, claimed: dict) -> bool:
+        """Whether the item's print is left to the identity worker."""
         return bool(claimed["batch_auto_import"]) and self._identity_worker_enabled
 
     def _identity_columns(self, identity: AudioIdentity) -> dict:
@@ -669,11 +674,10 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         detected: dict,
         job_id: Hashable,
         *,
-        fast: bool = False,
+        fingerprint_later: bool = False,
         slot: Slot | None = None,
     ) -> AudioIdentity:
-        # A fast item's print is computed later, by the identity worker.
-        fingerprinter = None if fast else self._fingerprinter
+        fingerprinter = None if fingerprint_later else self._fingerprinter
         try:
             return self._compute_identity(
                 path,
@@ -910,7 +914,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                 return why
             decide, commit_fields = None, None
             if claimed["batch_auto_import"]:
-                decide, commit_fields = self._fast_upload_steps(
+                decide, commit_fields = self._auto_import_steps(
                     claimed, detected_json, stored, outside
                 )
             done = self._database.finish_upload_validation(
@@ -962,9 +966,15 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             and not slot.reweigh(WIDE_DECODE_SLOTS, should_stop=lambda: self._reweigh_stops(token))
         ):
             return self._unfinished(token) or CheckOutcome.INTERRUPTED
-        fast = self._exact_layer_only(claimed)
         columns = self._identity_columns(
-            self._process_step(self._compute, path, detected, job_id=job_id, fast=fast, slot=slot)
+            self._process_step(
+                self._compute,
+                path,
+                detected,
+                job_id=job_id,
+                fingerprint_later=self._fingerprint_later(claimed),
+                slot=slot,
+            )
         )
         return json.dumps(detected), columns
 
@@ -973,14 +983,14 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         claimed: dict,
         path: Path,
         decide: Decide | None,
-        done: bool | FastDecision | None,
+        done: bool | AutoImportDecision | None,
     ) -> CheckOutcome:
         if not done:
             return CheckOutcome.STALE
-        if decide is not None and isinstance(done, FastDecision) and done.outcome == "skip":
+        if decide is not None and isinstance(done, AutoImportDecision) and done.outcome == "skip":
             self._release_skipped(claimed, path)
             return CheckOutcome.DUPLICATE
-        if decide is not None and isinstance(done, FastDecision) and done.outcome == "commit":
+        if decide is not None and isinstance(done, AutoImportDecision) and done.outcome == "commit":
             # The server-made commit waits for an importer: tell the import source.
             source = self._sources.get("upload_import") if self._sources is not None else None
             if source is not None:

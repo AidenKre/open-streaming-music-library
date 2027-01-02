@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.auto_import import UploadCheckResult
 from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS
 from app.services.audio_identity import (
     AudioIdentity,
@@ -414,7 +415,7 @@ def test_a_batch_holding_the_newest_identity_row_is_pruned_only_after_a_later_ch
         review_version=0,
         detected_metadata=json.dumps(detected()),
         identity_columns=ROW_COLUMNS,
-        check=lambda conn, own, newer: REPORT,
+        check=lambda conn, own, newer: UploadCheckResult(REPORT, complete=False, exact_copies=()),
         watermark=100,
         now=NOW,
     )

@@ -7,25 +7,32 @@ import logging
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import NoReturn, Unpack
+from typing import Any, NoReturn, Unpack
 
 import pytest
 
-from app.core.fast_upload import ExactMatchTags, FastDecision
+from app.core.auto_import import AutoImportDecision, ExactMatchTags, UploadCheckResult
 from app.core.upload_states import HoldReason
 from app.database import core
 from app.database.core import _track_search_text
 from app.models.uploads import AllocationRequest
 from app.services import upload_validation
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
-from app.services.fast_upload import decide_fast_upload
+from app.services.auto_import import decide_auto_import
+from app.services.duplicate_detection import (
+    DuplicateMatch,
+    DuplicateReport,
+    LayerCoverage,
+    StagedRef,
+    TrackRef,
+)
 from app.services.identity_reasons import REASON_INTERNAL_ERROR
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_validation import (
     UploadValidationWorker,
-    duplicate_report_to_json,
+    check_result,
     staged_identity_columns,
 )
 from tests.database_fixtures import OwnedTestDatabase
@@ -71,8 +78,8 @@ def decide(
     exact_state: str = "current",
     report_ok: bool = True,
     extension: str | None = "flac",
-) -> FastDecision:
-    return decide_fast_upload(
+) -> AutoImportDecision:
+    return decide_auto_import(
         exact_matches=list(exact_matches),
         detected_tags=tags,
         exact_state=exact_state,
@@ -82,21 +89,21 @@ def decide(
     )
 
 
-def hold(reason: HoldReason) -> FastDecision:
-    return FastDecision("hold", hold_reason=reason)
+def hold(reason: HoldReason) -> AutoImportDecision:
+    return AutoImportDecision("hold", hold_reason=reason)
 
 
 def test_everything_in_order_is_committed_at_once() -> None:
-    assert decide() == FastDecision("commit")
+    assert decide() == AutoImportDecision("commit")
 
 
 def test_same_audio_with_the_same_tags_is_skipped_with_that_track() -> None:
-    assert decide(exact_matches=[match("lib-1")]) == FastDecision("skip", track_uuid="lib-1")
+    assert decide(exact_matches=[match("lib-1")]) == AutoImportDecision("skip", track_uuid="lib-1")
 
 
 def test_tags_match_by_the_shared_folding() -> None:
     tags = {"title": "  SONG ", "artist": "artist", "album": "ALBUM"}
-    assert decide(exact_matches=[match("lib-1")], tags=tags) == FastDecision(
+    assert decide(exact_matches=[match("lib-1")], tags=tags) == AutoImportDecision(
         "skip", track_uuid="lib-1"
     )
 
@@ -104,7 +111,7 @@ def test_tags_match_by_the_shared_folding() -> None:
 def test_tags_missing_on_both_sides_match() -> None:
     tags = {"title": "Song", "artist": "Artist", "album": None}
     result = decide(exact_matches=[match("lib-1", album=None)], tags=tags)
-    assert result == FastDecision("skip", track_uuid="lib-1")
+    assert result == AutoImportDecision("skip", track_uuid="lib-1")
 
 
 def test_a_tag_present_on_one_side_only_does_not_match() -> None:
@@ -122,7 +129,7 @@ def test_one_differing_tag_holds_the_file_for_review(field: str) -> None:
 
 def test_several_matches_skip_when_any_one_matches_by_tags() -> None:
     matches = [match("lib-1", title="Other"), match("lib-2"), match("lib-3")]
-    assert decide(exact_matches=matches) == FastDecision("skip", track_uuid="lib-2")
+    assert decide(exact_matches=matches) == AutoImportDecision("skip", track_uuid="lib-2")
 
 
 def test_several_matches_hold_when_none_matches_by_tags() -> None:
@@ -131,7 +138,7 @@ def test_several_matches_hold_when_none_matches_by_tags() -> None:
 
 
 def test_several_matching_tracks_skip_with_the_first_in_finder_order() -> None:
-    assert decide(exact_matches=[match("lib-1"), match("lib-2")]) == FastDecision(
+    assert decide(exact_matches=[match("lib-1"), match("lib-2")]) == AutoImportDecision(
         "skip", track_uuid="lib-1"
     )
 
@@ -144,7 +151,7 @@ def test_same_audio_other_tags_wins_over_missing_tags() -> None:
 def test_a_match_on_tags_wins_over_missing_artist() -> None:
     tags = {"title": "Song", "artist": None, "album": None}
     result = decide(exact_matches=[match("lib-1", artist=None, album=None)], tags=tags)
-    assert result == FastDecision("skip", track_uuid="lib-1")
+    assert result == AutoImportDecision("skip", track_uuid="lib-1")
 
 
 @pytest.mark.parametrize(
@@ -166,11 +173,11 @@ def test_no_usable_title_or_no_artist_needs_tags(tags: dict[str, str | None] | N
 
 def test_album_artist_alone_satisfies_the_artist_rule() -> None:
     tags = {"title": "Song", "artist": None, "album_artist": "Group"}
-    assert decide(tags=tags) == FastDecision("commit")
+    assert decide(tags=tags) == AutoImportDecision("commit")
 
 
 def test_a_missing_album_does_not_hold_the_file() -> None:
-    assert decide(tags={"title": "Song", "artist": "Artist"}) == FastDecision("commit")
+    assert decide(tags={"title": "Song", "artist": "Artist"}) == AutoImportDecision("commit")
 
 
 def test_needs_tags_wins_over_an_incomplete_check() -> None:
@@ -196,7 +203,7 @@ def test_a_container_with_no_known_extension_is_an_incomplete_check() -> None:
 def test_the_decision_holds_no_state_between_calls() -> None:
     first = decide(exact_matches=[match("lib-1")])
     assert decide(exact_matches=[match("lib-1")]) == first
-    assert decide() == FastDecision("commit")
+    assert decide() == AutoImportDecision("commit")
     assert decide(exact_matches=[match("lib-1")]) == first
 
 
@@ -208,7 +215,7 @@ def root(uploads_root: "Path") -> "Path":
     return uploads_root
 
 
-def fast_item(
+def auto_import_item(
     db: OwnedTestDatabase, root: "Path", *, content: bytes = b"fast", **kwargs: Unpack[StageFields]
 ) -> dict:
     """A staged item of an Import without review upload."""
@@ -271,7 +278,7 @@ def test_a_copy_with_the_same_tags_ends_as_a_duplicate_of_that_track(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
     track = library_copy(db)
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
 
     assert make_worker(db, root).process_one() == "duplicate"
 
@@ -290,7 +297,7 @@ def test_a_copy_with_other_tags_is_held_as_same_audio_other_tags(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
     library_copy(db, title="Another song")
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
 
     assert make_worker(db, root).process_one() == "review_ready"
 
@@ -303,7 +310,7 @@ def test_a_copy_with_other_tags_is_held_as_same_audio_other_tags(
 
 
 def test_a_file_without_a_title_is_held_as_needs_tags(db: OwnedTestDatabase, root: "Path") -> None:
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
 
     assert (
         make_worker(db, root, probe=FakeProbe(detected(title=None))).process_one() == "review_ready"
@@ -318,7 +325,7 @@ def test_a_possible_duplicate_or_other_matches_do_not_hold_the_file(
 ) -> None:
     pin_matcher_settings(monkeypatch)
     other = fp_track(db, "near", noisy(VARIED, 5))
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
     worker = make_worker(db, root, fingerprinter=FINGERPRINTER, identity_worker_enabled=False)
 
     assert worker.process_one() == "committing"
@@ -355,7 +362,7 @@ def test_an_incomplete_check_is_held_as_check_incomplete(
     root: "Path",
     worker_for: Callable[[OwnedTestDatabase, "Path", dict], UploadValidationWorker],
 ) -> None:
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
 
     assert worker_for(db, root, staged).process_one() == "review_ready"
 
@@ -367,7 +374,7 @@ def test_an_incomplete_check_is_held_as_check_incomplete(
 def test_everything_in_order_goes_to_committing_through_a_server_made_commit(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
     review_version = item_row(db, staged)["review_version"]
 
     assert make_worker(db, root).process_one() == "committing"
@@ -403,7 +410,7 @@ def test_everything_in_order_goes_to_committing_through_a_server_made_commit(
 
 def test_another_users_copy_does_not_skip_the_file(db: OwnedTestDatabase, root: "Path") -> None:
     library_copy(db, owner_id=add_test_user(db, "other"))
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
 
     assert make_worker(db, root).process_one() == "committing"
     assert item_row(db, staged)["state"] == "committing"
@@ -424,7 +431,7 @@ def test_a_batch_without_import_without_review_ends_as_today(
 
 
 def test_a_retry_of_a_held_item_runs_the_rules_again(db: OwnedTestDatabase, root: "Path") -> None:
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
     worker = make_worker(db, root, probe=FakeProbe(detected(title=None)))
     worker.process_one()
     row = item_row(db, staged)
@@ -457,11 +464,11 @@ def test_a_retry_of_a_held_item_runs_the_rules_again(db: OwnedTestDatabase, root
 def test_the_copy_decided_is_the_one_found_under_the_lock(
     db: OwnedTestDatabase, root: "Path", monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
     added = []
-    real_finish: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
+    real_finish: Callable[..., bool | AutoImportDecision | None] = db.finish_upload_validation
 
-    def finish(**kwargs: object) -> bool | FastDecision | None:
+    def finish(**kwargs: object) -> bool | AutoImportDecision | None:
         added.append(library_copy(db))  # imported after the outside report
         return real_finish(**kwargs)
 
@@ -477,13 +484,13 @@ def test_the_copy_decided_is_the_one_found_under_the_lock(
 def test_an_error_in_the_decision_rolls_the_check_back_and_leaves_the_item_validating(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
-    staged = fast_item(db, root, lease=BOOT)
+    staged = auto_import_item(db, root, lease=BOOT)
     review_version = item_row(db, staged)["review_version"]
     identity = AudioIdentity(
         exact=exact_for(b"fast"), tool_versions="ffmpeg 8.1", computed_at=1700, fingerprint=None
     )
 
-    def decide(matches: Sequence[ExactMatchTags], report_json: str) -> NoReturn:
+    def decide(matches: Sequence[ExactMatchTags], result: UploadCheckResult) -> NoReturn:
         raise RuntimeError("the server stopped")
 
     with pytest.raises(RuntimeError, match="the server stopped"):
@@ -494,7 +501,7 @@ def test_an_error_in_the_decision_rolls_the_check_back_and_leaves_the_item_valid
             review_version=review_version,
             detected_metadata=json.dumps(detected()),
             identity_columns=staged_identity_columns(identity),
-            check=lambda conn, own, newer: duplicate_report_to_json(None),
+            check=lambda conn, own, newer: check_result(None),
             watermark=0,
             now=5000,
             decide=decide,
@@ -521,7 +528,7 @@ def test_the_library_tags_are_read_through_an_index(
     for _ in range(20):
         library_copy(db, content=new_uuid().encode())
     library_copy(db)
-    fast_item(db, root)
+    auto_import_item(db, root)
     statements = []
     real_open: Callable[..., sqlite3.Connection] = core.open_connection
 
@@ -544,6 +551,124 @@ def test_the_library_tags_are_read_through_an_index(
     assert not any(line.startswith("SCAN") for line in plan), plan
 
 
+# ── the result a check hands to the decision ───────────────────────────────
+
+FAILED_REPORT = '{"v": 1, "status": "failed", "exact": null, "fingerprint": null, "matches": []}'
+
+
+def test_a_check_result_without_its_exact_copies_cannot_be_built() -> None:
+    given: dict[str, Any] = {"report_json": FAILED_REPORT, "complete": False}
+
+    with pytest.raises(TypeError, match="exact_copies"):
+        UploadCheckResult(**given)
+    assert UploadCheckResult(**given, exact_copies=()).exact_copies == ()
+
+
+def test_a_check_result_names_the_library_tracks_with_the_same_audio_beside_the_stored_report() -> (
+    None
+):
+    report = DuplicateReport(
+        exact=LayerCoverage("current", 2, 1, 3),
+        fingerprint=LayerCoverage("not_run", None, None, None),
+        matches=(
+            DuplicateMatch(StagedRef("staged"), "exact", "exact", None),
+            DuplicateMatch(TrackRef("track-b"), "exact", "exact", None),
+            DuplicateMatch(TrackRef("track-a"), "exact", "exact", None),
+            DuplicateMatch(TrackRef("near"), "fingerprint", "strong", 0.93),
+        ),
+    )
+
+    assert check_result(report) == UploadCheckResult(
+        report_json=(
+            '{"v": 1, "status": "complete",'
+            ' "exact": {"subject_state": "current", "library_pending": 2,'
+            ' "library_failed": 1, "library_not_comparable": 3},'
+            ' "fingerprint": {"subject_state": "not_run", "library_pending": null,'
+            ' "library_failed": null, "library_not_comparable": null},'
+            ' "matches": ['
+            '{"ref": "staged_item", "id": "staged", "kind": "exact",'
+            ' "band": "exact", "score": null},'
+            ' {"ref": "library_track", "id": "track-b", "kind": "exact",'
+            ' "band": "exact", "score": null},'
+            ' {"ref": "library_track", "id": "track-a", "kind": "exact",'
+            ' "band": "exact", "score": null},'
+            ' {"ref": "library_track", "id": "near", "kind": "fingerprint",'
+            ' "band": "strong", "score": 0.93}]}'
+        ),
+        complete=True,
+        exact_copies=("track-b", "track-a"),
+    )
+
+
+def test_the_copies_decided_on_are_those_of_the_result_whatever_the_stored_report_says(
+    db: OwnedTestDatabase, root: "Path"
+) -> None:
+    staged = auto_import_item(db, root, lease=BOOT)
+    titles = {library_copy(db, title=title): title for title in ("Airbag", "Lucky")}
+    first, second = sorted(titles, reverse=True)
+    another_form = '{"v": 2, "found": []}'
+    result = UploadCheckResult(another_form, complete=True, exact_copies=(first, second))
+    decided_on = []
+
+    def decide(matches: Sequence[ExactMatchTags], result: UploadCheckResult) -> AutoImportDecision:
+        decided_on.append((matches, result))
+        return AutoImportDecision("skip", track_uuid=matches[0].track_uuid)
+
+    db.finish_upload_validation(
+        owner_id=staged["owner_id"],
+        item_uuid=staged["item_uuid"],
+        boot_id=BOOT,
+        review_version=item_row(db, staged)["review_version"],
+        detected_metadata=json.dumps(detected()),
+        identity_columns=staged_identity_columns(
+            AudioIdentity(
+                exact=exact_for(b"fast"), tool_versions=None, computed_at=1700, fingerprint=None
+            )
+        ),
+        check=lambda conn, own, newer: result,
+        watermark=0,
+        now=5000,
+        decide=decide,
+    )
+
+    tags = [ExactMatchTags(t, titles[t], "Radiohead", "OK Computer") for t in (first, second)]
+    assert decided_on == [(tags, result)]
+    row = item_row(db, staged)
+    assert (row["state"], row["result_track_uuid"]) == ("duplicate", first)
+    assert row["duplicate_report"] == another_form
+
+
+def test_a_check_that_fails_under_the_lock_is_incomplete_whatever_was_found_before(
+    db: OwnedTestDatabase, root: "Path", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library_copy(db)
+    staged = auto_import_item(db, root)
+    real_finish: Callable[..., bool | AutoImportDecision | None] = db.finish_upload_validation
+    results = []
+
+    def finish(
+        *, check: Callable[..., UploadCheckResult], **kwargs: object
+    ) -> bool | AutoImportDecision | None:
+        def kept(*args: object) -> UploadCheckResult:
+            results.append(check(*args))
+            return results[-1]
+
+        return real_finish(check=kept, **kwargs)
+
+    def fails(*args: object) -> NoReturn:
+        raise RuntimeError("finder")
+
+    monkeypatch.setattr(db, "finish_upload_validation", finish)
+    monkeypatch.setattr(upload_validation, "merge_duplicate_report", fails)
+
+    assert make_worker(db, root).process_one() == "review_ready"
+
+    assert results == [UploadCheckResult(FAILED_REPORT, complete=False, exact_copies=())]
+    row = item_row(db, staged)
+    assert row["hold_reason"] == HoldReason.CHECK_INCOMPLETE.value
+    assert row["duplicate_report"] == FAILED_REPORT
+
+
 # ── rule 1 compares only this user's live tracks ───────────────────────────
 
 
@@ -564,7 +689,7 @@ def test_another_users_identical_track_never_skips_this_users_file(
 ) -> None:
     other = add_test_user(db, "neighbour")
     theirs = library_copy(db, owner_id=other)
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
 
     _imported_by_rule_4(db, root, staged)
     assert [m["id"] for m in must(report_of(db, staged))["matches"]] == []
@@ -577,7 +702,7 @@ def test_this_users_track_pending_deletion_does_not_skip_the_file(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
     mark_pending_deletion(db.context.database_path, library_copy(db))
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
 
     _imported_by_rule_4(db, root, staged)
 
@@ -601,7 +726,7 @@ def test_this_users_deleted_track_does_not_skip_the_file(
     )
     with db._connection(commit=True, immediate=True) as conn:
         db._delete_track_in(conn, track, owner_id=db.owner_id)
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
 
     _imported_by_rule_4(db, root, staged)
 
@@ -651,7 +776,7 @@ def test_a_skipped_file_is_removed_and_its_reservation_released_at_once(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
     track = library_copy(db)
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
 
     assert make_worker(db, root).process_one() == "duplicate"
 
@@ -665,7 +790,7 @@ def test_a_release_that_raises_keeps_the_source_for_the_next_janitor_pass(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     track = library_copy(db)
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
 
     def fails(files: ReceiptFiles, path: "Path") -> NoReturn:
         raise OSError(f"cannot remove {path}")
@@ -690,7 +815,7 @@ def test_a_crash_before_the_release_leaves_the_stage_to_the_janitors_start_up_pa
     db: OwnedTestDatabase, root: "Path", monkeypatch: pytest.MonkeyPatch
 ) -> None:
     track = library_copy(db)
-    staged = fast_item(db, root)
+    staged = auto_import_item(db, root)
 
     def crash(files: ReceiptFiles, path: "Path") -> NoReturn:
         raise _Crash()
@@ -798,7 +923,7 @@ def test_the_members_of_a_zip_in_a_fast_upload_are_each_decided_and_the_zip_is_n
 # ── a failed server-made commit goes back to review ───────────────────────────
 
 
-def _allocated_fast_item(
+def _allocated_auto_import_item(
     db: OwnedTestDatabase, root: Path, content: bytes = b"allocated-fast"
 ) -> dict:
     """An item allocated as Import without review, then staged as its upload leaves it."""
@@ -846,7 +971,7 @@ def _allocated_fast_item(
 def test_a_failed_server_made_commit_returns_the_item_as_import_failed_by_its_own_flag(
     db: OwnedTestDatabase, root: Path
 ) -> None:
-    staged = _allocated_fast_item(db, root)
+    staged = _allocated_auto_import_item(db, root)
     assert make_worker(db, root).process_one() == "committing"
     [journal] = journals(db, staged)
     assert must(db.claim_upload_commit(boot_id=BOOT))["operation_uuid"] == journal["operation_uuid"]

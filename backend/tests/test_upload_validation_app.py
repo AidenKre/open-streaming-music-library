@@ -16,7 +16,7 @@ from typing import ClassVar, NoReturn, Unpack
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.fast_upload import FastDecision
+from app.core.auto_import import AutoImportDecision
 from app.services import identity_worker as identity_worker_mod
 from app.services import upload_validation as upload_validation_mod
 from app.services.startup_recovery import StartupStep
@@ -73,9 +73,9 @@ def test_the_thread_validates_what_is_queued_and_stops_on_request(
 ) -> None:
     staged = stage_item(db, root)
     finished = threading.Event()
-    real_finish: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
+    real_finish: Callable[..., bool | AutoImportDecision | None] = db.finish_upload_validation
 
-    def finish(**kwargs: object) -> bool | FastDecision | None:
+    def finish(**kwargs: object) -> bool | AutoImportDecision | None:
         try:
             return real_finish(**kwargs)
         finally:

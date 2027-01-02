@@ -82,8 +82,8 @@ def _probe(
 
 def _at_ready_limit(conn: sqlite3.Connection, owner_id: int) -> bool:
     """Whether the user has ``INTERACTIVE_READY_LIMIT`` or more of their reviewed items
-    (``auto_import = 0``) in ``review_ready``; a file held from a fast upload counts
-    only once it was sent back to review.
+    (``auto_import = 0``) in ``review_ready``; a file held from an Import without review
+    upload counts only once it was sent back to review.
     Read through ``idx_upload_items_owner_state``, never more rows than the limit."""
     count = conn.execute(_READY_LIMIT_COUNT_SQL, (owner_id, INTERACTIVE_READY_LIMIT)).fetchone()[0]
     return count >= INTERACTIVE_READY_LIMIT

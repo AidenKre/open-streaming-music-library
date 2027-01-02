@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from app.core.fast_upload import ExactMatchTags, FastDecision
+from app.core.auto_import import AutoImportDecision, ExactMatchTags
 from app.core.upload_states import HoldReason
-from app.services.fast_upload import decide_fast_upload
+from app.services.auto_import import decide_auto_import
 from app.services.storage_ledger import UPLOAD_RECEIVE, InsufficientStorage, StorageLedger
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
@@ -125,8 +125,8 @@ def _decide(
     exact_state: str = "current",
     report_ok: bool = True,
     extension: str | None = "flac",
-) -> FastDecision:
-    return decide_fast_upload(
+) -> AutoImportDecision:
+    return decide_auto_import(
         exact_matches=copies,
         detected_tags={"title": title, "artist": "Artist", "album": "Album"},
         exact_state=exact_state,
@@ -141,9 +141,11 @@ def test_a_copy_with_the_same_or_other_tags_is_imported_only_with_the_field() ->
     other = ExactMatchTags(track_uuid="t1", title="Other", artist="Artist", album="Album")
 
     for copies in ((same,), (other,), (other, same)):
-        assert _decide(import_duplicates=True, copies=copies) == FastDecision("commit")
-    assert _decide(import_duplicates=False, copies=(same,)) == FastDecision("skip", track_uuid="t2")
-    assert _decide(import_duplicates=False, copies=(other,)) == FastDecision(
+        assert _decide(import_duplicates=True, copies=copies) == AutoImportDecision("commit")
+    assert _decide(import_duplicates=False, copies=(same,)) == AutoImportDecision(
+        "skip", track_uuid="t2"
+    )
+    assert _decide(import_duplicates=False, copies=(other,)) == AutoImportDecision(
         "hold", hold_reason=HoldReason.SAME_AUDIO_OTHER_TAGS
     )
 
@@ -158,8 +160,8 @@ def test_missing_tags_or_an_incomplete_check_hold_the_file_with_the_field_or_wit
         untitled = (ExactMatchTags(track_uuid="t1", title=None, artist="Artist", album="Album"),)
         titled = (ExactMatchTags(track_uuid="t2", title="Song", artist="Artist", album="Album"),)
     decide = partial(_decide, import_duplicates=import_duplicates)
-    needs_tags = FastDecision("hold", hold_reason=HoldReason.NEEDS_TAGS)
-    incomplete = FastDecision("hold", hold_reason=HoldReason.CHECK_INCOMPLETE)
+    needs_tags = AutoImportDecision("hold", hold_reason=HoldReason.NEEDS_TAGS)
+    incomplete = AutoImportDecision("hold", hold_reason=HoldReason.CHECK_INCOMPLETE)
 
     assert decide(copies=untitled, title=None) == needs_tags
     assert decide(copies=titled, exact_state="failed") == incomplete

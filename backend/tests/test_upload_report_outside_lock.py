@@ -14,7 +14,7 @@ from typing import NoReturn, Unpack
 
 import pytest
 
-from app.core.fast_upload import FastDecision
+from app.core.auto_import import AutoImportDecision
 from app.database import core
 from app.services.audio_identity import FingerprintIdentity
 from app.services.duplicate_detection import (
@@ -185,9 +185,9 @@ def _between_report_and_finish(
 ) -> None:
     """Run ``change`` after the report is computed outside and before the
     finish opens its write transaction."""
-    real_finish: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
+    real_finish: Callable[..., bool | AutoImportDecision | None] = db.finish_upload_validation
 
-    def finish(**kwargs: object) -> bool | FastDecision | None:
+    def finish(**kwargs: object) -> bool | AutoImportDecision | None:
         change()
         return real_finish(**kwargs)
 
