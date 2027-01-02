@@ -19,6 +19,7 @@ import pytest
 import app.services.file_watcher as file_watcher
 from app.services.file_watcher import FileWatcher, LookSignature
 from app.services.import_outcome import EntryKey, FileSignature, ImportOutcome
+from app.services.ingestion import Ingestor, IngestorContext
 from app.services.work_pool import WorkPool
 from tests.conftest import ConfigureApp, VirtualWait, on_own_thread
 from tests.import_stand_ins import plain_unpacker
@@ -739,8 +740,6 @@ class TestHandleNewFileReturnsTheOutcome:
     def test_a_file_that_is_not_imported_writes_one_line_and_the_watcher_none(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        from app.services.ingestion import Ingestor, IngestorContext
-
         root = tmp_path / "import"
         root.mkdir()
         path = root / "song.mp3"
@@ -1729,7 +1728,6 @@ class TestTheStartupScanUsesTheNameRuleOfNewFiles:
         import zipfile
 
         from app.services import ingestion
-        from app.services.ingestion import Ingestor, IngestorContext
 
         monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
         organized: list[str] = []
