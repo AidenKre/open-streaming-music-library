@@ -434,3 +434,35 @@ def test_a_batch_may_list_50_000_tracks_and_they_fit_its_body(rig: Rig) -> None:
     assert [(e["loc"], e["type"]) for e in response.json()["detail"]] == [
         (["body", "tracks"], "too_long")
     ]
+
+
+def test_of_a_batch_edit_and_a_deletion_sent_twice_only_the_edit_stores_an_answer(
+    rig: Rig,
+) -> None:
+    album = [rig.add("Airbag"), rig.add("Lucky")]
+    body = rig.body(album, genre="Rock")
+    edited = rig.post(body)
+    assert edited.status_code == 200, edited.text
+    target = rig.track(album[0].uuid_id)
+    operation = str(uuid.UUID(int=7))
+
+    def deletion(base_revision: int) -> DeletionJobRequest:
+        return DeletionJobRequest.model_validate(
+            {
+                "operation_uuid": operation,
+                "targets": [{"uuid_id": target.uuid_id, "base_revision": base_revision}],
+                "confirmed_count": 1,
+            }
+        )
+
+    assert rig.db.create_deletion_job(deletion(target.revision), owner_id=rig.owner, now=1)
+    answers = rig.sql("SELECT kind, result IS NULL FROM operation_receipts ORDER BY kind")
+    assert answers == [("track_batch_edit", 0), ("track_deletion", 1)]
+    before = rig.snapshot()
+
+    again = rig.post(body)
+    assert (again.status_code, again.json()) == (200, edited.json())
+    assert not rig.db.create_deletion_job(deletion(target.revision), owner_id=rig.owner, now=2)
+    with pytest.raises(OperationConflict):
+        rig.db.create_deletion_job(deletion(target.revision + 1), owner_id=rig.owner, now=3)
+    assert rig.snapshot() == before

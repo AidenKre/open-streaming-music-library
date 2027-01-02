@@ -38,7 +38,6 @@ from app.database.core import (
     _fold_path,
     _row_to_track,
 )
-from app.database.operation_receipts import Replay
 from app.database.track_writes import (
     SIZE_UNCHANGED,
     AudioColumns,
@@ -455,7 +454,7 @@ class TracksPart(DatabaseCore):
                 request_model=request.receipt_model(),
                 now=now,
             )
-            if isinstance(outcome, Replay):
+            if outcome is not None:
                 if copies:
                     raise RuntimeError("the batch was saved while its files were copied")
                 return saved_batch(outcome)

@@ -2,8 +2,8 @@
 
 The request hash is SHA-256 of the canonical JSON of the *validated* request:
 keys sorted, no insignificant whitespace, sets sorted, absent fields omitted.
-``Database._with_operation_in`` answers New, Replay(result) or raises
-``OperationConflict`` (409 ``operation_conflict``), and never sees another
+``Database._with_operation_in`` answers None for a new operation, Replay(result) for a
+repeated one, or raises ``OperationConflict`` (409 ``operation_conflict``), and never sees another
 owner's receipt.
 """
 
@@ -19,7 +19,6 @@ from pydantic import BaseModel, ConfigDict, Field, Secret, SecretStr
 from app.database import ANY_OWNER
 from app.database.database import Database
 from app.database.operation_receipts import (
-    New,
     OperationConflict,
     Replay,
     canonical_request_json,
@@ -216,7 +215,7 @@ def _op(
     kind: str = KIND,
     operation_uuid: UUID | str = U1,
     now: int = 100,
-) -> New | Replay:
+) -> Replay | None:
     return _in_transaction(
         conn,
         lambda: Database._with_operation_in(
@@ -258,7 +257,7 @@ def _rows(conn: sqlite3.Connection) -> list[Any]:
 
 
 def test_a_first_operation_is_new_and_stores_its_receipt(conn: sqlite3.Connection) -> None:
-    assert _op(conn, SAM, BODY) == New()
+    assert _op(conn, SAM, BODY) is None
     assert _rows(conn) == [(SAM, str(U1), KIND, request_hash(BODY), 100, None)]
 
 
@@ -301,7 +300,7 @@ def test_another_users_receipt_under_the_same_uuid_is_invisible(conn: sqlite3.Co
     _op(conn, SAM, BODY)
     _set(conn, SAM, "sam")
 
-    assert _op(conn, ALEX, OTHER_BODY, kind="upload_resolve_duplicate") == New()
+    assert _op(conn, ALEX, OTHER_BODY, kind="upload_resolve_duplicate") is None
     assert _op(conn, SAM, BODY) == Replay("sam")
     assert _op(conn, ALEX, OTHER_BODY, kind="upload_resolve_duplicate") == Replay(None)
 
@@ -321,7 +320,7 @@ def test_the_receipt_is_part_of_the_callers_transaction(conn: sqlite3.Connection
         Database._with_operation_in(
             conn, owner_id=SAM, operation_uuid=U1, kind=KIND, request_model=BODY, now=100
         )
-        == New()
+        is None
     )
     conn.execute("ROLLBACK")
 

@@ -154,7 +154,7 @@ def test_acceptance_freezes_the_choice_in_a_committing_journal(env: Env) -> None
     assert (receipt["owner_id"], receipt["operation_uuid"], receipt["result"]) == (
         env.admin,
         data["operation_uuid"],
-        staged["item_uuid"],
+        None,
     )
 
 
@@ -195,7 +195,7 @@ def test_an_exact_replay_answers_the_same_receipt_and_freezes_nothing_new(env: E
     assert again.status_code == 202, again.text
     assert again.json() == first.json()
     assert env.journals() == [journal]
-    assert [receipt["result"] for receipt in env.receipts()] == [staged["item_uuid"]]
+    assert [receipt["result"] for receipt in env.receipts()] == [None]
 
 
 def test_a_replay_with_acknowledgements_in_another_order_is_the_same_operation(env: Env) -> None:

@@ -10,7 +10,6 @@ the caller's own job only.
 
 import sqlite3
 import uuid
-from typing import NoReturn
 
 import pytest
 
@@ -71,7 +70,7 @@ def test_a_new_job_is_accepted_with_pending_items_in_request_order(
         (owner, OP, A, 1, 1, "pending", None, None, None, None, 0),
         (owner, OP, B, 2, 2, "pending", None, None, None, None, 0),
     ]
-    assert receipts == [(owner, OP, "track_deletion", 500, OP)]
+    assert receipts == [(owner, OP, "track_deletion", 500, None)]
 
 
 def test_an_exact_replay_returns_false_and_writes_no_second_row(
@@ -153,14 +152,18 @@ def test_another_users_operation_uuid_is_no_handle_on_my_job(
 
 
 def test_a_failure_inside_the_transaction_leaves_no_receipt_job_or_item(
-    db: OwnedTestDatabase, me: Library, monkeypatch: pytest.MonkeyPatch
+    db: OwnedTestDatabase, me: Library
 ) -> None:
-    def boom(*args: object, **kwargs: object) -> NoReturn:
-        raise RuntimeError("injected")
+    conn = sqlite3.connect(db.context.database_path)
+    # The second item fails, so the receipt, the job and one item are written by then.
+    conn.execute(
+        "CREATE TRIGGER forced_failure BEFORE INSERT ON deletion_job_items"
+        " WHEN NEW.position = 1 BEGIN SELECT RAISE(ABORT, 'injected'); END"
+    )
+    conn.commit()
+    conn.close()
 
-    monkeypatch.setattr(type(db), "_set_operation_result_in", staticmethod(boom))
-
-    with pytest.raises(RuntimeError, match="injected"):
+    with pytest.raises(sqlite3.IntegrityError, match="injected"):
         me.create_deletion_job(_request((A, 1), (B, 2)), now=500)
 
     assert _job_rows(db) == ([], [], [])

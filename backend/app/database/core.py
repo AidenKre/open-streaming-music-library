@@ -58,9 +58,6 @@ from app.database.identity_states import (
 )
 from app.database.library_writes import LibraryWrites
 from app.database.operation_receipts import (
-    New as OpNew,
-)
-from app.database.operation_receipts import (
     OperationConflict,
     request_hash,
 )
@@ -259,8 +256,8 @@ class DatabaseCore(StorageRows, LibraryWrites):
         kind: str,
         request_model: BaseModel,
         now: int,
-    ) -> OpNew | OpReplay:
-        """Record or replay an operation receipt.
+    ) -> OpReplay | None:
+        """Record a new operation and give None, or give the receipt of one sent before.
 
         The caller must hold BEGIN IMMEDIATE, so the check-then-insert is atomic
         across connections; without an open transaction this raises RuntimeError.
@@ -287,7 +284,7 @@ class DatabaseCore(StorageRows, LibraryWrites):
             "VALUES (?, ?, ?, ?, ?, NULL)",
             (owner, str(uuid.UUID(str(operation_uuid))), kind, request_hash(request_model), now),
         )
-        return OpNew()
+        return None
 
     @staticmethod
     def _find_operation_in(

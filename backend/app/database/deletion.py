@@ -19,7 +19,6 @@ from app.core.deletion_states import (
 from app.core.journaled_file import JournaledFile
 from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
-from app.database.operation_receipts import Replay as OpReplay
 from app.models.deletions import DeletionJobRequest
 
 
@@ -184,7 +183,7 @@ class DeletionPart(DatabaseCore):
                 request_model=request.receipt_model(),
                 now=now,
             )
-            if isinstance(outcome, OpReplay):
+            if outcome is not None:
                 return False
             kept = None if request.must_remain is None else str(request.must_remain)
             conn.execute(
@@ -206,7 +205,6 @@ class DeletionPart(DatabaseCore):
                     " LEFT JOIN trackmetadata m ON m.uuid_id = t.uuid_id",
                     (owner, op, index, revision, uuid_id, owner),
                 )
-            self._set_operation_result_in(conn, owner_id=owner, operation_uuid=op, result=op)
         return True
 
     def claim_next_deletion_item(self, *, boot_id: str) -> dict | None:

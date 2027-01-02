@@ -34,7 +34,6 @@ from app.database.core import (
     DatabaseCore,
     tag_match_key,
 )
-from app.database.operation_receipts import Replay as OpReplay
 from app.database.upload_acknowledgements import record_acknowledgements_in
 from app.database.upload_typed_tags import keep_typed_tags_in
 
@@ -410,7 +409,6 @@ class UploadsPart(DatabaseCore):
             decided_by="server",
             now=now,
         )
-        self._set_operation_result_in(conn, owner_id=owner, operation_uuid=operation, result=key)
 
     def upload_identity_watermark(self) -> int:
         """The highest ``rowid`` of ``upload_item_audio_identity`` (0 when empty),
@@ -751,7 +749,7 @@ class UploadsPart(DatabaseCore):
                 request_model=request,
                 now=now,
             )
-            if isinstance(outcome, OpReplay):
+            if outcome is not None:
                 return False
             usage = DatabaseCore._owner_usage_in(
                 conn, owner, default_limit_bytes=default_limit_bytes, sums_when_unlimited=False
@@ -772,9 +770,6 @@ class UploadsPart(DatabaseCore):
             if taken:
                 raise UploadItemsInUse(sorted(taken))
             self._insert_upload_batch_in(conn, owner, batch_uuid, request, now)
-            self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=batch_uuid, result=batch_uuid
-            )
         return True
 
     @staticmethod
@@ -1427,7 +1422,7 @@ class UploadsPart(DatabaseCore):
                 request_model=request_model,
                 now=now,
             )
-            if isinstance(outcome, OpReplay):
+            if outcome is not None:
                 journal = conn.execute(
                     "SELECT state FROM upload_commit_journal"
                     " WHERE owner_id = ? AND operation_uuid = ?",
@@ -1457,9 +1452,6 @@ class UploadsPart(DatabaseCore):
                 fields=fields,
                 decided_by="user",
                 now=now,
-            )
-            self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=operation, result=key
             )
             return "accepted", self._upload_item_in(conn, owner_id=owner, item_uuid=key)
 
@@ -1563,7 +1555,7 @@ class UploadsPart(DatabaseCore):
                 request_model=request_model,
                 now=now,
             )
-            if isinstance(outcome, OpReplay):
+            if outcome is not None:
                 return "replay", item
 
             def is_live(track_uuid: str) -> bool:
@@ -1594,9 +1586,6 @@ class UploadsPart(DatabaseCore):
                 now=now,
             ):
                 raise RuntimeError("upload item left a resolvable state under the write lock")
-            self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=operation, result=key
-            )
             return "resolved", self._upload_item_in(conn, owner_id=owner, item_uuid=key)
 
     def release_upload_commit_lease(

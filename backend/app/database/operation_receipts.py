@@ -12,13 +12,9 @@ _ANY = TypeAdapter(Any)
 
 
 @dataclass(frozen=True)
-class New:
-    """No receipt existed; one was stored in the caller's transaction."""
-
-
-@dataclass(frozen=True)
 class Replay:
-    """The same owner sent the same operation before; its stored result."""
+    """The same owner sent the same operation before. ``result`` is None for an
+    operation that stores none."""
 
     result: str | None
 

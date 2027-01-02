@@ -137,7 +137,7 @@ def test_an_allocation_persists_the_caller_s_rows_and_a_receipt(client: AppClien
     assert sql_rows(
         client,
         "SELECT owner_id, operation_uuid, kind, created_at, result FROM operation_receipts",
-    ) == [(admin, body["batch_uuid"], "upload_allocation", NOW, body["batch_uuid"])]
+    ) == [(admin, body["batch_uuid"], "upload_allocation", NOW, None)]
 
 
 def test_every_uuid_and_digest_spelling_is_stored_canonically(client: AppClient) -> None:

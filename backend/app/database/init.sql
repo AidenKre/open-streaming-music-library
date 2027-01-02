@@ -514,8 +514,8 @@ CREATE TABLE IF NOT EXISTS upload_item_audio_identity (
 );
 CREATE INDEX IF NOT EXISTS idx_upload_identity_exact ON upload_item_audio_identity(owner_id, exact_kind, exact_digest) WHERE exact_digest IS NOT NULL;
 
--- operation_receipts: one row per idempotent operation. Canonical request hash; a replay returns the stored result; the same uuid with a
--- different hash is 409 operation_conflict. Keyed (owner_id, operation_uuid) so another user's uuid is
+-- operation_receipts: one row per idempotent operation. Canonical request hash; result is stored only for a track_batch_edit, whose replay
+-- returns it; the same uuid with a different hash is 409 operation_conflict. Keyed (owner_id, operation_uuid) so another user's uuid is
 -- invisible. kind is an open set (each kind of operation adds its own). Never pruned, except an upload_auto_commit receipt (a commit the server made, with an
 -- operation uuid no client ever saw), which goes with its finished journal.
 CREATE TABLE IF NOT EXISTS operation_receipts (
