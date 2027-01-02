@@ -53,6 +53,7 @@ from app.models.uploads import (
 )
 from app.services import upload_commit, upload_journal, upload_zip
 from app.services.duplicate_detection import DuplicateReport, TrackRef
+from app.services.duplicate_report_json import duplicate_report_from_json
 from app.services.lost_tracks import gone_among, gone_tracks
 from app.services.path_sanitize import assert_within
 from app.services.storage_ledger import StorageLimitExceeded
@@ -76,7 +77,7 @@ from app.services.upload_receipt import (
     release_staged_source,
     remove_verified,
 )
-from app.services.upload_validation import duplicate_report_from_json, validation_token_key
+from app.services.upload_validation import validation_token_key
 
 if TYPE_CHECKING:
     from app.library import Library

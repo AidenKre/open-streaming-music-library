@@ -26,10 +26,9 @@ from app.services.duplicate_detection import (
     StagedRef,
     TrackRef,
 )
+from app.services.duplicate_report_json import duplicate_report_from_json, duplicate_report_to_json
 from app.services.fingerprinter import pack_fingerprint
 from app.services.upload_validation import (
-    duplicate_report_from_json,
-    duplicate_report_to_json,
     staged_identity_columns,
     staged_identity_from_row,
 )

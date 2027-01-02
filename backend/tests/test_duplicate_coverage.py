@@ -275,7 +275,7 @@ def test_one_unknown_count_alone_blocks_the_claim(which: str) -> None:
 
 
 def test_a_stored_layer_with_null_counts_is_read_as_unknown() -> None:
-    from app.services.upload_validation import _layer_from_json
+    from app.services.duplicate_report_json import _layer_from_json
 
     layer = _layer_from_json(
         {
@@ -290,7 +290,7 @@ def test_a_stored_layer_with_null_counts_is_read_as_unknown() -> None:
 
 
 def test_a_stored_layer_with_a_non_integer_count_is_still_malformed() -> None:
-    from app.services.upload_validation import _layer_from_json
+    from app.services.duplicate_report_json import _layer_from_json
 
     with pytest.raises(ValueError):
         _layer_from_json(

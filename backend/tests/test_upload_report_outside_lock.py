@@ -26,9 +26,9 @@ from app.services.duplicate_detection import (
     StagedRef,
     find_duplicates,
 )
+from app.services.duplicate_report_json import duplicate_report_from_json, duplicate_report_to_json
 from app.services.upload_validation import (
     UploadValidationWorker,
-    duplicate_report_to_json,
     staged_identity_from_row,
 )
 from tests.conftest import ConfigureApp, OpenAppClient, _OpenOptions
@@ -745,7 +745,7 @@ def test_an_items_identity_row_is_read_for_its_owner_only(
 from app.services import duplicate_detection  # noqa: E402
 from app.services.duplicate_detection import DuplicateMatch, TrackRef  # noqa: E402
 from app.services.matching_helper import MatchingHelper, MatchingUnavailable  # noqa: E402
-from app.services.upload_validation import CheckOutcome, duplicate_report_from_json  # noqa: E402
+from app.services.upload_validation import CheckOutcome  # noqa: E402
 from app.services.work_pool import MatcherToken, WorkLevel, WorkPool  # noqa: E402
 
 

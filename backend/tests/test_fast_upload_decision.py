@@ -18,7 +18,7 @@ from app.database.core import _track_search_text
 from app.models.uploads import AllocationRequest
 from app.services import upload_validation
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
-from app.services.auto_import import decide_auto_import
+from app.services.auto_import import check_result, decide_auto_import
 from app.services.duplicate_detection import (
     DuplicateMatch,
     DuplicateReport,
@@ -32,7 +32,6 @@ from app.services.upload_janitor import UploadJanitor
 from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_validation import (
     UploadValidationWorker,
-    check_result,
     staged_identity_columns,
 )
 from tests.database_fixtures import OwnedTestDatabase
