@@ -553,7 +553,7 @@ void main() {
     );
 
     test(
-      'a chunk queued behind a replacing operation is not applied',
+      'a stopped engine takes no chunk read before the stop ended',
       () async {
         final c = await playing100();
         final notifier = c.read(queuePlayerProvider.notifier);
@@ -562,19 +562,13 @@ void main() {
         await notifier.skipToTrack(tracks[40].itemId);
         await repo.hydrationEntered.future;
         repo.hydrationGate = null;
-        // A stop holds the lane; the chunk read finishes meanwhile, so its
-        // application queues behind the stop.
+        // The chunk read finishes while the stop is still saving the place.
         final stopGate = repo.stopGate = Completer<void>();
         final stopping = notifier.stop();
         await repo.stopEntered.future;
         final added = fakePlayer.addedBatches.length;
         read.complete();
         await pumpEventQueue();
-        expect(
-          fakePlayer.addedBatches,
-          hasLength(added),
-          reason: 'the application waits for the stop in the lane',
-        );
         stopGate.complete();
         await stopping;
         await pumpEventQueue();
@@ -2953,8 +2947,14 @@ void main() {
         final removeGate = repo.removeGate = Completer<void>();
         final removing = notifier.removeFromQueue(tracks[5].itemId);
         await repo.removeEntered.future;
+        final added = fakePlayer.addedBatches.length;
         read.complete(); // the chunk was read before the positions shifted
         await pumpEventQueue();
+        expect(
+          fakePlayer.addedBatches,
+          hasLength(added),
+          reason: 'the application waits for the removal in the lane',
+        );
         removeGate.complete();
         await removing;
         await pumpEventQueue();
