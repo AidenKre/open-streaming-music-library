@@ -9,10 +9,9 @@ import 'package:frontend/ui/widgets/library_sync_status_view.dart';
 import '../fake_session_controls.dart';
 
 void main() {
-  testWidgets('listens restored from a backup are said, and Reset… asks with '
-      'what will be lost before it resets', (tester) async {
-    final session = FakeSessionControls()
-      ..lossSummaries = const ['2 lost listens'];
+  testWidgets('listens restored from a backup are said, and Reset… goes to '
+      'the controls, which ask', (tester) async {
+    final session = FakeSessionControls();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -32,10 +31,6 @@ void main() {
     expect(find.text('Retry'), findsNothing);
 
     await tester.tap(find.text('Reset…'));
-    await tester.pumpAndSettle();
-    expect(find.text('These will be lost:\n2 lost listens'), findsOneWidget);
-    expect(session.calls, isEmpty);
-    await tester.tap(find.text('Reset and disconnect'));
     await tester.pumpAndSettle();
     expect(session.calls, ['disconnect']);
   });

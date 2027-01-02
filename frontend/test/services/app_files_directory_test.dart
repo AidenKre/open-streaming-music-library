@@ -73,8 +73,8 @@ void main() {
   //  * the platform interface's own `get…Path` methods for the same folders:
   //    nowhere.
   // Not matched: getTemporaryDirectory, getApplicationCacheDirectory and
-  // getExternalCacheDirectories (scratch and cache folders, as the recap
-  // export uses). A new use of a matched getter is added here on purpose.
+  // getExternalCacheDirectories (scratch and cache folders). A new use of a
+  // matched getter is added here on purpose.
   test('no file under lib/ other than the selector asks path_provider for a '
       'folder downloads or covers could be kept in', () {
     const getters = [

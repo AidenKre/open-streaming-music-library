@@ -77,7 +77,7 @@ void main() {
   ]) {
     test('top lists, $label', () async {
       offline = isOffline;
-      final s = await repo().load(StatsRange.allTime, 1 << 40, _now);
+      final s = await repo().load(const LocalAllTimeRange(), 1 << 40, _now);
       expect(s.topAlbums.single.entity.coverArtId, art);
       expect(s.topArtists.single.entity.coverArtId, art);
     });
@@ -86,13 +86,13 @@ void main() {
       offline = isOffline;
       final r = repo();
       final albums = await r.albumRanking(
-        StatsRange.allTime,
+        const LocalAllTimeRange(),
         1 << 40,
         _now,
         limit: 10,
       );
       final artists = await r.artistRanking(
-        StatsRange.allTime,
+        const LocalAllTimeRange(),
         1 << 40,
         _now,
         limit: 10,
@@ -125,11 +125,11 @@ void main() {
     );
     c.read(offlineModeProvider);
     final r = c.read(listeningStatsRepositoryProvider);
-    var s = await r.load(StatsRange.allTime, 1 << 40, _now);
+    var s = await r.load(const LocalAllTimeRange(), 1 << 40, _now);
     expect(s.topAlbums.single.entity.coverArtId, _remoteArt);
     expect(s.topArtists.single.entity.coverArtId, _remoteArt);
     offlineFlag.set(true);
-    s = await r.load(StatsRange.allTime, 1 << 40, _now);
+    s = await r.load(const LocalAllTimeRange(), 1 << 40, _now);
     expect(s.topAlbums.single.entity.coverArtId, _localArt);
     expect(s.topArtists.single.entity.coverArtId, _localArt);
   });

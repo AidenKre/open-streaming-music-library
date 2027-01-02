@@ -19,11 +19,13 @@ from app.services.import_outcome import (
     AttemptNote,
     EntryKey,
     EntryMemory,
+    FileIdentity,
     FileSignature,
     ImportOutcome,
     attempt_note,
     entry_key,
     expected_special_entry,
+    file_identity,
     file_signature,
     open_regular_file,
 )
@@ -42,18 +44,6 @@ from app.services.worker_thread import WorkerThread
 
 logger = logging.getLogger(__name__)
 type _Left = FileSignature | None
-
-# A file one of these leaves unchanged waits on the list to be fed again (NO_SPACE: for room).
-_WAITS = frozenset(
-    {
-        ImportOutcome.NO_SPACE,
-        ImportOutcome.UNPACK_FAILED,
-        ImportOutcome.DATABASE_ERROR,
-        ImportOutcome.MOVE_FAILED,
-        ImportOutcome.TOOL_UNAVAILABLE,
-        ImportOutcome.STILL_ARRIVING,
-    }
-)
 
 # The import-folder look walks each watcher's folder again this often: the system can deliver
 # no file event for minutes.
@@ -145,11 +135,11 @@ class FileWatcher(FileSystemEventHandler):
         self._stopping = stop_event or threading.Event()
         self._futures: set[Future[bool]] = set()
         self._submit_lock = threading.Lock()
-        # path -> signature of a file an attempt left in the folder unchanged
-        self._left_behind: dict[Path, FileSignature] = {}
-        # path -> signature of the waiting version whose lines on their own logger were written
-        self._logged_version: dict[Path, FileSignature] = {}
-        # A queued file, and a file whose last attempt ended TOOL_UNAVAILABLE (it keeps its
+        # path -> identity of a file an attempt left in the folder unchanged
+        self._left_behind: dict[Path, FileIdentity] = {}
+        # path -> the waiting version, and its lines already written on their own logger
+        self._logged: dict[Path, tuple[FileSignature, frozenset[str]]] = {}
+        # A queued file, and a file that is tried again after its last attempt (it keeps its
         # first start however often it is fed again; another file at the path starts anew).
         self._waiting: dict[Path, _Wait] = {}
         # Guards ``_waiting``: the watcher's threads change it, the monitor's thread counts it.
@@ -172,7 +162,7 @@ class FileWatcher(FileSystemEventHandler):
         if event.is_directory:
             return
 
-        self._on_event(Path(os.fsdecode(event.src_path)), created=True)
+        self._on_event(Path(os.fsdecode(event.src_path)))
 
     def on_moved(self, event: FileSystemEvent) -> None:
         """A rename into (or inside) the folder, e.g. ``.a.tmp`` -> ``a.flac``,
@@ -193,14 +183,16 @@ class FileWatcher(FileSystemEventHandler):
         self._source_gone(Path(os.fsdecode(event.src_path)))
 
     def _source_gone(self, path: Path) -> None:
-        # A late event of a file replaced since never ends the newer file's wait.
-        if file_signature(path) is None:
-            self._forget_wait(path)
-            if _is_gone(path):  # no longer left behind either
-                self._left_behind.pop(path, None)
+        if file_signature(path) is not None:
+            return  # a late event: the file was put back, or replaced, since
+        gone = _is_gone(path)
         with self._submit_lock:
-            if path not in self.processed:
-                self._end_wait(path)
+            if path in self.processed:
+                return  # its attempt may have moved it, and settles its wait at the end
+            self._forget_wait(path)
+            if gone:  # no longer left behind either
+                self._left_behind.pop(path, None)
+            self._end_wait(path)
 
     def on_modified(self, event: FileSystemEvent) -> None:
         """Retry a file whose earlier import failed (e.g. a slow copy that passed the stability
@@ -209,11 +201,11 @@ class FileWatcher(FileSystemEventHandler):
             return
         self._on_event(Path(os.fsdecode(event.src_path)))
 
-    def _on_event(self, path: Path, *, created: bool = False) -> bool:
+    def _on_event(self, path: Path) -> bool:
         """Event entry point: ignore names that are neither audio nor archives (``scan_existing``
-        shares that name rule) and, for modify/move events, a file an earlier attempt left behind
-        that has not changed since (the scan does not apply that rule). A create event is a new
-        file at the path, so it is always attempted. An entry that is no regular file, handed
+        shares that name rule) and a file an earlier attempt left behind that is still the same
+        one, unchanged (the scan does not apply that rule): the import that puts a file back
+        makes a create event of it too. An entry that is no regular file, handed
         over before and still the same entry, is not attempted again. True when the file was
         queued."""
         if not is_import_candidate(path):
@@ -224,7 +216,7 @@ class FileWatcher(FileSystemEventHandler):
             self._skipped.forget(path)
         left = self._left_behind.get(path)
         if left is not None:
-            if not created and file_signature(path) == left:
+            if file_identity(path) == left:
                 return False
             self._left_behind.pop(path, None)
         return self._submit_new(path)
@@ -447,7 +439,7 @@ class FileWatcher(FileSystemEventHandler):
         return self.on_file(path)
 
     def waiting_count(self) -> tuple[int, float | None]:
-        """The queued files plus those whose last attempt ended TOOL_UNAVAILABLE, and the
+        """The queued files plus those tried again after their last attempt, and the
         oldest one's wait start (monotonic seconds) or None. The record is counted as it is,
         with no look at the folder per file: a file removed by hand whose delete event was
         not seen stays counted until its record ends. A stopped watcher counts nothing."""
@@ -623,13 +615,15 @@ class FileWatcher(FileSystemEventHandler):
     ) -> None:
         """Modify events during the attempt were dropped while the path was in
         ``processed``; a file still there but changed is tried again."""
+        # Read first: a file that takes the name after this look is never recorded as left behind.
+        identity = file_identity(path)
         after = file_signature(path)
-        # Only a deferral (a name taken by a file that could not be hashed now) goes on
-        # waiting, and only while the file is there (its delete event met it in flight).
-        if outcome is not ImportOutcome.TOOL_UNAVAILABLE or after is None:
+        # A file tried again goes on waiting, but only while it is there (its delete event
+        # met it in flight).
+        if after is None or not note.is_tried_again(outcome):
             self._end_wait(path)
-        if after is not None and after == stable:
-            self._left_behind[path] = after
+        if identity is not None and after is not None and after == stable:
+            self._left_behind[path] = identity
         else:
             self._left_behind.pop(path, None)
         self._after_attempt(path, outcome, note, after if after == stable else None)
@@ -652,7 +646,7 @@ class FileWatcher(FileSystemEventHandler):
         """A file left behind unchanged (``left``: its signature) by one of the outcomes that
         pass waits on the list, whose one line is the attempt's; any other end ends its wait, and
         the attempt's lines are written now, but for the sentences that promise a later try."""
-        if self._waiting_work is not None and left is not None and note.retry and outcome in _WAITS:
+        if self._waiting_work is not None and left is not None and note.is_tried_again(outcome):
             room = note.room if outcome is ImportOutcome.NO_SPACE else None
             self._waiting_work.wait(
                 path,
@@ -662,11 +656,14 @@ class FileWatcher(FileSystemEventHandler):
                 room=room,
                 own=tuple(note.promises) or None,
             )
-            # The lines on their own logger: once per version while it waits, not at each try.
-            if note.logged_lines and self._logged_version.get(path) != left:
-                self._logged_version[path] = left
-                for own_logger, line in note.logged_lines:
+            # The lines on their own logger: each once per version while it waits.
+            version, told = self._logged.get(path, (left, frozenset()))
+            if version != left:
+                told = frozenset()
+            for own_logger, line in note.logged_lines:
+                if line not in told:
                     own_logger.warning("%s", line)
+            self._logged[path] = (left, told.union(line for _, line in note.logged_lines))
             return
         self._forget_wait(path)
         for own_logger, line in note.logged_lines:
@@ -691,7 +688,7 @@ class FileWatcher(FileSystemEventHandler):
                 self._waiting_work.forget(path, version)
             if now is None and _is_gone(path):  # no longer left behind, nor waiting
                 self._left_behind.pop(path, None)
-                self._logged_version.pop(path, None)
+                self._logged.pop(path, None)
                 with self._submit_lock:
                     if path not in self.processed:
                         self._end_wait(path)
@@ -699,7 +696,7 @@ class FileWatcher(FileSystemEventHandler):
         self._submit_new(path)
 
     def _forget_wait(self, path: Path) -> None:
-        self._logged_version.pop(path, None)
+        self._logged.pop(path, None)
         if self._waiting_work is not None:
             self._waiting_work.forget(path)
 

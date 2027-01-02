@@ -1,12 +1,8 @@
 import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/features/auth/view/auth_state_page.dart';
+import 'package:frontend/features/auth/viewmodel/auth_questions.dart';
 import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/ui/design/button.dart';
-
-/// Under what is deleted, on a reset that also disconnects.
-const _serverIsKept =
-    'Your library on the server is not touched. You will be asked for the '
-    'server address again.';
 
 /// A sign-in is stored and cannot be read.
 AuthStatePage unreadableSignInPage(AuthCommands commands) => AuthStatePage(
@@ -37,7 +33,7 @@ AuthStatePage olderDataPage(AuthCommands commands) => AuthStatePage(
       'The data on this device comes from an older version of the app, and '
       'this version cannot open it.',
   deletionLead: 'This deletes, on this device only:',
-  footnote: _serverIsKept,
+  footnote: serverIsKept(),
   buttons: [_resetAndDisconnect(commands.reset)],
 );
 
@@ -47,7 +43,7 @@ AuthStatePage newerDataPage(AuthCommands commands) => AuthStatePage(
       'The data on this device comes from a newer version of the app. '
       'Install the newest version from TestFlight to open it.',
   deletionLead: 'A reset instead deletes, on this device only:',
-  footnote: _serverIsKept,
+  footnote: serverIsKept(),
   buttons: [_resetAndDisconnect(commands.reset)],
 );
 
@@ -66,7 +62,11 @@ AuthStatePage resetIncompletePage(
 );
 
 /// The open app's network work waits, for the reason of [state].
-AuthStatePage blockedPage(AuthBlocked state, AuthCommands commands) {
+AuthStatePage blockedPage(
+  AuthBlocked state,
+  AuthCommands commands, {
+  void Function()? onBack,
+}) {
   final texts = serverBlockedTexts(state.reason)!;
   final offersReset = state.answers.any(
     (answer) => switch (answer) {
@@ -79,6 +79,7 @@ AuthStatePage blockedPage(AuthBlocked state, AuthCommands commands) {
     message: texts.detail,
     deletionLead: offersReset ? 'A reset deletes, on this device only:' : null,
     buttons: [
+      if (onBack != null) Button(label: 'Back', kind: .quiet, onTap: onBack),
       for (final answer in state.answers.reversed)
         switch (answer) {
           .logIn => Button(

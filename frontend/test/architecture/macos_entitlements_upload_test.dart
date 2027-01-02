@@ -1,9 +1,7 @@
 // A sandboxed macOS app can read a file the user picked only with a
-// `com.apple.security.files.user-selected.*` entitlement. It is read-write
-// rather than read-only: the recap's Save panel writes the file the user
-// chose, and read-write includes read, so the upload picker keeps working.
-// The read-only key is gone so the two never disagree. Both entitlement files
-// carry the same rule.
+// `com.apple.security.files.user-selected.*` entitlement. It is read-only:
+// every picker of the app only reads what was chosen. There is no read-write
+// key, so the two never disagree. Both entitlement files carry the same rule.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -32,12 +30,12 @@ const _allowedEntitlements = {
     'com.apple.security.cs.allow-jit',
     'com.apple.security.network.server',
     'com.apple.security.network.client',
-    'com.apple.security.files.user-selected.read-write',
+    'com.apple.security.files.user-selected.read-only',
   },
   'macos/Runner/Release.entitlements': {
     'com.apple.security.app-sandbox',
     'com.apple.security.network.client',
-    'com.apple.security.files.user-selected.read-write',
+    'com.apple.security.files.user-selected.read-only',
   },
 };
 
@@ -58,16 +56,13 @@ void main() {
       late String plist;
       setUp(() => plist = File(path).readAsStringSync());
 
-      test('grants read-write access to user-selected files', () {
+      test('grants read-only access to user-selected files', () {
         expect(
-          _valueOf(plist, 'com.apple.security.files.user-selected.read-write'),
+          _valueOf(plist, 'com.apple.security.files.user-selected.read-only'),
           'true',
         );
-      });
-
-      test('carries no separate read-only key', () {
         expect(
-          plist.contains('com.apple.security.files.user-selected.read-only'),
+          plist.contains('com.apple.security.files.user-selected.read-write'),
           isFalse,
         );
       });
