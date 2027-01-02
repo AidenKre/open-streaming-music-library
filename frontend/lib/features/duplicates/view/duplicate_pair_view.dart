@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/duplicates/duplicates_viewmodel.dart';
+import 'package:frontend/features/duplicates/view/copy_letter.dart';
 import 'package:frontend/features/duplicates/view/duplicate_copy_panel.dart';
 import 'package:frontend/features/duplicates/view/duplicate_pair_buttons.dart';
 import 'package:frontend/features/duplicates/view/duplicate_pair_head.dart';

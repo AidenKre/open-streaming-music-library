@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/duplicates/duplicates_viewmodel.dart';
+import 'package:frontend/features/duplicates/view/copy_letter.dart';
 import 'package:frontend/features/duplicates/view/duplicates_measures.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/byte_text.dart';
@@ -17,22 +18,6 @@ import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/spaced_capitals.dart';
 import 'package:frontend/ui/design/tokens.dart';
-
-/// Which of the two copies of a pair a panel or a button is of.
-enum CopyLetter {
-  a('A', OsmlColor.firstInk),
-  b('B', OsmlColor.secondInk);
-
-  const CopyLetter(this.letter, this.ink);
-
-  final String letter;
-  final OsmlColor ink;
-
-  /// [copy] as a screen reader tells it from the other one, which often has
-  /// the same title and format.
-  String spoken(DuplicateCopy copy) =>
-      'copy $letter, ${copy.title}, ${copy.format}';
-}
 
 /// One copy of the pair: its player, what it is compared by and Edit tags.
 class DuplicateCopyPanel extends ConsumerWidget {
@@ -188,29 +173,29 @@ class DuplicateCopyPanel extends ConsumerWidget {
     );
   }
 
-  Widget _facts() {
-    final format = audioFormatText(
-      copy.format,
-      bitDepth: track?.bitDepth,
-      bitrateKbps: copy.bitrateKbps,
-      sampleRateHz: copy.sampleRateHz,
-    )!;
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: measures.factsSide),
-      child: Column(
-        crossAxisAlignment: .stretch,
-        spacing: measures.betweenFacts,
-        children: [
-          ValueLine(label: 'Format', value: format),
-          if (track?.masterSizeBytes case final bytes?)
-            ValueLine(label: 'Size', value: formatBytesBriefly(bytes)),
-          for (final fact in copy.differences)
-            ValueLine(label: fact.label, value: fact.value),
-          if (measures == .wide) ValueLine(label: 'Added', value: copy.added),
-        ],
-      ),
-    );
-  }
+  Widget _facts() => Padding(
+    padding: EdgeInsets.symmetric(horizontal: measures.factsSide),
+    child: Column(
+      crossAxisAlignment: .stretch,
+      spacing: measures.betweenFacts,
+      children: [
+        ValueLine(
+          label: 'Format',
+          value: audioFormatText(
+            copy.format,
+            bitDepth: track?.bitDepth,
+            bitrateKbps: copy.bitrateKbps,
+            sampleRateHz: copy.sampleRateHz,
+          )!,
+        ),
+        if (track?.masterSizeBytes case final bytes?)
+          ValueLine(label: 'Size', value: formatBytesBriefly(bytes)),
+        for (final fact in copy.differences)
+          ValueLine(label: fact.label, value: fact.value),
+        if (measures == .wide) ValueLine(label: 'Added', value: copy.added),
+      ],
+    ),
+  );
 
   Widget _problem(BuildContext context, String problem) {
     final osml = context.osml;
