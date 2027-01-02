@@ -641,17 +641,13 @@ void main() {
       testWidgets('when a reset happened meanwhile', (tester) async {
         holdGet();
         final prefs = await SharedPreferences.getInstance();
-        late StartedResets resets;
         final container = _containerWith(
           prefs,
-          extra: [
-            localResetServiceProvider.overrideWith(
-              (ref) => resets = StartedResets(ref),
-            ),
-          ],
+          extra: [localResetServiceProvider.overrideWith(StartedResets.new)],
         );
         addTearDown(container.dispose);
-        container.read(localResetServiceProvider);
+        final resets =
+            container.read(localResetServiceProvider) as StartedResets;
         await container.read(settingsProvider.future);
         final notifier = container.read(settingsProvider.notifier);
         await getEntered.future; // the GET is in flight
@@ -686,17 +682,13 @@ void main() {
           }),
         );
         final prefs = await SharedPreferences.getInstance();
-        late StartedResets resets;
         final container = _containerWith(
           prefs,
-          extra: [
-            localResetServiceProvider.overrideWith(
-              (ref) => resets = StartedResets(ref),
-            ),
-          ],
+          extra: [localResetServiceProvider.overrideWith(StartedResets.new)],
         );
         addTearDown(container.dispose);
-        container.read(localResetServiceProvider);
+        final resets =
+            container.read(localResetServiceProvider) as StartedResets;
         await container.read(settingsProvider.future);
         final notifier = container.read(settingsProvider.notifier);
         final before = container.read(settingsProvider).value!;

@@ -72,16 +72,11 @@ void main() {
         return response.future;
       }),
     );
-    late StartedResets resets;
     final container = _container(
       offline: false,
-      extra: [
-        localResetServiceProvider.overrideWith(
-          (ref) => resets = StartedResets(ref),
-        ),
-      ],
+      extra: [localResetServiceProvider.overrideWith(StartedResets.new)],
     );
-    container.read(localResetServiceProvider);
+    final resets = container.read(localResetServiceProvider) as StartedResets;
     final sub = container.listen(appInfoProvider.future, (_, _) {});
     addTearDown(sub.close);
     final loaded = sub.read();
