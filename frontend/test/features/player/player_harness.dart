@@ -15,7 +15,7 @@ import 'package:frontend/services/queue_facts.dart';
 
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/recording_queue_player.dart';
-import '../../helpers/run_async_until.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/stub_track_sync.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
@@ -107,12 +107,7 @@ class PlayerHarness {
 
   /// Completes once [provider] has [expected].
   Future<void> until<T>(ProviderListenable<T> provider, T expected) =>
-      waitForEmission<T>(
-        subscribe: (onValue) => container
-            .listen(provider, (_, next) => onValue(next), fireImmediately: true)
-            .close,
-        matches: (value) => value == expected,
-      );
+      container.shows<T>(provider, (value) => value == expected);
 }
 
 /// A track, [length] long as the library says, of which only what is given is

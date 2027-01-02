@@ -3,6 +3,7 @@ import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download_providers.dart';
 
+import '../../helpers/shown_states.dart';
 import '../../repositories/catalog_seed.dart';
 import 'downloads_harness.dart';
 
@@ -32,7 +33,7 @@ void _recountTests() {
       ).track('m6', artistId: 4, albumId: 9, albumName: 'Moth');
       await h.finishDownload('a1');
       // What a download does count again is read by now.
-      await h.firstState(
+      await h.container.shows(
         albumDownloadCountsProvider(9),
         (read) => read.value?.total == 6,
         describe: (read) => '$read',

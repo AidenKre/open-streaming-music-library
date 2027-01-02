@@ -16,6 +16,7 @@ import '../../helpers/activity_fakes.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -145,7 +146,7 @@ class AlbumHarness extends SteeredLibraryHarness {
   Future<AlbumState> open([AlbumScope album = air]) async {
     listen(album);
     await shows((state) => state.status == const ReadyStatus(), album: album);
-    await firstState(
+    await container.shows(
       albumDownloadCountsProvider(album.albumId),
       (counts) => counts.hasValue,
       describe: (counts) => '$counts',
@@ -165,7 +166,8 @@ class AlbumHarness extends SteeredLibraryHarness {
   Future<AlbumState> shows(
     bool Function(AlbumState state) matches, {
     AlbumScope album = air,
-  }) => firstState(albumStateProvider(album), matches, describe: _describe);
+  }) =>
+      container.shows(albumStateProvider(album), matches, describe: _describe);
 
   /// The first form of the row [id] of Air that [matches].
   Future<AlbumTrackRow> showsRow(

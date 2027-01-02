@@ -19,6 +19,7 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/uploads_visibility.dart';
 
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/upload_manager_harness.dart';
 
@@ -131,11 +132,9 @@ void main() {
             .firstWhere(
               (counts) => counts.containsKey(UploadItemState.cancelling),
             );
-        final counted = Completer<void>();
-        c.listen(uploadsStateProvider, (_, state) {
-          if (state.rowCount == 3 && !counted.isCompleted) counted.complete();
-        }, fireImmediately: true);
-        await counted.future;
+        // Stays listened to: the command below is on what the page shows.
+        c.listen(uploadsStateProvider, (_, _) {});
+        await c.shows(uploadsStateProvider, (state) => state.rowCount == 3);
         c.read(uploadsCommandsProvider).pressRowAction('u-4', .cancel);
         await cancelled;
         expect((await h.states())['u-4'], 'cancelling');

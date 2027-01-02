@@ -22,6 +22,7 @@ import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_reads.dart';
 import '../../helpers/test_sync_service.dart';
 import '../../repositories/catalog_seed.dart';
@@ -93,7 +94,7 @@ abstract class GetInfoEditHarness<S extends GetInfoEditState>
 
   /// The first state of the page that [matches].
   Future<S> shows(bool Function(S state) matches) =>
-      firstState(page, matches, describe: _describe);
+      container.shows(page, matches, describe: _describe);
 
   /// Opens the page and starts editing with the values [typed].
   Future<void> edit([Map<String, Object?> typed = const {}]) async {

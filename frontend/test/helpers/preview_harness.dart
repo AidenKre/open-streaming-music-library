@@ -12,7 +12,7 @@ import 'package:frontend/playback/preview_player.dart';
 
 import 'fake_audio_focus.dart';
 import 'fake_preview_engine.dart';
-import 'run_async_until.dart';
+import 'shown_states.dart';
 import 'test_container.dart';
 
 /// The real preview player with [focus], a server at `http://srv:1`, and fake
@@ -168,14 +168,8 @@ class PreviewHarness {
   }
 
   /// Completes once the player has [status].
-  Future<void> until(PreviewStatus status) => waitForEmission<PreviewState>(
-    subscribe: (onValue) => container
-        .listen(
-          previewPlayerProvider,
-          (_, next) => onValue(next),
-          fireImmediately: true,
-        )
-        .close,
-    matches: (state) => state.status == status,
+  Future<void> until(PreviewStatus status) => container.shows<PreviewState>(
+    previewPlayerProvider,
+    (state) => state.status == status,
   );
 }

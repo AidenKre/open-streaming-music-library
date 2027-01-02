@@ -22,6 +22,7 @@ import '../../helpers/fake_secure_backend.dart';
 import '../../helpers/fake_session_service.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/session_parts.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
@@ -93,30 +94,16 @@ class AuthHarness {
 void storedPreferences([Map<String, Object> values = const {}]) =>
     SharedPreferences.setMockInitialValues(values);
 
-/// The first state, now or later, that [wanted] accepts.
-Future<AuthState> stateWhere(
-  ProviderContainer container,
-  bool Function(AuthState state) wanted,
-) {
-  final found = Completer<AuthState>();
-  container.listen(authStateProvider, (_, state) {
-    if (!found.isCompleted && wanted(state)) found.complete(state);
-  }, fireImmediately: true);
-  return found.future;
-}
-
-Future<AuthState> launched(ProviderContainer container) => stateWhere(
-  container,
+Future<AuthState> launched(ProviderContainer container) => container.shows(
+  authStateProvider,
   (state) => state is! AuthStarting && state is! AuthResetting,
 );
 
-Future<ConfirmPrompt> nextQuestion(ProviderContainer container) {
-  final found = Completer<ConfirmPrompt>();
-  container.listen(activePromptProvider, (_, question) {
-    if (!found.isCompleted && question != null) found.complete(question);
-  }, fireImmediately: true);
-  return found.future;
-}
+Future<ConfirmPrompt> nextQuestion(ProviderContainer container) async =>
+    (await container.shows<ConfirmPrompt?>(
+      activePromptProvider,
+      (question) => question != null,
+    ))!;
 
 Matcher isSignIn({Object? error, Object? username = ''}) => isA<AuthSignIn>()
     .having((s) => s.error, 'error', error)

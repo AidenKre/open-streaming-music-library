@@ -14,6 +14,7 @@ import 'package:riverpod/riverpod.dart';
 import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -184,7 +185,7 @@ class SearchHarness extends SteeredLibraryHarness {
 
   /// The first state of the Search page that [matches].
   Future<SearchState> shows(bool Function(SearchState state) matches) =>
-      firstState(searchStateProvider, matches, describe: _describe);
+      container.shows(searchStateProvider, matches, describe: _describe);
 
   /// Listens to [page], as its view does until [leavePage].
   SearchSeeAllState listenTo(SearchSeeAllPage page) =>
@@ -212,7 +213,7 @@ class SearchHarness extends SteeredLibraryHarness {
   Future<SearchSeeAllState> pageShows(
     SearchSeeAllPage page,
     bool Function(SearchSeeAllState state) matches,
-  ) => firstState(
+  ) => container.shows(
     searchSeeAllStateProvider(page),
     matches,
     describe: _describePage,

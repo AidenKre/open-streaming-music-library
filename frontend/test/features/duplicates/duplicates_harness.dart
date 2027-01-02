@@ -17,7 +17,6 @@ import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/activity_fakes.dart';
@@ -25,8 +24,8 @@ import '../../helpers/fake_duplicates_server.dart';
 import '../../helpers/preview_harness.dart';
 import '../../helpers/queued_destinations.dart';
 import '../../helpers/queued_toasts.dart';
-import '../../helpers/run_async_until.dart';
 import '../../helpers/settled_decisions.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/stub_track_sync.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_offline.dart';
@@ -160,41 +159,22 @@ class DuplicatesHarness {
 
   /// The first state from now on that [matches].
   Future<DuplicatesState> shows(bool Function(DuplicatesState state) matches) =>
-      _first(
+      container.shows(
         duplicatesStateProvider,
         matches,
-        describe: () => '${state.summed}, ${state.status}',
+        describe: (_) => '${state.summed}, ${state.status}',
       );
 
   /// As [shows], of what can be done with the copies on screen.
   Future<CopyActionsState> offers(
     bool Function(CopyActionsState copies) matches,
-  ) => _first(
+  ) => container.shows(
     copyActionsStateProvider,
     matches,
-    describe: () =>
+    describe: (_) =>
         '${copies.copies}, offers delete: ${copies.offersDelete}, '
         'can delete: ${copies.canDelete}, ${copies.deleteStatus}',
   );
-
-  Future<S> _first<S>(
-    ProviderListenable<S> provider,
-    bool Function(S state) matches, {
-    required String Function() describe,
-  }) =>
-      waitForEmission<S>(
-        subscribe: (onValue) => container
-            .listen(
-              provider,
-              (_, state) => onValue(state),
-              fireImmediately: true,
-            )
-            .close,
-        matches: matches,
-      ).timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => fail('It stayed at ${describe()}'),
-      );
 
   List<Destination> get destinations => queuedDestinations(container);
 

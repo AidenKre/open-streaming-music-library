@@ -14,11 +14,10 @@ import 'package:riverpod/riverpod.dart';
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart' show ManualTimers;
-
-import 'uploads_harness.dart' show ShownStates;
 
 export 'package:frontend/features/uploads/uploads_viewmodel.dart';
 

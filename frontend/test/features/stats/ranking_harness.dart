@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/fake_clock.dart';
+import '../../helpers/shown_states.dart';
 import '../../repositories/catalog_seed.dart';
 import 'stats_harness.dart';
 
@@ -132,7 +133,7 @@ class RankingHarness extends StatsHarness {
 
   Future<RankingState> showsRanking(
     bool Function(RankingState state) matches,
-  ) => firstState(
+  ) => container.shows(
     rankingStateProvider(page),
     matches,
     describe: (state) => '${state?.fields}',

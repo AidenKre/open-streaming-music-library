@@ -23,6 +23,7 @@ import '../../helpers/activity_fakes.dart' show testValue;
 import '../../helpers/delete_jobs_harness.dart';
 import '../../helpers/library_harness.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_reads.dart';
 import '../../helpers/test_zones.dart';
 import '../../repositories/catalog_seed.dart';
@@ -229,7 +230,7 @@ class DeletionsHarness extends LibraryHarness {
   }
 
   Future<DeletionsState> shows(bool Function(DeletionsState state) matches) =>
-      firstState(
+      container.shows(
         deletionsStateProvider,
         matches,
         describe: (state) =>

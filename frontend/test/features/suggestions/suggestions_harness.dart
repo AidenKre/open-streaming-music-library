@@ -18,6 +18,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/queued_toasts.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../helpers/steered_snapshots.dart';
 import '../../repositories/catalog_seed.dart';
@@ -211,7 +212,7 @@ class SuggestionsHarness extends SteeredLibraryHarness {
   /// The first state that [matches]; fails with the last one when none does.
   Future<SuggestionsState> shows(
     bool Function(SuggestionsState state) matches,
-  ) => firstState(suggestionsStateProvider, matches, describe: _describe);
+  ) => container.shows(suggestionsStateProvider, matches, describe: _describe);
 
   Future<SuggestionsState> showsNames(
     Map<SuggestionRail, List<String>> names,

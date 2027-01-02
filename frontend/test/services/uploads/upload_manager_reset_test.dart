@@ -111,7 +111,7 @@ void main() {
       // Changed while read: a preparation that went on would count it.
       fresh.writeFile(third, 'abcdefgh');
 
-      await withinTurns(fresh.manager.quiesce(), reason: 'the quiesce');
+      await withinTime(fresh.manager.quiesce(), reason: 'the quiesce');
       writes.armed = true;
       third.release.complete();
       await withinTime(adding, reason: 'the preparation ended');
@@ -161,9 +161,9 @@ void main() {
       // The quiesce waits for the batch being stored.
       expect(quiesced, isFalse);
       stored.complete();
-      await withinTurns(quiescing!, reason: 'the quiesce');
+      await withinTime(quiescing!, reason: 'the quiesce');
       writes.armed = true;
-      await withinTurns(adding, reason: 'the preparation ended');
+      await withinTime(adding, reason: 'the preparation ended');
       await pumpEventQueue();
       expect(writes.statements, isEmpty);
       writes.armed = false;

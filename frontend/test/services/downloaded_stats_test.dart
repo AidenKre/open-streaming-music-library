@@ -10,8 +10,9 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:riverpod/riverpod.dart';
 
-import '../helpers/run_async_until.dart';
+import '../helpers/shown_states.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../repositories/catalog_seed.dart';
@@ -105,15 +106,9 @@ void _liveTests() {
     Future<void> showsAfter(
       Future<void> Function() change,
       DownloadsUsage usage,
-    ) => waitForEmission<DownloadsUsage?>(
-      subscribe: (onValue) => container
-          .listen(
-            downloadedStatsProvider,
-            (_, read) => onValue(read.value),
-            fireImmediately: true,
-          )
-          .close,
-      matches: (shown) => shown == usage,
+    ) => container.shows<AsyncValue<DownloadsUsage>>(
+      downloadedStatsProvider,
+      (read) => read.value == usage,
       trigger: change,
     );
     Future<void> download(String uuid, String quality) async {

@@ -26,6 +26,7 @@ import '../../helpers/activity_fakes.dart';
 import '../../helpers/fake_audio_focus.dart' show FakeTimers;
 import '../../helpers/fake_clock.dart';
 import '../../helpers/library_harness.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_zones.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -209,7 +210,7 @@ class StatsHarness extends LibraryHarness {
   Future<StatsState> showsNumbers() => shows((state) => state.numbers != null);
 
   Future<StatsState> shows(bool Function(StatsState state) matches) =>
-      firstState(statsStateProvider, matches, describe: _describe);
+      container.shows(statsStateProvider, matches, describe: _describe);
 
   /// Waits until the [index]th snapshot asked for has been answered, and the
   /// page has heard of it.

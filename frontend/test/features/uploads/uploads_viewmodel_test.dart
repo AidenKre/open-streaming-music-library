@@ -23,6 +23,7 @@ import '../../helpers/run_async_until.dart';
 import '../../helpers/seed_intents.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/short_timers.dart';
+import '../../helpers/shown_states.dart';
 import 'uploads_harness.dart';
 
 void main() {
@@ -415,15 +416,9 @@ void _signInTests() {
       await seedTestBinding(h.db, userId: 2);
       final next = h.newContainer();
       h.picker.gate!.complete();
-      final state = await waitForEmission<UploadsState>(
-        subscribe: (onValue) => next
-            .listen(
-              uploadsStateProvider,
-              (_, state) => onValue(state),
-              fireImmediately: true,
-            )
-            .close,
-        matches: (state) => state.status is! LoadingStatus,
+      final state = await next.shows(
+        uploadsStateProvider,
+        (state) => state.status is! LoadingStatus,
       );
       expect(state.filter, UploadFilter.all);
       expect(state.rowCount, 0);

@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/services/clock.dart';
 
-/// How long [runAsyncUntil] and [turnsUntil] wait, by default, before they
-/// fail.
+/// How long [runAsyncUntil], [turnsUntil] and [waitForEmission] wait, by
+/// default, before they fail.
 const turnsUntilLimit = Duration(seconds: 10);
 
 /// Turns after which each further turn also waits a real millisecond, so that
@@ -53,7 +54,7 @@ Future<void> runAsyncUntil(
 }
 
 /// Matches the failure of a wait, or of a test, that says [message].
-Matcher failsWith(String message) =>
+Matcher failsWith(Object message) =>
     throwsA(isA<TestFailure>().having((f) => f.message, 'message', message));
 
 /// For a plain test (inside `testWidgets` real delays do not run): event-loop
@@ -61,11 +62,10 @@ Matcher failsWith(String message) =>
 /// [limit] of wall-clock time, instead of hanging until the test's timeout.
 /// The wait ends by the clock, not by a count of turns, because what it
 /// waits for may take real time on another thread and, under load, any
-/// count of turns can pass first. [maxTurns] is ignored.
+/// count of turns can pass first.
 Future<void> turnsUntil(
   bool Function() done, {
   required String reason,
-  int maxTurns = 1000,
   Duration limit = turnsUntilLimit,
 }) async {
   final watch = Stopwatch()..start();
@@ -99,25 +99,38 @@ Future<T> withinTime<T>(
 /// unsubscribe callback exists. The wait listens before [trigger] runs, so a
 /// value published inside the trigger is seen. It completes once and stops
 /// listening on a match, on an error of [matches] or [trigger] (rethrown
-/// with its own stack), or when the test ends. No limit of its own: a value
-/// that never comes fails at the test runner's timeout.
+/// with its own stack), after [limit], or when the test ends.
+///
+/// A value that has not come within [limit] fails the wait, naming
+/// [waitedFor] (without it, the type) and the last value delivered, as
+/// [describe] writes it.
 Future<T> waitForEmission<T>({
   required void Function() Function(void Function(T value) onValue) subscribe,
   required bool Function(T value) matches,
   FutureOr<void> Function()? trigger,
+  String? waitedFor,
+  String Function(T? last)? describe,
+  Duration limit = turnsUntilLimit,
 }) async {
-  final result = Completer<T>();
+  // An error that comes while [trigger] runs is still the wait's to throw.
+  final result = Completer<T>()..future.ignore();
   void Function()? unsubscribe;
+  Timer? timer;
   var closed = false;
   void close() {
+    timer?.cancel();
     final stop = unsubscribe;
     if (closed || stop == null) return;
     closed = true;
     stop();
   }
 
+  var hasShown = false;
+  T? last;
   void onValue(T value) {
     if (result.isCompleted) return;
+    hasShown = true;
+    last = value;
     try {
       if (!matches(value)) return;
       result.complete(value);
@@ -127,47 +140,43 @@ Future<T> waitForEmission<T>({
     close();
   }
 
+  void giveUp() {
+    final shown =
+        describe?.call(last) ?? (hasShown ? _written(last) : 'nothing');
+    result.completeError(
+      TestFailure(
+        'Waited ${limit.inSeconds} s for ${waitedFor ?? 'a matching $T'}. '
+        'It stayed at $shown',
+      ),
+      StackTrace.current,
+    );
+    close();
+  }
+
   unsubscribe = subscribe(onValue);
-  if (result.isCompleted) close();
+  if (result.isCompleted) {
+    close();
+  } else {
+    timer = Timer(limit, giveUp);
+  }
   addTearDown(close);
   if (trigger != null) {
     try {
       await trigger();
     } catch (_) {
       close();
-      result.future.ignore();
       rethrow;
     }
   }
   return result.future;
 }
 
-/// [future]'s result, waited for through [turnsUntil] (so the wait ends by
-/// its clock limit, not by [maxTurns]); fails with [reason] if it has not
-/// completed by then. An error it completes with is rethrown.
-Future<T> withinTurns<T>(
-  Future<T> future, {
-  required String reason,
-  int maxTurns = 1000,
-}) async {
-  var done = false;
-  T? value;
-  Object? error;
-  StackTrace? stack;
-  unawaited(
-    future.then(
-      (v) {
-        value = v;
-        done = true;
-      },
-      onError: (Object e, StackTrace s) {
-        error = e;
-        stack = s;
-        done = true;
-      },
-    ),
-  );
-  await turnsUntil(() => done, reason: reason, maxTurns: maxTurns);
-  if (error != null) Error.throwWithStackTrace(error!, stack!);
-  return value as T;
-}
+/// [value] with the fields of each value class in it, which its own text
+/// leaves out.
+String _written(Object? value) => switch (value) {
+  // Reason: only the fields tell one state from another in a failure.
+  // ignore: invalid_use_of_protected_member
+  ValueEqual() => '${value.runtimeType}${_written(value.fields)}',
+  Iterable() => '[${value.map(_written).join(', ')}]',
+  _ => '$value',
+};

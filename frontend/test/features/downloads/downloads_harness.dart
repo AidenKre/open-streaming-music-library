@@ -20,6 +20,7 @@ import '../../helpers/activity_fakes.dart' show testValue;
 import '../../helpers/download_job.dart';
 import '../../helpers/library_harness.dart';
 import '../../helpers/queued_toasts.dart';
+import '../../helpers/shown_states.dart';
 import '../../repositories/catalog_seed.dart';
 
 /// The Downloads page over a small library, with a download manager whose jobs
@@ -130,7 +131,7 @@ class DownloadsHarness extends LibraryHarness {
       downloadedStatsProvider,
       albumTrackTotalProvider(9),
     ]) {
-      await firstState(
+      await container.shows(
         provider,
         (read) => read.hasValue,
         describe: (read) => '$read',
@@ -146,7 +147,7 @@ class DownloadsHarness extends LibraryHarness {
 
   /// The first state that [matches]. Fails with the last one when none does.
   Future<DownloadsState> shows(bool Function(DownloadsState state) matches) =>
-      firstState(downloadsStateProvider, matches, describe: _describe);
+      container.shows(downloadsStateProvider, matches, describe: _describe);
 
   set downloadQuality(String quality) =>
       container.read(_quality.notifier).set(quality);

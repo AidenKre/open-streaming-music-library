@@ -165,7 +165,7 @@ class FakeUploadsApi implements UploadsApi {
   /// With [count], waits for that many such PUTs and answers the last of them.
   ///
   /// It has no limit of its own: a PUT that never comes fails at the test
-  /// runner's timeout, as `waitForEmission` does.
+  /// runner's timeout.
   Future<FakePut> putEntered({String? itemUuid, int count = 1}) {
     final done = Completer<FakePut>();
     _putWaiters.add((itemUuid: itemUuid, count: count, done: done));

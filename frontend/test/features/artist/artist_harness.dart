@@ -13,6 +13,7 @@ import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -182,7 +183,7 @@ class ArtistHarness extends SteeredLibraryHarness {
   /// of it.
   Future<ArtistState> open([ArtistScope artist = ann]) async {
     listen(artist);
-    await firstState(
+    await container.shows(
       artistDownloadCountsProvider(artist.artistId),
       (counts) => counts.hasValue,
       describe: (counts) => '$counts',
@@ -222,7 +223,11 @@ class ArtistHarness extends SteeredLibraryHarness {
   Future<ArtistState> shows(
     bool Function(ArtistState state) matches, {
     ArtistScope artist = ann,
-  }) => firstState(artistStateProvider(artist), matches, describe: _describe);
+  }) => container.shows(
+    artistStateProvider(artist),
+    matches,
+    describe: _describe,
+  );
 
   /// Presses what starts an action, and waits until that has ended.
   Future<void> run(

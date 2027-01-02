@@ -15,7 +15,7 @@ import 'package:riverpod/riverpod.dart';
 import '../helpers/fake_library_actions.dart';
 import '../helpers/fake_recents_pager.dart' show track;
 import '../helpers/queued_toasts.dart';
-import '../helpers/run_async_until.dart';
+import '../helpers/shown_states.dart';
 
 const _album = AlbumScope(artistId: 1, albumId: 2);
 const _startFailed = "Couldn't start playback.";
@@ -261,11 +261,9 @@ void _tryAgainTests() {
     });
     await _endViewModel();
 
-    await waitForEmission<List<QueuedEffect>>(
-      subscribe: (onValue) => _container
-          .listen(effectsQueueProvider, (_, queued) => onValue(queued))
-          .close,
-      matches: (queued) => queued.length == 2,
+    await _container.shows(
+      effectsQueueProvider,
+      (queued) => queued.length == 2,
       trigger: queuedToasts(_container).single.action!.onPressed,
     );
     expect(runs, 2);

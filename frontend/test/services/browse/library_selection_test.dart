@@ -147,23 +147,16 @@ class _Rig {
     int tracks,
     int downloaded, {
     LibraryFilter filter = .all,
-  }) =>
-      waitForEmission<PickedItems>(
-        subscribe: (onValue) {
-          void look() => onValue(selection.summary(filter: filter));
-          final listening = _changes.stream.listen((_) => look());
-          look();
-          return () => unawaited(listening.cancel());
-        },
-        matches: (now) =>
-            now.trackCount == tracks && now.downloadedCount == downloaded,
-      ).timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => fail(
-          'It stayed at '
-          '${selection.summary(filter: filter).fields}',
-        ),
-      );
+  }) => waitForEmission<PickedItems>(
+    subscribe: (onValue) {
+      void look() => onValue(selection.summary(filter: filter));
+      final listening = _changes.stream.listen((_) => look());
+      look();
+      return () => unawaited(listening.cancel());
+    },
+    matches: (now) =>
+        now.trackCount == tracks && now.downloadedCount == downloaded,
+  );
 
   Future<List<String>> tracks([LibraryFilter filter = .all]) =>
       _uuids(selection.trackReader(filter: filter));

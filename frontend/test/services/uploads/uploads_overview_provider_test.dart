@@ -6,7 +6,6 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/uploads_api.dart' show uploadsApiProvider;
 import 'package:frontend/database/database.dart'
@@ -31,8 +30,9 @@ import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import '../../helpers/fake_session_service.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/query_probes.dart' show RowCounter;
-import '../../helpers/run_async_until.dart' show waitForEmission, withinTime;
+import '../../helpers/run_async_until.dart' show withinTime;
 import '../../helpers/server_binding.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_container.dart' show testContainer;
 import '../../helpers/test_database.dart' show testDatabase;
 import '../../helpers/test_offline.dart';
@@ -133,47 +133,23 @@ void main() {
     return sub.read;
   }
 
-  /// The overview's values for [waitForEmission], the current one first.
-  void Function() Function(void Function(UploadsOverview? overview) onValue)
-  overviewOf(ProviderContainer c) =>
-      (onValue) => c
-          .listen(
-            uploadsOverviewProvider,
-            (_, next) => onValue(next),
-            fireImmediately: true,
-          )
-          .close;
-
-  /// [provider]'s values for [waitForEmission], the current one first.
-  void Function() Function(void Function(T value) onValue) valuesOf<T>(
-    ProviderContainer c,
-    ProviderListenable<T> provider,
-  ) =>
-      (onValue) => c
-          .listen<T>(
-            provider,
-            (_, next) => onValue(next),
-            fireImmediately: true,
-          )
-          .close;
-
   /// The first overview, loaded, that [matches] holds for; listened before
   /// [trigger] runs.
   Future<UploadsOverview?> overviewWhere(
     ProviderContainer c,
     bool Function(UploadsOverview overview) matches, {
     FutureOr<void> Function()? trigger,
-  }) => waitForEmission<UploadsOverview?>(
-    subscribe: overviewOf(c),
-    matches: (o) => o != null && matches(o),
+  }) => c.shows(
+    uploadsOverviewProvider,
+    (o) => o != null && matches(o),
     trigger: trigger,
   );
 
   /// The feature block's first answer or error: its terminal state.
   Future<void> featureSettled(ProviderContainer c) =>
-      waitForEmission<AsyncValue<AdvertisedFeature<UploadsFeature>?>>(
-        subscribe: valuesOf(c, uploadsFeatureProvider),
-        matches: (v) => v.hasValue || v.hasError,
+      c.shows<AsyncValue<AdvertisedFeature<UploadsFeature>?>>(
+        uploadsFeatureProvider,
+        (v) => v.hasValue || v.hasError,
       );
 
   /// Sends [counts] as the state counts once the provider listens; the
@@ -193,10 +169,7 @@ void main() {
     final read = watch(c);
     // Every other input is ready; only the state counts are withheld.
     await featureSettled(c);
-    await waitForEmission<AsyncValue<Map<String, _ByState>>>(
-      subscribe: valuesOf(c, uploadRunCountsProvider),
-      matches: (v) => v.hasValue,
-    );
+    await c.shows(uploadRunCountsProvider, (v) => v.hasValue);
     await stateCountsListened.future;
     expect(read(), isNull);
     await sendStateCounts(c, {
@@ -241,9 +214,9 @@ void main() {
     await sendStateCounts(c, {.transferring: 1}, (_) => true);
     // No property of the overview shows the progress without a row: the
     // provider it watches is observed.
-    await waitForEmission<Map<String, int>>(
-      subscribe: valuesOf(c, uploadProgressProvider),
-      matches: (p) => p['a'] == 250,
+    await c.shows(
+      uploadProgressProvider,
+      (p) => p['a'] == 250,
       trigger: () => manager.progressNotifier.value = const {'a': 250},
     );
     expect(c.read(uploadProgressProvider), const {'a': 250});
@@ -259,9 +232,9 @@ void main() {
     final sub = c.listen(uploadsOverviewProvider, (_, next) => seen.add(next));
     addTearDown(sub.close);
 
-    await waitForEmission<Map<String, int>>(
-      subscribe: valuesOf(c, uploadProgressProvider),
-      matches: (p) => p['a'] == 250,
+    await c.shows(
+      uploadProgressProvider,
+      (p) => p['a'] == 250,
       trigger: () => manager.progressNotifier.value = const {'a': 250},
     );
     // The next real change is the first the overview shows.
@@ -323,9 +296,9 @@ void main() {
     expect(c.read(serverBlockedProvider), ServerBlockedReason.differentServer);
     expect(read()!.availability, UploadsAvailability.serverBlocked);
     // Both reasons read as serverBlocked: the reason itself is observed.
-    await waitForEmission<ServerBlockedReason>(
-      subscribe: valuesOf(c, serverBlockedProvider),
-      matches: (r) => r == ServerBlockedReason.signedOut,
+    await c.shows(
+      serverBlockedProvider,
+      (r) => r == ServerBlockedReason.signedOut,
       trigger: () => session.blocked.value = ServerBlockedReason.signedOut,
     );
     expect(read()!.availability, UploadsAvailability.serverBlocked);
@@ -446,10 +419,7 @@ void main() {
       ..counting = true;
     final read = watch(c);
     await overviewWhere(c, (o) => o.counts.total == 512);
-    await waitForEmission<AsyncValue<Map<String, _ByState>>>(
-      subscribe: valuesOf(c, uploadRunCountsProvider),
-      matches: (v) => v.hasValue,
-    );
+    await c.shows(uploadRunCountsProvider, (v) => v.hasValue);
     expect(read()!.counts.total, 512);
     expect(
       c.read(uploadStateCountsProvider).value,
@@ -461,13 +431,13 @@ void main() {
       'run-1': {UploadItemState.allocated: 205},
     });
 
-    final runsChanged = waitForEmission<AsyncValue<Map<String, _ByState>>>(
-      subscribe: valuesOf(c, uploadRunCountsProvider),
-      matches: (v) => v.value?['run-1']?[UploadItemState.imported] == 1,
+    final runsChanged = c.shows(
+      uploadRunCountsProvider,
+      (v) => v.value?['run-1']?[UploadItemState.imported] == 1,
     );
-    final stateChanged = waitForEmission<AsyncValue<Map<UploadGroup, int>?>>(
-      subscribe: valuesOf(c, uploadStateCountsProvider),
-      matches: (v) => v.value?[const SameStateUploads(.imported)] == 257,
+    final stateChanged = c.shows(
+      uploadStateCountsProvider,
+      (v) => v.value?[const SameStateUploads(.imported)] == 257,
     );
     await overviewWhere(
       c,
@@ -540,9 +510,9 @@ void main() {
       ],
     );
     final read = watch(c);
-    await waitForEmission<UploadsOverview?>(
-      subscribe: overviewOf(c),
-      matches: (o) => o != null && o.runs.length == 1,
+    await c.shows(
+      uploadsOverviewProvider,
+      (o) => o != null && o.runs.length == 1,
     );
     expect(read()!.runs.single.tallyLine, '10 files');
     expect(read()!.otherBatches, isEmpty);
@@ -558,10 +528,9 @@ void main() {
           tally: tally,
           importFailed: importFailed,
         );
-    final batchesShown = waitForEmission<UploadsOverview?>(
-      subscribe: overviewOf(c),
-      matches: (o) =>
-          o != null && o.otherBatches.any((b) => b.batchUuid == 'elsewhere'),
+    final batchesShown = c.shows(
+      uploadsOverviewProvider,
+      (o) => o != null && o.otherBatches.any((b) => b.batchUuid == 'elsewhere'),
     );
     manager.batchesNotifier.value = {
       'b-1': batch(
@@ -666,15 +635,9 @@ void main() {
     /// A one-shot signal, armed when called: the first read of the run rows
     /// (the current one included) that [matches] holds for.
     Future<void> runsRead(bool Function(List<UploadRun> runs) matches) =>
-        waitForEmission<AsyncValue<List<UploadRun>>>(
-          subscribe: (onValue) => c
-              .listen(
-                uploadRunsProvider,
-                (_, next) => onValue(next),
-                fireImmediately: true,
-              )
-              .close,
-          matches: (v) => v is AsyncData<List<UploadRun>> && matches(v.value),
+        c.shows<AsyncValue<List<UploadRun>>>(
+          uploadRunsProvider,
+          (v) => v is AsyncData<List<UploadRun>> && matches(v.value),
         );
 
     Future<void> insertRun() => seedUploadRun(

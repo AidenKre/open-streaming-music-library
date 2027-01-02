@@ -8,6 +8,7 @@ import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/session_service.dart';
 
+import '../../helpers/shown_states.dart';
 import 'auth_harness.dart';
 
 LocalResetFailure _wipe(Object error) =>
@@ -160,7 +161,7 @@ void _blockedTests() {
       auth.service.resetGate = Completer<void>();
       final done = auth.commands.disconnect();
       auth.confirm(await auth.question());
-      await stateWhere(auth.container, (s) => s is AuthResetting);
+      await auth.container.shows(authStateProvider, (s) => s is AuthResetting);
       auth.service.blocked.value = ServerBlockedReason.differentServer;
       expect(auth.state, isA<AuthResetting>());
       auth.service.resetGate!.complete();

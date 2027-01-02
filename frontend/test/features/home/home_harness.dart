@@ -12,6 +12,7 @@ import 'package:riverpod/misc.dart' show Override;
 
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 import '../recently_played/fake_recently_played_commands.dart';
@@ -114,14 +115,15 @@ class HomeHarness extends SteeredLibraryHarness {
 
   HomeCommands get commands => container.read(homeCommandsProvider);
 
-  Future<HomeState> shows(bool Function(HomeState state) matches) => firstState(
-    homeStateProvider,
-    matches,
-    describe: (state) =>
-        '${state?.status}, downloaded only: ${state?.isDownloadedOnly}, '
-        '${state?.trackCount} tracks, ${state?.albumCount} albums, '
-        '${state?.shuffleLibrary}, ${state?.syncLine}',
-  );
+  Future<HomeState> shows(bool Function(HomeState state) matches) =>
+      container.shows(
+        homeStateProvider,
+        matches,
+        describe: (state) =>
+            '${state?.status}, downloaded only: ${state?.isDownloadedOnly}, '
+            '${state?.trackCount} tracks, ${state?.albumCount} albums, '
+            '${state?.shuffleLibrary}, ${state?.syncLine}',
+      );
 
   /// Waits until [calls] has [length] entries.
   Future<void> reaches(List<String> calls, int length) => turnsUntil(

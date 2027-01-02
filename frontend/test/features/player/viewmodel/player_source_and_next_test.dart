@@ -7,8 +7,8 @@ import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
-import '../../../helpers/run_async_until.dart';
 import '../../../helpers/running_queue.dart';
+import '../../../helpers/shown_states.dart';
 import '../player_harness.dart';
 
 /// Where the music comes from, what plays next, and the ways to the album and
@@ -26,16 +26,7 @@ void main() {
 Future<PlayerState> _becomes(
   RunningQueue queue,
   bool Function(PlayerState state) matches,
-) => waitForEmission<PlayerState>(
-  subscribe: (onValue) => queue.container
-      .listen(
-        playerStateProvider,
-        (_, state) => onValue(state),
-        fireImmediately: true,
-      )
-      .close,
-  matches: matches,
-);
+) => queue.container.shows(playerStateProvider, matches);
 
 void _sourceTests() {
   test('the source is not known at first, then it is the album, the artist or '

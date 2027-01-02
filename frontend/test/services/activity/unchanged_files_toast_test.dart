@@ -1,7 +1,5 @@
 // What the app says when a person asked for the files of tracks to be changed
 // too and the server could only change its library.
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -12,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/edit_outbox_harness.dart';
 import '../../helpers/edit_server.dart';
 import '../../helpers/queued_toasts.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_database.dart';
 
 void main() {
@@ -42,12 +41,10 @@ Future<void> _editFile(
 
 /// The texts of the toasts, once there are [count].
 Future<List<String>> _toasts(EditOutboxHarness h, int count) async {
-  final there = Completer<void>();
-  final listener = h.container.listen(effectsQueueProvider, (_, queue) {
-    if (queue.length >= count && !there.isCompleted) there.complete();
-  }, fireImmediately: true);
-  await there.future;
-  listener.close();
+  await h.container.shows(
+    effectsQueueProvider,
+    (queue) => queue.length >= count,
+  );
   return [for (final toast in queuedToasts(h.container)) toast.message];
 }
 

@@ -13,7 +13,7 @@ import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../../../../helpers/close_top_page.dart';
-import '../../../../helpers/run_async_until.dart';
+import '../../../../helpers/shown_states.dart';
 import '../../../app/features/example/example_viewmodel.dart';
 
 final _whiteRoom = sampleLibrary.albums.last;
@@ -65,28 +65,16 @@ class _Pages {
 
   /// Waits for [state] on the page of [album].
   Future<void> shows(AlbumUI album, ExampleState state) =>
-      waitForEmission<ExampleState>(
-        subscribe: (onValue) => container
-            .listen(
-              exampleStateProvider(_scopeOf(album)),
-              (_, state) => onValue(state),
-              fireImmediately: true,
-            )
-            .close,
-        matches: (shown) => shown == state,
+      container.shows<ExampleState>(
+        exampleStateProvider(_scopeOf(album)),
+        (shown) => shown == state,
       );
 
   /// Waits until the last read of [album] has failed.
   Future<void> hasFailed(AlbumUI album) =>
-      waitForEmission<AsyncValue<AlbumSummary?>>(
-        subscribe: (onValue) => container
-            .listen(
-              albumSummaryProvider(_scopeOf(album)),
-              (_, read) => onValue(read),
-              fireImmediately: true,
-            )
-            .close,
-        matches: (read) => read.hasError,
+      container.shows<AsyncValue<AlbumSummary?>>(
+        albumSummaryProvider(_scopeOf(album)),
+        (read) => read.hasError,
       );
 
   List<Effect> get effects => [

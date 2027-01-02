@@ -20,7 +20,7 @@ import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/query_probes.dart';
-import '../../helpers/run_async_until.dart' show waitForEmission;
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart';
@@ -81,15 +81,9 @@ Future<String?> _runLine(UploadHarness h) async {
       uploadsFeatureProvider.overrideWith((ref) async => h.feature),
     ],
   );
-  final overview = await waitForEmission<UploadsOverview?>(
-    subscribe: (onValue) => c
-        .listen(
-          uploadsOverviewProvider,
-          (_, next) => onValue(next),
-          fireImmediately: true,
-        )
-        .close,
-    matches: (o) => o?.runs.firstOrNull?.tallyLine != null,
+  final overview = await c.shows(
+    uploadsOverviewProvider,
+    (o) => o?.runs.firstOrNull?.tallyLine != null,
   );
   return overview!.runs.single.tallyLine;
 }

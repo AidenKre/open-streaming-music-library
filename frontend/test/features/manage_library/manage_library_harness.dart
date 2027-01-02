@@ -21,6 +21,7 @@ import 'package:riverpod/misc.dart' show Override;
 import '../../helpers/activity_fakes.dart' show testValue;
 import '../../helpers/delete_jobs_harness.dart';
 import '../../helpers/library_seed.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../helpers/test_database.dart';
 import '../../repositories/catalog_seed.dart';
@@ -211,7 +212,7 @@ class ManageLibraryHarness extends SteeredLibraryHarness {
 
   Future<ManageLibraryState> shows(
     bool Function(ManageLibraryState state) matches,
-  ) => firstState(
+  ) => container.shows(
     manageLibraryStateProvider,
     matches,
     describe: (state) =>
@@ -245,7 +246,7 @@ class ManageLibraryHarness extends SteeredLibraryHarness {
   Future<DeletionReviewCommands> openReview() async {
     commands.pressReviewDeletion();
     final sheet = deletionReviewStateProvider(request);
-    await firstState(
+    await container.shows(
       sheet,
       (state) => state.status is ReadyStatus,
       describe: (state) => '${state?.status}',
@@ -256,7 +257,7 @@ class ManageLibraryHarness extends SteeredLibraryHarness {
 
   /// Waits until the sheet of [request] has closed, or says why it sent
   /// nothing.
-  Future<DeletionReviewState> reviewEnds() => firstState(
+  Future<DeletionReviewState> reviewEnds() => container.shows(
     deletionReviewStateProvider(request),
     (state) => !state.isOpen || state.status is ErrorStatus,
     describe: (state) => 'open: ${state?.isOpen}, ${state?.status}',

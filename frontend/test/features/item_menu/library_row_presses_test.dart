@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:ui' show Rect;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +26,7 @@ import '../../helpers/fake_recents_pager.dart' show track;
 import '../../helpers/queued_destinations.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/short_timers.dart';
+import '../../helpers/shown_states.dart';
 import '../recently_added/recently_added_harness.dart';
 import '../search/search_harness.dart';
 
@@ -117,13 +117,12 @@ _open() {
 
 /// Runs [press], which starts an action, and waits until that has ended.
 Future<void> _run(ProviderContainer container, void Function() press) async {
-  final ended = Completer<void>();
-  final watch = container.listen(_pageProvider, (_, isBusy) {
-    if (!isBusy) ended.complete();
-  });
-  press();
-  await ended.future;
-  watch.close();
+  await container.shows(
+    _pageProvider,
+    (isBusy) => !isBusy,
+    trigger: press,
+    onlyChanges: true,
+  );
 }
 
 Future<void> _tryAgain(ProviderContainer container) =>

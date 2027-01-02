@@ -17,8 +17,8 @@ import 'package:frontend/services/library_tools.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
-import '../helpers/run_async_until.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/shown_states.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/upload_groups.dart';
@@ -58,15 +58,9 @@ List<(String, int?)> _lines(List<HomeShortcut> shortcuts) => [
 Future<void> _showsLines(
   ProviderContainer container,
   List<(String, int?)> expected,
-) => waitForEmission<List<HomeShortcut>>(
-  subscribe: (onValue) => container
-      .listen(
-        homeShortcutsProvider,
-        (_, next) => onValue(next),
-        fireImmediately: true,
-      )
-      .close,
-  matches: (shortcuts) => equals(expected).matches(_lines(shortcuts), {}),
+) => container.shows<List<HomeShortcut>>(
+  homeShortcutsProvider,
+  (shortcuts) => equals(expected).matches(_lines(shortcuts), {}),
 );
 
 void _offeredTests() {

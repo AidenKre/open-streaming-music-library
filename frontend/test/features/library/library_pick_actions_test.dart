@@ -10,6 +10,7 @@ import 'package:frontend/models/media_kind.dart';
 
 import '../../helpers/run_async_until.dart';
 import '../../helpers/short_timers.dart';
+import '../../helpers/shown_states.dart';
 import 'library_page_harness.dart';
 
 const _notQueued = "Couldn't queue the downloads.";
@@ -37,7 +38,7 @@ extension on LibraryPageHarness {
   /// about.
   Future<List<String>> question() async {
     commands.pressDownloadPickedQuality();
-    final prompt = await firstState(
+    final prompt = await container.shows(
       downloadQualityPromptProvider,
       (prompt) => prompt != null,
       describe: (_) => 'no question',

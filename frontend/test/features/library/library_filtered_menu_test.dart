@@ -11,6 +11,7 @@ import 'package:riverpod/misc.dart' show Override;
 
 import '../../helpers/run_async_until.dart';
 import '../../helpers/short_timers.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 import '../../ui/browse_harness.dart';
@@ -64,7 +65,7 @@ class _OneOfForty extends SteeredLibraryHarness {
     final menu = itemMenuStateProvider(
       (destinations.last as OpenItemMenu).subject,
     );
-    await firstState(
+    await container.shows(
       menu,
       (state) => state.actions.any(
         (action) => action.kind == ItemActionKind.playNext && !action.isOff,
@@ -89,7 +90,7 @@ void main() {
       final h = _OneOfForty();
       await h.start();
       Future<void> shows({required bool isDownloadedOnly}) =>
-          h.firstState<LibraryState>(
+          h.container.shows<LibraryState>(
             libraryStateProvider,
             (state) =>
                 state.status == const ReadyStatus() &&

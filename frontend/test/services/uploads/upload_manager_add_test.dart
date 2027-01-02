@@ -574,7 +574,7 @@ void main() {
       }
       await h.pump();
       expect(known.calls, hasLength(2));
-      final result = await withinTurns(adding, reason: 'addFiles returned');
+      final result = await withinTime(adding, reason: 'addFiles returned');
       expect(result.batchUuids, hasLength(1));
       expect(await h.intents(), hasLength(1));
       expect(retryTimers(), isEmpty);
@@ -594,7 +594,7 @@ void main() {
         await h.manager.quiesce();
 
         expect(retryTimers(), isEmpty);
-        await withinTurns(adding, reason: 'addFiles returned after quiesce');
+        await withinTime(adding, reason: 'addFiles returned after quiesce');
       },
     );
   });

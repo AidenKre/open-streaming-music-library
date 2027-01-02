@@ -17,6 +17,7 @@ import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 import '../settings/settings_harness.dart' show HeldSettings;
@@ -252,7 +253,7 @@ class LibraryPageHarness extends SteeredLibraryHarness {
   /// The first state of the page that [matches]. Fails with the last state when
   /// none does, and at once when the page cannot be built.
   Future<LibraryState> shows(bool Function(LibraryState state) matches) =>
-      firstState(libraryStateProvider, matches, describe: _describe);
+      container.shows(libraryStateProvider, matches, describe: _describe);
 
   /// Waits until the page has read a list with the rows called [names].
   Future<LibraryState> showsRows(List<String> names) => shows(

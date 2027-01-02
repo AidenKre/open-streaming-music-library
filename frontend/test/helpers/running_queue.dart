@@ -34,8 +34,8 @@ import 'library_fixture.dart';
 import 'logged_failures.dart';
 import 'no_server_api.dart';
 import 'queue_fixtures.dart';
-import 'run_async_until.dart';
 import 'server_binding.dart';
+import 'shown_states.dart';
 import 'stamped_server.dart' show trackJson;
 import 'stub_track_sync.dart';
 import 'sync_tombstone.dart';
@@ -496,12 +496,11 @@ class RunningQueue {
     FutureOr<void> Function() trigger,
     bool Function(AudioState state) matches,
   ) async {
-    await waitForEmission<AudioState>(
-      subscribe: (onValue) => container
-          .listen(queuePlayerProvider, (_, state) => onValue(state))
-          .close,
-      matches: matches,
+    await container.shows(
+      queuePlayerProvider,
+      matches,
       trigger: trigger,
+      onlyChanges: true,
     );
     await settled();
   }

@@ -3,26 +3,14 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/queue_facts.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
 
-import '../helpers/run_async_until.dart';
 import '../helpers/running_queue.dart';
+import '../helpers/shown_states.dart';
 
 void main() {
   _nextTrackTests();
   _originTests();
 }
-
-Future<T> _becomes<T>(
-  RunningQueue queue,
-  ProviderListenable<T> provider,
-  bool Function(T value) matches,
-) => waitForEmission<T>(
-  subscribe: (onValue) => queue.container
-      .listen(provider, (_, value) => onValue(value), fireImmediately: true)
-      .close,
-  matches: matches,
-);
 
 void _nextTrackTests() {
   test('the next track is the one that Next then plays, after a skip, a '
@@ -30,7 +18,7 @@ void _nextTrackTests() {
     final queue = await RunningQueue.create([...'abcdex'.split('')]);
     await queue.start(['a', 'b', 'c', 'd', 'e'], at: 'a');
     Future<void> expectNext(String uuid) async {
-      await _becomes(queue, nextTrackProvider, (t) => t?.uuidId == uuid);
+      await queue.container.shows(nextTrackProvider, (t) => t?.uuidId == uuid);
     }
 
     await expectNext('b');
@@ -48,7 +36,7 @@ void _nextTrackTests() {
       await queue.skipNext();
       expect(queue.shown.$1, uuid);
     }
-    await _becomes(queue, nextTrackProvider, (track) => track == null);
+    await queue.container.shows(nextTrackProvider, (track) => track == null);
 
     await queue.player.cycleQueueRepeatMode();
     await expectNext('a');
@@ -64,9 +52,9 @@ void _nextTrackTests() {
       downloaded: ['a', 'd'],
     );
     await queue.start(['a', 'b', 'c', 'd'], at: 'a');
-    await _becomes(queue, nextTrackProvider, (t) => t?.uuidId == 'b');
+    await queue.container.shows(nextTrackProvider, (t) => t?.uuidId == 'b');
     queue.goOffline();
-    await _becomes(queue, nextTrackProvider, (t) => t?.uuidId == 'd');
+    await queue.container.shows(nextTrackProvider, (t) => t?.uuidId == 'd');
     await queue.skipNext();
     expect(queue.shown.$1, 'd');
   });
@@ -83,10 +71,16 @@ void _originTests() {
     );
     expect(queue.container.read(queueOriginProvider), isNull);
     await queue.start(['a', 'b'], at: 'a');
-    await _becomes(queue, queueOriginProvider, (o) => o is LibraryOrigin);
+    await queue.container.shows(queueOriginProvider, (o) => o is LibraryOrigin);
     await queue.submit(ofAlbum);
-    await _becomes(queue, queueOriginProvider, (o) => o?.name == 'Singles 2');
+    await queue.container.shows(
+      queueOriginProvider,
+      (o) => o?.name == 'Singles 2',
+    );
     await queue.syncedDeletionOf(['a', 'b']);
-    await _becomes(queue, queueOriginProvider, (origin) => origin == null);
+    await queue.container.shows(
+      queueOriginProvider,
+      (origin) => origin == null,
+    );
   });
 }

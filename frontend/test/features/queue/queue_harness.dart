@@ -19,6 +19,7 @@ import '../../helpers/library_harness.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/queue_fixtures.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/shown_states.dart';
 import '../../repositories/catalog_seed.dart';
 
 /// The product's reads of a queue. Those of its rows can be held up or fail.
@@ -197,7 +198,7 @@ class QueueHarness extends LibraryHarness {
     QueuePlacement placement = QueuePlacement.tab,
   }) {
     listen(placement);
-    return firstState(
+    return container.shows(
       queueStateProvider(placement),
       matches,
       describe: (state) => state == null ? 'nothing' : state.described,

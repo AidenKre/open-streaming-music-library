@@ -15,8 +15,8 @@ import 'package:frontend/services/library_tools.dart';
 
 import '../../helpers/fake_duplicates_server.dart';
 import '../../helpers/queued_toasts.dart';
-import '../../helpers/run_async_until.dart';
 import '../../helpers/settled_decisions.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/stub_track_sync.dart';
 import '../../helpers/test_container.dart';
 
@@ -68,15 +68,9 @@ class _Harness {
       .firstOrNull
       ?.count;
 
-  Future<void> showsNumber(int number) => waitForEmission<List<HomeShortcut>>(
-    subscribe: (onValue) => container
-        .listen(
-          homeShortcutsProvider,
-          (_, shortcuts) => onValue(shortcuts),
-          fireImmediately: true,
-        )
-        .close,
-    matches: (shortcuts) => _number(shortcuts) == number,
+  Future<void> showsNumber(int number) => container.shows<List<HomeShortcut>>(
+    homeShortcutsProvider,
+    (shortcuts) => _number(shortcuts) == number,
   );
 
   Future<void> settled() => decisionsSettled(container);

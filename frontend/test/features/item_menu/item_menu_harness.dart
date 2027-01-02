@@ -11,6 +11,7 @@ import 'package:riverpod/misc.dart' show Override;
 
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/library_harness.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_reads.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -93,7 +94,11 @@ class ItemMenuHarness extends LibraryHarness {
   Future<ItemMenuState> shows(
     ItemMenuSubject subject,
     bool Function(ItemMenuState state) matches,
-  ) => firstState(itemMenuStateProvider(subject), matches, describe: _describe);
+  ) => container.shows(
+    itemMenuStateProvider(subject),
+    matches,
+    describe: _describe,
+  );
 
   /// Opens the menu of [subject] and presses its action [kind] once that is on.
   /// The menu is taken away at once, as a view does when it closes.

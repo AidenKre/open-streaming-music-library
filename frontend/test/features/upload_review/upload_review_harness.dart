@@ -19,7 +19,6 @@ import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/activity_fakes.dart';
@@ -30,7 +29,7 @@ import '../../helpers/library_suggestions.dart';
 import '../../helpers/logged_failures.dart';
 import '../../helpers/preview_harness.dart';
 import '../../helpers/queued_destinations.dart';
-import '../../helpers/run_async_until.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/stub_track_sync.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_offline.dart';
@@ -204,41 +203,14 @@ class UploadReviewHarness {
 
   Future<UploadReviewState> shows(
     bool Function(UploadReviewState state) matches,
-  ) => _first(uploadReviewStateProvider(opened), matches);
+  ) => container.shows(uploadReviewStateProvider(opened), matches);
 
   Future<UploadReviewState> showsFile(String uuid) =>
       shows((state) => state.file?.shown.itemUuid == uuid);
 
   Future<DuplicateChoices> offers(
     bool Function(DuplicateChoices state) matches,
-  ) => _first(duplicateChoicesProvider(opened), matches);
-
-  /// Fails with the last state when none [matches], and at once when the
-  /// provider cannot be built.
-  Future<S> _first<S>(
-    ProviderListenable<S> provider,
-    bool Function(S state) matches,
-  ) {
-    S? last;
-    final threw = Completer<S>();
-    final shown = waitForEmission<S>(
-      subscribe: (onValue) => container
-          .listen(
-            provider,
-            (_, state) => onValue(last = state),
-            fireImmediately: true,
-            onError: (error, stack) {
-              if (!threw.isCompleted) threw.completeError(error, stack);
-            },
-          )
-          .close,
-      matches: matches,
-    );
-    return Future.any([threw.future, shown]).timeout(
-      const Duration(seconds: 10),
-      onTimeout: () => fail('It stayed at $last'),
-    );
-  }
+  ) => container.shows(duplicateChoicesProvider(opened), matches);
 
   /// The server has [file] now, and this device has heard of its state.
   void change(UploadItem file, {String? errorCode}) {

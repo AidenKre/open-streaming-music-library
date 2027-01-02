@@ -26,7 +26,7 @@ import 'package:frontend/services/lastfm/lastfm_service.dart';
 import 'package:http/http.dart' as http;
 
 import '../../helpers/fake_lastfm_api.dart';
-import '../../helpers/run_async_until.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_container.dart';
 
 ProviderContainer _scope(
@@ -50,11 +50,11 @@ Future<LastfmAccount> _account(ProviderContainer c) {
 Future<AsyncValue<LastfmAccount>> _known(
   ProviderContainer c, {
   FutureOr<void> Function()? trigger,
-}) => waitForEmission<AsyncValue<LastfmAccount>>(
-  subscribe: (onValue) =>
-      c.listen(lastfmServiceProvider, (_, next) => onValue(next)).close,
-  matches: (v) => v is AsyncData<LastfmAccount> && v.value is LastfmKnown,
+}) => c.shows(
+  lastfmServiceProvider,
+  (v) => v is AsyncData<LastfmAccount> && v.value is LastfmKnown,
   trigger: trigger,
+  onlyChanges: true,
 );
 
 void main() {

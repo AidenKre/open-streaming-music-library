@@ -12,6 +12,7 @@ import '../../helpers/download_job.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/short_timers.dart';
+import '../../helpers/shown_states.dart';
 import 'library_page_harness.dart';
 
 const _nothingPlays = 'Nothing to play here right now.';
@@ -42,7 +43,7 @@ extension on LibraryPageHarness {
   /// Presses Delete downloads and waits for its question.
   Future<ConfirmPrompt> question() async {
     commands.pressDeleteSelectedDownloads();
-    final prompt = await firstState(
+    final prompt = await container.shows(
       activePromptProvider,
       (prompt) => prompt != null,
       describe: (_) => 'no question',

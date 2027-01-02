@@ -13,6 +13,7 @@ import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -240,7 +241,7 @@ class RecentlyAddedHarness extends SteeredLibraryHarness {
   Future<RecentlyAddedState> shows(
     bool Function(RecentlyAddedState state) matches, {
     RecentlyAddedPageKey? page = allPage,
-  }) => firstState(_stateOf(page), matches, describe: _describe);
+  }) => container.shows(_stateOf(page), matches, describe: _describe);
 
   /// Waits until [page] shows exactly the rows called [names].
   Future<RecentlyAddedState> showsRows(

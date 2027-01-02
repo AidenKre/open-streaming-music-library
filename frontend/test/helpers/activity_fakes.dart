@@ -32,7 +32,7 @@ import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
 import 'download_job.dart';
 import 'fake_recents_pager.dart' show track;
-import 'run_async_until.dart' show waitForEmission;
+import 'shown_states.dart';
 import 'test_offline.dart';
 import 'upload_groups.dart';
 
@@ -258,16 +258,7 @@ class FakedActivityFeed {
   /// The items once they are such that [matches].
   Future<List<ActivityItem>> itemsWhere(
     bool Function(List<ActivityItem> items) matches,
-  ) => waitForEmission(
-    subscribe: (onValue) => _container
-        .listen(
-          activityFeedProvider,
-          (_, next) => onValue(next),
-          fireImmediately: true,
-        )
-        .close,
-    matches: matches,
-  );
+  ) => _container.shows(activityFeedProvider, matches);
 
   Future<List<String>> titles() async => [
     for (final item in await items()) item.title,

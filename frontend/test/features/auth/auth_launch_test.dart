@@ -11,6 +11,7 @@ import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/session_controller.dart' show SessionPhase;
 
 import '../../helpers/fake_session_service.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_container.dart';
 import 'auth_harness.dart';
 
@@ -61,7 +62,10 @@ Future<AuthState> _stateFor(SessionPhase phase) async {
       auth.service.resetGate = Completer<void>();
       final done = auth.commands.disconnect();
       auth.confirm(await auth.question());
-      final state = await stateWhere(auth.container, (s) => s is! AuthLive);
+      final state = await auth.container.shows(
+        authStateProvider,
+        (s) => s is! AuthLive,
+      );
       auth.service.resetGate!.complete();
       await done;
       return state;

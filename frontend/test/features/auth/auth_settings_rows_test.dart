@@ -12,6 +12,7 @@ import 'package:frontend/services/session_service.dart';
 import 'package:http/testing.dart';
 
 import '../../helpers/fake_session_service.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_offline.dart';
 import '../settings/settings_harness.dart';
 import 'auth_harness.dart';
@@ -112,7 +113,10 @@ void _signOutTests() {
     test('with nothing unsent asks nothing and signs out', () async {
       final auth = await _live();
       _action(auth, 'Sign out').onPressed();
-      await stateWhere(auth.container, (state) => state is AuthSignIn);
+      await auth.container.shows(
+        authStateProvider,
+        (state) => state is AuthSignIn,
+      );
       expect(auth.openQuestion, isNull);
       expect(auth.service.calls, ['logout']);
     });
@@ -129,7 +133,10 @@ void _signOutTests() {
       await Future<void>.value();
       _action(auth, 'Sign out').onPressed();
       auth.confirm(await auth.question());
-      await stateWhere(auth.container, (state) => state is AuthSignIn);
+      await auth.container.shows(
+        authStateProvider,
+        (state) => state is AuthSignIn,
+      );
       expect(auth.service.calls, ['logout']);
     });
   });
@@ -160,7 +167,10 @@ void _disconnectTests() {
       );
       expect(question.body, 'These will be lost:\n2 unsent uploads');
       auth.confirm(question);
-      await stateWhere(auth.container, (state) => state is AuthConnect);
+      await auth.container.shows(
+        authStateProvider,
+        (state) => state is AuthConnect,
+      );
       expect(auth.service.calls, ['resetLocalData', 'reloadSession']);
     });
 

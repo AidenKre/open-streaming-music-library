@@ -9,6 +9,7 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/shell/settings_rows.dart';
 
+import '../../helpers/shown_states.dart';
 import '../settings/settings_harness.dart';
 import 'downloads_harness.dart';
 
@@ -67,8 +68,8 @@ void _rowTests() {
     h.volumeBytes = 32000000000;
     Future<Map<String, _Shown>> shows(
       bool Function(Map<String, _Shown>) test,
-    ) => h
-        .firstState(
+    ) => h.container
+        .shows(
           settingsStateProvider,
           (state) => test(_rowsOf(state)),
           describe: (state) => state == null ? '' : '${_rowsOf(state)}',

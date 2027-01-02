@@ -15,6 +15,7 @@ import 'package:riverpod/riverpod.dart' show ProviderSubscription;
 import '../../helpers/delete_jobs_harness.dart';
 import '../../helpers/library_harness.dart';
 import '../../helpers/queued_toasts.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_reads.dart';
 import '../../helpers/sync_tombstone.dart';
 import '../../helpers/test_database.dart';
@@ -151,7 +152,7 @@ class Review {
   /// The first state that [matches]. Fails with the last one when none does.
   Future<DeletionReviewState> shows(
     bool Function(DeletionReviewState state) matches,
-  ) => _h.firstState(
+  ) => _h.container.shows(
     deletionReviewStateProvider(request),
     matches,
     describe: (state) => state == null

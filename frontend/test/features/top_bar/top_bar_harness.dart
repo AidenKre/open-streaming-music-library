@@ -9,6 +9,7 @@ import 'package:riverpod/misc.dart' show Override;
 
 import '../../helpers/library_harness.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/shown_states.dart';
 import '../../repositories/catalog_seed.dart';
 
 /// The top bar over a library of the tracks it is made with.
@@ -101,7 +102,7 @@ class TopBarHarness extends LibraryHarness {
 
   /// Waits until the top bar is in a state that [matches].
   Future<TopBarState> shows(bool Function(TopBarState state) matches) =>
-      firstState(topBarStateProvider, matches, describe: _describe);
+      container.shows(topBarStateProvider, matches, describe: _describe);
 
   /// Waits until the top bar is in [state].
   Future<void> showsAll(TopBarState state) => shows((shown) => shown == state);

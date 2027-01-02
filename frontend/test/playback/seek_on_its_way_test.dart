@@ -3,10 +3,9 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/audio_state.dart';
 
-import '../helpers/run_async_until.dart';
 import '../helpers/running_queue.dart';
+import '../helpers/shown_states.dart';
 
 /// Seeks that the audio player takes its time for. The queue player does not
 /// wait for them.
@@ -40,15 +39,9 @@ class _SlowAudio {
       ..startSeek()
       ..dragSeek(Duration(seconds: seconds))
       ..releaseSeek();
-    await waitForEmission<AudioState>(
-      subscribe: (onValue) => queue.container
-          .listen(
-            queuePlayerProvider,
-            (_, state) => onValue(state),
-            fireImmediately: true,
-          )
-          .close,
-      matches: (state) => state.playback.position.inSeconds == seconds,
+    await queue.container.shows(
+      queuePlayerProvider,
+      (state) => state.playback.position.inSeconds == seconds,
     );
     // The view hears of it, and the queue player ends its own part.
     await queue.container.pump();

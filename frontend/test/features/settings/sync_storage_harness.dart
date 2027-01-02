@@ -31,6 +31,7 @@ import '../../helpers/activity_fakes.dart' show testValue;
 import '../../helpers/fake_recents_pager.dart' as recents;
 import '../../helpers/library_harness.dart';
 import '../../helpers/no_server_api.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_zones.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -121,7 +122,7 @@ class SyncStorageHarness extends LibraryHarness {
   /// The first state that [matches]. Fails with the last one when none does.
   Future<SyncStorageState> shows(
     bool Function(SyncStorageState state) matches,
-  ) => firstState(
+  ) => container.shows(
     syncStorageStateProvider,
     matches,
     describe: (state) =>

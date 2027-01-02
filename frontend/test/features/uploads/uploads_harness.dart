@@ -25,6 +25,7 @@ import '../../helpers/fake_upload_source_picker.dart';
 import '../../helpers/queued_destinations.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 import '../../ui/fake_uploads_controls.dart' show FakeUploadManager;
@@ -192,29 +193,6 @@ class UploadsHarness {
 
   Future<void> remove(String id) =>
       (db.delete(db.uploadIntents)..where((t) => t.itemUuid.equals(id))).go();
-}
-
-extension ShownStates on ProviderContainer {
-  /// The first state of [provider] that [matches]. Fails at once when the
-  /// provider cannot be built.
-  Future<S> shows<S>(
-    ProviderListenable<S> provider,
-    bool Function(S state) matches,
-  ) {
-    final threw = Completer<S>();
-    final shown = waitForEmission<S>(
-      subscribe: (onValue) => listen(
-        provider,
-        (_, state) => onValue(state),
-        fireImmediately: true,
-        onError: (error, stack) {
-          if (!threw.isCompleted) threw.completeError(error, stack);
-        },
-      ).close,
-      matches: matches,
-    );
-    return Future.any([threw.future, shown]);
-  }
 }
 
 /// A file of the panel that need not be on disk.

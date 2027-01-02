@@ -30,6 +30,7 @@ import '../../helpers/fake_clock.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../helpers/steered_snapshots.dart';
 import '../../repositories/catalog_seed.dart';
@@ -357,7 +358,7 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
   Future<RecentlyPlayedState> shows(
     RecentlyPlayedPlace place,
     bool Function(RecentlyPlayedState state) matches,
-  ) => firstState(
+  ) => container.shows(
     recentlyPlayedStateProvider(place),
     matches,
     describe: _describe,
@@ -376,7 +377,7 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
   /// Waits until it is known whether anything in the last snapshots of [place]
   /// can play, and the state has that.
   Future<void> knowsWhatPlays(RecentlyPlayedPlace place) async {
-    await firstState(
+    await container.shows(
       canPlayListProvider(
         RecentlyPlayedList([
           for (final kind in place.kinds) lastSnapshot(kind),

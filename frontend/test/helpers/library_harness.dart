@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -15,7 +14,7 @@ import 'package:frontend/repositories/playable_list_repository.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
-import 'package:riverpod/misc.dart' show Override, ProviderListenable;
+import 'package:riverpod/misc.dart' show Override;
 
 import '../repositories/catalog_seed.dart';
 import 'activity_fakes.dart';
@@ -23,8 +22,8 @@ import 'fake_library_actions.dart';
 import 'logged_failures.dart';
 import 'queued_destinations.dart';
 import 'recording_queue_player.dart';
-import 'run_async_until.dart';
 import 'server_binding.dart';
+import 'shown_states.dart';
 import 'stub_track_sync.dart';
 import 'sync_tombstone.dart';
 import 'test_container.dart';
@@ -86,40 +85,11 @@ abstract class LibraryHarness {
     await container.read(trackSyncProvider.future);
   }
 
-  /// The first state of [provider] that [matches]. Fails with the last state,
-  /// as [describe] writes it, when none does, and at once when the provider
-  /// cannot be built.
-  Future<S> firstState<S>(
-    ProviderListenable<S> provider,
-    bool Function(S state) matches, {
-    required String Function(S? state) describe,
-  }) {
-    S? last;
-    final threw = Completer<S>();
-    final shown = waitForEmission<S>(
-      subscribe: (onValue) => container
-          .listen(
-            provider,
-            (_, state) => onValue(last = state),
-            fireImmediately: true,
-            onError: (error, stack) {
-              if (!threw.isCompleted) threw.completeError(error, stack);
-            },
-          )
-          .close,
-      matches: matches,
-    );
-    return Future.any([threw.future, shown]).timeout(
-      const Duration(seconds: 10),
-      onTimeout: () => fail('It stayed at ${describe(last)}'),
-    );
-  }
-
   /// The question that opens after [press].
   Future<ConfirmPrompt> questionAfter(FutureOr<void> Function() press) async {
     final before = container.read(activePromptProvider);
     await press();
-    final question = await firstState(
+    final question = await container.shows(
       activePromptProvider,
       (prompt) => prompt != null && !identical(prompt, before),
       describe: (prompt) => 'the question ${prompt?.title}',

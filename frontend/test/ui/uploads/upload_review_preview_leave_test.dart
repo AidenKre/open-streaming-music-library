@@ -47,8 +47,9 @@ import '../../helpers/fake_preview_engine.dart' show FakePreviewEngine;
 import '../../helpers/library_fixture.dart';
 import '../../helpers/no_server_api.dart';
 import '../../helpers/playback_submit.dart';
-import '../../helpers/run_async_until.dart' show waitForEmission, withinTime;
+import '../../helpers/run_async_until.dart' show withinTime;
 import '../../helpers/server_binding.dart';
+import '../../helpers/shown_states.dart';
 import '../../helpers/stub_track_sync.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
@@ -217,13 +218,7 @@ Future<T> _stateOf<T>(
   ProviderListenable<T> provider,
   bool Function(T value) matches, {
   FutureOr<void> Function()? trigger,
-}) => waitForEmission<T>(
-  subscribe: (onValue) => container
-      .listen<T>(provider, (_, v) => onValue(v), fireImmediately: true)
-      .close,
-  matches: matches,
-  trigger: trigger,
-);
+}) => container.shows(provider, matches, trigger: trigger);
 
 void main() {
   late AppDatabase db;

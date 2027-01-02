@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/held_timers.dart';
+import '../../helpers/shown_states.dart';
 import 'auth_harness.dart';
 
 const _closed =
@@ -143,8 +144,8 @@ void _realSessionTests() {
         expect(requests, isEmpty);
         commands.typeAddress('music.example.com');
         await timers.elapse(const Duration(milliseconds: 800));
-        final state = await stateWhere(
-          container,
+        final state = await container.shows(
+          authStateProvider,
           (state) => state is AuthConnect && state.server != null,
         );
         expect((state as AuthConnect).server!.signupEnabled, isFalse);

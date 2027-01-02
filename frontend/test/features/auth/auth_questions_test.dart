@@ -7,6 +7,7 @@ import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/session_service.dart';
 
+import '../../helpers/shown_states.dart';
 import 'auth_harness.dart';
 
 const _losses = ['2 unsent uploads', LocalResetService.uncountedLossSummary];
@@ -286,7 +287,7 @@ void _oneQuestionTests() {
       auth.service.resetGate = Completer<void>();
       final first = auth.commands.disconnect();
       auth.confirm(await auth.question());
-      await stateWhere(auth.container, (s) => s is AuthResetting);
+      await auth.container.shows(authStateProvider, (s) => s is AuthResetting);
       await auth.commands.disconnect();
       await auth.commands.logOut();
       await auth.commands.logOutKeepingUnsent();

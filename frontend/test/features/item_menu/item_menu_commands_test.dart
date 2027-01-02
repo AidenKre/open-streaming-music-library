@@ -14,6 +14,7 @@ import '../../helpers/download_job.dart';
 import '../../helpers/library_harness.dart' show conversionOf;
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/shown_states.dart';
 import '../../repositories/catalog_seed.dart';
 import 'item_menu_harness.dart';
 
@@ -28,11 +29,9 @@ Future<List<ToastMessage>> _toasts(
   FutureOr<void> Function() trigger, {
   int count = 1,
 }) async {
-  await waitForEmission<List<QueuedEffect>>(
-    subscribe: (onValue) => h.container
-        .listen(effectsQueueProvider, (_, queued) => onValue(queued))
-        .close,
-    matches: (queued) => queued.length == count,
+  await h.container.shows(
+    effectsQueueProvider,
+    (queued) => queued.length == count,
     trigger: trigger,
   );
   return queuedToasts(h.container);

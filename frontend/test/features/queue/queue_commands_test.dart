@@ -11,6 +11,7 @@ import 'package:frontend/playback/playback_requests.dart';
 
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/shown_states.dart';
 import 'queue_harness.dart';
 
 const _player = QueuePlacement.player;
@@ -24,15 +25,9 @@ void main() {
 }
 
 Future<List<ToastMessage>> _toasts(QueueHarness h, int count) async {
-  await waitForEmission<int>(
-    subscribe: (onValue) => h.container
-        .listen(
-          effectsQueueProvider,
-          (_, queued) => onValue(queued.length),
-          fireImmediately: true,
-        )
-        .close,
-    matches: (queued) => queued >= count,
+  await h.container.shows(
+    effectsQueueProvider,
+    (queued) => queued.length >= count,
   );
   return queuedToasts(h.container);
 }
