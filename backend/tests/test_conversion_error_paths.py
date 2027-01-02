@@ -671,6 +671,7 @@ def test_a_failed_transcode_is_stored_as_the_conversion_failed_sentence(
     job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", conv_mod.CONVERSION_FAILED_ERROR)
     _assert_whole_sentence(job["error_text"])
+    assert source.read_bytes() == b"fake"
 
 
 # Every text a conversion job can store is a whole sentence (a person reads it as

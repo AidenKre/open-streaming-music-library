@@ -372,28 +372,6 @@ class TestWorkerRaceSafety:
         assert not (_root(tmp_path) / "song.m4a").exists()
         assert db.list_journal_entries() == []
 
-    def test_worker__transcode_fails__job_marked_failed_with_stderr(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        db, orch, coordinator = _make_orchestrator(tmp_path)
-        source = _root(tmp_path) / "song.flac"
-        source.write_bytes(b"fake")
-        track = _add_track(db, source, codec="flac")
-        job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
-
-        monkeypatch.setattr(
-            "app.services.conversion.transcode",
-            bound_to(transcode)(lambda *a, **k: TranscodeResult(ok=False, stderr="boom")),
-        )
-
-        _run_submitted(coordinator)
-
-        job = must(db.get_conversion_job(job_id))
-        assert job["status"] == "failed"
-        # ffmpeg stderr names files; it goes to the log only.
-        assert job["error_text"] == "The conversion failed. The original was kept."
-        assert source.exists()  # original untouched
-
     def test_worker__revision_bumped_between_enqueue_and_run__fails_track_changed(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -2097,7 +2075,7 @@ class TestWorkerBookkeepingFailures:
         assert orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision) != job_id
 
     @pytest.mark.parametrize("hard_max", [1, 12])
-    def test_mark_running_raises__job_failed_not_stuck_queued(
+    def test_a_run_that_fails_right_after_its_claim_fails_that_job_and_the_next_one_runs(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hard_max: int
     ) -> None:
         db, orch, _ = _make_orchestrator(tmp_path)
