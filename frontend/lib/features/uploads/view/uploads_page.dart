@@ -264,7 +264,7 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
         .firstOrNull;
     final lines = [
       if (all != null && !isWide) countText(all.count, '1 file', 'files'),
-      if (state.isUploading) keepAppOpenText,
+      if (state.asksToKeepAppOpen) keepAppOpenText,
     ];
     return lines.isEmpty ? null : lines.join('\n');
   }

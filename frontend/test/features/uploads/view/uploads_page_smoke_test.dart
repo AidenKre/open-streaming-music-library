@@ -56,7 +56,7 @@ final _states = {
   'busy, with a long name, rows to come and files left out': _shown(
     uploadsState(
       counts: const {.all: 12345, .waiting: 12000, .failed: 345},
-      isUploading: true,
+      asksToKeepAppOpen: true,
       checkLines: const [
         '3 files waiting to be checked',
         'The server is busy. Checking is slower until it is quieter.',

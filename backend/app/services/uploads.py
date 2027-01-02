@@ -91,7 +91,7 @@ class _Tokens(Protocol):
 class _UsageFigures(Protocol):
     def upload_usage_figures(
         self, *, default_limit_bytes: int | None
-    ) -> tuple[OwnerUsage, int, int]: ...
+    ) -> tuple[OwnerUsage, int, int, int | None]: ...
 
 
 def _stored_report(stored: str) -> DuplicateReport | None:
@@ -781,9 +781,10 @@ def upload_usage(
     *,
     default_limit_bytes: int | None,
     background_paused: bool = False,
+    stage_expiry_s: int | None = None,
 ) -> UploadUsageOut:
     """The caller's usage, limit and count waiting to be checked, from one read."""
-    usage, waiting_to_check, queued_bytes = library.upload_usage_figures(
+    usage, waiting_to_check, queued_bytes, _ = library.upload_usage_figures(
         default_limit_bytes=default_limit_bytes
     )
     return UploadUsageOut(
@@ -794,4 +795,5 @@ def upload_usage(
         limit_bytes=usage.limit_bytes,
         waiting_to_check=waiting_to_check,
         background_paused=background_paused,
+        review_expires_at=None,
     )

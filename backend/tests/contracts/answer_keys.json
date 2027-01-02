@@ -119,6 +119,7 @@
     "library_sizes_unknown",
     "limit_bytes",
     "queued_bytes",
+    "review_expires_at",
     "waiting_bytes",
     "waiting_to_check"
   ],

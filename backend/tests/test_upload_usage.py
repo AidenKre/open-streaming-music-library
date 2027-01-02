@@ -6,6 +6,8 @@ import sqlite3
 from pathlib import Path
 from typing import Unpack
 
+import pytest
+
 from app.core.storage_limit import StorageLimitKind
 from app.core.upload_states import tally
 from app.database.core import OwnerUsage
@@ -19,7 +21,7 @@ from tests.owned_database import add_test_user
 from tests.sqlite_helpers import count_steps, sql_exec
 from tests.test_query_plans import _real_connect, _traced
 
-SEVEN_FIELDS = {
+FIELDS = {
     "library_bytes",
     "library_sizes_unknown",
     "waiting_bytes",
@@ -27,6 +29,7 @@ SEVEN_FIELDS = {
     "limit_bytes",
     "waiting_to_check",
     "background_paused",
+    "review_expires_at",
 }
 
 
@@ -60,7 +63,7 @@ def _unknown_sizes(db: OwnedTestDatabase, owner_id: int, count: int) -> None:
     )
 
 
-def test_a_user_with_tracks_waiting_files_and_unknown_sizes_gets_the_seven_fields(
+def test_a_user_with_tracks_waiting_files_and_unknown_sizes_gets_every_field(
     db: OwnedTestDatabase,
 ) -> None:
     sam = add_test_user(db, "sam")
@@ -71,7 +74,7 @@ def test_a_user_with_tracks_waiting_files_and_unknown_sizes_gets_the_seven_field
     answer = upload_usage(Library(db, sam), default_limit_bytes=10_000)
 
     assert isinstance(answer, UploadUsageOut)
-    assert set(answer.model_dump()) == SEVEN_FIELDS
+    assert set(answer.model_dump()) == FIELDS
     assert answer.model_dump() == {
         "library_bytes": 300,
         "library_sizes_unknown": 2,
@@ -80,6 +83,7 @@ def test_a_user_with_tracks_waiting_files_and_unknown_sizes_gets_the_seven_field
         "limit_bytes": 10_000,
         "waiting_to_check": 2,
         "background_paused": False,
+        "review_expires_at": None,
     }
 
 
@@ -148,13 +152,74 @@ def test_another_users_rows_never_count(db: OwnedTestDatabase) -> None:
     assert (answer.library_bytes, answer.waiting_bytes, answer.waiting_to_check) == (10, 10, 0)
 
 
+def _set_progress(db: OwnedTestDatabase, owner_id: int, times: list[int]) -> None:
+    """Give the owner's generated upload items these progress times, in the order of
+    ``_set_states``."""
+    conn = sqlite3.connect(db.context.database_path)
+    try:
+        with conn:
+            uuids = conn.execute(
+                "SELECT item_uuid FROM upload_items WHERE owner_id = ? ORDER BY item_uuid",
+                (owner_id,),
+            ).fetchall()
+            conn.executemany(
+                "UPDATE upload_items SET progress_at = ? WHERE item_uuid = ?",
+                [(at, row[0]) for at, row in zip(times, uuids, strict=True)],
+            )
+    finally:
+        conn.close()
+
+
+def test_the_review_deadline_is_that_of_the_callers_oldest_file_waiting_for_review(
+    db: OwnedTestDatabase,
+) -> None:
+    sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
+    fill_user(db, owner_id=sam, items=5)
+    _set_states(
+        db, sam, ["failed", "allocated", "review_ready", "duplicate_conflict", "validating"]
+    )
+    _set_progress(db, sam, [100, 200, 900, 500, 50])
+    fill_user(db, owner_id=alex, items=1)
+    _set_states(db, alex, ["review_ready"])
+    _set_progress(db, alex, [1])
+    library = Library(db, sam)
+
+    answer = upload_usage(library, default_limit_bytes=None, stage_expiry_s=1_000)
+    never = upload_usage(library, default_limit_bytes=None, stage_expiry_s=None)
+    _set_states(db, sam, ["failed", "allocated", "imported", "cancelled", "validating"])
+    nothing = upload_usage(library, default_limit_bytes=None, stage_expiry_s=1_000)
+
+    assert (answer.review_expires_at, never.review_expires_at, nothing.review_expires_at) == (
+        1_500,
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize(("janitor", "expected"), [("true", 1_500), ("false", None)])
+def test_the_route_tells_a_deadline_only_while_the_server_expires_files(
+    open_app_client: OpenAppClient, janitor: str, expected: int | None
+) -> None:
+    env = {"ENABLE_UPLOAD_JANITOR": janitor, "UPLOAD_STAGE_EXPIRY_S": "1000"}
+    with open_app_client(env=env) as client:
+        database = client.app.state.database
+        caller = client.get("/auth/me").json()["id"]
+        fill_user(database, owner_id=caller, items=1)
+        _set_states(database, caller, ["review_ready"])
+        _set_progress(database, caller, [500])
+
+        body = client.get("/tracks/uploads/usage").json()
+
+    assert body["review_expires_at"] == expected
+
+
 def test_the_answer_reads_the_database_once() -> None:
     class OneLibrary:
         calls = 0
 
         def upload_usage_figures(
             self, *, default_limit_bytes: int | None
-        ) -> tuple[OwnerUsage, int, int]:
+        ) -> tuple[OwnerUsage, int, int, int | None]:
             self.calls += 1
             return (
                 OwnerUsage(
@@ -166,10 +231,11 @@ def test_the_answer_reads_the_database_once() -> None:
                 ),
                 4,
                 5,
+                1_000,
             )
 
     library = OneLibrary()
-    answer = upload_usage(library, default_limit_bytes=3)
+    answer = upload_usage(library, default_limit_bytes=3, stage_expiry_s=60)
 
     assert library.calls == 1
     assert answer.model_dump() == {
@@ -180,6 +246,7 @@ def test_the_answer_reads_the_database_once() -> None:
         "limit_bytes": 3,
         "waiting_to_check": 4,
         "background_paused": False,
+        "review_expires_at": 1_060,
     }
 
 
@@ -211,7 +278,7 @@ def test_the_reads_search_indexes_and_cost_the_same_whatever_other_users_hold(
 
     assert large_plans == small_plans
     assert large_steps == small_steps
-    assert len(large_plans) == 5, large_plans
+    assert len(large_plans) == 6, large_plans
     for plan in large_plans:
         text = "\n".join(plan)
         assert "SEARCH" in text and "SCAN" not in text
@@ -235,7 +302,7 @@ def test_a_large_user_is_read_through_the_same_plans_as_a_small_one(db: OwnedTes
 # ── the route ──────────────────────────────────────────────────────────────
 
 
-def test_the_route_answers_the_callers_seven_fields_with_the_default_limit(
+def test_the_route_answers_every_field_of_the_caller_with_the_default_limit(
     open_app_client: OpenAppClient,
 ) -> None:
     with open_app_client() as client:
@@ -250,6 +317,7 @@ def test_the_route_answers_the_callers_seven_fields_with_the_default_limit(
         "limit_bytes": 107374182400,
         "waiting_to_check": 0,
         "background_paused": False,
+        "review_expires_at": None,
     }
 
 

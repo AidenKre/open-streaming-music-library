@@ -46,7 +46,7 @@ const _storage = UploadStorageState(
 );
 
 UploadsStage _sending() => UploadsStage(
-  state: uploadsState(isUploading: true, storage: _storage),
+  state: uploadsState(asksToKeepAppOpen: true, storage: _storage),
   runs: runsState(null, [_run]),
 );
 
@@ -190,7 +190,7 @@ void _panelTests() {
       'no_limit',
       () => UploadsStage(
         state: uploadsState(
-          isUploading: true,
+          asksToKeepAppOpen: true,
           storage: const UploadStorageState(
             libraryText: '49.99 GB',
             usedFraction: null,

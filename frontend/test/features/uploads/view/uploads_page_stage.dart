@@ -116,7 +116,7 @@ UploadsState uploadsState({
   LoadStatus status = const ReadyStatus(),
   UploadFilter filter = .all,
   Map<UploadFilter, int> counts = _approvedCounts,
-  bool isUploading = false,
+  bool asksToKeepAppOpen = false,
   List<String> checkLines = const [],
   String? offReason,
   UploadStorageState? storage,
@@ -128,13 +128,13 @@ UploadsState uploadsState({
       UploadChip(chip, count: count, isChosen: chip == filter),
   ],
   rowCount: counts[filter],
-  isUploading: isUploading,
+  asksToKeepAppOpen: asksToKeepAppOpen,
   checkLines: checkLines,
   offReason: offReason,
   storage: storage,
 );
 
-final approvedUploads = uploadsState(isUploading: true);
+final approvedUploads = uploadsState(asksToKeepAppOpen: true);
 
 final loadingUploads = uploadsState(
   status: const LoadingStatus(),

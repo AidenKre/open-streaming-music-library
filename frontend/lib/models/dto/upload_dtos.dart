@@ -753,6 +753,7 @@ class UploadUsage {
     required this.limit,
     this.backgroundPaused,
     this.queuedBytes,
+    this.reviewExpiresAt,
   });
 
   factory UploadUsage.fromJson(Map<Object?, Object?> json) {
@@ -775,4 +776,8 @@ class UploadUsage {
   final int? waitingToCheck;
   final SizeLimit limit;
   final bool? backgroundPaused;
+
+  /// When the oldest file waiting for review is removed, in seconds since the
+  /// epoch. Null when none waits, and while unknown.
+  final int? reviewExpiresAt;
 }

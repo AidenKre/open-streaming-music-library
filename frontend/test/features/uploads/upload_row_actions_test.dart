@@ -17,6 +17,7 @@ void main() {
   _openingTests();
   _sendingTests();
   _uploadAnywayTests();
+  _uploadAnywayReasonTests();
   _showFileTests();
 }
 
@@ -331,6 +332,39 @@ void _uploadAnywayTests() {
       'uploadAnyway changed',
       'uploadAnyway changed wrong.flac',
     ]);
+  });
+}
+
+void _uploadAnywayReasonTests() {
+  const why =
+      "The file you added can't be found, or it has changed. Pick it again to "
+      'upload it.';
+
+  test('Upload anyway says why it opens a panel, that nothing was uploaded '
+      'when it is closed, and nothing once the file is sent', () async {
+    final h = await UploadsHarness.create();
+    await h.store('gone', 'duplicate');
+    h.openPage();
+    final gate = h.picker.gate = Completer<void>();
+    h.manager.uploadAnywayOutcomes.add(ReselectOutcome.unreadable);
+    h.commands.pressRowAction('gone', UploadRowAction.uploadAnyway);
+    await h.panelOpened();
+    expect(h.noticeTitle, why);
+
+    gate.complete();
+    await h.showsNotice('Nothing was uploaded.');
+    expect(h.manager.calls, ['uploadAnyway gone']);
+
+    h.picker.gate = null;
+    h.picker.enqueueSelection([pickedFile('found.flac')]);
+    h.manager.uploadAnywayOutcomes.addAll([
+      ReselectOutcome.differentFile,
+      ReselectOutcome.accepted,
+    ]);
+    h.commands.pressRowAction('gone', UploadRowAction.uploadAnyway);
+    await h.called('uploadAnyway gone found.flac');
+    await h.container.pump();
+    expect(h.noticeTitle, isNull);
   });
 }
 

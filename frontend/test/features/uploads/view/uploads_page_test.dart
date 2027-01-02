@@ -78,7 +78,11 @@ void _keepOpenTests() {
       await stage.show(tester, width: width);
       expect(uploadsText(tester), isNot(contains(line)));
 
-      await stage.change(tester, stage.state, uploadsState(isUploading: true));
+      await stage.change(
+        tester,
+        stage.state,
+        uploadsState(asksToKeepAppOpen: true),
+      );
       expect(uploadsText(tester), contains(line));
 
       await stage.change(tester, stage.state, uploadsState());

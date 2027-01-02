@@ -157,7 +157,7 @@ void _approvedTests() {
     await _draw(
       tester,
       UploadsStage(
-        state: uploadsState(filter: .toReview, isUploading: true),
+        state: uploadsState(filter: .toReview, asksToKeepAppOpen: true),
         rows: [reviewRow],
       ),
       name: 'filtered',
@@ -206,7 +206,7 @@ void _everyRowTests() {
           state: uploadsState(
             counts: {.all: rows.length},
             // Only the first part has files that this device sends.
-            isUploading: part == 0,
+            asksToKeepAppOpen: part == 0,
           ),
           rows: rows,
         ),
@@ -280,7 +280,7 @@ void _offTests() {
       UploadsStage(
         state: uploadsState(
           offReason: 'Unavailable while offline',
-          isUploading: true,
+          asksToKeepAppOpen: true,
         ),
         adding: addingState(canAdd: false),
         rows: approvedRowsWhen(.offline),
@@ -294,20 +294,25 @@ void _offTests() {
     );
   });
 
-  testWidgets('a busy server and a device without folders say so', (
-    tester,
-  ) async {
-    const busy = 'The server is busy. Checking is slower until it is quieter.';
+  testWidgets('the review deadline, the files to check, a busy server and a '
+      'device without folders say so', (tester) async {
+    const busy =
+        'The server is busy. Files are checked and imported when it is '
+        'quieter.';
+    const deadline = 'The oldest file waiting for review is deleted on 14 Mar.';
     await _draw(
       tester,
       UploadsStage(
         state: uploadsState(
-          isUploading: true,
-          checkLines: const ['3 files waiting to be checked', busy],
+          asksToKeepAppOpen: true,
+          checkLines: const [deadline, '3 files waiting to be checked', busy],
         ),
       ),
       name: 'server_busy',
-      expectDrawn: (_) => expect(uploadsText(tester), contains(busy)),
+      expectDrawn: (_) => expect(
+        uploadsText(tester),
+        allOf(contains(deadline), contains(busy)),
+      ),
     );
     await _draw(
       tester,

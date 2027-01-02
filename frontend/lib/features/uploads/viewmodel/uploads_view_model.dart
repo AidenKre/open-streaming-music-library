@@ -78,7 +78,7 @@ class UploadsViewModel extends ViewModel<UploadsState>
               UploadChip(filter, count: n, isChosen: filter == _filter),
       ],
       rowCount: rowCount,
-      isUploading: isUploadingIn(_reading),
+      asksToKeepAppOpen: isUploadingIn(_reading),
       checkLines: [
         ?waitingToCheckText(_reading.usage),
         ?serverBusyText(_reading.usage),

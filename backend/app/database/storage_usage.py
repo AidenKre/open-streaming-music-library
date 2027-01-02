@@ -37,7 +37,7 @@ class StorageUsagePart(DatabaseCore):
 
     def upload_usage_figures(
         self, *, owner_id: int, default_limit_bytes: int | None
-    ) -> tuple[OwnerUsage, int, int]:
+    ) -> tuple[OwnerUsage, int, int, int | None]:
         """The usage answer's figures from one snapshot: the owner's usage, the count of
         their items waiting to be checked, and the summed expected bytes of their files
         announced and not yet sent (``allocated``), the sum the allocation check reads."""
@@ -48,4 +48,5 @@ class StorageUsagePart(DatabaseCore):
                 self._owner_usage_in(conn, owner, default_limit_bytes=default_limit_bytes),
                 self._waiting_to_check_in(conn, owner),
                 self._announced_bytes_in(conn, owner),
+                None,
             )

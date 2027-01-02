@@ -12,7 +12,7 @@ class UploadsState extends ValueEqual {
     required this.filter,
     List<UploadChip> chips = const [],
     this.rowCount,
-    this.isUploading = false,
+    this.asksToKeepAppOpen = false,
     List<String> checkLines = const [],
     this.offReason,
     this.storage,
@@ -31,12 +31,13 @@ class UploadsState extends ValueEqual {
   /// How many rows are under [filter]; null until they are counted.
   final int? rowCount;
 
-  /// Whether files of this device are being uploaded or wait for it, which
-  /// goes on only while the app is open.
-  final bool isUploading;
+  /// Whether files of this device are being uploaded or wait for it, on a
+  /// device that may stop an app that is not in front.
+  final bool asksToKeepAppOpen;
 
-  /// How many files the server has still to check, and whether it is too busy
-  /// to do that soon; empty while there is nothing to say.
+  /// When the server removes what waits for review, how many files it has still
+  /// to check, and whether it is too busy to do that soon; empty while there is
+  /// nothing to say.
   final List<String> checkLines;
 
   /// Why what needs the server is off now; null when it is on.
@@ -51,7 +52,7 @@ class UploadsState extends ValueEqual {
     filter,
     chips,
     rowCount,
-    isUploading,
+    asksToKeepAppOpen,
     checkLines,
     offReason,
     storage,

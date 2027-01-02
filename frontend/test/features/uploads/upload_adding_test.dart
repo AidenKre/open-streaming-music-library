@@ -460,8 +460,8 @@ void _switchTests() {
         .set(Setting.importWithoutReview, false);
     expect(h.addingState.importWithoutReview, isFalse);
   });
-  test('a switch that could not be stored goes back, and the page says '
-      'so', () async {
+  test('a switch that could not be stored goes back, and the page says that '
+      'it was not saved', () async {
     final h = await UploadsHarness.create();
     final container = h.newContainer(
       overrides: [settingsProvider.overrideWith(_FullSettings.new)],
@@ -475,7 +475,7 @@ void _switchTests() {
     expect(adding.read().importWithoutReview, isFalse);
     expect(
       container.read(uploadsNoticeProvider)!.title,
-      'Something went wrong. Try again.',
+      "Couldn't save this setting.",
     );
   });
 }

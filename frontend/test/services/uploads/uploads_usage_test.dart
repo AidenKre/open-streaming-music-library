@@ -12,9 +12,12 @@ import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
+import 'package:riverpod/misc.dart' show Override;
 
+import '../../helpers/activity_fakes.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/upload_groups.dart';
@@ -51,8 +54,12 @@ void main() {
   late ProviderContainer container;
   var reads = 0;
 
-  ProviderContainer make({bool disposeAtEnd = true}) => testContainer(
+  ProviderContainer make({
+    bool disposeAtEnd = true,
+    List<Override> overrides = const [],
+  }) => testContainer(
     overrides: [
+      ...overrides,
       uploadsApiProvider.overrideWithValue(api),
       uploadManagerProvider.overrideWithValue(manager),
       uploadStateCountsProvider.overrideWith((ref) => counts.stream),
@@ -162,6 +169,52 @@ void main() {
     sub.close();
     container.dispose();
     await tester.pump(usageRefreshInterval * 3);
+    expect(reads, 1);
+  });
+
+  testWidgets('the figures are read again when the server can be reached '
+      'again', (tester) async {
+    final isAway = testValue(false);
+    container = make(
+      overrides: [
+        streamsUnavailableNowProvider.overrideWith((ref) => ref.watch(isAway)),
+      ],
+    );
+    final sub = container.listen(uploadUsageProvider, (_, _) {});
+    addTearDown(sub.close);
+    await tester.pump();
+
+    container.read(isAway.notifier).set(true);
+    await tester.pump();
+    expect(reads, 0, reason: 'nothing to read from');
+
+    container.read(isAway.notifier).set(false);
+    await tester.pump();
+    expect(reads, 1);
+    expect(container.read(uploadUsageProvider)?.libraryBytes, 1);
+  });
+
+  testWidgets('cancelled files that were held for review are read once, and '
+      'a batch that still runs is left to the interval', (tester) async {
+    container = make();
+    final sub = container.listen(uploadUsageProvider, (_, _) {});
+    addTearDown(sub.close);
+    Future<void> say(Map<String, int> held, Map<String, int> running) async {
+      manager.batchesNotifier.value = {
+        'held': _batch('held', held),
+        'running': _batch('running', running),
+      };
+      await tester.pump();
+    }
+
+    await say({'review_ready': 40}, {'validating': 2});
+    await say({'review_ready': 40}, {'validating': 1, 'review_ready': 1});
+    expect(reads, 0);
+
+    await say({'cancelled': 40}, {'validating': 1, 'review_ready': 1});
+    expect(reads, 1);
+
+    await say({'cancelled': 40}, {'validating': 1, 'review_ready': 1});
     expect(reads, 1);
   });
 

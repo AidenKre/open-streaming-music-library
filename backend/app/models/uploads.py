@@ -255,6 +255,9 @@ class UploadUsageOut(BaseModel):
     limit_bytes: int | None
     waiting_to_check: int
     background_paused: bool
+    # When the oldest file waiting for review is removed; null when none waits or
+    # the server removes none.
+    review_expires_at: int | None
 
 
 class KnownFileIn(BaseModel):

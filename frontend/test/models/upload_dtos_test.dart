@@ -729,7 +729,19 @@ void main() {
       'waiting_to_check': 480,
       'background_paused': false,
       'queued_bytes': 2147483648,
+      'review_expires_at': 1804000000,
     };
+
+    test('reads when the files waiting for review expire, unknown when the '
+        'answer gives no time', () {
+      expect(UploadUsage.fromJson(usageJson()).reviewExpiresAt, 1804000000);
+      expect(
+        UploadUsage.fromJson(
+          usageJson()..['review_expires_at'] = null,
+        ).reviewExpiresAt,
+        isNull,
+      );
+    });
 
     test('reads all seven fields', () {
       final usage = UploadUsage.fromJson(usageJson());
