@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:math' show max, min;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/playing_sound.dart';
+import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/repositories/queue_facts_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -16,7 +20,8 @@ const _sessionId = 1;
 /// The queue that the approved drawings of the app show, in memory: the tracks
 /// that the listener added and the rest of the album, behind the current track
 /// and one of the album that has played. Nothing of it sounds, and no command
-/// of the player works: what a run does to the queue it does here.
+/// of the player works: what a run does to the queue and the player it does
+/// here.
 class ScenarioQueue {
   ScenarioQueue()
     : _entries = [
@@ -48,7 +53,9 @@ class ScenarioQueue {
   /// In play order.
   final List<({int id, TrackUI track, bool isAdded})> _entries;
 
-  final int? _currentId;
+  int? _currentId;
+  bool _isPlaying = true;
+  bool _isLoading = false;
   final _changes = StreamController<void>.broadcast();
 
   List<Override> get overrides => [
@@ -62,7 +69,45 @@ class ScenarioQueue {
       ref.onDispose(() => unawaited(changes.cancel()));
       return _state;
     }),
+    playingSoundProvider.overrideWithBuild((ref, _) {
+      final current = ref.watch(
+        queuePlayerProvider.select((player) => player.queue.currentItemId),
+      );
+      return current == null ? null : _soundOf(current);
+    }),
   ];
+
+  void pause() {
+    _isPlaying = false;
+    _changes.add(null);
+  }
+
+  /// Plays the entry [id], which first has to load.
+  void skipTo(int id) {
+    _currentId = id;
+    _isPlaying = true;
+    _isLoading = true;
+    _changes.add(null);
+  }
+
+  /// What was still loading is there.
+  void endLoading() {
+    _isLoading = false;
+    _changes.add(null);
+  }
+
+  /// The file of a track that is on the device, or the stream of the original.
+  PlayingSound _soundOf(int id) {
+    final track = _entries[_placeOf(id)].track;
+    return PlayingSound(
+      id: id,
+      itemId: id,
+      trackUuid: track.uuidId,
+      address: track.isDownloaded
+          ? Uri.file('/downloads/${track.uuidId}')
+          : buildTrackStreamUri('https://music.example', track.uuidId),
+    );
+  }
 
   void remove(int id) {
     _entries.removeWhere((entry) => entry.id == id);
@@ -93,9 +138,12 @@ class ScenarioQueue {
     return AudioState(
       playback: PlaybackSlice(
         currentTrack: track,
-        status: .playing,
-        playWhenReady: true,
-        position: const Duration(minutes: 1, seconds: 48),
+        status: _isPlaying ? .playing : .paused,
+        playWhenReady: _isPlaying,
+        processing: _isLoading ? .loading : .ready,
+        position: _isLoading
+            ? Duration.zero
+            : const Duration(minutes: 1, seconds: 48),
       ),
       queue: QueueSlice(
         sessionId: _sessionId,
@@ -178,6 +226,21 @@ class _ScenarioQueueFacts implements QueueFactsRepository {
         (album) => album.id == sampleLibrary.playing.albumId,
       ),
     ),
+  );
+
+  @override
+  Stream<bool?> watchAddedByHand(int sessionId, int itemId) => _queue._watch(
+    () => _queue._entries.where((it) => it.id == itemId).firstOrNull?.isAdded,
+  );
+
+  @override
+  Stream<TrackUI?> watchNextTrack(
+    int sessionId,
+    int itemId, {
+    required QueueRepeatMode repeat,
+    bool Function(TrackUI track)? playsOffline,
+  }) => _queue._watch(
+    () => _queue._entries.elementAtOrNull(_queue._placeOf(itemId) + 1)?.track,
   );
 
   @override

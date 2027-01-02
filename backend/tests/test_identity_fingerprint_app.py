@@ -7,6 +7,7 @@ transitions, the tool versions and the worker all come from that one value.
 App tests run with ``AUDIO_FINGERPRINT_BACKEND=off`` unless they ask.
 """
 
+import os
 import sqlite3
 import uuid as uuid_mod
 from collections.abc import Callable
@@ -20,11 +21,15 @@ from app.services import audio_identity
 from app.services import fingerprinter as fingerprinter_mod
 from app.services import identity_worker as identity_worker_mod
 from app.services import pipeline as pipeline_mod
+from app.services.file_watcher import FileWatcher
 from app.services.identity_worker import AudioIdentityWorker
 from app.services.ingestion import Ingestor
 from app.services.organizer import Organizer
 from tests.conftest import ConfigureApp
 from tests.identity_worker_fakes import FakeFingerprinter
+from tests.import_stand_ins import ImportProbes, write_import_mp3
+from tests.import_startup_fixtures import admin_pipeline
+from tests.observer_stand_in import InertObserver
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
 WATCH = {"ENABLE_FILE_WATCHER": "true"}
@@ -105,6 +110,7 @@ def test_with_fingerprinting_off_there_is_no_fingerprinter_and_writers_say_unava
 ) -> None:
     with TestClient(configure_app(env=WATCH).app) as c:
         assert c.app.state.fingerprinter is None
+        admin_pipeline(c)
         db_path = c.app.state.database.context.database_path
         owner = c.app.state.admin_user_id
     [kwargs] = spies["reconcile"]
@@ -122,9 +128,24 @@ def test_the_detected_fingerprinter_is_stored_once_before_reconcile_and_pipeline
     fake_detect: tuple[FakeFingerprinter, list[Settings]],
     spies: dict[str, list],
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    inert_observer: type[InertObserver],
+    mp3_import_probes: ImportProbes,
+    mp3_import_exact: list[tuple[Path, str | None]],
 ) -> None:
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg 9.0.2")
     found, calls = fake_detect
+    real_scan = FileWatcher.scan_existing
+
+    def scan_and_finish(watcher: FileWatcher, directory: Path | None = None) -> None:
+        real_scan(watcher, directory)
+        watcher.executor.shutdown(wait=True)
+
+    # The start-up scan takes the file up and finishes it before start-up goes on, so a
+    # reconcile placed after the watchers would come second.
+    monkeypatch.setattr(FileWatcher, "scan_existing", scan_and_finish)
+    waiting = write_import_mp3(tmp_path / "import" / "Airbag.mp3")
+    os.utime(waiting, (0, 0))
     with TestClient(configure_app(env=WATCH).app) as c:
         assert c.app.state.fingerprinter is found
         settings = c.app.state.settings

@@ -38,12 +38,40 @@ Future<void> _insertRun(
   "VALUES ('$id', '$token', 'folder', '$id', 0, '$state', 1, 1)",
 );
 
+/// The line for 500 files of an upload in [state].
+Future<String> _summaryOf500(String state) async {
+  final db = testDatabase();
+  final token = await seedTestBinding(db, reconciled: true);
+  final c = testContainer(db: db);
+  await _insertRun(db, 'r', state, token: token);
+  for (var i = 0; i < 500; i++) {
+    await _insert(db, 'i$i', 'allocated', token: token);
+  }
+  if (state == 'needs_folder') {
+    await _insert(db, 'again', 'needs_reselect', token: token);
+  }
+  await db.customStatement("UPDATE upload_intents SET run_id = 'r'");
+  c.listen(uploadDiagnosticsProvider, (_, _) {});
+  return (await c.read(uploadDiagnosticsProvider.future)).summary;
+}
+
+void _waitingTests() {
+  test('files of an upload that waits for its folder do not wait to be sent, '
+      'and those of one that sends are told as files', () async {
+    expect(
+      await _summaryOf500('needs_folder'),
+      '1 upload waiting for its folder',
+    );
+    expect(await _summaryOf500('sending'), '500 files waiting to send');
+  });
+}
+
 void main() {
+  _waitingTests();
   group('counts', () {
     late AppDatabase db;
     late ProviderContainer c;
     late String token;
-
     setUp(() async {
       db = testDatabase();
       token = await seedTestBinding(db, reconciled: true);
@@ -205,7 +233,7 @@ void main() {
       );
       await tester.pump();
       expect(find.text('Uploads'), findsOneWidget);
-      expect(find.text('1 upload needs your attention'), findsOneWidget);
+      expect(find.text('1 file needs your attention'), findsOneWidget);
       await teardownTree(tester);
 
       await pump(
@@ -219,7 +247,7 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('2 uploads waiting to send'), findsOneWidget);
+      expect(find.text('2 files waiting to send'), findsOneWidget);
       await teardownTree(tester);
 
       await pump(
@@ -266,7 +294,7 @@ void main() {
         await expectText(0, 0, 3, '3 uploads being prepared');
         await expectText(0, 2, 1, '2 uploads waiting for their folders');
         await expectText(0, 1, 0, '1 upload waiting for its folder');
-        await expectText(2, 1, 1, '2 uploads waiting to send');
+        await expectText(2, 1, 1, '2 files waiting to send');
       },
     );
   });

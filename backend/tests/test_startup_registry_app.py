@@ -60,8 +60,7 @@ def spied(
     return main, calls
 
 
-# Reason: the test name alone is over the line limit
-def test_the_reconciles_run_in_order_after_the_art_manager_and_caches_and_before_backfill_and_workers(  # noqa: E501
+def test_reconciles_run_in_order_after_the_art_manager_and_caches_and_before_backfill_and_workers(
     spied: tuple[ModuleType, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     main, calls = spied
@@ -172,7 +171,7 @@ def test_every_recovery_step_runs_twice_with_the_same_result(
     with TestClient(main.app):
         db_path = main.app.state.database.context.database_path
         owner = main.app.state.admin_user_id
-        root = main.app.state.admin_library.root
+        root = main.settings.music_library_dir / "admin"
     music = tmp_path / "music"
     staging = music / ".staging"
     database = Database(DatabaseContext(database_path=db_path, init_sql_path=INIT_SQL))

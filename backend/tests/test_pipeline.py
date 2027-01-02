@@ -18,6 +18,7 @@ from app.services.organizer import Organizer
 from app.services.pipeline import make_pipeline
 from app.services.work_pool import WorkPool
 from tests.conftest import ConfigureApp
+from tests.import_startup_fixtures import admin_pipeline
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import stored_tracks, track_of
 from tests.schema_fixtures import INIT_SQL
@@ -146,12 +147,14 @@ def test_the_server_builds_the_admins_pipeline_for_the_import_dir(
         state = client.app.state
         admin = state.database.get_user(state.admin_user_id)
 
-        assert state.organizer.ctx.music_library_dir == tmp_path / "music" / admin["library_folder"]
-        assert state.ingestor.ctx.workspace_dir == (
+        organizer, ingestor = admin_pipeline(client)
+
+        assert organizer.ctx.music_library_dir == tmp_path / "music" / admin["library_folder"]
+        assert ingestor.ctx.workspace_dir == (
             tmp_path / "music" / ".import-unpack" / f"u{state.admin_user_id}"
         )
         assert state.file_watcher.import_dir == tmp_path / "import"
         assert state.admin_user_id is not None
         track = track_of(tmp_path / "music" / admin["library_folder"] / "Airbag.flac")
-        assert state.organizer.ctx.add_to_database(track)
+        assert organizer.ctx.add_to_database(track)
         assert state.admin_library.get_track_by_uuid(track.uuid_id).owner_id == state.admin_user_id

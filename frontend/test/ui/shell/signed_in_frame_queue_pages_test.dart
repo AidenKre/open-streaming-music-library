@@ -1,12 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/queue/queue.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/ui/home/home_page.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/pump_app.dart';
@@ -40,7 +40,7 @@ void _grownWindowTests() {
         expect(find.byType(AlbumPage), findsOneWidget);
         expect(find.byType(HomePage), findsNothing);
       } while (tester.binding.hasScheduledFrame);
-      expect(find.byType(FullPlayer), findsNothing);
+      expect(find.byType(PlayerPage), findsNothing);
       expect(navigationStateOf(tester).tab, ShellTab.home);
 
       await tester.binding.handlePopRoute();

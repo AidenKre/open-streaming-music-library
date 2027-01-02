@@ -4,7 +4,6 @@ import 'dart:developer' as developer;
 import 'package:frontend/models/sound_levels.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
@@ -30,11 +29,7 @@ final _playingProvider = Provider.autoDispose<_Playing?>((ref) {
   if (sound == null || itemId == null) return null;
   return (
     sound: sound,
-    isHeard: ref.watch(
-      queuePlayerProvider.select(
-        (player) => player.playback.status == PlayerStatus.playing,
-      ),
-    ),
+    isHeard: ref.watch(audioIsHeardProvider),
     isCurrent: itemId == sound.itemId,
   );
 });

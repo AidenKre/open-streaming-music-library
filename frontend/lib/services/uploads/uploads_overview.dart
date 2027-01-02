@@ -2,10 +2,9 @@
 // running transfers' progress and whether network work is possible.
 import 'dart:math' as math;
 
-import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart'
-    show UploadBatch, UploadTally, UploadUsage;
+    show UploadBatch, UploadTally;
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/upload_group.dart';
@@ -17,39 +16,6 @@ import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart'
     show UploadRun, UploadRunStore;
 import 'package:frontend/services/uploads/upload_status_text.dart';
-import 'package:frontend/services/uploads/upload_storage_use.dart';
-
-/// The storage line: what the library and the uploads waiting on
-/// the server take, against the limit. Null while a field it needs is
-/// unknown, so an unknown size is never shown as zero. When the bytes queued
-/// to upload are known and above 0, ", {size} queued to upload" follows;
-/// an unknown or 0 figure adds nothing.
-String? usageLineText(UploadUsage? usage) {
-  final used = usage?.usedText;
-  if (used == null) return null;
-  final line = '$used used';
-  final queued = usage!.queuedBytes;
-  if (queued == null || queued <= 0) return line;
-  return '$line, ${formatBytes(queued)} queued to upload';
-}
-
-/// How many files wait to be checked by the server; null at 0
-/// and while the count is unknown.
-String? waitingToCheckText(UploadUsage? usage) {
-  final n = usage?.waitingToCheck;
-  if (n == null || n <= 0) return null;
-  return '${countText(n, '1 file', 'files')} waiting to be checked';
-}
-
-/// Said while the server holds its background work back and files wait to be
-/// checked; null otherwise and while either is unknown.
-String? serverBusyText(UploadUsage? usage) {
-  final waiting = usage?.waitingToCheck;
-  if (usage?.backgroundPaused != true || waiting == null || waiting <= 0) {
-    return null;
-  }
-  return 'The server is busy. Checking is slower until it is quieter.';
-}
 
 /// What the tally lines need besides the batches: the run each batch belongs
 /// to (null for a batch of adopted rows; absent for one with no row here) and,
@@ -163,7 +129,7 @@ class UploadRow {
     required this.canRetry,
   });
 
-  /// A failed item the server will retry (see [serverRetryableCodes]).
+  /// A failed item the server will retry.
   final bool offersRetry;
   final bool canRetry;
 
@@ -351,6 +317,7 @@ class UploadRunSummary {
     this.waitingForServer = false,
   }) : runId = run.runId,
        label = run.label,
+       isFolder = run.kind == UploadRunKind.folder,
        state = run.state,
        filesFound = run.filesFound,
        bytesFound = run.bytesFound,
@@ -394,20 +361,17 @@ class UploadRunSummary {
     filesLeft = found == null
         ? null
         : (notAdded < 0 ? 0 : notAdded) + needBytes;
+    final isBeforeSending =
+        state == UploadRunState.preparing ||
+        state == UploadRunState.needsFolder;
     cancelCount = found == null || tallyNeedBytes == null
         ? null
-        : (state == UploadRunState.preparing ||
-                      state == UploadRunState.needsFolder
-                  ? math.max(0, notAdded)
-                  : 0) +
-              tallyNeedBytes;
+        : (isBeforeSending ? math.max(0, notAdded) : 0) + tallyNeedBytes;
+    final isSendingFiles = UploadRunState.sendingFiles.contains(state);
     nothingLeftToCancel =
         state == UploadRunState.done ||
-        (state == UploadRunState.sending && nothingLeftToDo) ||
-        ((state == UploadRunState.preparing ||
-                state == UploadRunState.sending ||
-                state == UploadRunState.needsFolder) &&
-            cancelCount == 0);
+        (isSendingFiles && nothingLeftToDo) ||
+        ((isSendingFiles || isBeforeSending) && cancelCount == 0);
   }
 
   /// The files the line's Cancel ends: those not prepared yet (while the run
@@ -422,9 +386,10 @@ class UploadRunSummary {
   /// in it. Null while the tally is unknown, never 0.
   final int? keptCount;
 
-  /// Cancel would end nothing: the run is done; or it is sending and has
-  /// nothing left to do; or it is preparing, sending or waiting for its
-  /// folder and [cancelCount] is 0. False while [cancelCount] is unknown.
+  /// Cancel would end nothing: the run is done; or it is sending, or stopped
+  /// at the storage limit, and has nothing left to do; or it is one of those,
+  /// preparing or waiting for its folder, and [cancelCount] is 0. False while
+  /// [cancelCount] is unknown.
   late final bool nothingLeftToCancel;
 
   /// The files that still need the folder: those not prepared yet and those the
@@ -463,10 +428,12 @@ class UploadRunSummary {
   final bool nothingLeftToDo;
 
   /// The run's line offers Cancel: it is not finished, and something is left
-  /// for this device to do.
+  /// for this device to do. One stopped at the storage limit offers it while
+  /// files of it are still to send.
   bool get offersCancel =>
       state == UploadRunState.preparing ||
       (state == UploadRunState.sending && !nothingLeftToDo) ||
+      (state == UploadRunState.stoppedAtLimit && unsent > 0) ||
       state == UploadRunState.needsFolder;
 
   /// Its files that need their bytes from this device (the four states
@@ -480,6 +447,9 @@ class UploadRunSummary {
 
   final String runId;
   final String label;
+
+  /// Added as a folder, not picked file by file.
+  final bool isFolder;
   final String state;
   final int? filesFound;
   final int? bytesFound;
@@ -860,29 +830,34 @@ class UploadsOverview {
     // Its run waits for the folder pick, which covers this file.
     final forFolder =
         waitsForFolder && UploadStateGroup.needsBytesHere.contains(state);
-    // An adopted row whose bytes another device is sending.
     final fromOtherDevice = sentFromOtherDevice(
       state,
       bytesHere: i.bytesOnThisDevice,
       online: online,
       batchSending: otherDeviceSending.contains(i.batchUuid),
     );
-    // The server's Retry of a lost received file waits for the bytes again,
-    // which this device can't send without them.
-    final needsBytesHere = i.lastErrorCode == 'upload_source_missing';
-    final offersRetry =
-        state == UploadItemState.failed &&
-        (serverRetryable ?? serverRetryableCodes.contains(i.lastErrorCode)) &&
-        (!needsBytesHere || i.bytesOnThisDevice);
-    final texts = uploadItemTexts(
+    final offersRetry = offersServerRetry(
       state,
-      errorCode: i.lastErrorCode,
+      i.lastErrorCode,
+      retryable: serverRetryable,
       bytesHere: i.bytesOnThisDevice,
-      paused: !online,
-      fromOtherDevice: fromOtherDevice,
-      retryOffered: offersRetry && online,
-      displayName: i.displayName,
     );
+    final skippedUnsent = wasSkippedUnsent(
+      state,
+      transferOperationUuid: i.transferOperationUuid,
+      runId: i.runId,
+    );
+    final texts = skippedUnsent
+        ? skippedUnsentTexts
+        : uploadItemTexts(
+            state,
+            errorCode: i.lastErrorCode,
+            bytesHere: i.bytesOnThisDevice,
+            paused: !online,
+            fromOtherDevice: fromOtherDevice,
+            retryOffered: offersRetry && online,
+            displayName: i.displayName,
+          );
     // Without network nothing is moving, whatever state was last stored.
     final sending =
         online &&
@@ -903,12 +878,7 @@ class UploadsOverview {
       displayName: i.displayName,
       statusText: forFolder ? waitingForFolderText : texts.status,
       detailText: forFolder ? null : texts.detail,
-      sizeText: switch ((sent, total)) {
-        (final s?, final t?) => '${formatBytes(s)} of ${formatBytes(t)}',
-        (final s?, null) => '${formatBytes(s)} sent',
-        (null, final t?) => formatBytes(t),
-        _ => null,
-      },
+      sizeText: skippedUnsent ? null : uploadSizeText(sent: sent, total: total),
       sending: sending,
       sentBytes: sent,
       totalBytes: total,

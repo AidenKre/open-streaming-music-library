@@ -60,7 +60,7 @@ def test_the_master_admin_gets_the_admins_library(app_client: AppClient, tmp_pat
     library = current_library(_request_as(app_client, admin))
 
     assert library.owner_id == admin
-    assert library.root == app_client.app.state.admin_library.root
+    assert library.root == tmp_path / "music" / "admin"
 
 
 def test_each_caller_browses_only_their_own_tracks(app_client: AppClient, tmp_path: Path) -> None:

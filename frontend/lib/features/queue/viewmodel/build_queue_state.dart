@@ -23,6 +23,8 @@ QueueState buildQueueState(QueueRowsWindow window, QueueReading reading) {
     queuedCount: reading.followingCount,
     queuedLength: _lengthOf(reading.toCome),
     canClear: reading.toCome?.added != null,
+    queueId: window.sessionId,
+    waitingFrom: reading.waitingFrom,
   );
 }
 

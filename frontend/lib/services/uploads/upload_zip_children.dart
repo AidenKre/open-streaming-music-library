@@ -25,6 +25,7 @@ class UploadChildRow {
   const UploadChildRow({
     required this.itemUuid,
     required this.displayName,
+    required this.state,
     required this.statusText,
     required this.detailText,
     required this.needsAttention,
@@ -35,6 +36,7 @@ class UploadChildRow {
   final bool offersReviewTags;
   final String itemUuid;
   final String displayName;
+  final UploadItemState state;
   final String statusText;
   final String? detailText;
   final bool needsAttention;
@@ -429,6 +431,7 @@ class UploadZipChildren {
         UploadChildRow(
           itemUuid: item.itemUuid,
           displayName: item.filename,
+          state: state,
           statusText: uploadStatusText(
             state,
             errorCode: code,

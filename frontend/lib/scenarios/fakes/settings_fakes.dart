@@ -45,6 +45,11 @@ List<Override> settingsOverrides({
 /// that is up to date, a cover cache of 48 MB, and a library sync that only
 /// waits for the check of the server.
 class ScenarioSync {
+  ScenarioSync({this.pendingListens = 0});
+
+  /// The listens of this device that the server does not have yet.
+  final int pendingListens;
+
   final _line = ValueNotifier<SyncLine>(const NoSyncLine());
   final _isOffline = ValueNotifier(false);
   final _gate = _UncheckedServer();
@@ -64,7 +69,7 @@ class ScenarioSync {
     ),
     serverBindingGateProvider.overrideWithValue(_gate),
     historyDiagnosticsProvider.overrideWithValue(
-      const AsyncData(HistoryDiagnostics()),
+      AsyncData(HistoryDiagnostics(pending: pendingListens)),
     ),
     coverArtDiskCacheProvider.overrideWithValue(_ScenarioCoverCache()),
   ];

@@ -34,6 +34,20 @@ class ButtonLines extends MultiChildRenderObjectWidget {
        narrows = false,
        firstOnTop = true;
 
+  /// The buttons below a list of what something deletes, on the page that
+  /// offers it and in the question before it: on a compact layout they share
+  /// the line, otherwise they stand at the right.
+  const ButtonLines.underList({
+    super.key,
+    required bool isCompact,
+    required super.children,
+  }) : shareWidth = isCompact,
+       spacing = isCompact ? 10 : 14,
+       widths = null,
+       minHeight = 48,
+       narrows = false,
+       firstOnTop = false;
+
   /// Whether those side by side are equally wide and fill the line. Otherwise
   /// they stand at the right, or with [widths] at the left.
   final bool shareWidth;
