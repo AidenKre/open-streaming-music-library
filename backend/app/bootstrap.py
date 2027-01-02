@@ -77,11 +77,6 @@ def bootstrap_master_admin(
     else:
         admin_id = existing["id"]
         _reconcile(database, settings, existing, username, password)
-    database.seed_user_setting(
-        owner_id=admin_id,
-        key="default_streaming_quality",
-        value=settings.default_streaming_quality,
-    )
     return admin_id
 
 

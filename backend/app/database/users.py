@@ -295,14 +295,6 @@ class UsersPart(DatabaseCore):
                 (revoked_at, token_hash),
             )
 
-    def seed_user_setting(self, *, owner_id: int, key: str, value: str) -> None:
-        _require_owner(owner_id)
-        with self._connection(commit=True) as conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO user_settings (user_id, key, value) VALUES (?, ?, ?)",
-                (owner_id, key, value),
-            )
-
     def get_user_setting(self, key: str, *, owner_id: int) -> str | None:
         _require_owner(owner_id)
         with self._connection() as conn:

@@ -38,7 +38,6 @@ OWNED_METHODS = frozenset(
         "insert_conversion_job",
         "insert_journal_entries",
         "insert_history_events",
-        "seed_user_setting",
         "get_track_by_uuid",
         "apply_track_metadata_edit",
         "apply_batch_metadata_edit",

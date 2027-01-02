@@ -646,8 +646,7 @@ class TestQualitySettingsAPI:
         assert r.status_code == 422
         assert coordinator.default_quality == original_quality
 
-    def test_put_quality__original_warming_false(self, module_app_client: AppClient) -> None:
-        client = module_app_client
+    def test_put_quality__original_warming_false(self, client: AppClient) -> None:
         r = client.put("/settings/quality", json={"quality": "original"})
         assert r.status_code == 200
         assert r.json()["warming"] is False
@@ -671,9 +670,9 @@ class TestQualitySettingsAPI:
         assert r.json()["warming"] is False
 
     def test_put_quality__same_quality__no_db_write(
-        self, module_app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+        self, client: AppClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        client = module_app_client
+        _store_quality(client, "original")
         writes = []
         monkeypatch.setattr(
             Database, "set_user_setting", lambda self, *a, **kw: writes.append((a, kw))

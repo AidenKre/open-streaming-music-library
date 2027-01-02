@@ -63,9 +63,9 @@ class Settings(BaseSettings):
     encoded_cache_prefetch_workers: int | None = Field(default=None, ge=1)
     prefetch_lookahead: int = 20
 
-    # Default streaming quality preset. The master admin's user_settings value
-    # (default_streaming_quality) takes precedence at runtime; this env value is
-    # its first-boot seed and the fallback when the stored value is invalid.
+    # Default streaming quality preset: everyone's who has chosen none. A user's
+    # own user_settings value (default_streaming_quality) takes precedence; this
+    # env value is also the fallback when that value is invalid.
     default_streaming_quality: str = "original"
 
     # Master admin, created at first startup from the environment.

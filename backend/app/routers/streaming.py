@@ -13,7 +13,8 @@ from app.models import (
     WarmRequest,
     WarmResponse,
 )
-from app.services import EncoderCoordinator, normalize_quality
+from app.routers.qualities import requested_quality
+from app.services import EncoderCoordinator
 from app.services.encoder_coordinator import PrefetchOutcome
 from app.services.transcoder import resolve_default_quality
 
@@ -34,13 +35,7 @@ def warm_tracks(
             status_code=422,
             detail=f"Too many track_uuids: max {_WARM_MAX_UUIDS}",
         )
-    try:
-        quality_canonical = normalize_quality(request.quality)
-    except ValueError as e:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unsupported quality preset: {request.quality}",
-        ) from e
+    quality_canonical = requested_quality(request.quality)
 
     coordinator: EncoderCoordinator = http_request.app.state.encoder_coordinator
     window = (
@@ -83,13 +78,7 @@ def set_quality_setting(
     library: Library = Depends(current_library),
     request: SetQualityRequest = Depends(json_body(SetQualityRequest, JSON_BODY_LIMIT)),
 ) -> SetQualityResponse:
-    try:
-        quality_canonical = normalize_quality(request.quality)
-    except ValueError as e:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unsupported quality preset: {request.quality}",
-        ) from e
+    quality_canonical = requested_quality(request.quality)
 
     # EncoderCoordinator.default_quality is the master admin's; any other
     # caller only changes their own user_settings row.

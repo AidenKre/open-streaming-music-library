@@ -15,8 +15,8 @@ from app.core.sqlite_limits import SQLITE_INTEGER_MAX
 from app.library import Library, current_library
 from app.models import ChangeEntry, ClientTrack, GetChangesResponse
 from app.models.change_stream import ChangeStreamAnswer
+from app.routers.qualities import requested_quality
 from app.routers.start_marks import compare_start_mark
-from app.services import normalize_quality
 from app.services.track_source import TrackSourceError, open_track_source
 
 router = APIRouter()
@@ -123,13 +123,7 @@ def stream_track(
 ) -> StreamingResponse:
     track_uuid = str(uuid_id)
     CHUNK_SIZE = 1024 * 1024
-    try:
-        quality_canonical = normalize_quality(quality)
-    except ValueError as e:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unsupported quality preset: {quality}",
-        ) from e
+    quality_canonical = requested_quality(quality)
 
     try:
         opened = open_track_source(

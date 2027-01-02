@@ -38,7 +38,6 @@ OWNED = {
     "insert_conversion_job",
     "insert_journal_entries",
     "insert_history_events",
-    "seed_user_setting",
     "get_track_by_uuid",
     "apply_track_metadata_edit",
     "apply_batch_metadata_edit",
@@ -589,14 +588,12 @@ def _event() -> HistoryEvent:
             db, [JournalRow("inplace", "u")], owner_id=owner
         ),
         lambda db, owner: Database.insert_history_events(db, [_event()], owner_id=owner),
-        lambda db, owner: Database.seed_user_setting(db, owner_id=owner, key="k", value="v"),
     ],
     ids=[
         "add_track",
         "insert_conversion_job",
         "insert_journal_entries",
         "insert_history_events",
-        "seed_user_setting",
     ],
 )
 @pytest.mark.parametrize("owner", [ANY_OWNER, None, True, "1"])
