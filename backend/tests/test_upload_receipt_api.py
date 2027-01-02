@@ -1191,16 +1191,16 @@ def test_a_slow_upload_is_not_cut_off_while_each_silence_is_shorter_than_the_idl
     _batch, [it] = allocate(client, DATA)
     rt = runtime(client)
     rt.sleep = idle = FakeIdle()
-    gates = [Gate(), Gate()]
+    gates = [Gate(), Gate(), Gate()]
 
     async def scenario() -> list[Sent]:
         results = []
         async with anyio.create_task_group() as tg:
-            steps = [DATA[:5], gates[0], DATA[5:10], gates[1], DATA[10:]]
+            steps = [DATA[:4], gates[0], DATA[4:8], gates[1], DATA[8:12], gates[2], DATA[12:]]
             await start_put(tg, client, it, steps, results)
             for gate in gates:
                 await gate.reached.wait()
-                idle.advance(20)  # 40 seconds in all, never 30 without a chunk
+                idle.advance(20)  # 60 seconds in all, never 30 without a chunk
                 gate.open()
         return results
 
