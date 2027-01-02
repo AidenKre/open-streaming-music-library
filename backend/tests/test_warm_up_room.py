@@ -9,22 +9,21 @@ import pytest
 
 from app.core.storage_purposes import UPLOAD_RECEIVE
 from app.models import Track, TrackMetaData
-from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.encoder_coordinator import (
-    EncodeCause,
     EncoderCoordinator,
-    SourceAudio,
 )
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane, ToolOptions
+from app.services.transcoder import ORIGINAL_QUALITY
 from app.services.warm_up_room import WarmUpRoom
-from app.services.work_pool import WorkPool
 from tests.conftest import OpenAppClient
-
-# Reason: The import alone applies this autouse fixture to the module.
-from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.encoder_pool_fixtures import (
+    ADMIN_OWNER,
+    make_encoder,
+    # Reason: The import alone applies this autouse fixture to the module.
+    stop_every_encoder_pool,  # noqa: F401
+)
 from tests.rows import must
 
-ADMIN = 1
 GIB = 1024**3
 
 
@@ -46,30 +45,20 @@ def _encode(_src: Path, dest: Path, _bitrate: int, options: ToolOptions = NO_OPT
 
 
 def _coordinator(tmp_path: Path, disk: Disk) -> EncoderCoordinator:
-    source = tmp_path / "source.flac"
-    source.write_bytes(b"audio")
-    return EncoderCoordinator(
-        cache=EncodedCache(
-            ctx=EncodedCacheContext(cache_dir=tmp_path / "stream", max_size_bytes=1024**2)
-        ),
-        default_cache=EncodedCache(
-            ctx=EncodedCacheContext(cache_dir=tmp_path / "default", max_size_bytes=0)
-        ),
-        source_lookup=lambda _uuid: source,
+    return make_encoder(
+        tmp_path,
+        workers=2,
+        default_quality=ORIGINAL_QUALITY,
         transcode_fn=_encode,
         all_uuids_fn=lambda: ["a", "b", "c"],
-        admin_owner_id=ADMIN,
-        owner_lookup=lambda _uuid: ADMIN,
-        stored_audio_lookup=lambda _uuid: SourceAudio("flac", 1000),
-        pool=WorkPool(hard_maximum=2, base_budget=2),
         warm_up_room=WarmUpRoom(floor_bytes=GIB, disk_usage=disk),
     )
 
 
 def _prepared(coordinator: EncoderCoordinator, quality: str) -> list[str]:
     """The tracks in the default cache, once the warm-up has come to rest."""
-    assert must(coordinator.pool).wait_idle(10)
-    cache = must(coordinator.default_cache)
+    assert coordinator.pool.wait_idle(10)
+    cache = coordinator.default_cache
     return [uuid_id for uuid_id in "abcde" if cache.has(uuid_id, quality)]
 
 
@@ -92,7 +81,7 @@ def test_without_known_room_no_track_is_prepared_and_one_line_says_why(
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
         coordinator.set_default_quality("192")
         assert _prepared(coordinator, "192") == []
-        coordinator.warm_imported("d", ADMIN)
+        coordinator.warm_imported("d", ADMIN_OWNER)
         assert _prepared(coordinator, "192") == []
 
     [line] = _lines(caplog)
@@ -106,7 +95,7 @@ def test_a_later_import_is_prepared_once_there_is_room_again(tmp_path: Path) -> 
     assert _prepared(coordinator, "192") == []
 
     disk.free = GIB
-    coordinator.warm_imported("d", ADMIN)
+    coordinator.warm_imported("d", ADMIN_OWNER)
 
     assert _prepared(coordinator, "192") == ["d"]
 
@@ -117,7 +106,7 @@ def test_a_new_quality_is_prepared_in_the_room_that_the_former_ones_files_took(
     coordinator = _coordinator(tmp_path, Disk(GIB))
     coordinator.set_default_quality("192")
     assert _prepared(coordinator, "192") == ["a", "b", "c"]
-    default_cache = must(coordinator.default_cache)
+    default_cache = coordinator.default_cache
 
     def full_of_the_former_quality(_path: Path) -> SimpleNamespace:
         former = any(default_cache.has(uuid_id, "192") for uuid_id in "abc")
@@ -167,7 +156,7 @@ def test_without_room_a_track_that_is_asked_for_goes_to_the_cache_with_a_limit(
     assert _prepared(coordinator, "192") == []
 
     streamed = coordinator.encode_for_stream(
-        "a", "192", owner_id=ADMIN, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+        "a", "192", owner_id=ADMIN_OWNER, held=ToolLane.PLAYBACK
     )
     coordinator.enqueue_prefetch(["b"], "192")
     coordinator.drain()

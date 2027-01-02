@@ -4,26 +4,24 @@ quality is the admin's default; everything else goes to the LRU stream cache.
 ``_lookup_cached``/``_has_cached`` stay owner-free.
 """
 
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
-from app.services.encoded_cache import EncodedCache, EncodedCacheContext
-from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator, PrefetchOutcome
-from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane, ToolOptions
-from app.services.work_pool import WorkPool
-from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from app.services.encoded_cache import EncodedCache
+from app.services.encoder_coordinator import EncoderCoordinator, PrefetchOutcome
+from app.services.ffmpeg_runner import ToolLane
+from tests.encoder_pool_fixtures import (
+    ADMIN_OWNER,
+    make_encoder,
+    # Reason: The import alone applies this autouse fixture to the module.
+    stop_every_encoder_pool,  # noqa: F401
+)
 from tests.rows import must
 
-ADMIN = 1
 SAM = 2
-
-
-def _fake_transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_bytes(b"encoded" * 10)
-    return True
 
 
 def _coordinator(
@@ -31,18 +29,11 @@ def _coordinator(
     *,
     owners: dict[str, int],
     default_quality: str = "192",
-    uuids: list[str] | None = None,
+    uuids: Iterable[str] = (),
     events: list[tuple[str, str]] | None = None,
-    admin_owner_id: int | None = ADMIN,
 ) -> tuple[EncoderCoordinator, EncodedCache, EncodedCache]:
     source = tmp_path / "source.mp3"
     source.write_bytes(b"audio" * 100)
-    stream = EncodedCache(
-        ctx=EncodedCacheContext(cache_dir=tmp_path / "stream", max_size_bytes=10 * 1024 * 1024)
-    )
-    default = EncodedCache(
-        ctx=EncodedCacheContext(cache_dir=tmp_path / "default", max_size_bytes=0)
-    )
 
     def source_lookup(uuid_id: str) -> Path:
         if events is not None:
@@ -54,23 +45,19 @@ def _coordinator(
             events.append(("owner", uuid_id))
         return owners.get(uuid_id)
 
-    coordinator = EncoderCoordinator(
-        cache=stream,
+    coordinator = make_encoder(
+        tmp_path,
         source_lookup=source_lookup,
         workers=2,
-        transcode_fn=_fake_transcode,
-        default_cache=default,
         default_quality=default_quality,
-        all_uuids_fn=(lambda: list(uuids)) if uuids is not None else None,
-        admin_owner_id=admin_owner_id,
+        all_uuids_fn=lambda: list(uuids),
         owner_lookup=owner_lookup,
-        pool=WorkPool(hard_maximum=2, base_budget=2),
     )
-    return coordinator, stream, default
+    return coordinator, coordinator.cache, coordinator.default_cache
 
 
 def _drain(coordinator: EncoderCoordinator) -> None:
-    assert must(coordinator.pool).wait_idle(10)
+    assert coordinator.pool.wait_idle(10)
     coordinator.drain()
 
 
@@ -80,9 +67,7 @@ class TestWriteRouting:
     ) -> None:
         c, stream, default = _coordinator(tmp_path, owners={})
 
-        c.encode_for_stream(
-            "a", "192", owner_id=ADMIN, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
-        )
+        c.encode_for_stream("a", "192", owner_id=ADMIN_OWNER, held=ToolLane.PLAYBACK)
 
         assert default.has("a", "192")
         assert not stream.has("a", "192")
@@ -92,9 +77,7 @@ class TestWriteRouting:
     ) -> None:
         c, stream, default = _coordinator(tmp_path, owners={})
 
-        c.encode_for_stream(
-            "s", "192", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
-        )
+        c.encode_for_stream("s", "192", owner_id=SAM, held=ToolLane.PLAYBACK)
 
         assert stream.has("s", "192")
         assert not default.has("s", "192")
@@ -104,48 +87,25 @@ class TestWriteRouting:
     ) -> None:
         c, stream, default = _coordinator(tmp_path, owners={})
 
-        c.encode_for_stream(
-            "a", "256", owner_id=ADMIN, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
-        )
+        c.encode_for_stream("a", "256", owner_id=ADMIN_OWNER, held=ToolLane.PLAYBACK)
 
         assert stream.has("a", "256")
         assert not default.has("a", "256")
-
-    def test_without_a_known_admin_nothing_goes_to_default_cache(self, tmp_path: Path) -> None:
-        """The admin-only tier needs a known admin; an
-        unset ``admin_owner_id`` routes every owner's encode to the LRU cache."""
-        c, stream, default = _coordinator(tmp_path, owners={}, admin_owner_id=None)
-
-        for uuid_id, owner in (("a", ADMIN), ("s", SAM)):
-            c.encode_for_stream(
-                uuid_id, "192", owner_id=owner, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
-            )
-
-        assert stream.has("a", "192") and stream.has("s", "192")
-        assert not default.has("a", "192") and not default.has("s", "192")
 
     def test_owner_id_is_a_required_keyword(self, tmp_path: Path) -> None:
         c, _, _ = _coordinator(tmp_path, owners={})
 
         with pytest.raises(TypeError):
-            cast("Any", c).encode_for_stream(
-                "a", "192", cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
-            )
+            cast("Any", c).encode_for_stream("a", "192", held=ToolLane.PLAYBACK)
 
     def test_lookup_stays_owner_free(self, tmp_path: Path) -> None:
         """A friend's request still finds an admin pre-warmed entry (the cache
         is shared, keyed by global UUID; ownership is checked by the route)."""
         c, stream, default = _coordinator(tmp_path, owners={})
-        c.encode_for_stream(
-            "a", "192", owner_id=ADMIN, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
-        )
+        c.encode_for_stream("a", "192", owner_id=ADMIN_OWNER, held=ToolLane.PLAYBACK)
         cached = default.get("a", "192")
 
-        result = must(
-            c.encode_for_stream(
-                "a", "192", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
-            )
-        )
+        result = must(c.encode_for_stream("a", "192", owner_id=SAM, held=ToolLane.PLAYBACK))
 
         assert result.path == cached
         assert not stream.has("a", "192")
@@ -182,7 +142,7 @@ class TestWorkersPassTheOwner:
         assert not default.has("s", "192")
 
     def test_prefetch_of_the_admins_track_goes_to_default_cache(self, tmp_path: Path) -> None:
-        c, stream, default = _coordinator(tmp_path, owners={"a": ADMIN})
+        c, stream, default = _coordinator(tmp_path, owners={"a": ADMIN_OWNER})
 
         c.enqueue_prefetch(["a"], "192")
         _drain(c)

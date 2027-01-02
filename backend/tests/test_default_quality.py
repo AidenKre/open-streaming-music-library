@@ -3,7 +3,7 @@
 import logging
 import sqlite3
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import NoReturn
@@ -12,25 +12,24 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.database.database import Database
-from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.encoder_coordinator import (
-    EncodeCause,
     EncoderCoordinator,
     SourceAudio,
     TranscodeFn,
 )
 from app.services.ffmpeg_runner import ToolLane, ToolOptions
 from app.services.transcoder import ORIGINAL_QUALITY
-from app.services.work_pool import WorkLevel, WorkPool
+from app.services.work_pool import WorkLevel
 from tests.conftest import AppClient, ConfigureApp, OpenAppClient, acquire_on_own_thread
-from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.encoder_pool_fixtures import (
+    ADMIN_OWNER,
+    make_encoder,
+    replace_app_encoder,
+    # Reason: The import alone applies this autouse fixture to the module.
+    stop_every_encoder_pool,  # noqa: F401
+)
 from tests.owned_database import add_test_user
 from tests.quality_fixtures import _store_quality
-from tests.rows import must
-
-# The master admin's id: only its tracks are routed to default_cache.
-ADMIN_OWNER = 1
-
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -59,14 +58,6 @@ def _install_fake_coordinator(
     client: AppClient, payload: bytes = b"encoded" * 10
 ) -> EncoderCoordinator:
     """Replace coordinator with a fast fake transcoder."""
-    cache_dir = Path(client.app.state.encoded_cache.ctx.cache_dir)
-    default_cache_dir = Path(client.app.state.default_cache.ctx.cache_dir)
-    new_stream_cache = EncodedCache(
-        ctx=EncodedCacheContext(cache_dir=cache_dir, max_size_bytes=10 * 1024 * 1024)
-    )
-    new_default_cache = EncodedCache(
-        ctx=EncodedCacheContext(cache_dir=default_cache_dir, max_size_bytes=0)
-    )
 
     def fake_transcode(
         src: Path, dst: Path, bitrate: int, options: ToolOptions | None = None
@@ -75,23 +66,7 @@ def _install_fake_coordinator(
         dst.write_bytes(payload)
         return True
 
-    coordinator = EncoderCoordinator(
-        cache=new_stream_cache,
-        source_lookup=client.app.state.encoder_coordinator.source_lookup,
-        workers=2,
-        transcode_fn=fake_transcode,
-        default_cache=new_default_cache,
-        default_quality=client.app.state.encoder_coordinator.default_quality,
-        all_uuids_fn=client.app.state.encoder_coordinator.all_uuids_fn,
-        admin_owner_id=client.app.state.encoder_coordinator.admin_owner_id,
-        owner_lookup=client.app.state.encoder_coordinator.owner_lookup,
-        pool=client.app.state.work_pool,
-    )
-    client.app.state.encoded_cache = new_stream_cache
-    client.app.state.default_cache = new_default_cache
-    client.app.state.encoder_coordinator.shutdown()
-    client.app.state.encoder_coordinator = coordinator
-    return coordinator
+    return replace_app_encoder(client, transcode_fn=fake_transcode, workers=2)
 
 
 # ── Unit tests: two-tier cache ────────────────────────────────────────────────
@@ -105,24 +80,11 @@ class TestTwoTierCache:
         default_quality: str = "192",
         *,
         workers: int = 2,
-        all_uuids: list[str] | None = None,
+        all_uuids: Sequence[str] = (),
         transcode_fn: TranscodeFn | None = None,
     ) -> tuple[EncoderCoordinator, list[int]]:
-        """A coordinator with a stream cache and an unlimited default cache. Its
-        transcode records each bitrate in the returned list and writes a small
-        file, unless the test passes its own ``transcode_fn``."""
-        stream_cache = EncodedCache(
-            ctx=EncodedCacheContext(
-                cache_dir=tmp_path / "stream",
-                max_size_bytes=10 * 1024 * 1024,
-            )
-        )
-        default_cache = EncodedCache(
-            ctx=EncodedCacheContext(
-                cache_dir=tmp_path / "default",
-                max_size_bytes=0,
-            )
-        )
+        """An encoder whose transcode records each bitrate in the returned list and
+        writes a small file, unless the test passes its own ``transcode_fn``."""
         calls: list[int] = []
 
         def fake_transcode(
@@ -133,16 +95,13 @@ class TestTwoTierCache:
             dst.write_bytes(b"encoded" * 10)
             return True
 
-        coordinator = EncoderCoordinator(
-            admin_owner_id=ADMIN_OWNER,
-            cache=stream_cache,
+        coordinator = make_encoder(
+            tmp_path,
             source_lookup=lambda _: source,
             workers=workers,
             transcode_fn=transcode_fn or fake_transcode,
-            default_cache=default_cache,
             default_quality=default_quality,
-            all_uuids_fn=None if all_uuids is None else (lambda: all_uuids),
-            pool=WorkPool(hard_maximum=max(1, workers), base_budget=max(1, workers)),
+            all_uuids_fn=lambda: list(all_uuids),
         )
         return coordinator, calls
 
@@ -156,13 +115,12 @@ class TestTwoTierCache:
             "192",
             source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
 
         assert result is not None
         assert result.transcoded is True
-        assert must(c.default_cache).has("uuid-a", "192")
+        assert c.default_cache.has("uuid-a", "192")
         assert not c.cache.has("uuid-a", "192")
 
     def test_non_default_quality_writes_to_stream_cache(self, tmp_path: Path) -> None:
@@ -175,13 +133,12 @@ class TestTwoTierCache:
             "320",
             source_audio=SourceAudio(None, 500),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
 
         assert result is not None
         assert c.cache.has("uuid-a", "320")
-        assert not must(c.default_cache).has("uuid-a", "320")
+        assert not c.default_cache.has("uuid-a", "320")
 
     def test_default_cache_checked_first(self, tmp_path: Path) -> None:
         """If default_cache has an entry, stream_cache is not queried."""
@@ -195,7 +152,6 @@ class TestTwoTierCache:
             "192",
             source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
         assert calls == [192]
@@ -206,7 +162,6 @@ class TestTwoTierCache:
             "192",
             source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
         assert calls == [192]
@@ -228,7 +183,6 @@ class TestTwoTierCache:
             "192",
             source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
         assert result is not None
@@ -245,16 +199,15 @@ class TestTwoTierCache:
             "192",
             source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
-        assert must(c.default_cache).has("uuid-a", "192")
+        assert c.default_cache.has("uuid-a", "192")
         assert not c.cache.has("uuid-a", "192")
 
         # Change to a new default quality; deletion runs in background.
-        old_default_cache = must(c.default_cache)
+        old_default_cache = c.default_cache
         c.set_default_quality("320")
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         # Old default-quality file should be deleted (not migrated to stream cache).
@@ -272,7 +225,7 @@ class TestTwoTierCache:
         )
 
         c._submit_warm_tasks("256", c.warm_generation)
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         assert encode_calls == []
@@ -292,21 +245,20 @@ class TestTwoTierCache:
             "192",
             source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
-        assert must(c.default_cache).has("uuid-a", "192")
-        cache_dir = must(c.default_cache).ctx.cache_dir
+        assert c.default_cache.has("uuid-a", "192")
+        cache_dir = c.default_cache.ctx.cache_dir
         stranded = cache_dir / "uuid-b__q256.m4a"  # an earlier default's encode
         stranded.write_bytes(b"encoded" * 10)
         new_default = cache_dir / "uuid-c__q320.m4a"  # already at the new default
         new_default.write_bytes(b"encoded" * 10)
 
         c.set_default_quality("320")
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
-        assert not must(c.default_cache).has("uuid-a", "192")
+        assert not c.default_cache.has("uuid-a", "192")
         assert not stranded.exists()
         assert new_default.exists()
 
@@ -323,7 +275,6 @@ class TestTwoTierCache:
             "192",
             source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
         assert calls == [192]
@@ -348,10 +299,10 @@ class TestTwoTierCache:
         for slot in slots:
             slot.release()
         release.set()
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
-        assert must(c.default_cache).has("uuid-a", "192")
+        assert c.default_cache.has("uuid-a", "192")
         assert calls == [192]  # the warmed file was kept, never re-encoded
 
     def test_set_default_quality__same_quality__returns_false_no_warm(self, tmp_path: Path) -> None:
@@ -370,7 +321,7 @@ class TestTwoTierCache:
         c.all_uuids_fn = lambda: ["uuid-a"]
 
         result = c.set_default_quality("256")
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         assert result is True
@@ -381,7 +332,7 @@ class TestTwoTierCache:
         c, _ = self._make_coordinator(tmp_path, source, default_quality="192")
 
         result = c.set_default_quality(ORIGINAL_QUALITY)
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         assert result is False
@@ -395,10 +346,10 @@ class TestTwoTierCache:
         c, _ = self._make_coordinator(
             tmp_path, source, default_quality="original", workers=4, all_uuids=uuids
         )
-        default_cache = must(c.default_cache)
+        default_cache = c.default_cache
 
         c.set_default_quality("192")
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         assert all(default_cache.has(uid, "192") for uid in uuids)
@@ -426,7 +377,7 @@ class TestTwoTierCache:
             all_uuids=uuids,
             transcode_fn=fake_transcode,
         )
-        default_cache = must(c.default_cache)
+        default_cache = c.default_cache
 
         # Both pool slots are held, so no task starts between the two changes.
         slots = [
@@ -440,7 +391,7 @@ class TestTwoTierCache:
         for slot in slots:
             slot.release()
         gate.set()  # let all tasks proceed
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         # "128" tasks bail (generation mismatch) or write to stream_cache (not default_cache)
@@ -458,7 +409,7 @@ class TestTwoTierCache:
         (c._scratch_dir / "orphan2.m4a").write_bytes(b"partial")
 
         c.startup()
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         remaining = list(c._scratch_dir.iterdir())
@@ -469,7 +420,7 @@ class TestTwoTierCache:
         source.write_bytes(b"audio" * 100)
         uuids = ["uuid-0", "uuid-1", "uuid-2"]
         c, _ = self._make_coordinator(tmp_path, source, default_quality="192", all_uuids=uuids)
-        default_cache = must(c.default_cache)
+        default_cache = c.default_cache
 
         # Pre-warm uuid-0 so it's already in default_cache
         c.encode_for_stream(
@@ -477,7 +428,6 @@ class TestTwoTierCache:
             "192",
             source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
         assert default_cache.has("uuid-0", "192")
@@ -486,7 +436,7 @@ class TestTwoTierCache:
         calls_before = sum(1 for uid in uuids if default_cache.has(uid, "192"))
 
         c.startup()
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         now_cached = [uid for uid in uuids if default_cache.has(uid, "192")]
@@ -510,13 +460,12 @@ class TestTwoTierCache:
                 "192",
                 source_audio=SourceAudio(None, 320),
                 owner_id=ADMIN_OWNER,
-                cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
             )
         encode_calls.clear()
 
         c.startup()
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         assert encode_calls == []  # nothing re-encoded
@@ -529,7 +478,7 @@ class TestTwoTierCache:
         )
 
         c.startup()
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         assert encode_calls == []
@@ -547,18 +496,17 @@ class TestTwoTierCache:
             "192",
             source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
-        stranded = must(c.default_cache).ctx.cache_dir / "uuid-a__q256.m4a"
+        stranded = c.default_cache.ctx.cache_dir / "uuid-a__q256.m4a"
         stranded.write_bytes(b"encoded" * 10)
 
         c.startup()
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         assert not stranded.exists()
-        assert must(c.default_cache).has("uuid-a", "192")
+        assert c.default_cache.has("uuid-a", "192")
         assert calls == [192]
 
     def test_warm_all_tracks_encodes_at_new_default(self, tmp_path: Path) -> None:
@@ -569,11 +517,11 @@ class TestTwoTierCache:
         )
 
         c.set_default_quality("256")
-        assert must(c.pool).wait_idle(10)
+        assert c.pool.wait_idle(10)
         c.drain()
 
-        assert must(c.default_cache).has("uuid-a", "256")
-        assert must(c.default_cache).has("uuid-b", "256")
+        assert c.default_cache.has("uuid-a", "256")
+        assert c.default_cache.has("uuid-b", "256")
 
 
 # ── API-level tests ───────────────────────────────────────────────────────────

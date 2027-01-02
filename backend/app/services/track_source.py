@@ -27,7 +27,6 @@ from app.library import Library, folder_entry_refusal, permission_folder_error
 from app.models import Track
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.encoder_coordinator import (
-    EncodeCause,
     EncoderCoordinator,
     EncodeResult,
     GenerationToken,
@@ -364,9 +363,8 @@ def _attempt(
             quality,
             source_audio=_source_audio(track),
             source_path=track.file_path,
-            owner_id=track.owner_id,
+            owner_id=library.owner_id,
             generation=token,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
     except SourceRefused as exc:

@@ -10,15 +10,18 @@ from typing import NoReturn
 
 import pytest
 
-from app.services.encoder_coordinator import EncoderCoordinator, SourceAudio, TranscodeFn
+from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.load_probe import LoadProbe
 from app.services.work_budget import base_budget, budget_from
 from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.conftest import ConfigureApp, OpenAppClient
-from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.encoder_pool_fixtures import (
+    make_encoder,
+    # Reason: The import alone applies this autouse fixture to the module.
+    stop_every_encoder_pool,  # noqa: F401
+)
 from tests.rows import must
-from tests.test_encoder_coordinator import ADMIN_OWNER, _make_coordinator
 from tests.test_streaming_quality import _add_track_with_file, _install_fake_coordinator
 
 
@@ -362,7 +365,6 @@ def test_a_stream_at_budget_zero_still_gets_its_audio(
         coordinator = _install_fake_coordinator(
             client, payload_for_quality=lambda bitrate: b"ENCODED" * 10
         )
-        coordinator.pool = pool  # the server's coordinator holds this same pool
         seen = []
         coordinator.transcode_fn = _recording_transcode(pool, seen)
         pool.set_budget(0)
@@ -387,7 +389,6 @@ def test_a_stream_is_counted_as_playback_while_its_encode_runs(
         coordinator = _install_fake_coordinator(
             client, payload_for_quality=lambda bitrate: b"ENCODED" * 10
         )
-        coordinator.pool = pool
         seen = []
         coordinator.transcode_fn = _recording_transcode(pool, seen)
         before = pool.budget
@@ -405,10 +406,9 @@ def _pool_and_coordinator(
     tmp_path: Path, seen: list[tuple[int, int]], hard_maximum: int
 ) -> tuple[WorkPool, EncoderCoordinator]:
     pool = _adaptive_pool(hard_maximum, hard_maximum, _SetProbe(0.0))
-    coordinator = _make_coordinator(tmp_path, transcode_fn=_recording_transcode(pool, seen))
-    coordinator.pool = pool
-    coordinator.owner_lookup = lambda uuid_id: ADMIN_OWNER
-    coordinator.stored_audio_lookup = lambda uuid_id: SourceAudio(None, 1000)
+    coordinator = make_encoder(
+        tmp_path, transcode_fn=_recording_transcode(pool, seen), workers=4, pool=pool
+    )
     return pool, coordinator
 
 
@@ -419,11 +419,10 @@ def test_a_warm_up_is_not_counted_as_playback_while_it_runs(
     seen = []
     pool, coordinator = _pool_and_coordinator(tmp_path, seen, hard_maximum)
     try:
-        _, _, generation = coordinator._snapshot_default_state()
         with must(
             pool.acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
         ) as slot:
-            coordinator._warm_one(slot, "warm-uuid", "192", generation)
+            coordinator._warm_one(slot, "warm-uuid", "192", coordinator.warm_generation)
         assert seen == [(0, hard_maximum)]  # the budget was not held down
         assert pool.playback == 0
     finally:

@@ -12,8 +12,8 @@ from app.services import track_source
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.work_pool import Slot, WorkLevel
 from tests.conftest import AppClient
+from tests.encoder_pool_fixtures import replace_app_encoder
 from tests.pending_deletion import mark_pending_deletion
-from tests.rows import must
 from tests.track_removal import delete_track
 
 
@@ -40,7 +40,6 @@ def _add(client: AppClient, tmp_path: Path, name: str = "song.mp3") -> tuple[str
 def _recording_coordinator(client: AppClient, calls: list[Path]) -> EncoderCoordinator:
     """A coordinator with the app's own owner/source lookups and a fake
     transcode that records every source it encodes."""
-    old: EncoderCoordinator = client.app.state.encoder_coordinator
 
     def transcode(src: Path, dst: Path, bitrate: int, options: object | None = None) -> bool:
         calls.append(Path(src))
@@ -48,24 +47,11 @@ def _recording_coordinator(client: AppClient, calls: list[Path]) -> EncoderCoord
         dst.write_bytes(b"aac")
         return True
 
-    coordinator = EncoderCoordinator(
-        cache=client.app.state.encoded_cache,
-        source_lookup=old.source_lookup,
-        workers=1,
-        transcode_fn=transcode,
-        default_cache=client.app.state.default_cache,
-        default_quality="192",
-        admin_owner_id=old.admin_owner_id,
-        owner_lookup=old.owner_lookup,
-        pool=client.app.state.work_pool,
-    )
-    old.shutdown()
-    client.app.state.encoder_coordinator = coordinator
-    return coordinator
+    return replace_app_encoder(client, transcode_fn=transcode, default_quality="192")
 
 
 def _maintenance_slot(c: EncoderCoordinator) -> Slot:
-    slot = must(c.pool).acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
+    slot = c.pool.acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
     assert slot is not None
     return slot
 

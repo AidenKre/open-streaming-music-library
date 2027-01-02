@@ -69,14 +69,18 @@ from app.services.work_pool import (
 from tests import identity_worker_fakes, tool_call_capture
 from tests.conftest import LockOrderGuard
 from tests.database_fixtures import OwnedTestDatabase
-from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.encoder_pool_fixtures import (
+    ADMIN_OWNER,
+    make_encoder,
+    # Reason: The import alone applies this autouse fixture to the module.
+    stop_every_encoder_pool,  # noqa: F401
+)
 from tests.identity_worker_fakes import FakeClock, FakeFingerprinter
 from tests.identity_worker_fakes import FakeCompute as FakeHash
 from tests.identity_worker_fakes import make_worker as make_identity_worker
 from tests.identity_worker_fixtures import add_track as add_identity_track
 from tests.identity_worker_fixtures import identity
 from tests.rows import must
-from tests.test_encoder_coordinator import ADMIN_OWNER, _make_coordinator
 from tests.test_identity_worker_pool import _bulk_holding, _bulk_waiters, _match_only
 from tests.test_tag_edit_slot import BUSY_BODY
 from tests.test_upload_checkers_pooled import stage_bulk
@@ -202,13 +206,13 @@ class Playback:
             return True
 
         tmp_path.mkdir(parents=True, exist_ok=True)
-        self.coordinator = _make_coordinator(tmp_path, transcode_fn=transcode)
-        self.coordinator.pool = rig.pool
-        self.coordinator.owner_lookup = lambda uuid_id: ADMIN_OWNER
         # A prefetch starts no probe; a warm-up does.
         known = encoder_coordinator.SourceAudio(None, 1000)
-        self.coordinator.stored_audio_lookup = lambda uuid_id: (
-            known if uuid_id.startswith("prefetch-") else None
+        self.coordinator = make_encoder(
+            tmp_path,
+            transcode_fn=transcode,
+            pool=rig.pool,
+            stored_audio_lookup=lambda uuid_id: known if uuid_id.startswith("prefetch-") else None,
         )
 
     @property

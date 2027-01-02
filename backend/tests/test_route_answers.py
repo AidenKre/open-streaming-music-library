@@ -45,12 +45,12 @@ from app.services.track_editor import (
     TrackEditor,
 )
 from tests.conftest import AppClient, OpenAppClient
+from tests.encoder_pool_fixtures import replace_app_encoder
 from tests.jobs_api_fixtures import _hold_worker, _post_job
 from tests.pending_deletion import mark_pending_deletion
 from tests.sqlite_helpers import sqlite_error
 from tests.test_api import add_tracks_to_client
 from tests.test_jobs_api import _add_track_with_file as _add_convertible_track
-from tests.test_track_source import _install_coordinator
 from tests.tool_call_capture import bound_to
 from tests.tool_stand_ins import copying_tags
 
@@ -266,7 +266,7 @@ def test_stream_encode_failure_is_500(client: AppClient, tmp_path: Path) -> None
         calls.append(bitrate)
         return False
 
-    _install_coordinator(client, failing_transcode)
+    replace_app_encoder(client, transcode_fn=failing_transcode)
     track = _add_stream_track(client, tmp_path, "song.mp3", "mp3", 320.0)
 
     r = client.get(f"/tracks/{track.uuid_id}/stream", params={"quality": "128"})
@@ -322,7 +322,7 @@ def test_stream_transcoded_headers(client: AppClient, tmp_path: Path) -> None:
         Path(dst).write_bytes(b"encoded")
         return True
 
-    _install_coordinator(client, transcode)
+    replace_app_encoder(client, transcode_fn=transcode)
     track = _add_stream_track(client, tmp_path, "song.mp3", "mp3", 320.0)
 
     r = client.get(f"/tracks/{track.uuid_id}/stream", params={"quality": "128"})

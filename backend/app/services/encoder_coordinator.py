@@ -37,7 +37,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from app.core.invariant import not_none
 from app.core.media_types import is_lossy
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import read_refusal
@@ -53,15 +52,6 @@ from app.services.transcoder import (
 )
 from app.services.warm_up_room import WarmUpRoom
 from app.services.work_pool import Slot, WorkLevel, WorkPool, WorkSource, submit_for
-
-
-class EncodeCause(enum.Enum):
-    """Why an encode runs. Only a stream's and a prefetch's transcode count as
-    playback for the work pool; a warm-up's does not."""
-
-    STREAM = "stream"
-    PREFETCH = "prefetch"
-    WARMUP = "warmup"
 
 
 class PrefetchOutcome(enum.Enum):
@@ -84,7 +74,6 @@ AllUuidsFn = Callable[[], list[str]]
 # The folder under the stream cache's folder where an encode writes before it
 # is cached; start-up's orphan sweep names it too.
 SCRATCH_DIR_NAME = "_scratch"
-NO_POOL_ERROR = "the encoder has no work pool"
 
 
 class SourceUnavailable(Exception):
@@ -165,14 +154,6 @@ class GenerationToken:
 
     def moved(self) -> bool:
         return self.cache.generation(self.uuid_id) != self.generation
-
-
-def _require_pool(pool: WorkPool | None) -> WorkPool:
-    """The work pool conversions and warm-up run on; only a stream's and a
-    prefetch's transcode may run without one."""
-    if pool is None:
-        raise RuntimeError(NO_POOL_ERROR)
-    return pool
 
 
 # ── Priority pool ─────────────────────────────────────────────────────────────
@@ -261,38 +242,36 @@ class _PriorityPool:
 
 @dataclass
 class EncoderCoordinator:
-    cache: EncodedCache
-    source_lookup: SourceLookup
-    workers: int = 2
-    transcode_fn: TranscodeFn = transcode_to_aac_m4a
     # Two-tier cache: default_cache has no size limit and holds the server default
     # quality; cache is the LRU stream cache for on-demand requests.
-    default_cache: EncodedCache | None = None
-    default_quality: str = ORIGINAL_QUALITY
+    cache: EncodedCache
+    default_cache: EncodedCache
+    default_quality: str
+    source_lookup: SourceLookup
     # Every track's uuid; warm-up reads it.
-    all_uuids_fn: AllUuidsFn | None = None
-    # The master admin's user id; only their encodes at the default quality
-    # land in default_cache. Fixed at construction.
-    admin_owner_id: int | None = None
+    all_uuids_fn: AllUuidsFn
     # uuid -> owning user id (or None); used by background prefetch workers.
-    owner_lookup: Callable[[str], int | None] | None = None
+    owner_lookup: Callable[[str], int | None]
+    # What the library knows of a track's file; it spares a background encode the probe.
+    stored_audio_lookup: Callable[[str], SourceAudio | None]
+    # The master admin's user id; only their encodes at the default quality
+    # land in default_cache.
+    admin_owner_id: int
+    workers: int
     # Conversions and warm-up run on it; a stream's or
     # prefetch's transcode counts on it as playback.
-    pool: WorkPool | None = None
-    # What the library knows of a track's file; it spares a background encode the probe.
-    stored_audio_lookup: Callable[[str], SourceAudio | None] | None = None
-    # Closed by whoever passed it; without one the coordinator makes and closes its own.
-    registry: FfmpegProcessRegistry | None = None
-    warm_up_room: WarmUpRoom = field(default_factory=WarmUpRoom)
+    pool: WorkPool
+    # Every encode's tool runs in it. Closed by whoever passed it.
+    registry: FfmpegProcessRegistry
+    warm_up_room: WarmUpRoom
+    transcode_fn: TranscodeFn = transcode_to_aac_m4a
     _executor: _PriorityPool = field(init=False)
-    _registry: FfmpegProcessRegistry = field(init=False)
-    _owns_registry: bool = field(init=False)
     # Per-(uuid, quality) encode locks (shared keyed-lock utility). The guard
     # below is NOT the lock registry's internal guard — it protects the
     # default-quality/warm-generation state snapshots.
-    _key_locks: KeyedLocks[tuple[str, str]] = field(default_factory=KeyedLocks)
-    _key_locks_guard: threading.Lock = field(default_factory=threading.Lock)
-    _default_quality_update_lock: threading.Lock = field(default_factory=threading.Lock)
+    _key_locks: KeyedLocks[tuple[str, str]] = field(init=False, default_factory=KeyedLocks)
+    _key_locks_guard: threading.Lock = field(init=False, default_factory=threading.Lock)
+    _default_quality_update_lock: threading.Lock = field(init=False, default_factory=threading.Lock)
     _scratch_dir: Path = field(init=False)
     _warm_generation: int = field(init=False, default=0)
 
@@ -300,16 +279,11 @@ class EncoderCoordinator:
         self._executor = _PriorityPool(max_workers=max(1, self.workers))
         self._scratch_dir = self.cache.ctx.cache_dir / SCRATCH_DIR_NAME
         self._scratch_dir.mkdir(parents=True, exist_ok=True)
-        self._owns_registry = self.registry is None
-        self._registry = FfmpegProcessRegistry() if self.registry is None else self.registry
 
     def shutdown(self) -> None:
-        """Drop the queued work; with its own registry, also kill every encode's
-        running tool and kill on arrival any started after this call (a registry
-        the caller passed is the caller's to close); does not wait."""
+        """Drop the queued work; does not wait. A running encode's tool ends when the
+        registry is closed."""
         self._executor.shutdown(wait=False, cancel_pending=True)
-        if self._owns_registry:
-            self._registry.close()
 
     def drain(self) -> None:
         """Run every queued task, then stop the worker threads and wait for
@@ -328,7 +302,7 @@ class EncoderCoordinator:
         """Submit one conversion call to the work pool at interactive level:
         ``fn(slot)`` runs on a pool thread under one slot, ahead of warm-up and
         of all bulk work. The call names no job; it claims one when granted."""
-        submit_for(_require_pool(self.pool), WorkSource.CONVERSION, fn)
+        submit_for(self.pool, WorkSource.CONVERSION, fn)
 
     def startup(self) -> None:
         """Called once at app startup before any requests are served.
@@ -344,29 +318,19 @@ class EncoderCoordinator:
                 with contextlib.suppress(OSError):
                     f.unlink(missing_ok=True)
 
-        default_quality, default_cache, gen = self._snapshot_default_state()
+        default_quality, gen = self._snapshot_default_state()
 
-        if default_cache is not None:
-            self._executor.submit(
-                self._delete_default_cache_files,
-                default_cache,
-                priority=_PriorityPool.PRIORITY_LOW,
-            )
+        self._executor.submit(self._delete_default_cache_files, priority=_PriorityPool.PRIORITY_LOW)
 
-        if default_quality == ORIGINAL_QUALITY or self.all_uuids_fn is None:
+        if default_quality == ORIGINAL_QUALITY:
             return
 
         uuids = self._library_uuids()
         if uuids is None:
             return
-        all_uuids = set(uuids)
-        if default_cache is not None:
-            cached = {uid for uid in all_uuids if default_cache.has(uid, default_quality)}
-        else:
-            cached = set()
-
-        for uuid_id in all_uuids - cached:
-            self._submit_warm(uuid_id, default_quality, gen)
+        for uuid_id in set(uuids):
+            if not self.default_cache.has(uuid_id, default_quality):
+                self._submit_warm(uuid_id, default_quality, gen)
 
     def warm_imported(self, uuid_id: str, owner_id: int) -> None:
         """Warm a freshly imported track at the default quality (admin only).
@@ -374,16 +338,16 @@ class EncoderCoordinator:
         track is already cached."""
         if owner_id != self.admin_owner_id:
             return
-        default_quality, default_cache, gen = self._snapshot_default_state()
+        default_quality, gen = self._snapshot_default_state()
         if default_quality == ORIGINAL_QUALITY:
             return
-        if default_cache is not None and default_cache.has(uuid_id, default_quality):
+        if self.default_cache.has(uuid_id, default_quality):
             return
         self._submit_warm(uuid_id, default_quality, gen)
 
     def _submit_warm(self, uuid_id: str, quality: str, generation: int) -> None:
         submit_for(
-            _require_pool(self.pool),
+            self.pool,
             WorkSource.WARMUP,
             self._warm_one,
             uuid_id,
@@ -393,43 +357,37 @@ class EncoderCoordinator:
 
     # ── Cache tier helpers ────────────────────────────────────────────────
 
-    def _snapshot_default_state(self) -> tuple[str, EncodedCache | None, int]:
-        """Snapshot ``(default_quality, default_cache, _warm_generation)`` under the
+    def _snapshot_default_state(self) -> tuple[str, int]:
+        """Snapshot ``(default_quality, _warm_generation)`` under the
         guard lock so cache-tier decisions and warm-generation reads are
         consistent across concurrent ``set_default_quality`` mutations.
         """
         with self._key_locks_guard:
-            return self.default_quality, self.default_cache, self._warm_generation
+            return self.default_quality, self._warm_generation
 
-    def _write_cache(self, quality: str, owner_id: int | None) -> EncodedCache:
+    def _write_cache(self, quality: str, owner_id: int) -> EncodedCache:
         """Return the cache to write new encodes into for this quality/owner."""
-        default_quality, default_cache, _ = self._snapshot_default_state()
+        default_quality, _ = self._snapshot_default_state()
         if (
-            default_cache is not None
-            and quality == default_quality
-            and self.admin_owner_id is not None
+            quality == default_quality
             and owner_id == self.admin_owner_id
-            and self.warm_up_room.enough(default_cache.ctx.cache_dir)
+            and self.warm_up_room.enough(self.default_cache.ctx.cache_dir)
         ):
-            return default_cache
+            return self.default_cache
         return self.cache
 
     def _lookup_cached(self, uuid_id: str, quality: str) -> Path | None:
         """Check caches in priority order and return a hit, or None."""
-        default_quality, default_cache, _ = self._snapshot_default_state()
-        if default_cache is not None and quality == default_quality:
-            hit = default_cache.get(uuid_id, quality)
+        default_quality, _ = self._snapshot_default_state()
+        if quality == default_quality:
+            hit = self.default_cache.get(uuid_id, quality)
             if hit is not None:
                 return hit
         return self.cache.get(uuid_id, quality)
 
     def _has_cached(self, uuid_id: str, quality: str) -> bool:
-        default_quality, default_cache, _ = self._snapshot_default_state()
-        if (
-            default_cache is not None
-            and quality == default_quality
-            and default_cache.has(uuid_id, quality)
-        ):
+        default_quality, _ = self._snapshot_default_state()
+        if quality == default_quality and self.default_cache.has(uuid_id, quality):
             return True
         return self.cache.has(uuid_id, quality)
 
@@ -452,9 +410,8 @@ class EncoderCoordinator:
         source_audio: SourceAudio | None = None,
         source_path: Path | None = None,
         *,
-        owner_id: int | None,
+        owner_id: int,
         generation: GenerationToken | None = None,
-        cause: EncodeCause,
         held: Slot | ToolLane,
     ) -> EncodeResult | None:
         """Return an EncodeResult for streaming, transcoding if needed.
@@ -477,7 +434,8 @@ class EncoderCoordinator:
         write tier (:meth:`_write_cache`).
 
         ``held`` is what the encoder's tools run under: the ``playback`` lane for
-        a stream and a prefetch, a pool slot for a warm-up. A slot at bulk or
+        a stream and a prefetch, which count as playback on the work pool while
+        they transcode; a pool slot for a warm-up, which does not. A slot at bulk or
         maintenance level runs its tools at low priority; the lane never does.
 
         ORIGINAL_QUALITY always returns the source file directly.
@@ -537,7 +495,7 @@ class EncoderCoordinator:
 
             scratch = self._scratch_dir / f"{uuid_lib.uuid4().hex}.m4a"
             signature_before = file_signature(source)
-            if not self._transcode_counted(source, scratch, bitrate, options, cause):
+            if not self._transcode_counted(source, scratch, bitrate, options):
                 if scratch.exists():
                     scratch.unlink(missing_ok=True)
                 return None
@@ -582,14 +540,13 @@ class EncoderCoordinator:
         return None
 
     def _stored_audio(self, uuid_id: str) -> SourceAudio:
-        stored = None if self.stored_audio_lookup is None else self.stored_audio_lookup(uuid_id)
-        return SourceAudio(None, None) if stored is None else stored
+        return self.stored_audio_lookup(uuid_id) or SourceAudio(None, None)
 
     def _tool_options(self, held: Slot | ToolLane) -> ToolOptions:
         """One encode's tool options: registered for the stop, at low priority
         under a slot at bulk or maintenance level."""
         return ToolOptions(
-            registry=self._registry,
+            registry=self.registry,
             job_id=uuid_lib.uuid4().hex,
             held=held,
             low_priority=isinstance(held, Slot)
@@ -597,23 +554,18 @@ class EncoderCoordinator:
         )
 
     def _transcode_counted(
-        self,
-        source: Path,
-        scratch: Path,
-        bitrate: int,
-        options: ToolOptions,
-        cause: EncodeCause,
+        self, source: Path, scratch: Path, bitrate: int, options: ToolOptions
     ) -> bool:
-        """Run the transcode; a stream's or a prefetch's counts as playback on
-        the work pool while it runs."""
-        pool = self.pool if cause in (EncodeCause.STREAM, EncodeCause.PREFETCH) else None
-        if pool is not None:
-            pool.playback_started()
+        """Run the transcode; in the playback lane it counts as playback on the
+        work pool while it runs."""
+        is_playback = options.held is ToolLane.PLAYBACK
+        if is_playback:
+            self.pool.playback_started()
         try:
             return self.transcode_fn(source, scratch, bitrate, options=options)
         finally:
-            if pool is not None:
-                pool.playback_ended()
+            if is_playback:
+                self.pool.playback_ended()
 
     def enqueue_prefetch(self, uuids: list[str], quality: str) -> list[PrefetchOutcome]:
         """Schedule the background encodes of one request, the track that is
@@ -653,17 +605,11 @@ class EncoderCoordinator:
         with self._key_locks_guard:
             if new_quality == self.default_quality:
                 return False
-            old_default_cache = self.default_cache
             self.default_quality = new_quality
             self._warm_generation += 1
             gen = self._warm_generation
 
-        if old_default_cache is not None:
-            self._executor.submit(
-                self._delete_default_cache_files,
-                old_default_cache,
-                priority=_PriorityPool.PRIORITY_LOW,
-            )
+        self._executor.submit(self._delete_default_cache_files, priority=_PriorityPool.PRIORITY_LOW)
 
         return new_quality != ORIGINAL_QUALITY and self._submit_warm_tasks(new_quality, gen)
 
@@ -707,8 +653,6 @@ class EncoderCoordinator:
         quality: str,
     ) -> None:
         try:
-            if self.owner_lookup is None:
-                return
             # Nobody waits for a prefetch, so it does not wait for a running encode.
             if self._key_lock(uuid_id, quality).locked():
                 return
@@ -719,14 +663,13 @@ class EncoderCoordinator:
                 uuid_id,
                 quality,
                 owner_id=owner,
-                cause=EncodeCause.PREFETCH,
                 held=ToolLane.PLAYBACK,
             )
         # Reason: A background prefetch must never propagate into the caller.
         except Exception as e:  # noqa: BLE001
             logger.warning("prefetch failed: %s", type(e).__name__)
 
-    def _delete_default_cache_files(self, cache: EncodedCache) -> None:
+    def _delete_default_cache_files(self) -> None:
         """Delete every default-cache file whose quality is not the current
         default (all of them when the default is ``original``).
 
@@ -735,11 +678,11 @@ class EncoderCoordinator:
         """
 
         def current() -> str | None:
-            quality, _, _ = self._snapshot_default_state()
+            quality, _ = self._snapshot_default_state()
             return None if quality == ORIGINAL_QUALITY else quality
 
         try:
-            cache.remove_other_qualities(current)
+            self.default_cache.remove_other_qualities(current)
         # Reason: A failed default-cache clean-up is logged and must not stop the caller.
         except Exception as e:  # noqa: BLE001
             logger.warning("default cache clean-up failed: %s", type(e).__name__)
@@ -747,11 +690,6 @@ class EncoderCoordinator:
     def _submit_warm_tasks(self, quality: str, generation: int) -> bool:
         """Submit one warm request per UUID to the work pool. Returns whether
         anything was queued."""
-        if self.all_uuids_fn is None:
-            return False
-        if self.pool is None:
-            logger.error(NO_POOL_ERROR)
-            return False
         uuids = self._library_uuids()
         if uuids is None:
             return False
@@ -763,7 +701,7 @@ class EncoderCoordinator:
         """Every track's uuid; None, with a line for the operator, when the
         library cannot be read."""
         try:
-            return list(not_none(self.all_uuids_fn, "all_uuids_fn")())
+            return list(self.all_uuids_fn())
         # Reason: Any library read failure skips the warming with a line for the operator.
         except Exception as e:  # noqa: BLE001
             operator_logger.warning(
@@ -778,13 +716,12 @@ class EncoderCoordinator:
 
         Does nothing if the default quality changed again meanwhile or the disk has no room.
         """
-        _, default_cache, current_generation = self._snapshot_default_state()
-        if generation != current_generation:
+        if generation != self.warm_generation:
             return
-        if default_cache is not None and not self.warm_up_room.enough_to_warm(
-            default_cache.ctx.cache_dir,
+        if not self.warm_up_room.enough_to_warm(
+            self.default_cache.ctx.cache_dir,
             generation,
-            make_room=lambda: self._delete_default_cache_files(default_cache),
+            make_room=self._delete_default_cache_files,
         ):
             return
         try:
@@ -792,7 +729,6 @@ class EncoderCoordinator:
                 uuid_id,
                 quality,
                 owner_id=self.admin_owner_id,
-                cause=EncodeCause.WARMUP,
                 held=slot,
             )
         # Reason: No caller reads the warm-up future, so log the failed encode here or it is lost.

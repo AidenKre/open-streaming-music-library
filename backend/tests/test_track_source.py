@@ -17,8 +17,9 @@ from app.core.api_errors import database_busy_error
 from app.database.database import Database
 from app.models import Track, TrackMetaData
 from app.services import track_source
-from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
+from app.services.encoder_coordinator import EncodeResult, SourceChanged, TranscodeFn
 from tests.conftest import AppClient
+from tests.encoder_pool_fixtures import replace_app_encoder
 from tests.pending_deletion import mark_pending_deletion
 from tests.sqlite_helpers import sql_rows, sqlite_error
 from tests.track_removal import delete_track
@@ -85,24 +86,6 @@ def _unknown_body(uuid_id: str, client: AppClient) -> dict[str, str]:
     r = client.get(f"/tracks/{UNKNOWN}/stream")
     assert r.status_code == 404
     return {"detail": r.json()["detail"].replace(UNKNOWN, uuid_id)}
-
-
-def _install_coordinator(client: AppClient, transcode_fn: TranscodeFn) -> EncoderCoordinator:
-    """The app's coordinator, rebuilt around a fake transcode (no ffmpeg)."""
-    old: EncoderCoordinator = client.app.state.encoder_coordinator
-    coordinator = EncoderCoordinator(
-        cache=client.app.state.encoded_cache,
-        source_lookup=old.source_lookup,
-        workers=1,
-        transcode_fn=transcode_fn,
-        default_cache=client.app.state.default_cache,
-        default_quality=old.default_quality,
-        admin_owner_id=old.admin_owner_id,
-        owner_lookup=old.owner_lookup,
-    )
-    old.shutdown()
-    client.app.state.encoder_coordinator = coordinator
-    return coordinator
 
 
 def _fake_transcode(calls: list[Path]) -> TranscodeFn:
@@ -224,7 +207,7 @@ def test_a_late_encode_for_a_pending_track_answers_410_not_500(
     opened: list[tuple[Path, BinaryIO]],
 ) -> None:
     calls: list[Path] = []
-    _install_coordinator(client, _fake_transcode(calls))
+    replace_app_encoder(client, transcode_fn=_fake_transcode(calls))
     uuid_id, _ = _add(client, tmp_path)
 
     def delete_pending(track: object) -> None:
@@ -248,7 +231,7 @@ def test_a_late_encode_for_a_deleted_track_answers_404_not_500(
     opened: list[tuple[Path, BinaryIO]],
 ) -> None:
     calls: list[Path] = []
-    _install_coordinator(client, _fake_transcode(calls))
+    replace_app_encoder(client, transcode_fn=_fake_transcode(calls))
     uuid_id, _ = _add(client, tmp_path)
 
     def delete(track: object) -> None:
@@ -267,7 +250,7 @@ def test_a_late_encode_for_a_deleted_track_answers_404_not_500(
 def test_an_encode_failure_for_a_pending_track_answers_410_not_500(
     client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _install_coordinator(client, lambda src, dst, bitrate, options=None: False)
+    replace_app_encoder(client, transcode_fn=lambda src, dst, bitrate, options=None: False)
     uuid_id, _ = _add(client, tmp_path)
     _on_row_read(monkeypatch, lambda t: mark_pending_deletion(_db_path(client), uuid_id))
 
@@ -279,7 +262,7 @@ def test_an_encode_failure_for_a_pending_track_answers_410_not_500(
 def test_an_encode_failure_for_a_live_unchanged_track_keeps_the_existing_500(
     client: AppClient, tmp_path: Path
 ) -> None:
-    _install_coordinator(client, lambda src, dst, bitrate, options=None: False)
+    replace_app_encoder(client, transcode_fn=lambda src, dst, bitrate, options=None: False)
     uuid_id, _ = _add(client, tmp_path)
 
     r = client.get(f"/tracks/{uuid_id}/stream", params={"quality": "128"})
@@ -292,7 +275,7 @@ def test_a_cached_encode_of_a_pending_track_is_not_served(
     client: AppClient, tmp_path: Path
 ) -> None:
     calls: list[Path] = []
-    _install_coordinator(client, _fake_transcode(calls))
+    replace_app_encoder(client, transcode_fn=_fake_transcode(calls))
     uuid_id, _ = _add(client, tmp_path)
     assert client.get(f"/tracks/{uuid_id}/stream", params={"quality": "128"}).status_code == 200
     mark_pending_deletion(_db_path(client), uuid_id)
@@ -431,7 +414,7 @@ def test_an_in_place_conversion_racing_a_transcode_drops_the_late_encode_and_ret
     client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     transcodes: list[Path] = []
-    _install_coordinator(client, _fake_transcode(transcodes))
+    replace_app_encoder(client, transcode_fn=_fake_transcode(transcodes))
     uuid_id, master = _add(client, tmp_path)
 
     def convert_in_place(track: object) -> None:
@@ -451,6 +434,39 @@ def test_an_in_place_conversion_racing_a_transcode_drops_the_late_encode_and_ret
     assert client.app.state.encoded_cache.has(uuid_id, "128")
 
 
+def test_a_song_replaced_before_its_encode_is_stored_is_streamed_from_the_new_file(
+    client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    replace_app_encoder(client, transcode_fn=_fake_transcode([]))
+    encoder = client.app.state.encoder_coordinator
+    uuid_id, master = _add(client, tmp_path, data=b"before" * 50)
+    encode, store = encoder.encode_for_stream, encoder.cache.insert
+    answers: list[str] = []
+
+    def noted_encode(*args: object, **kwargs: object) -> EncodeResult | None:
+        try:
+            result = encode(*args, **kwargs)
+        except SourceChanged:
+            answers.append("changed")
+            raise
+        answers.append("nothing" if result is None else "encoded")
+        return result
+
+    def store_after_a_conversion(*args: object, **kwargs: object) -> Path | None:
+        if answers == []:
+            master.write_bytes(b"after!" * 50)
+            _evict(client, uuid_id)
+        return store(*args, **kwargs)
+
+    monkeypatch.setattr(encoder, "encode_for_stream", noted_encode)
+    monkeypatch.setattr(encoder.cache, "insert", store_after_a_conversion)
+
+    r = client.get(f"/tracks/{uuid_id}/stream", params={"quality": "128"})
+
+    assert answers == ["changed", "encoded"]
+    assert (r.status_code, r.content) == (200, b"aac:" + b"after!after!after!after!after!af")
+
+
 def _retagged_during_the_encode(
     client: AppClient, tmp_path: Path, *, times: int
 ) -> tuple[str, list[Path]]:
@@ -468,7 +484,7 @@ def _retagged_during_the_encode(
             staged.replace(master)
         return done
 
-    _install_coordinator(client, transcode)
+    replace_app_encoder(client, transcode_fn=transcode)
     return uuid_id, encodes
 
 
@@ -512,7 +528,7 @@ def test_a_download_whose_encode_is_dropped_twice_may_be_asked_for_again(
             _evict(client, uuid_id)  # as a conversion does once its file is in place
         return done
 
-    _install_coordinator(client, transcode)
+    replace_app_encoder(client, transcode_fn=transcode)
 
     r = client.get(f"/tracks/{uuid_id}/stream", params={"quality": "128"})
 
@@ -791,7 +807,7 @@ def test_a_refusal_met_under_the_encoders_lock_says_the_permission_sentence(
 
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
     calls: list[Path] = []
-    coordinator = _install_coordinator(client, _fake_transcode(calls))
+    coordinator = replace_app_encoder(client, transcode_fn=_fake_transcode(calls))
     uuid_id, master = _add(client, tmp_path)
     lock = coordinator._key_lock(uuid_id, "128")
     real = getattr(Path, look)
@@ -914,7 +930,7 @@ def test_a_pruned_cache_file_on_a_transcoded_stream_answers_503_not_404(
     client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[Path] = []
-    _install_coordinator(client, _fake_transcode(calls))
+    replace_app_encoder(client, transcode_fn=_fake_transcode(calls))
     uuid_id, master = _add(client, tmp_path)
     real = track_source._open_source
     pruned: list[Path] = []
@@ -947,7 +963,7 @@ def test_a_master_that_is_a_symbolic_link_answers_404_and_serves_nothing(
     """Imports refuse links; a master put in place by hand as a link to a real
     audio file is neither streamed nor downloaded, at the original or a preset."""
     calls: list[Path] = []
-    _install_coordinator(client, _fake_transcode(calls))
+    replace_app_encoder(client, transcode_fn=_fake_transcode(calls))
     target = tmp_path / "elsewhere" / "real.mp3"
     target.parent.mkdir()
     target.write_bytes(b"someone-elses-audio" * 50)
@@ -971,7 +987,7 @@ def test_a_master_under_a_linked_library_folder_still_streams(
     """Only the last component is checked: a library folder that is itself a
     link (or a mounted disk) keeps working."""
     calls: list[Path] = []
-    _install_coordinator(client, _fake_transcode(calls))
+    replace_app_encoder(client, transcode_fn=_fake_transcode(calls))
     disk = tmp_path / "disk"
     disk.mkdir()
     folder = tmp_path / "library"
@@ -996,7 +1012,7 @@ def test_a_cached_preset_is_not_served_once_the_master_is_a_link(
     the master was replaced by hand with a link: the link check comes before
     the cache is consulted."""
     calls: list[Path] = []
-    _install_coordinator(client, _fake_transcode(calls))
+    replace_app_encoder(client, transcode_fn=_fake_transcode(calls))
     target = tmp_path / "elsewhere" / "real.mp3"
     target.parent.mkdir()
     target.write_bytes(b"someone-elses-audio" * 50)
@@ -1017,7 +1033,7 @@ def test_a_master_under_a_linked_library_folder_is_still_served_from_the_cache(
     client: AppClient, tmp_path: Path, opened: list[tuple[Path, BinaryIO]]
 ) -> None:
     calls: list[Path] = []
-    _install_coordinator(client, _fake_transcode(calls))
+    replace_app_encoder(client, transcode_fn=_fake_transcode(calls))
     disk = tmp_path / "disk"
     disk.mkdir()
     folder = tmp_path / "library"

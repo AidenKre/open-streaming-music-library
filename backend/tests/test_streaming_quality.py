@@ -13,16 +13,19 @@ from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track, TrackMetaData
 from app.services import EncoderCoordinator, audio_identity, metadata, track_source
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
-from app.services.encoder_coordinator import EncodeCause, EncodeResult, SourceAudio
+from app.services.encoder_coordinator import EncodeResult, SourceAudio
 from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, ToolLane, ToolOptions
-from app.services.transcoder import ORIGINAL_QUALITY
 from tests.conftest import AppClient
-from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.encoder_pool_fixtures import (
+    ADMIN_OWNER,
+    make_encoder,
+    replace_app_encoder,
+    # Reason: The import alone applies this autouse fixture to the module.
+    stop_every_encoder_pool,  # noqa: F401
+)
 from tests.rows import must
 from tests.tool_stand_ins import CaptureRunner
 
-# The master admin's id: only its tracks are routed to default_cache.
-ADMIN_OWNER = 1
 _Opts = ToolOptions | None
 
 
@@ -41,33 +44,12 @@ def _fake_transcode_factory(payload_for_quality: Callable[[int], bytes]) -> Call
 
 
 def _install_fake_coordinator(
-    client: AppClient,
-    payload_for_quality: Callable[[int], bytes],
-    max_size_bytes: int = 10 * 1024 * 1024,
-    *,
-    default_cache: EncodedCache | None = None,
-    default_quality: str = ORIGINAL_QUALITY,
+    client: AppClient, payload_for_quality: Callable[[int], bytes], **parts: object
 ) -> EncoderCoordinator:
-    """Replace the app's encoder coordinator with a fake-driven one (with a
-    default-quality cache only when one is given)."""
-    cache_dir = Path(client.app.state.encoded_cache.ctx.cache_dir)
-    new_cache = EncodedCache(
-        ctx=EncodedCacheContext(cache_dir=cache_dir, max_size_bytes=max_size_bytes)
+    """Replace the app's encoder coordinator with a fake-driven one."""
+    return replace_app_encoder(
+        client, transcode_fn=_fake_transcode_factory(payload_for_quality), workers=2, **parts
     )
-    coordinator = EncoderCoordinator(
-        admin_owner_id=client.app.state.encoder_coordinator.admin_owner_id,
-        owner_lookup=client.app.state.encoder_coordinator.owner_lookup,
-        cache=new_cache,
-        source_lookup=client.app.state.encoder_coordinator.source_lookup,
-        workers=2,
-        transcode_fn=_fake_transcode_factory(payload_for_quality),
-        default_cache=default_cache,
-        default_quality=default_quality,
-    )
-    client.app.state.encoded_cache = new_cache
-    client.app.state.encoder_coordinator.shutdown()
-    client.app.state.encoder_coordinator = coordinator
-    return coordinator
 
 
 @pytest.fixture
@@ -947,12 +929,6 @@ class TestBitratePassthrough:
     """Unit tests for encode_for_stream passthrough behaviour."""
 
     def _make_coordinator(self, tmp_path: Path, source: Path) -> tuple[EncoderCoordinator, list]:
-        cache = EncodedCache(
-            ctx=EncodedCacheContext(
-                cache_dir=tmp_path / "cache",
-                max_size_bytes=10 * 1024 * 1024,
-            )
-        )
         transcode_calls: list[int] = []
 
         def fake_transcode(src: Path, dst: Path, bitrate: int, options: _Opts = None) -> bool:
@@ -961,11 +937,10 @@ class TestBitratePassthrough:
             dst.write_bytes(b"encoded" * 10)
             return True
 
-        coordinator = EncoderCoordinator(
-            admin_owner_id=ADMIN_OWNER,
-            cache=cache,
+        coordinator = make_encoder(
+            tmp_path,
             source_lookup=lambda _: source,
-            workers=2,
+            stored_audio_lookup=lambda _: None,
             transcode_fn=fake_transcode,
         )
         return coordinator, transcode_calls
@@ -980,7 +955,6 @@ class TestBitratePassthrough:
             "320",
             source_audio=SourceAudio(None, 96),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
 
@@ -1000,7 +974,6 @@ class TestBitratePassthrough:
             "192",
             source_audio=SourceAudio(None, 192),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
 
@@ -1018,7 +991,6 @@ class TestBitratePassthrough:
             "128",
             source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
 
@@ -1040,7 +1012,6 @@ class TestBitratePassthrough:
             "uuid-a",
             "192",
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
 
@@ -1059,7 +1030,6 @@ class TestBitratePassthrough:
             "original",
             source_audio=SourceAudio(None, 256),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
 
@@ -1083,7 +1053,6 @@ class TestBitratePassthrough:
             "320",
             source_audio=SourceAudio(None, 64),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
         assert first is not None and first.transcoded is False
@@ -1098,7 +1067,6 @@ class TestBitratePassthrough:
             "320",
             source_audio=SourceAudio(None, 64),
             owner_id=ADMIN_OWNER,
-            cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
         )
         assert second is not None and second.transcoded is False
@@ -1114,34 +1082,14 @@ class TestEncoderCoordinatorLocks:
     """
 
     def _make_coordinator(self, tmp_path: Path, source: Path) -> EncoderCoordinator:
-        cache = EncodedCache(
-            ctx=EncodedCacheContext(
-                cache_dir=tmp_path / "cache",
-                max_size_bytes=10 * 1024 * 1024,
-            )
-        )
-
-        def fake_transcode(src: Path, dst: Path, bitrate: int, options: _Opts = None) -> bool:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded" * 10)
-            return True
-
-        return EncoderCoordinator(
-            admin_owner_id=ADMIN_OWNER,
-            cache=cache,
-            source_lookup=lambda _: source,
-            workers=4,
-            transcode_fn=fake_transcode,
-        )
+        return make_encoder(tmp_path, source_lookup=lambda _: source, workers=4)
 
     def test_lock_entry_persists_after_encode(self, tmp_path: Path) -> None:
         source = tmp_path / "track.mp3"
         source.write_bytes(b"audio")
         coordinator = self._make_coordinator(tmp_path, source)
 
-        coordinator.encode_for_stream(
-            "uuid-a", "192", owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
-        )
+        coordinator.encode_for_stream("uuid-a", "192", owner_id=ADMIN_OWNER, held=ToolLane.PLAYBACK)
 
         assert ("uuid-a", "192") in coordinator._key_locks
 
@@ -1159,7 +1107,6 @@ class TestEncoderCoordinatorLocks:
                     f"uuid-{i}",
                     q,
                     owner_id=ADMIN_OWNER,
-                    cause=EncodeCause.STREAM,
                     held=ToolLane.PLAYBACK,
                 )
 
@@ -1174,13 +1121,6 @@ class TestEncoderCoordinatorLocks:
 
         encode_count = {"n": 0}
 
-        cache = EncodedCache(
-            ctx=EncodedCacheContext(
-                cache_dir=tmp_path / "cache",
-                max_size_bytes=10 * 1024 * 1024,
-            )
-        )
-
         all_at_lock = threading.Event()
         at_lock = []
 
@@ -1193,12 +1133,8 @@ class TestEncoderCoordinatorLocks:
             dst.write_bytes(b"encoded" * 10)
             return True
 
-        coordinator = EncoderCoordinator(
-            admin_owner_id=ADMIN_OWNER,
-            cache=cache,
-            source_lookup=lambda _: source,
-            workers=8,
-            transcode_fn=slow_transcode,
+        coordinator = make_encoder(
+            tmp_path, source_lookup=lambda _: source, workers=8, transcode_fn=slow_transcode
         )
 
         results = []
@@ -1219,7 +1155,6 @@ class TestEncoderCoordinatorLocks:
                 "uuid-x",
                 "192",
                 owner_id=ADMIN_OWNER,
-                cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
             )
             with lock:
@@ -1248,13 +1183,6 @@ class TestEncoderCoordinatorLocks:
         ready = threading.Event()
         second_at_lock = threading.Event()
 
-        cache = EncodedCache(
-            ctx=EncodedCacheContext(
-                cache_dir=tmp_path / "cache",
-                max_size_bytes=10 * 1024 * 1024,
-            )
-        )
-
         def gating_transcode(src: Path, dst: Path, bitrate: int, options: _Opts = None) -> bool:
             encode_count["n"] += 1
             ready.set()  # Signal that encoding has started.
@@ -1264,12 +1192,8 @@ class TestEncoderCoordinatorLocks:
             dst.write_bytes(b"encoded" * 10)
             return True
 
-        coordinator = EncoderCoordinator(
-            admin_owner_id=ADMIN_OWNER,
-            cache=cache,
-            source_lookup=lambda _: source,
-            workers=2,
-            transcode_fn=gating_transcode,
+        coordinator = make_encoder(
+            tmp_path, source_lookup=lambda _: source, workers=2, transcode_fn=gating_transcode
         )
         key_lock = coordinator._key_lock
 
@@ -1288,7 +1212,6 @@ class TestEncoderCoordinatorLocks:
                 "uuid-y",
                 "192",
                 owner_id=ADMIN_OWNER,
-                cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
             )
 
@@ -1298,7 +1221,6 @@ class TestEncoderCoordinatorLocks:
                 "uuid-y",
                 "192",
                 owner_id=ADMIN_OWNER,
-                cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
             )
 
