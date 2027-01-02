@@ -1,5 +1,5 @@
 """``FileWatcher.scan_existing()``
-feeds every existing file through the same ``processed`` set and executor path
+feeds every existing file through the same in-flight set and executor path
 as ``on_created``, so a file seen by both is handled once."""
 
 import threading
@@ -40,7 +40,7 @@ def test_scan_existing_feeds_every_existing_file_once(
 
     assert sorted(seen) == sorted(files)
     # Handled paths are forgotten once handled.
-    assert watcher.processed == set()
+    assert watcher._in_flight == set()
 
 
 def test_a_file_the_scan_saw_is_not_handled_again_by_on_created(
@@ -102,7 +102,7 @@ def test_scanning_a_missing_folder_does_nothing(
 
 def test_a_file_that_was_not_handled_is_fed_again_by_a_later_scan(tmp_path: Path) -> None:
     """A dispatcher-ignored drop (for example under a folder whose user signs
-    up later) must not stay marked processed, or the signup scan would skip
+    up later) must not stay in flight, or the signup scan would skip
     it. A handled file is moved out of the import folder (the organizer moves
     it), so a later scan cannot feed it again. The watcher forgets every handled
     path, so nothing stays marked."""
@@ -134,7 +134,7 @@ def test_a_file_that_was_not_handled_is_fed_again_by_a_later_scan(tmp_path: Path
     watcher.executor.shutdown(wait=True)
 
     assert sorted(seen) == sorted([ignored, handled, ignored])
-    assert watcher.processed == set()
+    assert watcher._in_flight == set()
 
 
 def test_files_under_a_dot_folder_are_never_scanned_or_watched(
@@ -173,4 +173,4 @@ def test_a_name_dropped_again_after_its_file_was_handled_is_handled_again(
     watcher.executor.shutdown(wait=True)
 
     assert seen == [song, song]
-    assert watcher.processed == set()
+    assert watcher._in_flight == set()

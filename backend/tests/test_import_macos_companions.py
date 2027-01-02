@@ -51,7 +51,7 @@ def test_the_startup_scan_skips_companions_and_leaves_them_untouched(
 
     assert sorted(seen) == sorted(real)
     assert all(p.read_bytes() == COMPANION for p in companions)  # left where it is, untouched
-    assert watcher.processed == set()
+    assert watcher._in_flight == set()
     # Not a failed import: nothing above debug, and no path or name in any line.
     assert [r for r in caplog.records if r.levelno > logging.DEBUG and "._" in r.getMessage()] == []
     for record in caplog.records:
@@ -77,7 +77,7 @@ def test_the_watcher_skips_companions(
     watcher.executor.shutdown(wait=True)
 
     assert seen == []
-    assert watcher.processed == set()
+    assert watcher._in_flight == set()
     assert path.read_bytes() == COMPANION
 
 

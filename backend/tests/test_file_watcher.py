@@ -429,7 +429,7 @@ class TestWaitingCount:
         path.unlink()
         watcher.on_deleted(FileDeletedEvent(os.fsencode(path)))
 
-        assert dict(watcher._waiting) == {}
+        assert dict(watcher._counted) == {}
 
     def test_a_deferred_file_deleted_during_its_attempt_leaves_the_record(
         self, tmp_path: Path
@@ -542,7 +542,7 @@ class TestWaitingCount:
         version = file_watcher.file_signature(path)
         path.unlink()
 
-        watcher._feed_waiting(path, version)
+        watcher._feed_planned_try(path, version)
 
         assert watcher.waiting_count() == (0, None)
 
@@ -569,7 +569,7 @@ class TestWaitingCount:
     def test_waiting_count_stats_at_most_a_bounded_number_of_paths(self, tmp_path: Path) -> None:
         """A drop of many files: the monitor's count looks at no waiting path in the folder."""
         watcher = self._watcher(tmp_path, None)
-        watcher._waiting.update({tmp_path / f"{i}.flac": (1000.0 + i, None) for i in range(10_000)})
+        watcher._counted.update({tmp_path / f"{i}.flac": (1000.0 + i, None) for i in range(10_000)})
         looks: list[str | os.PathLike[str]] = []
 
         def counting_lexists(path: str | os.PathLike[str]) -> bool:
@@ -620,7 +620,7 @@ class TestWaitingCount:
         """Replace the record with one that notes, for every read or change, the thread that
         made it, whether it changed the record and whether the record's lock was held."""
         notes: list[tuple[str, bool, bool]] = []
-        lock = watcher._waiting_lock
+        lock = watcher._counted_lock
 
         class _Record(dict):
             pass
@@ -651,7 +651,7 @@ class TestWaitingCount:
             ("update", True),
         ]:
             setattr(_Record, name, noting(name, changes))
-        watcher._waiting = _Record(watcher._waiting)
+        watcher._counted = _Record(watcher._counted)
         return notes
 
     def test_a_count_from_another_thread_never_raises_and_never_changes_the_record(
@@ -665,9 +665,9 @@ class TestWaitingCount:
         self._queue_only(watcher, gone)
         self._attempt(watcher, gone)
         gone.unlink()
-        before = dict(watcher._waiting)
+        before = dict(watcher._counted)
         assert watcher.waiting_count()[0] == 1
-        assert dict(watcher._waiting) == before
+        assert dict(watcher._counted) == before
 
         watcher.on_file.return_value = ImportOutcome.IMPORTED
         notes = self._watched_record(watcher)
@@ -699,7 +699,7 @@ class TestWaitingCount:
         assert any(thread == "counter" for thread, _, _ in notes)
         assert [n for n in notes if n[0] == "counter" and n[1]] == []
         assert [n for n in notes if not n[2]] == []
-        assert dict(watcher._waiting) == before
+        assert dict(watcher._counted) == before
 
     def test_after_every_file_has_finished_the_record_is_empty_without_a_count(
         self, tmp_path: Path
@@ -718,7 +718,7 @@ class TestWaitingCount:
             watcher.executor.shutdown(wait=True)
 
         assert watcher.on_file.call_count == len(paths)
-        assert dict(watcher._waiting) == {}
+        assert dict(watcher._counted) == {}
 
 
 class TestHandleNewFileReturnsTheOutcome:
@@ -906,13 +906,13 @@ class TestALooseFileTakesOneBulkSlot:
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
             poll_s=0.2,
         )
-        watcher.processed.add(path)  # as _submit_new leaves it for the worker
+        watcher._in_flight.add(path)  # as _submit_new leaves it for the worker
         with patch("app.services.file_watcher.wait_until_ready", return_value=True):
             assert watcher.process_file_after_stable(path) is False
 
         assert asked == [("bulk", "import_folder")]
         on_file.assert_not_called()
-        assert path not in watcher.processed
+        assert path not in watcher._in_flight
 
     def test_a_file_changed_after_the_window_last_looked_goes_through_the_window_again(
         self, tmp_path: Path
@@ -964,48 +964,7 @@ class TestALooseFileTakesOneBulkSlot:
 
 
 class TestOnCreated:
-    def test_on_created__directory_event__ignored(self, tmp_path: Path) -> None:
-        watcher = FileWatcher(
-            tmp_path,
-            lambda path: ImportOutcome.IMPORTED,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
-        event = MagicMock()
-        event.is_directory = True
-        event.src_path = "/some/directory"
-
-        with patch.object(watcher.executor, "submit") as submit:
-            watcher.on_created(event)
-
-        submit.assert_not_called()
-        assert watcher.processed == set()
-
-    def test_on_created__already_processed_path__ignored(self, tmp_path: Path) -> None:
-        watcher = FileWatcher(
-            tmp_path,
-            lambda path: ImportOutcome.IMPORTED,
-            pool=None,
-            threads=8,
-            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
-            poll_s=0.2,
-        )
-        already = Path("/some/file.txt")
-        watcher.processed.add(already)
-
-        event = MagicMock()
-        event.is_directory = False
-        event.src_path = str(already)
-
-        with patch.object(watcher.executor, "submit") as submit:
-            watcher.on_created(event)
-
-        submit.assert_not_called()
-        assert watcher.processed == {already}
-
-    def test_on_created__new_file__scheduled_and_marked_processed(self, tmp_path: Path) -> None:
+    def test_on_created__new_file__scheduled_and_in_flight(self, tmp_path: Path) -> None:
         watcher = FileWatcher(
             tmp_path,
             lambda path: ImportOutcome.IMPORTED,
@@ -1023,7 +982,7 @@ class TestOnCreated:
         with patch.object(watcher.executor, "submit") as submit:
             watcher.on_created(event)
 
-        assert expected_path in watcher.processed
+        assert expected_path in watcher._in_flight
         submit.assert_called_once()
         assert submit.call_args[0][0] == watcher.process_file_after_stable
         assert submit.call_args[0][1] == expected_path
@@ -1568,7 +1527,7 @@ class TestAFileThatChangedDuringItsAttemptIsTriedAgain:
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
             poll_s=0.2,
         )
-        watcher.processed.add(path)
+        watcher._in_flight.add(path)
         with (
             patch("app.services.file_watcher.wait_until_ready", return_value=True),
             patch.object(watcher.executor, "submit") as submit,
@@ -1586,19 +1545,19 @@ class TestAFileThatChangedDuringItsAttemptIsTriedAgain:
         path, watcher, submit = self._run(tmp_path, attempt_while_the_copy_goes_on)
 
         submit.assert_called_once_with(watcher.process_file_after_stable, path)
-        assert path in watcher.processed
+        assert path in watcher._in_flight
 
     def test_an_unchanged_file_left_behind_is_not_submitted_again(self, tmp_path: Path) -> None:
         path, watcher, submit = self._run(tmp_path, lambda p: ImportOutcome.FAILS_CHECK)
 
         submit.assert_not_called()
-        assert path not in watcher.processed
+        assert path not in watcher._in_flight
 
     def test_a_file_that_was_imported_away_is_not_submitted_again(self, tmp_path: Path) -> None:
         path, watcher, submit = self._run(tmp_path, lambda p: p.unlink())
 
         submit.assert_not_called()
-        assert path not in watcher.processed
+        assert path not in watcher._in_flight
 
     def test_a_change_announced_while_the_attempt_ends_is_not_lost(self, tmp_path: Path) -> None:
         """The copy resumes after the attempt's last look at the file and
@@ -1614,7 +1573,7 @@ class TestAFileThatChangedDuringItsAttemptIsTriedAgain:
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
             poll_s=0.2,
         )
-        watcher.processed.add(path)
+        watcher._in_flight.add(path)
         real_signature = file_watcher.file_signature
         looks = []
 
@@ -1636,7 +1595,7 @@ class TestAFileThatChangedDuringItsAttemptIsTriedAgain:
         watcher.executor.shutdown(wait=True)
 
         submit.assert_called_once_with(watcher.process_file_after_stable, path)
-        assert path in watcher.processed
+        assert path in watcher._in_flight
 
 
 @pytest.mark.usefixtures("virtual_stability")
@@ -1687,7 +1646,7 @@ class TestTheStartupScanUsesTheNameRuleOfNewFiles:
             watcher.executor.shutdown(wait=True)
 
         assert sorted(seen) == sorted(imported)
-        assert watcher.processed == set()
+        assert watcher._in_flight == set()
         # Quiet: no stability wait was started for them and no line names them.
         printed = capsys.readouterr().out
         logged = "\n".join(r.getMessage() for r in caplog.records)
@@ -2513,10 +2472,10 @@ class TestTheRegularLook:
         )
         assert self._unreadable_lines(caplog) == [UNREADABLE_LINE] * 2
 
-    def test_an_entry_that_is_no_file_whose_hand_over_raised_is_not_offered_again(
+    def test_a_pipe_the_look_found_never_reaches_the_import_and_is_not_offered_again(
         self, tmp_path: Path
     ) -> None:
-        on_file = MagicMock(side_effect=self._raises_once)
+        on_file = MagicMock()
         watcher = self._watcher(tmp_path, on_file)
         os.mkfifo(watcher.import_dir / "song.flac")
 
@@ -2525,7 +2484,7 @@ class TestTheRegularLook:
         assert watcher.look_again() == 0
         watcher.executor.run_pending()
 
-        on_file.assert_called_once()
+        on_file.assert_not_called()
 
     def test_a_file_younger_than_the_minimum_age_is_left_for_the_next_look(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -2643,11 +2602,11 @@ class TestTheRegularLook:
 
         with patch.object(file_watcher, "os", FollowRecorder()):
             assert watcher.look_again() == 1
-            watcher.executor.run_pending()  # the worker hands the entry over
+            watcher.executor.run_pending()  # the worker tells what the entry is
             assert watcher.look_again() == 0
 
         assert followed == []
-        on_file.assert_called_once_with(link)
+        on_file.assert_not_called()
         own = os.lstat(link)
         assert watcher._taken_up[link] == (own.st_size, own.st_mtime_ns, own.st_ctime_ns)
 

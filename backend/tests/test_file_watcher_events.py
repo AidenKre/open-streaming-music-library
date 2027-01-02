@@ -2,7 +2,7 @@
 
 - Many copy tools write a temporary name and rename it into place. A move or
   rename whose destination is inside the watched folder is handled exactly
-  like a create (same stability wait, ``processed`` set, executor, dot-folder
+  like a create (same stability wait, in-flight set, executor, dot-folder
   rule).
 - A slow copy can pass the stability check while incomplete; its import
   fails. A later modify event for a path that is not in flight submits it
@@ -181,7 +181,7 @@ def test_a_rename_inside_the_folder_is_imported_like_a_create(
     _settle(watcher)
 
     assert on_file.calls == [final]
-    assert final not in watcher.processed
+    assert final not in watcher._in_flight
 
 
 def test_a_file_moved_in_from_outside_is_imported(
@@ -308,7 +308,7 @@ def test_an_import_that_raises_is_logged_and_its_path_forgotten(
         watcher.dispatch(FileCreatedEvent(str(path)))
         _settle(watcher)
 
-    assert path not in watcher.processed
+    assert path not in watcher._in_flight
     # Logged by its name in the watched folder and the error's kind, never by
     # its full path (the traceback, whose text may hold it, only at DEBUG).
     messages = [r.getMessage() for r in caplog.records]
@@ -330,7 +330,7 @@ def test_two_threads_submitting_one_path_queue_it_once(
 ) -> None:
     """The observer thread and a scan thread call ``_submit_new``
     at once. The membership check and the add are one atomic step."""
-    in_import = threading.Event()  # holds the queued import, so ``processed`` keeps the path
+    in_import = threading.Event()  # holds the queued import, so the path stays in flight
     on_file = _Recorder(gate=in_import)
     watcher = make_watcher(on_file)
     path = _file(watcher.import_dir / "i.flac")
@@ -360,7 +360,7 @@ def test_two_threads_submitting_one_path_queue_it_once(
         def __exit__(self, *exc: object) -> None:
             self._real.release()
 
-    watcher.processed = _SlowMembership()
+    watcher._in_flight = _SlowMembership()
     watcher._submit_lock = _SpyLock(watcher._submit_lock)
     queued: dict[str, bool] = {}
 
@@ -525,7 +525,7 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
         )
         if unreadable:
             monkeypatch.setattr(file_watcher, "can_open_for_read", lambda p: False)
-        watcher.processed.add(path)  # as ``_submit_new`` does before the task runs
+        watcher._in_flight.add(path)  # as ``_submit_new`` does before the task runs
         watcher.process_file_after_stable(path)
         return watcher, path, on_file, queued, clock
 
@@ -538,14 +538,14 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
         assert clock.now >= 60  # the one wait kept its 60 s bound
         assert on_file.calls == []
         assert queued == [(watcher.process_file_after_stable, (path,))]
-        assert path in watcher.processed  # one attempt per path: still in flight
+        assert path in watcher._in_flight  # one attempt per path: still in flight
 
         fn, args = queued.pop()
         fn(*args)  # the queued task: the copy has ended, the file is quiet now
 
         assert on_file.calls == [path]
         assert queued == []
-        assert path not in watcher.processed
+        assert path not in watcher._in_flight
 
         def vanish(path: Path, stop: threading.Event) -> Callable[[], None]:
             return path.unlink
@@ -563,7 +563,7 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
             watcher, path, on_file, queued, _ = attempt(**case)
             assert queued == [], case
             assert on_file.calls == [], case
-            assert path not in watcher.processed, case
+            assert path not in watcher._in_flight, case
     finally:
         for watcher in attempts:
             watcher.stop_file_watcher(timeout=5)
@@ -887,7 +887,7 @@ def test_a_hand_back_whose_file_is_gone_before_it_opens_leaves_nothing_behind(
 
     assert on_file.calls == [path]
     assert path not in watcher._left_behind
-    assert path not in must(watcher._waiting_work)._entries
+    assert path not in must(watcher._planned_tries)._entries
     path.write_bytes(data)  # a file at the name again: its event is attempted
     watcher.dispatch(FileModifiedEvent(str(path)))
     _settle(watcher)
@@ -915,7 +915,7 @@ def test_a_hand_back_whose_look_at_the_file_fails_keeps_it_waiting(
     at(LOOK_INTERVAL_S)  # handed back, but its look failed
     assert not failing and os.path.lexists(path)
     assert on_file.calls == [path]
-    assert path in must(watcher._waiting_work)._entries
+    assert path in must(watcher._planned_tries)._entries
 
     at(2 * LOOK_INTERVAL_S)  # it kept waiting: fed again once its look is due
     assert on_file.calls == [path, path]
@@ -941,7 +941,7 @@ def test_a_file_the_server_cannot_open_gets_one_line_however_often_it_is_handed_
             at(times * LOOK_INTERVAL_S)  # handed back each time, and it cannot be opened
 
     assert on_file.calls == [path]
-    assert path in must(watcher._waiting_work)._entries
+    assert path in must(watcher._planned_tries)._entries
     assert [
         r.getMessage()
         for r in caplog.records
@@ -954,14 +954,14 @@ def test_a_late_hand_back_of_an_old_version_leaves_the_newer_wait(waiting_rig: _
     on_file = _Outcomes(ImportOutcome.DATABASE_ERROR)
     watcher, _at = make(on_file)
     path = _first_attempt(watcher)
-    waiting = must(watcher._waiting_work)
+    waiting = must(watcher._planned_tries)
     old = waiting._entries[path].version
     assert isinstance(old, FileSignature)
     path.write_bytes(b"other audio bytes")  # changed, and a newer attempt registered it meanwhile
     newer = file_signature(path)
     waiting.wait(path, newer, (), lambda: None)
 
-    watcher._feed_waiting(path, old)  # the old version's hand-back, late
+    watcher._feed_planned_try(path, old)  # the old version's hand-back, late
 
     assert waiting._entries[path].version == newer
 
@@ -971,14 +971,14 @@ def test_a_hand_back_whose_file_is_gone_forgets_its_left_behind_record(
 ) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
-    waiting = must(watcher._waiting_work)
+    waiting = must(watcher._planned_tries)
     path = _file(watcher.import_dir / "album.flac")
     version = must(file_signature(path))
     watcher._left_behind[path] = must(file_identity(path))
     waiting.wait(path, version, (), lambda: None)
     path.unlink()
 
-    watcher._feed_waiting(path, version)
+    watcher._feed_planned_try(path, version)
 
     assert path not in waiting._entries
     assert path not in watcher._left_behind
@@ -989,14 +989,14 @@ def test_a_hand_back_whose_file_was_replaced_keeps_its_left_behind_record(
 ) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
-    waiting = must(watcher._waiting_work)
+    waiting = must(watcher._planned_tries)
     path = _file(watcher.import_dir / "album.flac")
     version = must(file_signature(path))
     left = watcher._left_behind[path] = must(file_identity(path))
     waiting.wait(path, version, (), lambda: None)
     path.write_bytes(b"other audio bytes")
 
-    watcher._feed_waiting(path, version)
+    watcher._feed_planned_try(path, version)
 
     assert path not in waiting._entries
     assert watcher._left_behind[path] == left
@@ -1005,7 +1005,7 @@ def test_a_hand_back_whose_file_was_replaced_keeps_its_left_behind_record(
 def test_a_delete_event_ends_a_wait_only_when_the_file_is_gone(waiting_rig: _WaitingRig) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
-    waiting = must(watcher._waiting_work)
+    waiting = must(watcher._planned_tries)
     path = _file(watcher.import_dir / "album.flac")
     version = must(file_signature(path))
     watcher._left_behind[path] = must(file_identity(path))
@@ -1024,7 +1024,7 @@ def test_a_delete_event_of_a_gone_file_ends_its_left_behind_record_and_its_wait(
 ) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
-    waiting = must(watcher._waiting_work)
+    waiting = must(watcher._planned_tries)
     path = _file(watcher.import_dir / "album.flac")
     version = must(file_signature(path))
     watcher._left_behind[path] = must(file_identity(path))
@@ -1042,7 +1042,7 @@ def test_a_delete_event_of_a_replaced_file_keeps_its_left_behind_record_and_the_
 ) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
-    waiting = must(watcher._waiting_work)
+    waiting = must(watcher._planned_tries)
     path = _file(watcher.import_dir / "album.flac")
     left = watcher._left_behind[path] = must(file_identity(path))
     path.write_bytes(b"other audio bytes")
@@ -1095,7 +1095,7 @@ def test_no_promise_is_written_where_no_wait_was_registered(
         watcher._after_attempt(path, ImportOutcome.DATABASE_ERROR, note, None)
 
     assert _operator_messages(caplog) == [_DIAGNOSTIC]
-    assert path not in must(watcher._waiting_work)._entries
+    assert path not in must(watcher._planned_tries)._entries
 
 
 def test_the_promise_is_written_once_where_the_wait_was_registered(
@@ -1111,7 +1111,7 @@ def test_the_promise_is_written_once_where_the_wait_was_registered(
         watcher._after_attempt(path, ImportOutcome.DATABASE_ERROR, note, file_signature(path))
 
     assert _operator_messages(caplog) == [_DIAGNOSTIC, _PROMISE]
-    assert path in must(watcher._waiting_work)._entries
+    assert path in must(watcher._planned_tries)._entries
 
 
 def test_the_set_aside_promise_is_not_written_when_the_archive_is_gone(
@@ -1128,7 +1128,7 @@ def test_the_set_aside_promise_is_not_written_when_the_archive_is_gone(
         watcher._after_attempt(path, ImportOutcome.MOVE_FAILED, note, None)
 
     assert _operator_messages(caplog) == []
-    assert path not in must(watcher._waiting_work)._entries
+    assert path not in must(watcher._planned_tries)._entries
 
 
 def test_a_file_waiting_for_its_tool_is_logged_once_per_version(

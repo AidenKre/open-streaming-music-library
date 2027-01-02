@@ -3400,7 +3400,7 @@ class TestARefusedLooseFileIsSetAside:
         finally:
             watcher.executor.shutdown(wait=True)
 
-        assert watcher.processed == set()
+        assert watcher._in_flight == set()
         on_file.assert_not_called()
 
     def test_a_name_taken_in_imported_keeps_the_audio_extension_last(self, tmp_path: Path) -> None:

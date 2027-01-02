@@ -80,8 +80,8 @@ class LookSignature(NamedTuple):
     ctime_ns: int
 
 
-class _Wait(NamedTuple):
-    started: float  # monotonic
+class _Counted(NamedTuple):
+    since: float  # monotonic
     key: EntryKey | None
 
 
@@ -130,25 +130,26 @@ class FileWatcher(FileSystemEventHandler):
         self.poll_s = poll_s
         self.observer = None
         self.executor = TurnExecutor(threads, self._turn_of)
-        # Track already-seen paths to avoid double-processing duplicate FS events.
-        self.processed: set[Path] = set()
+        # Queued or being worked on: a second event for such a path is dropped.
+        self._in_flight: set[Path] = set()
         self._stopping = stop_event or threading.Event()
         self._futures: set[Future[bool]] = set()
         self._submit_lock = threading.Lock()
         # path -> identity of a file an attempt left in the folder unchanged
         self._left_behind: dict[Path, FileIdentity] = {}
-        # path -> the waiting version, and its lines already written on their own logger
+        # path -> the version tried later, and its lines already written on their own logger
         self._logged: dict[Path, tuple[FileSignature, frozenset[str]]] = {}
-        # A queued file, and a file that is tried again after its last attempt (it keeps its
-        # first start however often it is fed again; another file at the path starts anew).
-        self._waiting: dict[Path, _Wait] = {}
-        # Guards ``_waiting``: the watcher's threads change it, the monitor's thread counts it.
-        self._waiting_lock = threading.Lock()
+        # The files counted as queued: one in the queue, and one tried again after its last
+        # attempt (it keeps its first time however often it is fed again; another file at the
+        # path starts anew).
+        self._counted: dict[Path, _Counted] = {}
+        # Guards ``_counted``: the watcher's threads change it, the monitor's thread counts it.
+        self._counted_lock = threading.Lock()
         # Entries that are no regular file, handed over once (by their entry_key).
         self._skipped = EntryMemory()
-        # The application's list of waiting work (None: a
-        # file left behind waits for a change or a scan).
-        self._waiting_work = waiting_work
+        # Tries planned for later, on the application's list (None:
+        # a file left behind waits for a change or a scan).
+        self._planned_tries = waiting_work
         # path -> look_signature of the version an attempt took up (or refused) in this run:
         # the regular look leaves it alone until it changes (pruned to what is in the folder).
         self._taken_up: dict[Path, LookSignature] = {}
@@ -177,7 +178,8 @@ class FileWatcher(FileSystemEventHandler):
             self._on_event(dest)
 
     def on_deleted(self, event: FileSystemEvent) -> None:
-        """A file that is gone no longer waits (one queued for an attempt ends its own wait)."""
+        """A file that is gone is neither counted nor tried later (the attempt of one in
+        flight settles that at its end)."""
         if event.is_directory:
             return
         self._source_gone(Path(os.fsdecode(event.src_path)))
@@ -187,12 +189,12 @@ class FileWatcher(FileSystemEventHandler):
             return  # a late event: the file was put back, or replaced, since
         gone = _is_gone(path)
         with self._submit_lock:
-            if path in self.processed:
-                return  # its attempt may have moved it, and settles its wait at the end
-            self._forget_wait(path)
+            if path in self._in_flight:
+                return  # its attempt may have moved it, and settles its records at the end
+            self._drop_planned_try(path)
             if gone:  # no longer left behind either
                 self._left_behind.pop(path, None)
-            self._end_wait(path)
+            self._uncount(path)
 
     def on_modified(self, event: FileSystemEvent) -> None:
         """Retry a file whose earlier import failed (e.g. a slow copy that passed the stability
@@ -222,7 +224,7 @@ class FileWatcher(FileSystemEventHandler):
         return self._submit_new(path)
 
     def _submit_new(self, path: Path, *, found_by_scan: bool = False) -> bool:
-        """Mark ``path`` processed and queue it, unless already seen; True when queued."""
+        """Queue ``path`` unless it is in flight already; True when queued."""
         if under_dot_folder(path, self.import_dir):
             return False
         if is_macos_companion(path):
@@ -230,11 +232,11 @@ class FileWatcher(FileSystemEventHandler):
             return False
         key = entry_key(path)  # read before the lock: a read stuck on one path holds no other
         with self._submit_lock:
-            if self._stopping.is_set() or path in self.processed:
+            if self._stopping.is_set() or path in self._in_flight:
                 return False
-            self.processed.add(path)
+            self._in_flight.add(path)
             if not self._queue(path, found_by_scan=found_by_scan, key=key):
-                self.processed.discard(path)
+                self._in_flight.discard(path)
                 return False
         return True
 
@@ -245,15 +247,15 @@ class FileWatcher(FileSystemEventHandler):
         ``key``: the path's ``entry_key``, when the caller read it already."""
         if isinstance(key, _Unread):
             key = entry_key(path)
-        with self._waiting_lock:
-            known = self._waiting.get(path)
+        with self._counted_lock:
+            known = self._counted.get(path)
             if known is None or known.key != key:
-                self._waiting[path] = _Wait(time.monotonic(), key)
+                self._counted[path] = _Counted(time.monotonic(), key)
         try:
             scan = {"found_by_scan": True} if found_by_scan else {}
             future = self.executor.submit(self.process_file_after_stable, path, **scan)
         except RuntimeError:
-            self._end_wait(path)
+            self._uncount(path)
             return False
         self._futures.add(future)
         future.add_done_callback(self._futures.discard)
@@ -439,14 +441,14 @@ class FileWatcher(FileSystemEventHandler):
         return self.on_file(path)
 
     def waiting_count(self) -> tuple[int, float | None]:
-        """The queued files plus those tried again after their last attempt, and the
-        oldest one's wait start (monotonic seconds) or None. The record is counted as it is,
+        """The queued files plus those tried again after their last attempt, and since when
+        (monotonic seconds) the oldest of them is counted, or None. The record is counted as it is,
         with no look at the folder per file: a file removed by hand whose delete event was
         not seen stays counted until its record ends. A stopped watcher counts nothing."""
         if self._stopping.is_set():
             return 0, None
-        with self._waiting_lock:
-            starts = [started for started, _ in self._waiting.values()]
+        with self._counted_lock:
+            starts = [since for since, _ in self._counted.values()]
         return len(starts), min(starts, default=None)
 
     def _record_taken_up(self, path: Path) -> None:
@@ -466,9 +468,9 @@ class FileWatcher(FileSystemEventHandler):
             "server, so it was not imported; it is looked at again when it changes."
         )
 
-    def _end_wait(self, path: Path) -> None:
-        with self._waiting_lock:
-            self._waiting.pop(path, None)
+    def _uncount(self, path: Path) -> None:
+        with self._counted_lock:
+            self._counted.pop(path, None)
 
     def process_file_after_stable(self, path: Path, *, found_by_scan: bool = False) -> bool:
         """``found_by_scan``: a file the start-up or sign-up scan found may skip the quiet
@@ -490,8 +492,8 @@ class FileWatcher(FileSystemEventHandler):
 
     def _give_up(self, path: Path) -> None:
         """Forget ``path``: a later event or scan feeds it again."""
-        self._end_wait(path)
-        self.processed.discard(path)
+        self._uncount(path)
+        self._in_flight.discard(path)
 
     def _hand_over_special(self, path: Path, key: EntryKey) -> bool:
         """A FIFO, a link, a socket or a device: handed to the ingest at once,
@@ -553,7 +555,7 @@ class FileWatcher(FileSystemEventHandler):
 
     def _not_ready(self, path: Path, before: FileSignature | None) -> None:
         """The wait timed out on a file still being written: its events were
-        dropped while it waited, so it is queued again (still processed)."""
+        dropped while it waited, so it is queued again (still in flight)."""
         after = file_signature(path)
         if (
             after is not None
@@ -563,20 +565,20 @@ class FileWatcher(FileSystemEventHandler):
         ):
             return
         # Not handled: forget it so a later scan feeds it again. A file gone is
-        # no longer left behind nor waiting; one still there (unreadable now)
-        # keeps the wait it was handed back from.
-        self._end_wait(path)
+        # no longer left behind nor tried later; one still there (unreadable now)
+        # keeps the planned try it was handed back from.
+        self._uncount(path)
         now = file_signature(path)
         if now is None:
-            self._forget_wait(path)
+            self._drop_planned_try(path)
             self._left_behind.pop(path, None)
         else:
             if not can_open_for_read(path):
                 self._record_taken_up(path)  # refused: offered again once it changes
                 self._tell_unreadable(path)
-            if self._waiting_work is not None:
-                self._waiting_work.again(path, now)
-        self.processed.discard(path)
+            if self._planned_tries is not None:
+                self._planned_tries.again(path, now)
+        self._in_flight.discard(path)
 
     def _attempt(
         self, path: Path, slot: Slot | None
@@ -595,9 +597,9 @@ class FileWatcher(FileSystemEventHandler):
         # Reason: Any ingest error is logged and the file may be tried again later.
         except Exception as exc:  # noqa: BLE001
             self._log_raised(path, exc)
-            self._end_wait(path)
+            self._uncount(path)
             self._after_attempt(path, None, note, None)
-            self.processed.discard(path)
+            self._in_flight.discard(path)
             return None
         finally:
             attempt_note.reset(token)
@@ -614,14 +616,14 @@ class FileWatcher(FileSystemEventHandler):
         note: AttemptNote,
     ) -> None:
         """Modify events during the attempt were dropped while the path was in
-        ``processed``; a file still there but changed is tried again."""
+        flight; a file still there but changed is tried again."""
         # Read first: a file that takes the name after this look is never recorded as left behind.
         identity = file_identity(path)
         after = file_signature(path)
-        # A file tried again goes on waiting, but only while it is there (its delete event
+        # A file tried again stays counted, but only while it is there (its delete event
         # met it in flight).
         if after is None or not note.is_tried_again(outcome):
-            self._end_wait(path)
+            self._uncount(path)
         if identity is not None and after is not None and after == stable:
             self._left_behind[path] = identity
         else:
@@ -634,7 +636,7 @@ class FileWatcher(FileSystemEventHandler):
             and self._queue(path)
         ):
             return
-        self.processed.discard(path)
+        self._in_flight.discard(path)
         # A modify event between that look and the discard was dropped: look once more.
         if file_signature(path) != after and not self._stopping.is_set():
             self._left_behind.pop(path, None)
@@ -644,19 +646,19 @@ class FileWatcher(FileSystemEventHandler):
         self, path: Path, outcome: ImportOutcome | None, note: AttemptNote, left: _Left
     ) -> None:
         """A file left behind unchanged (``left``: its signature) by one of the outcomes that
-        pass waits on the list, whose one line is the attempt's; any other end ends its wait, and
+        pass gets a planned try, whose one line is the attempt's; any other end drops it, and
         the attempt's lines are written now, but for the sentences that promise a later try."""
-        if self._waiting_work is not None and left is not None and note.is_tried_again(outcome):
+        if self._planned_tries is not None and left is not None and note.is_tried_again(outcome):
             room = note.room if outcome is ImportOutcome.NO_SPACE else None
-            self._waiting_work.wait(
+            self._planned_tries.wait(
                 path,
                 left,
                 tuple(note.lines),
-                functools.partial(self._feed_waiting, path, left),
+                functools.partial(self._feed_planned_try, path, left),
                 room=room,
                 own=tuple(note.promises) or None,
             )
-            # The lines on their own logger: each once per version while it waits.
+            # The lines on their own logger: each once per version tried later.
             version, told = self._logged.get(path, (left, frozenset()))
             if version != left:
                 told = frozenset()
@@ -665,40 +667,40 @@ class FileWatcher(FileSystemEventHandler):
                     own_logger.warning("%s", line)
             self._logged[path] = (left, told.union(line for _, line in note.logged_lines))
             return
-        self._forget_wait(path)
+        self._drop_planned_try(path)
         for own_logger, line in note.logged_lines:
             own_logger.warning("%s", line)
-        # No wait was registered (the file is gone or changed, or the list is not
+        # No try was planned (the file is gone or changed, or the list is not
         # there): a line that says it is tried again later would not be true.
         for line in note.kept_lines():
             operator_logger.warning("%s", line)
 
-    def _feed_waiting(self, path: Path, version: _Left) -> None:
+    def _feed_planned_try(self, path: Path, version: _Left) -> None:
         """The list's hand-back (on the list's own thread): the file, still there
-        and the same, is submitted as an event for it would be; one gone or replaced
-        no longer waits at this version (a changed file is the event path's)."""
+        and the same, is submitted as an event for it would be; for one gone or replaced
+        this version is dropped (a changed file is the event path's)."""
         now = file_signature(path)
         if now is None and not _is_gone(path):
-            # A look that failed (a mount that does not answer now) proves no change: it waits on.
-            if self._waiting_work is not None:
-                self._waiting_work.again(path, version)
+            # A look that failed (a mount that does not answer now) proves no change.
+            if self._planned_tries is not None:
+                self._planned_tries.again(path, version)
             return
         if now != version:
-            if self._waiting_work is not None:
-                self._waiting_work.forget(path, version)
-            if now is None and _is_gone(path):  # no longer left behind, nor waiting
+            if self._planned_tries is not None:
+                self._planned_tries.forget(path, version)
+            if now is None and _is_gone(path):  # no longer left behind, nor counted
                 self._left_behind.pop(path, None)
                 self._logged.pop(path, None)
                 with self._submit_lock:
-                    if path not in self.processed:
-                        self._end_wait(path)
+                    if path not in self._in_flight:
+                        self._uncount(path)
             return
         self._submit_new(path)
 
-    def _forget_wait(self, path: Path) -> None:
+    def _drop_planned_try(self, path: Path) -> None:
         self._logged.pop(path, None)
-        if self._waiting_work is not None:
-            self._waiting_work.forget(path)
+        if self._planned_tries is not None:
+            self._planned_tries.forget(path)
 
     def _log_raised(self, path: Path, exc: Exception) -> None:
         # Relative to the watched folder (it begins with the user's folder);
