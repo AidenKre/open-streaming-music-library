@@ -40,11 +40,6 @@
    "PLR0913": 8
   }
  },
- "backend/app/database/table_rebuild.py": {
-  "rebuild_tables": {
-   "function-lines": 92
-  }
- },
  "backend/app/database/tracks.py": {
   "TracksPart._update_track_metadata": {
    "function-lines": 96

@@ -146,11 +146,6 @@ CALLS_SQLITE3_CONNECT = {
         "_existing_schema_version",
     ): "read-only, and must not switch a refused file to WAL (the opener would)",
     (
-        "database/table_rebuild.py",
-        "rebuild_tables",
-    ): "the backup copy: another file, not database.db; the opener would write it "
-    "through a log of its own and leave side files beside it",
-    (
         "services/duplicate_detection.py",
         "_helper_connection_to",
     ): "the matching helper's read-only connection, opened in the child process, "

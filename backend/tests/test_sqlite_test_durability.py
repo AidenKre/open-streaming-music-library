@@ -22,8 +22,6 @@ from typing import TYPE_CHECKING, ClassVar
 import pytest
 
 from app.database.database import server_database
-from app.database.table_rebuild import rebuild_tables
-from tests.rows import must
 
 if TYPE_CHECKING:
     from _typeshed import SupportsLenAndGetItem
@@ -62,29 +60,6 @@ def test_under_the_opt_out_a_product_connection_keeps_the_products_full_sync(
     library_default = _synchronous_of_a_plain_wal_connection(tmp_path)
     assert library_default != SYNCHRONOUS_OFF  # the opt-out really is unwrapped
     assert _synchronous_of_a_product_connection(tmp_path) == SYNCHRONOUS_FULL
-
-
-def _synchronous_of_the_rebuild_connect(tmp_path: Path) -> int:
-    # rebuild_tables' default connect opens through the product's opener;
-    # the opt-out must reach it too.
-    connect = must(rebuild_tables.__kwdefaults__)["connect"]
-    conn = connect(str(tmp_path / "rebuild.db"), isolation_level=None)
-    try:
-        conn.execute("PRAGMA journal_mode=WAL")
-        return conn.execute("PRAGMA synchronous").fetchone()[0]
-    finally:
-        conn.close()
-
-
-def test_the_rebuild_connect_does_not_sync_in_an_ordinary_test(tmp_path: Path) -> None:
-    assert _synchronous_of_the_rebuild_connect(tmp_path) == SYNCHRONOUS_OFF
-
-
-@pytest.mark.real_sqlite_durability
-def test_under_the_opt_out_the_rebuild_connect_keeps_the_products_full_sync(tmp_path: Path) -> None:
-    """The rebuild opens its connection through the product's one opener, so
-    it gets the product's setting, not SQLite's default."""
-    assert _synchronous_of_the_rebuild_connect(tmp_path) == SYNCHRONOUS_FULL
 
 
 class _SettingsAtVacuum(sqlite3.Connection):

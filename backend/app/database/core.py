@@ -152,10 +152,8 @@ def open_connection(
 
     ``check_same_thread=False`` is only for the one connection the server holds
     open while idle; every other caller keeps the default.
-    ``isolation_level=None`` (autocommit) is for the callers that run
-    ``VACUUM`` or their own ``BEGIN``/``COMMIT``: the Last.fm purge's compaction
-    and the table rebuild (``app/database/table_rebuild.py``). The default is
-    ``sqlite3.connect``'s own.
+    ``isolation_level=None`` (autocommit) is for the Last.fm purge's
+    compaction, which runs ``VACUUM``. The default is ``sqlite3.connect``'s own.
     """
     conn = sqlite3.connect(
         database_path,

@@ -101,12 +101,11 @@ def test_an_ordinary_test_runs_the_same_code_without_syncing(tmp_path: Path) -> 
         assert conn.execute("PRAGMA synchronous").fetchone()[0] == 0
 
 
-# ── the two connections opened outside ``DatabaseCore._connection`` ─────────
+# ── the connections the purge opens and closes inside one call ──────────────
 
 
 class _CloseRecorder(sqlite3.Connection):
-    """Records the connection's own settings when it is closed (the purge and
-    the table rebuild open and close their connections inside one call)."""
+    """Records the connection's own settings when it is closed."""
 
     seen: ClassVar[list] = []
 
@@ -140,38 +139,6 @@ def test_the_lastfm_purge_deletes_and_compacts_on_durable_connections(
     assert db.purge_lastfm_data() == (0, 0)
 
     assert seen == [DURABLE, DURABLE]
-
-
-@pytest.mark.real_sqlite_durability
-def test_a_table_rebuild_and_its_backup_copy_are_written_on_durable_connections(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from app.database.table_rebuild import rebuild_tables
-
-    path = tmp_path / "rebuild.sqlite"
-    conn = sqlite3.connect(path)
-    conn.execute("CREATE TABLE kept (id INTEGER PRIMARY KEY)")
-    conn.execute("PRAGMA user_version = 1")
-    conn.commit()
-    conn.close()
-    seen = _record_closes(monkeypatch)
-
-    migrated = rebuild_tables(
-        path,
-        target_version=2,
-        rebuild=lambda conn: conn.execute("CREATE TABLE added (id INTEGER PRIMARY KEY)"),
-        backup_path=tmp_path / "backup.sqlite",
-    )
-
-    assert migrated is True
-    # The backup copy's connection, then the rebuild's. The backup is a file of
-    # its own, written on a plain connection with the same flush settings (so
-    # no log and no side files are made for it; ``test_table_rebuild.py``). Its
-    # journal mode is not asked here: once the copy is complete the file is a
-    # copy of a WAL database and reports that.
-    backup, rebuild = seen
-    assert rebuild == DURABLE
-    assert (backup["synchronous"], backup["fullfsync"]) == (FULL, 1)
 
 
 # ── the log is cut back after a checkpoint ──────────────────────────────────

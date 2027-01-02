@@ -105,9 +105,6 @@
  "backend/tests/test_database.py": {
   "reportCallIssue": 1
  },
- "backend/tests/test_database_durable_commits.py": {
-  "reportArgumentType": 1
- },
  "backend/tests/test_default_quality.py": {
   "reportAttributeAccessIssue": 5,
   "reportFunctionMemberAccess": 5
@@ -389,10 +386,6 @@
   "reportArgumentType": 2,
   "reportAttributeAccessIssue": 2,
   "reportCallIssue": 2
- },
- "backend/tests/test_table_rebuild.py": {
-  "reportArgumentType": 3,
-  "reportAttributeAccessIssue": 1
  },
  "backend/tests/test_tool_call_capture.py": {
   "reportArgumentType": 4

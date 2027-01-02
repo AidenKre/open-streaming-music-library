@@ -24,12 +24,12 @@ whether a committed transaction survives an operating-system crash or power
 loss. Atomicity, isolation, locking, WAL behaviour and what other connections
 see are unchanged. The product sets ``synchronous=FULL`` itself on every
 connection it opens (``app.database.core.open_connection``; the durable
-point, the Last.fm purge and the table rebuild open through it too): its code
-runs unchanged, and ``_open_connection_without_sync`` below switches the
-connection it returns back to OFF. No product code reads the setting: with it
-off, SQLite's checkpoints and commits simply issue no sync. A test about
-durability settings carries ``@pytest.mark.real_sqlite_durability`` and gets
-the unwrapped ``sqlite3.connect`` and the product's own setting
+point and the Last.fm purge open through it too): its code runs unchanged, and
+``_open_connection_without_sync`` below switches the connection it returns
+back to OFF. No product code reads the setting: with it off, SQLite's
+checkpoints and commits simply issue no sync. A test about durability settings
+carries ``@pytest.mark.real_sqlite_durability`` and gets the unwrapped
+``sqlite3.connect`` and the product's own setting
 (``tests/test_sqlite_test_durability.py`` pins both sides).
 
 No product code opens a database file itself while a ``Database`` holds its
@@ -364,8 +364,8 @@ from tests.matching_helper_stand_in import MatchingHelperStandIn  # noqa: E402
 # The product's one opener sets ``synchronous=FULL`` after the connect above
 # switched it off. Its connection goes back to OFF for an ordinary test, on the
 # same switch as the connect wrapper; the product looks the opener up in its
-# module at each call (``_connection``, the held connection, the Last.fm purge
-# and the table rebuild), so this wrapper is what it calls.
+# module at each call (``_connection``, the held connection and the Last.fm
+# purge), so this wrapper is what it calls.
 _REAL_OPEN_CONNECTION = _database_core.open_connection
 
 
