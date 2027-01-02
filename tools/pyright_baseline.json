@@ -442,10 +442,6 @@
  "backend/tests/test_upload_duplicate_check.py": {
   "reportCallIssue": 1
  },
- "backend/tests/test_upload_fairness.py": {
-  "reportArgumentType": 2,
-  "reportCallIssue": 1
- },
  "backend/tests/test_upload_importers_pooled.py": {
   "reportAttributeAccessIssue": 3,
   "reportFunctionMemberAccess": 3

@@ -17,6 +17,8 @@ import anyio
 from fastapi.testclient import TestClient
 from starlette.types import Message
 
+from tests.manual_clock import ManualClock
+
 
 class Gate:
     """A body step that blocks the client until the test opens it."""
@@ -44,24 +46,24 @@ class Gate:
 
 
 class FakeIdle:
-    """Stands in for the idle sleep, on a time only the test moves: records each
+    """Stands in for the idle sleep, on a clock only the test moves: records each
     requested bound and returns once that much time has passed since the call."""
 
     def __init__(self) -> None:
         self.asked: list[float] = []
-        self._now = 0.0
+        self._clock = ManualClock()
         self._sleepers: list[tuple[float, anyio.Event]] = []
 
     async def __call__(self, seconds: float) -> None:
         self.asked.append(seconds)
         due = anyio.Event()
-        self._sleepers.append((self._now + seconds, due))
+        self._sleepers.append((self._clock() + seconds, due))
         await due.wait()
 
     def advance(self, seconds: float) -> None:
-        self._now += seconds
+        self._clock.advance(seconds)
         for deadline, due in self._sleepers:
-            if deadline <= self._now:
+            if deadline <= self._clock():
                 due.set()
 
 

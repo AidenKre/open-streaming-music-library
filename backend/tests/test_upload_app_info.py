@@ -1,6 +1,6 @@
 """``/app/info`` carries one optional
 ``uploads: {version: 1, limits: {...}}`` feature block whose limits are the
-effective values the server enforces, never the raw settings."""
+ones the server enforces."""
 
 from typing import TypedDict
 
