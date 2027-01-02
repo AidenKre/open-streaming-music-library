@@ -6,6 +6,7 @@ import 'package:frontend/features/duplicates/duplicates_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/round_button.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -24,6 +25,9 @@ void main() {
   _stateTests();
   _copyStateTests();
 }
+
+/// What the third line of the pair's head moves all below it by.
+const _thirdHeadLine = 10.0;
 
 /// Draws the page at both sizes of the approved pages, as
 /// `duplicates_<name>_<width>w_1x.png`.
@@ -140,9 +144,22 @@ void _expectCompact(WidgetTester tester) {
   expect((panel.left, panel.width), (10.0, 370.0));
   _expectInPanel(
     tester,
-    lines: const {'COPY A': 12, 'Format': 84, 'Bitrate': 110},
+    lines: const {'COPY A': 12, 'Format': 84, 'Size': 110},
     round: const Offset(12, 32),
   );
+  final b = tester.getRect(copyPanels.last);
+  expect(b.top, closeTo(420 + _thirdHeadLine, 4));
+  final [deleteA, deleteB] = [
+    for (final letter in ['A, Glass Harbour, FLAC', 'B, Glass Harbour, MP3'])
+      tester.getRect(_named('Delete this copy, copy $letter')),
+  ];
+  expect(deleteA.top, deleteB.top);
+  expect(deleteA.top, closeTo(604 + _thirdHeadLine, 4));
+  expect(deleteA.top, greaterThanOrEqualTo(b.bottom));
+  final decide = tester.getRect(buttonNamed('Not duplicates'));
+  expect(decide.top, closeTo(654 + _thirdHeadLine, 4));
+  expect(decide.top, greaterThanOrEqualTo(deleteA.bottom));
+  _expectAbovePlayer(tester, decide);
 }
 
 void _expectWide(WidgetTester tester) {
@@ -163,8 +180,23 @@ void _expectWide(WidgetTester tester) {
   );
   _expectInPanel(
     tester,
-    lines: const {'COPY A': 72, 'Format': 180, 'Bitrate': 224},
+    lines: const {'COPY A': 72, 'Format': 180, 'Size': 224},
     round: const Offset(26, 108),
+  );
+  final decide = tester.getRect(buttonNamed('Not duplicates'));
+  expect(decide.top, closeTo(624, 4));
+  _expectAbovePlayer(tester, decide);
+}
+
+Finder _named(String spokenLabel) => find.byWidgetPredicate(
+  (part) => part is Button && part.spokenLabel == spokenLabel,
+);
+
+/// [part] is all on the page, which ends where the player bar begins.
+void _expectAbovePlayer(WidgetTester tester, Rect part) {
+  expect(
+    part.bottom,
+    lessThanOrEqualTo(tester.getRect(find.byType(DuplicatesPage)).bottom),
   );
 }
 
@@ -262,7 +294,7 @@ void _copyStateTests() {
       'no_delete',
       duplicatesState(),
       copyState(offersDelete: false, canDelete: false),
-      'Sample rate',
+      'Format',
     ),
     (
       'missing_file',
@@ -287,7 +319,7 @@ void _copyStateTests() {
         trackA: libraryCopy('a', size: null, bitDepth: null),
         hasTrackB: false,
       ),
-      'Sample rate',
+      'Format',
     ),
   ]) {
     testWidgets('the page in the state "$name"', (tester) async {

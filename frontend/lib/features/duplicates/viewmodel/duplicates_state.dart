@@ -124,9 +124,13 @@ final class DuplicateCopy extends ValueEqual {
     required this.title,
     required this.artist,
     required this.format,
-    required List<DuplicateFact> facts,
+    required this.isLossless,
+    required this.bitrate,
+    required this.sampleRate,
+    required this.added,
+    required List<DuplicateFact> differences,
     required this.fileProblem,
-  }) : facts = List.unmodifiable(facts);
+  }) : differences = List.unmodifiable(differences);
 
   final String id;
   final String title;
@@ -135,34 +139,49 @@ final class DuplicateCopy extends ValueEqual {
   /// 'FLAC', or 'Unknown'.
   final String format;
 
-  /// The same ones, in the same order, for both copies.
-  final List<DuplicateFact> facts;
+  /// Null for a codec of which that is not known.
+  final bool? isLossless;
+
+  /// '320 kbps'; null while it is not known.
+  final String? bitrate;
+
+  /// '44.1 kHz'; null while it is not known.
+  final String? sampleRate;
+
+  /// '3 Dec 2026'.
+  final String added;
+
+  /// The duration and the album, each only where the two copies differ in it.
+  final List<DuplicateFact> differences;
 
   /// That its file on the server is missing or was not checked; null when it is
   /// there.
   final String? fileProblem;
 
   @override
-  List<Object?> get fields => [id, title, artist, format, facts, fileProblem];
+  List<Object?> get fields => [
+    id,
+    title,
+    artist,
+    format,
+    isLossless,
+    bitrate,
+    sampleRate,
+    added,
+    differences,
+    fileProblem,
+  ];
 }
 
-/// One thing the two copies are compared by.
+/// Something by which the two copies differ.
 final class DuplicateFact extends ValueEqual {
-  const DuplicateFact({
-    required this.label,
-    required this.value,
-    required this.isDifferent,
-  });
+  const DuplicateFact({required this.label, required this.value});
 
-  /// 'Bitrate'.
+  /// 'Album'.
   final String label;
 
-  /// '320 kbps', or 'Unknown'.
   final String value;
 
-  /// Whether both values are known and differ.
-  final bool isDifferent;
-
   @override
-  List<Object?> get fields => [label, value, isDifferent];
+  List<Object?> get fields => [label, value];
 }

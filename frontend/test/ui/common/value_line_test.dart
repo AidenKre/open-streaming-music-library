@@ -57,31 +57,23 @@ void main() {
   _longTests();
   _spokenTests();
   _pressTests();
-  _markTests();
+  _inkTests();
   _shortValueTests();
   _menuTests();
 }
 
-void _markTests() {
-  testWidgets('a marked value is typed bold in the second ink and its mark is '
-      'spoken', (tester) async {
-    TextStyle styleOf(String text) => tester
+void _inkTests() {
+  testWidgets('a value is typed in the text ink and spoken after its label', (
+    tester,
+  ) async {
+    await _show(tester, const ValueLine(label: 'Bitrate', value: '320 kbps'));
+    final style = tester
         .widgetList<Text>(find.byType(Text))
         .map((part) => part.textSpan! as TextSpan)
-        .singleWhere((span) => span.text == text)
+        .singleWhere((span) => span.text == '320 kbps')
         .style!;
-
-    await _show(
-      tester,
-      const ValueLine(label: 'Bitrate', value: '320 kbps', mark: 'different'),
-    );
-    expect(find.bySemanticsLabel('Bitrate, 320 kbps, different'), findsOne);
-    expect(styleOf('320 kbps').fontWeight, FontWeight.w700);
-    expect(styleOf('320 kbps').color, plainInks.color(.secondInk));
-
-    await _show(tester, const ValueLine(label: 'Bitrate', value: '320 kbps'));
     expect(find.bySemanticsLabel('Bitrate, 320 kbps'), findsOne);
-    expect(styleOf('320 kbps').color, plainInks.color(.text));
+    expect(style.color, plainInks.color(.text));
   });
 }
 

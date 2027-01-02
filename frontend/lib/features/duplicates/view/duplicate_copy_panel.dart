@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/duplicates/duplicates_viewmodel.dart';
-import 'package:frontend/features/duplicates/view/duplicate_pair_buttons.dart';
 import 'package:frontend/features/duplicates/view/duplicates_measures.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/item_cover.dart';
@@ -33,15 +33,13 @@ enum CopyLetter {
       'copy $letter, ${copy.title}, ${copy.format}';
 }
 
-/// One copy of the pair: its player, what it is compared by and Edit tags. On
-/// compact and medium also its Delete.
+/// One copy of the pair: its player, what it is compared by and Edit tags.
 class DuplicateCopyPanel extends ConsumerWidget {
   const DuplicateCopyPanel(
     this.copy, {
     super.key,
     required this.letter,
     required this.track,
-    required this.fileFacts,
     required this.showsName,
     required this.measures,
   });
@@ -51,9 +49,6 @@ class DuplicateCopyPanel extends ConsumerWidget {
 
   /// The copy in the library on this device; null while it is not there.
   final TrackUI? track;
-
-  /// What the library on this device knows of the file.
-  final List<DuplicateFact> fileFacts;
 
   /// Whether the panel names the track, which wide always does.
   final bool showsName;
@@ -93,7 +88,7 @@ class DuplicateCopyPanel extends ConsumerWidget {
           _facts(),
           if (copy.fileProblem case final problem?) _problem(context, problem),
           SizedBox(height: measures.aboveButtons),
-          _buttons(ref),
+          _foot(context, ref),
           SizedBox(height: measures.belowButtons),
         ],
       ),
@@ -183,21 +178,33 @@ class DuplicateCopyPanel extends ConsumerWidget {
     );
   }
 
-  Widget _facts() => Padding(
-    padding: EdgeInsets.symmetric(horizontal: measures.factsSide),
-    child: Column(
-      crossAxisAlignment: .stretch,
-      spacing: measures.betweenFacts,
-      children: [
-        for (final fact in [...copy.facts, ...fileFacts])
-          ValueLine(
-            label: fact.label,
-            value: fact.value,
-            mark: fact.isDifferent ? 'different' : null,
-          ),
-      ],
-    ),
-  );
+  Widget _facts() {
+    final (:bitDepth, :size) = fileWordsOf(track);
+    // A lossless file is not told by its bitrate, nor a lossy one by more.
+    final quality = switch (copy.isLossless) {
+      true => [bitDepth, copy.sampleRate],
+      false => [copy.bitrate],
+      null => [copy.bitrate, bitDepth, copy.sampleRate],
+    };
+    final format = joinKnownFacts([
+      copy.format,
+      ...quality,
+    ], separator: RowWords.betweenFacts)!;
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: measures.factsSide),
+      child: Column(
+        crossAxisAlignment: .stretch,
+        spacing: measures.betweenFacts,
+        children: [
+          ValueLine(label: 'Format', value: format),
+          if (size != null) ValueLine(label: 'Size', value: size),
+          for (final fact in copy.differences)
+            ValueLine(label: fact.label, value: fact.value),
+          if (measures == .wide) ValueLine(label: 'Added', value: copy.added),
+        ],
+      ),
+    );
+  }
 
   Widget _problem(BuildContext context, String problem) {
     final osml = context.osml;
@@ -215,7 +222,9 @@ class DuplicateCopyPanel extends ConsumerWidget {
     );
   }
 
-  Widget _buttons(WidgetRef ref) {
+  /// Edit tags, on compact with the day the copy was added before it.
+  Widget _foot(BuildContext context, WidgetRef ref) {
+    final osml = context.osml;
     final edit = track == null
         ? null
         : ConstrainedBox(
@@ -231,7 +240,28 @@ class DuplicateCopyPanel extends ConsumerWidget {
       padding: EdgeInsets.symmetric(horizontal: measures.buttonsSide),
       child: measures == .wide
           ? Align(alignment: .centerRight, child: edit)
-          : DeleteCopyButton(copy, letter: letter, beside: edit),
+          // They go on in a second line where one has no room for both.
+          : SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: .spaceBetween,
+                crossAxisAlignment: .center,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: measures.factsSide - measures.buttonsSide,
+                    ),
+                    child: Text(
+                      'Added ${copy.added}',
+                      style: osml
+                          .type(.detail)
+                          .copyWith(color: osml.color(.textMuted)),
+                    ),
+                  ),
+                  ?edit,
+                ],
+              ),
+            ),
     );
   }
 }

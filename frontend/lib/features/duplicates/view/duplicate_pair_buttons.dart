@@ -8,8 +8,8 @@ import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/reason_line.dart';
 
-/// Below the copies: 'Not duplicates' or 'Restore', and on wide the Delete of
-/// each copy under its panel.
+/// Below the copies: the Delete of each, and 'Not duplicates' or 'Restore',
+/// which wide has between the two.
 class DuplicatePairButtons extends StatelessWidget {
   const DuplicatePairButtons(
     this.state,
@@ -24,8 +24,10 @@ class DuplicatePairButtons extends StatelessWidget {
   final DuplicatePair pair;
   final DuplicatesMeasures measures;
 
-  static const _compactTop = 8.0;
+  static const _compactTop = 6.0;
   static const _wideTop = 18.0;
+  static const _betweenDeletes = 10.0;
+  static const _aboveDecide = 4.0;
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +65,30 @@ class DuplicatePairButtons extends StatelessWidget {
                 Expanded(child: DeleteCopyButton(pair.b, letter: .b)),
               ],
             )
-          : decide,
+          : Column(
+              crossAxisAlignment: .stretch,
+              spacing: _aboveDecide,
+              children: [
+                Row(
+                  crossAxisAlignment: .start,
+                  spacing: _betweenDeletes,
+                  children: [
+                    for (final (copy, letter) in [
+                      (pair.a, CopyLetter.a),
+                      (pair.b, CopyLetter.b),
+                    ])
+                      Expanded(
+                        child: DeleteCopyButton(
+                          copy,
+                          letter: letter,
+                          fills: true,
+                        ),
+                      ),
+                  ],
+                ),
+                decide,
+              ],
+            ),
     );
   }
 }
@@ -75,14 +100,14 @@ class DeleteCopyButton extends ConsumerWidget {
     this.copy, {
     super.key,
     required this.letter,
-    this.beside,
+    this.fills = false,
   });
 
   final DuplicateCopy copy;
   final CopyLetter letter;
 
-  /// Stands at the right end of the line of the button, on compact.
-  final Widget? beside;
+  /// Whether it takes all the width it is given.
+  final bool fills;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -104,24 +129,12 @@ class DeleteCopyButton extends ConsumerWidget {
       ),
     );
     return Column(
-      crossAxisAlignment: letter == .a || beside != null ? .start : .end,
-      children: [
-        _line(offers ? button : null),
-        if (status != null) ReasonLine(status),
-      ],
-    );
-  }
-
-  Widget _line(Widget? delete) {
-    final edit = beside;
-    if (edit == null) return delete ?? const SizedBox.shrink();
-    // They go on in a second line where one has no room for both.
-    return SizedBox(
-      width: double.infinity,
-      child: Wrap(
-        alignment: .spaceBetween,
-        children: [delete ?? const SizedBox.shrink(), edit],
-      ),
+      crossAxisAlignment: switch ((fills, letter)) {
+        (true, _) => .stretch,
+        (false, .a) => .start,
+        (false, .b) => .end,
+      },
+      children: [if (offers) button, if (status != null) ReasonLine(status)],
     );
   }
 }

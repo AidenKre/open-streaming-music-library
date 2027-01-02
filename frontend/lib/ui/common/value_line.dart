@@ -28,7 +28,6 @@ class ValueLine extends StatelessWidget {
     this.hasBullet = false,
     required this.label,
     required this.value,
-    this.mark,
     this.shortValue,
     this.onTap,
     this.onLongPress,
@@ -52,10 +51,6 @@ class ValueLine extends StatelessWidget {
   /// As a person reads it. The caller leaves out a line whose value is not
   /// known.
   final String value;
-
-  /// What is special about the value, such as 'different'. A marked value is
-  /// typed bold in another ink, and the word is spoken after it.
-  final String? mark;
 
   /// Stands in the place of [value] on a line too short for both the label and
   /// [value]. A screen reader hears [value] all the same.
@@ -114,7 +109,7 @@ class ValueLine extends StatelessWidget {
     );
   }
 
-  String get _spokenText => [?number, label, value, ?mark].join(', ');
+  String get _spokenText => [?number, label, value].join(', ');
 
   Widget _line() => Align(
     alignment: Alignment.centerLeft,
@@ -132,20 +127,15 @@ class ValueLine extends StatelessWidget {
 
   Widget _typed(BuildContext context, double width) {
     final osml = context.osml;
-    TextSpan typed(String text, OsmlColor ink, {FontWeight? weight}) =>
-        TextSpan(
-          text: text,
-          style: osml
-              .type(.body)
-              .copyWith(color: osml.color(ink), fontWeight: weight),
-        );
+    TextSpan typed(String text, OsmlColor ink) => TextSpan(
+      text: text,
+      style: osml.type(.body).copyWith(color: osml.color(ink)),
+    );
     final start = typed(
       '${hasBullet ? bullet : ''}${[?number, label].join('  ')}',
       .textMuted,
     );
-    TextSpan typedValue(String text) => mark == null
-        ? typed(text, .text)
-        : typed(text, .secondInk, weight: FontWeight.w700);
+    TextSpan typedValue(String text) => typed(text, .text);
     final dotsFrom = typedWidth(context, start) + _besideDots;
     double dotsToBefore(TextSpan end) =>
         width - typedWidth(context, end) - _besideDots;

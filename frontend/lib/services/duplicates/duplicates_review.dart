@@ -34,8 +34,7 @@ String duplicateBadgeText(DuplicatePairDto pair) =>
 bool isExactPair(DuplicatePairDto p) =>
     duplicateBandOf(p.band) == DuplicateBand.exact && p.kind == 'exact';
 
-/// The fields a pair row compares (format, bitrate, sample rate,
-/// duration, album, added date).
+/// What is told of a copy of a pair.
 enum DuplicateField { format, bitrate, sampleRate, duration, album, addedDate }
 
 String duplicateFieldLabel(DuplicateField field) => switch (field) {
@@ -52,13 +51,14 @@ String duplicateFieldText(
   DuplicatePairTrackDto track,
   DuplicateField field, {
   DeviceTimeFormatter times = const DeviceTimeFormatter(),
-}) => _knownFieldText(track, field, times) ?? 'Unknown';
+}) => knownFieldText(track, field, times: times) ?? 'Unknown';
 
-String? _knownFieldText(
+/// As [duplicateFieldText], but null when it is not known.
+String? knownFieldText(
   DuplicatePairTrackDto t,
-  DuplicateField field,
-  DeviceTimeFormatter times,
-) {
+  DuplicateField field, {
+  DeviceTimeFormatter times = const DeviceTimeFormatter(),
+}) {
   switch (field) {
     case DuplicateField.format:
       return AudioCodecFamily.labelOf(t.codec);
@@ -95,8 +95,8 @@ bool _differs(
   DuplicateField f,
   DeviceTimeFormatter times,
 ) {
-  final x = _knownFieldText(a, f, times);
-  final y = _knownFieldText(b, f, times);
+  final x = knownFieldText(a, f, times: times);
+  final y = knownFieldText(b, f, times: times);
   return x != null && y != null && x != y;
 }
 
@@ -107,7 +107,7 @@ List<String> copyIdentityLines(
   DeviceTimeFormatter times = const DeviceTimeFormatter(),
 }) => [
   for (final f in DuplicateField.values)
-    if (_knownFieldText(track, f, times) case final words?)
+    if (knownFieldText(track, f, times: times) case final words?)
       '${duplicateFieldLabel(f)}: $words',
 ];
 

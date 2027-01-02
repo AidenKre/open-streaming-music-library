@@ -83,12 +83,14 @@ final _states = <String, (DuplicatesState, CopyActionsState)>{
           format: 'FLAC',
           bitrate: '900 kbps',
           added: '3 Dec 2026',
+          differences: const [DuplicateFact(label: 'Album', value: _long)],
           fileProblem: _long,
         ),
       ),
     ),
-    copyState(trackB: libraryCopy('b', size: null)),
+    copyState(trackB: libraryCopy('b', size: null, bitDepth: null)),
   ),
+  'a copy without Edit tags': (duplicatesState(), copyState(hasTrackB: false)),
   'summary failed': (
     duplicatesState(
       summaryStatus: const ErrorStatus(message: _long, canRetry: true),

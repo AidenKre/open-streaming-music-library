@@ -16,7 +16,7 @@ enum DuplicatesMeasures {
     aboveFacts: 4,
     aboveButtons: 0,
     buttonsSide: 12,
-    belowButtons: 4,
+    belowButtons: 0,
     editWidth: 120,
   ),
   wide(
@@ -33,7 +33,7 @@ enum DuplicatesMeasures {
     aboveFacts: 26,
     aboveButtons: 25.5,
     buttonsSide: 26,
-    belowButtons: 24,
+    belowButtons: 20,
     editWidth: 150,
   );
 

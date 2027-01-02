@@ -31,28 +31,18 @@ DuplicateCopy approvedCopy(
   required String added,
   String title = 'Glass Harbour',
   String artist = 'Halcyon Pier',
+  List<DuplicateFact> differences = const [],
   String? fileProblem,
 }) => DuplicateCopy(
   id: id,
   title: title,
   artist: artist,
   format: format,
-  facts: [
-    DuplicateFact(label: 'Format', value: format, isDifferent: true),
-    DuplicateFact(label: 'Bitrate', value: bitrate, isDifferent: true),
-    const DuplicateFact(
-      label: 'Sample rate',
-      value: '44.1 kHz',
-      isDifferent: false,
-    ),
-    const DuplicateFact(label: 'Duration', value: '3:47', isDifferent: false),
-    const DuplicateFact(
-      label: 'Album',
-      value: 'Glass Harbour',
-      isDifferent: false,
-    ),
-    DuplicateFact(label: 'Added', value: added, isDifferent: true),
-  ],
+  isLossless: format == 'FLAC',
+  bitrate: bitrate,
+  sampleRate: '44.1 kHz',
+  added: added,
+  differences: differences,
   fileProblem: fileProblem,
 );
 

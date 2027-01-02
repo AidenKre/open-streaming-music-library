@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/duplicates/duplicates_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/duplicates_header.dart';
@@ -48,7 +49,7 @@ void _deletionTests() {
           copies: copyState(canDelete: false, deleteStatus: sentence),
         );
         expect(_enabled(tester, 'Delete this copy'), [false, false]);
-        expect(linesReading(tester, sentence), hasLength(2));
+        expect(find.text(sentence), findsNWidgets(2));
         await _press(tester, 'button Delete this copy, $_nameA');
         await _press(tester, 'button Delete this copy, $_nameB');
         expect(commands.calls, isEmpty);
@@ -64,7 +65,7 @@ void _deletionTests() {
         copies: copyState(deleteStatus: sentence),
       );
       expect(_enabled(tester, 'Delete this copy'), [true, true]);
-      expect(linesReading(tester, sentence), hasLength(2));
+      expect(find.text(sentence), findsNWidgets(2));
       await _press(tester, 'button Delete this copy, $_nameB');
       expect(commands.calls, ['delete b']);
 
@@ -117,8 +118,13 @@ void _copyTests() {
       final deleteA = placesOf(tester, 'button Delete this copy, $_nameA');
       final deleteB = placesOf(tester, 'button Delete this copy, $_nameB');
       if (window == compactWindow) {
-        expect(a.contains(deleteA.single.center), isTrue);
-        expect(b.contains(deleteB.single.center), isTrue);
+        final decide = placesOf(tester, 'button Not duplicates').single;
+        expect(deleteA.single.top, deleteB.single.top);
+        expect(deleteA.single.top, greaterThanOrEqualTo(b.bottom));
+        expect(deleteA.single.bottom, lessThanOrEqualTo(decide.top));
+        expect(deleteA.single.right, lessThan(deleteB.single.left));
+        expect(deleteA.single.width, deleteB.single.width);
+        expect((deleteA.single.left, deleteB.single.right), (a.left, a.right));
       } else {
         expect(deleteA.single.left, a.left);
         expect(deleteB.single.right, b.right);
@@ -275,45 +281,87 @@ void _listTests() {
   });
 }
 
-List<(String, String, String?)> _linesOfPanel(
-  WidgetTester tester,
-  int panel,
-) => [
+List<(String, String)> _linesOfPanel(WidgetTester tester, int panel) => [
   for (final line in tester.widgetList<ValueLine>(
     find.descendant(of: copyPanels.at(panel), matching: find.byType(ValueLine)),
   ))
-    (line.label, line.value, line.mark),
+    (line.label, line.value),
 ];
 
+Finder _inPanel(int panel, String text) =>
+    find.descendant(of: copyPanels.at(panel), matching: find.text(text));
+
+const _flacLine = 'FLAC  ·  16 bit  ·  44.1 kHz';
+const _mp3Line = 'MP3  ·  320 kbps';
+
 void _factTests() {
-  testWidgets('each copy lists its facts, with the size and the bit depth of '
-      'its file, and marks what differs', (tester) async {
+  testWidgets('each copy lists its format line and size, with the day it was '
+      'added beside Edit tags, compact', (tester) async {
     await showDuplicates(tester, width: compactWindow.width);
-    expect(_linesOfPanel(tester, 1), [
-      ('Format', 'MP3', 'different'),
-      ('Bitrate', '320 kbps', 'different'),
-      ('Sample rate', '44.1 kHz', null),
-      ('Duration', '3:47', null),
-      ('Album', 'Glass Harbour', null),
-      ('Added', '1 Dec 2026', 'different'),
-      ('Bit depth', '16 bit', null),
-      ('Size', '9.1 MB', 'different'),
+    expect(_linesOfPanel(tester, 0), [
+      ('Format', _flacLine),
+      ('Size', '27 MB'),
     ]);
-    expect(_linesOfPanel(tester, 0).last, ('Size', '27 MB', 'different'));
+    expect(_linesOfPanel(tester, 1), [
+      ('Format', _mp3Line),
+      ('Size', '9.1 MB'),
+    ]);
+    expect(_inPanel(0, 'Added 3 Dec 2026'), findsOneWidget);
+    expect(_inPanel(1, 'Added 1 Dec 2026'), findsOneWidget);
   });
 
-  testWidgets('a size or bit depth that is not known is left out and marks '
-      'nothing', (tester) async {
+  testWidgets('wide lists the day a copy was added as a row', (tester) async {
+    await showDuplicates(tester, width: wideWindow.width);
+    expect(_linesOfPanel(tester, 0), [
+      ('Format', _flacLine),
+      ('Size', '27 MB'),
+      ('Added', '3 Dec 2026'),
+    ]);
+    expect(_linesOfPanel(tester, 1), [
+      ('Format', _mp3Line),
+      ('Size', '9.1 MB'),
+      ('Added', '1 Dec 2026'),
+    ]);
+    expect(find.textContaining('Added 3'), findsNothing);
+  });
+
+  testWidgets('what the two copies differ in of duration and album stands '
+      'after the size', (tester) async {
     await showDuplicates(
       tester,
       width: compactWindow.width,
-      copies: copyState(trackB: libraryCopy('b', size: null, bitDepth: 24)),
+      state: duplicatesState(
+        pair: approvedPair(
+          b: approvedCopy(
+            'b',
+            format: 'MP3',
+            bitrate: '320 kbps',
+            added: '1 Dec 2026',
+            differences: const [
+              DuplicateFact(label: 'Duration', value: '3:49'),
+              DuplicateFact(label: 'Album', value: 'Harbour Lights'),
+            ],
+          ),
+        ),
+      ),
     );
-    expect(_linesOfPanel(tester, 1).last, ('Bit depth', '24 bit', 'different'));
-    expect(_linesOfPanel(tester, 0).sublist(6), [
-      ('Bit depth', '16 bit', 'different'),
-      ('Size', '27 MB', null),
+    expect(_linesOfPanel(tester, 1), [
+      ('Format', _mp3Line),
+      ('Size', '9.1 MB'),
+      ('Duration', '3:49'),
+      ('Album', 'Harbour Lights'),
     ]);
+  });
+
+  testWidgets('a size or bit depth that is not known is left out', (
+    tester,
+  ) async {
+    await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      copies: copyState(trackA: libraryCopy('a', size: null, bitDepth: null)),
+    );
+    expect(_linesOfPanel(tester, 0), [('Format', 'FLAC  ·  44.1 kHz')]);
   });
 
   testWidgets('a copy says that its file is missing, and compact names a copy '
@@ -334,11 +382,9 @@ void _factTests() {
         ),
       ),
     );
-    Finder inPanel(int panel, String text) =>
-        find.descendant(of: copyPanels.at(panel), matching: find.text(text));
     expect(linesReading(tester, 'Glass Harbour · Halcyon Pier'), hasLength(1));
-    expect(inPanel(1, 'File missing on the server'), findsOneWidget);
-    expect(inPanel(0, 'File missing on the server'), findsNothing);
+    expect(_inPanel(1, 'File missing on the server'), findsOneWidget);
+    expect(_inPanel(0, 'File missing on the server'), findsNothing);
     expect(
       linesReading(tester, 'Glass Harbour (live) · Halcyon Pier'),
       hasLength(1),

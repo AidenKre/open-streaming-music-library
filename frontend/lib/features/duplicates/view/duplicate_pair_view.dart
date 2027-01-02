@@ -34,16 +34,14 @@ class DuplicatePairView extends ConsumerWidget {
     final isWide = measures == .wide;
     final differInName =
         (pair.a.title, pair.a.artist) != (pair.b.title, pair.b.artist);
-    Widget panel(CopyLetter letter, TrackUI? own, TrackUI? other) =>
-        DuplicateCopyPanel(
-          letter == .a ? pair.a : pair.b,
-          letter: letter,
-          track: own,
-          fileFacts: fileFactsOf(own, other),
-          showsName: isWide || differInName,
-          measures: measures,
-        );
-    final panels = [panel(.a, trackA, trackB), panel(.b, trackB, trackA)];
+    Widget panel(CopyLetter letter, TrackUI? track) => DuplicateCopyPanel(
+      letter == .a ? pair.a : pair.b,
+      letter: letter,
+      track: track,
+      showsName: isWide || differInName,
+      measures: measures,
+    );
+    final panels = [panel(.a, trackA), panel(.b, trackB)];
     return Column(
       crossAxisAlignment: .stretch,
       children: [

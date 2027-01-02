@@ -7,6 +7,7 @@ import 'duplicates_harness.dart';
 
 void main() {
   _pairTests();
+  _differenceTests();
   _pageTests();
   _failedPageTests();
   _filterTests();
@@ -49,30 +50,45 @@ void _pairTests() {
     );
     expect(pair.a.fileProblem, isNull);
     expect((pair.a.format, pair.b.format), ('FLAC', 'MP3'));
-    List<(String, String, bool)> factsOf(DuplicateCopy copy) => [
-      for (final fact in copy.facts) (fact.label, fact.value, fact.isDifferent),
-    ];
-    expect(factsOf(pair.a), [
-      ('Format', 'FLAC', true),
-      ('Bitrate', '900 kbps', true),
-      ('Sample rate', '44.1 kHz', false),
-      ('Duration', '3:05', false),
-      ('Album', 'Album', false),
-      ('Added', '28 Feb 2026', false),
-    ]);
-    expect(factsOf(pair.b), [
-      ('Format', 'MP3', true),
-      ('Bitrate', '320 kbps', true),
-      ('Sample rate', '44.1 kHz', false),
-      ('Duration', '3:05', false),
-      ('Album', 'Unknown', false),
-      ('Added', '28 Feb 2026', false),
-    ]);
+    expect((pair.a.isLossless, pair.b.isLossless), (true, false));
+    expect((pair.a.bitrate, pair.b.bitrate), ('900 kbps', '320 kbps'));
+    expect((pair.a.sampleRate, pair.b.sampleRate), ('44.1 kHz', '44.1 kHz'));
+    expect((pair.a.added, pair.b.added), ('28 Feb 2026', '28 Feb 2026'));
+    // An album that is not known on one side is no difference.
+    expect(pair.a.differences, isEmpty);
+    expect(pair.b.differences, isEmpty);
     expect(
       h.state.header,
       const DuplicatesHeader(scanLine: 'Checked 10 of 10 tracks'),
     );
     expect(h.state.summed, 'z 1 of 1, 0 dismissed');
+  });
+}
+
+void _differenceTests() {
+  test('each copy of a pair has the duration and the album only where the two '
+      'differ in them', () async {
+    final h = await DuplicatesHarness.opened(
+      server: FakeDuplicatesServer([
+        dupPair(
+          'a',
+          'b',
+          trackA: dupTrack('a'),
+          trackB: dupTrack('b', durationS: 200, album: 'Other'),
+        ),
+      ]),
+    );
+    List<(String, String)> differencesOf(DuplicateCopy copy) => [
+      for (final fact in copy.differences) (fact.label, fact.value),
+    ];
+    expect(differencesOf(h.state.pair!.a), [
+      ('Duration', '3:05'),
+      ('Album', 'Album'),
+    ]);
+    expect(differencesOf(h.state.pair!.b), [
+      ('Duration', '3:20'),
+      ('Album', 'Other'),
+    ]);
   });
 }
 
