@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from app.core.invariant import not_none
 from app.database.database import Database
 from app.services.audio_identity import (
     AudioIdentity,
@@ -28,9 +29,10 @@ from app.services.metadata import write_metadata_tags
 from app.services.storage_ledger import StorageLedger
 from app.services.upload_commit import UploadCommitWorker, _ComputeExact, _CoverArt
 from app.services.upload_validation import staged_identity_columns
+from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from app.services.work_pool import WorkLevel
 from tests.identity_worker_fixtures import sql
-from tests.pool_rig import SourcePoolRig
+from tests.pool_rig import SourcePoolRig, no_room_question
 from tests.sqlite_helpers import sql_exec
 from tests.tool_call_capture import option_fields, tool_call
 from tests.upload_validation_fixtures import (
@@ -324,6 +326,7 @@ def make_commit_worker(
     boot_id: str = BOOT,
     registry: FfmpegProcessRegistry | None = None,
     clock: Callable[[], float] | None = None,
+    waiting_work: WaitingWork | None = None,
     # Reason: callers splat untyped option dicts that a typed signature rejects
     **kwargs,  # noqa: ANN003
 ) -> UploadCommitWorker:
@@ -336,12 +339,19 @@ def make_commit_worker(
         cover_art=cover_art or FakeCoverArt(),
         registry=registry or FakeRegistry(),
         clock=clock or (lambda: NOW + 5),
+        waiting_work=waiting_work or WaitingWork(clock=lambda: 0.0, reader=no_room_question),
         probe=probe or FakeProbe(),
         compute_exact=exact or FakeExact(),
         write_tags=tag_writer or FakeTagWriter(),
         extract_art=art or FakeArt(None),
         **kwargs,
     )
+
+
+def hand_back(worker: UploadCommitWorker) -> None:
+    """The list of waiting work of a ``make_commit_worker`` worker looks at what
+    waits on it and hands it back."""
+    not_none(worker.waiting_work, "the list of waiting work").pass_due(LOOK_INTERVAL_S)
 
 
 class CommitPool(SourcePoolRig):

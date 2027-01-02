@@ -2541,6 +2541,13 @@ class UploadsPart(DatabaseCore):
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def get_upload_commit_journal_to_resume(
+        self, *, owner_id: int, operation_uuid: str
+    ) -> dict | None:
+        """The owner's commit journal of one operation while it is ``prepared``
+        or ``moved``, else None."""
+        raise NotImplementedError
+
     def list_finished_upload_commit_journals(
         self, *, updated_before: int | None = None
     ) -> list[dict]:

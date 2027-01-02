@@ -25,6 +25,7 @@ from tests.upload_commit_fixtures import (
     NOW,
     FakeCoverArt,
     accept,
+    hand_back,
     journal,
     library_root,
     make_commit_worker,
@@ -166,17 +167,14 @@ def test_an_unrecorded_outcome_is_retried_without_a_restart(
     commit = _accepted(db, music)
     monkeypatch.setattr(db, "mark_upload_commit_moved", _FailsFirst(db.mark_upload_commit_moved))
     monkeypatch.setattr(db, "fail_upload_publish", _FailsFirst(db.fail_upload_publish))
-    now = [float(NOW + 5)]
-    worker = make_commit_worker(
-        db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music)
-    )
+    worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
 
     assert worker.process_one() == "error"  # two errors in a row: nothing recorded
     assert (journal(db, commit)["state"], item_row(db, commit)["state"]) == (
         "prepared",
         "committing",
     )
-    now[0] += worker._idle_poll_s  # the first retry is due one idle interval later
+    hand_back(worker)
 
     assert worker.process_one() == "imported"  # the same process tries again
     assert item_row(db, commit)["state"] == "imported"
@@ -197,15 +195,14 @@ def test_a_failure_that_cannot_be_recorded_is_retried_once_per_interval_and_neve
     moved = _FailsFirst(db.mark_upload_commit_moved, 10**6)
     monkeypatch.setattr(db, "mark_upload_commit_moved", moved)
     monkeypatch.setattr(db, "fail_upload_publish", _FailsFirst(db.fail_upload_publish, 10**6))
-    now = [float(NOW + 5)]
-    worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=counting)
+    worker = make_commit_worker(db, music, after_prepared=counting)
 
     outcomes = []
-    for _ in range(8):  # each retry is due one idle interval after the last
-        outcomes.append(worker.process_one())
-        now[0] += worker._idle_poll_s
+    for _ in range(8):  # each retry follows one hand-back of the list
+        outcomes += [worker.process_one(), worker.process_one()]
+        hand_back(worker)
 
-    assert outcomes == ["error"] * 8  # the first run, then one retry per interval
+    assert outcomes == ["error", "idle"] * 8  # the first run, then one retry per hand-back
     # Each retry first records the operation's own link as moved; while that
     # cannot be recorded it is not handed over again.
     assert len(calls) == 1
@@ -221,7 +218,7 @@ def test_a_hand_over_that_cannot_be_recorded_is_retried_once_per_interval_and_ne
 ) -> None:
     """No link is ever made (the preflight fails every
     time), so each retry reaches the publisher, and its failure cannot be
-    recorded either: the first run, then one retry per interval, never given
+    recorded either: the first run, then one retry per hand-back, never given
     up."""
     commit = _accepted(db, music)
     publisher = make_publisher(db, music)
@@ -236,16 +233,15 @@ def test_a_hand_over_that_cannot_be_recorded_is_retried_once_per_interval_and_ne
 
     monkeypatch.setattr(db, "upload_commit_preflight", busy)
     monkeypatch.setattr(db, "fail_upload_publish", _FailsFirst(db.fail_upload_publish, 10**6))
-    now = [float(NOW + 5)]
-    worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=counting)
+    worker = make_commit_worker(db, music, after_prepared=counting)
 
     outcomes = []
-    for _ in range(8):  # each retry is due one idle interval after the last
-        outcomes.append(worker.process_one())
-        now[0] += worker._idle_poll_s
+    for _ in range(8):  # each retry follows one hand-back of the list
+        outcomes += [worker.process_one(), worker.process_one()]
+        hand_back(worker)
 
-    assert outcomes == ["error"] * 8
-    assert calls == [commit["op"]] * 8  # one hand-over per interval
+    assert outcomes == ["error", "idle"] * 8
+    assert calls == [commit["op"]] * 8  # one hand-over per hand-back
     assert not os.path.lexists(journal(db, commit)["final_path"])  # nothing was placed
     assert (journal(db, commit)["state"], item_row(db, commit)["state"]) == (
         "prepared",
@@ -314,15 +310,12 @@ def test_the_retry_first_records_a_link_that_is_already_its_own(
         return real_preflight(**kwargs)
 
     monkeypatch.setattr(db, "upload_commit_preflight", preflight)
-    now = [float(NOW + 5)]
-    worker = make_commit_worker(
-        db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music)
-    )
+    worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
 
     assert worker.process_one() == "error"  # linked, then two errors: nothing recorded
     final = Path(journal(db, commit)["final_path"])
     assert organizer.is_own_hard_link(commit["work"], final)
-    now[0] += worker._idle_poll_s  # the first retry is due one idle interval later
+    hand_back(worker)
 
     assert worker.process_one() == "imported"
     assert len(preflights) == 1  # the retry resumed the moved journal: no second preflight
@@ -341,10 +334,7 @@ def test_a_retry_that_cannot_examine_its_own_link_hands_nothing_over(
     commit = _accepted(db, music)
     monkeypatch.setattr(db, "mark_upload_commit_moved", _FailsFirst(db.mark_upload_commit_moved))
     monkeypatch.setattr(db, "fail_upload_publish", _FailsFirst(db.fail_upload_publish))
-    now = [float(NOW + 5)]
-    worker = make_commit_worker(
-        db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music)
-    )
+    worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
 
     assert worker.process_one() == "error"  # linked, then two errors: nothing recorded
     final = Path(journal(db, commit)["final_path"])
@@ -357,7 +347,7 @@ def test_a_retry_that_cannot_examine_its_own_link_hands_nothing_over(
         return real_lstat(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "lstat", lstat)
-    now[0] += worker._idle_poll_s  # the first retry is due one idle interval later
+    hand_back(worker)
     assert worker.process_one() == "error"
     monkeypatch.setattr(os, "lstat", real_lstat)
 
@@ -365,7 +355,7 @@ def test_a_retry_that_cannot_examine_its_own_link_hands_nothing_over(
     assert (row["state"], row["final_path"]) == ("prepared", str(final))
     assert final.is_file() and item_row(db, commit)["state"] == "committing"
 
-    now[0] += worker._idle_poll_s  # the next retry is due one idle interval later
+    hand_back(worker)
     assert worker.process_one() == "imported"  # it can be examined again
     [track] = sql(db, "SELECT file_path FROM tracks")
     assert Path(track["file_path"]) == final

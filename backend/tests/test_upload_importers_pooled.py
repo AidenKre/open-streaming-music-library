@@ -35,12 +35,12 @@ from tests.conftest import ConfigureApp, OpenAppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import no_room_question, spy_pool_condition
-from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import (
     NOW,
     CommitPool,
     accept,
+    hand_back,
     journal,
     make_commit_worker,
     ready_item,
@@ -632,7 +632,7 @@ def unrecorded_import(
     db.upload_commit_preflight = preflight
     waits_of(worker)
     worker.run_step()
-    assert worker.held_work_level()
+    assert worker.held_work_level() is None  # it waits on the list of waiting work
     assert journal(db, commit)["state"] == "prepared"
     return commit
 
@@ -654,12 +654,11 @@ def test_an_unrecorded_outcome_is_retried_under_an_interactive_slot(
     db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
 ) -> None:
     setup = with_unrecorded(pools, db)
-    now = [float(NOW + 5)]
-    worker = setup.worker(db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music))
+    worker = setup.worker(db, music, after_prepared=make_publisher(db, music))
     commit = unrecorded_import(db, music, setup, worker)
     slots = retries_of(worker)
     levels = claims_of(db)
-    now[0] += worker._idle_poll_s  # its first try is due after one interval
+    hand_back(worker)
     setup.level.refresh()
     assert setup.level.current() is WorkLevel.INTERACTIVE  # the import this instance keeps
 
@@ -685,8 +684,7 @@ def test_an_unrecorded_outcome_waits_between_its_tries_and_is_never_given_up(
     ) -> NoReturn:  # an error that is not a busy database: nothing is recorded
         raise RuntimeError("the publish broke")
 
-    now = [float(NOW + 5)]
-    worker = setup.worker(db, music, clock=lambda: now[0], after_prepared=publisher)
+    worker = setup.worker(db, music, after_prepared=publisher)
     waits: list[tuple[float | None, bool]] = []
 
     def wait(
@@ -697,17 +695,17 @@ def test_an_unrecorded_outcome_waits_between_its_tries_and_is_never_given_up(
 
     worker._wait = wait
     worker.run_step()
-    assert worker.held_work_level() == "interactive"
+    assert worker.held_work_level() is None
     assert journal(db, commit)["state"] == "prepared"
     assert waits == [(worker._idle_poll_s, False)]  # a step that ends in error waits
 
     for tries in range(1, 7):
-        now[0] += worker._idle_poll_s
-        worker.run_step()
-        assert waits == [(worker._idle_poll_s, False)] * (tries + 1)
+        hand_back(worker)
         assert worker.held_work_level() == "interactive"  # kept: never given up
+        worker.run_step()
+        assert len(waits) == tries + 1
+        assert worker.held_work_level() is None
 
-    assert worker.held_work_level() == "interactive"
     assert journal(db, commit)["state"] == "prepared"
     assert item_row(db, commit)["state"] == "committing"
     assert setup.pool.running == 0
@@ -719,7 +717,6 @@ def test_a_second_importers_empty_steps_do_not_add_tries_of_an_unrecorded_outcom
     setup = with_unrecorded(pools, db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
-    now = [float(NOW + 5)]
     handed: list = []
 
     def publisher(
@@ -728,36 +725,37 @@ def test_a_second_importers_empty_steps_do_not_add_tries_of_an_unrecorded_outcom
         handed.append(prepared["operation_uuid"])
         raise RuntimeError("the publish broke")
 
-    first = setup.worker(db, music, clock=lambda: now[0], after_prepared=publisher)
-    second = setup.worker(db, music, clock=lambda: now[0], after_prepared=publisher)
+    first = setup.worker(db, music, after_prepared=publisher)
+    second = setup.worker(db, music, after_prepared=publisher)
     waits_of(first)
     waits_of(second)
     first.run_step()
     assert handed == [commit["op"]]
-    assert first.held_work_level() == "interactive"
-    now[0] += first._idle_poll_s  # the first try is due after one interval
+    assert first.held_work_level() is None
+    hand_back(first)
 
-    for _ in range(4):  # the clock unmoved: the other importer's empty steps wake this one
+    for _ in range(4):  # one hand-back: the other importer's empty steps wake this one
         second.run_step()
         first.run_step()
 
     assert len(handed) == 2  # one try
-    assert first.held_work_level() == "interactive"
+    assert first.held_work_level() is None
     assert journal(db, commit)["state"] == "prepared"
 
     for tries in (2, 3):
-        now[0] += first._idle_poll_s
+        hand_back(first)
         second.run_step()
         first.run_step()
         second.run_step()
         first.run_step()
         assert len(handed) == 1 + tries
-        assert first.held_work_level() == "interactive"
+        assert first.held_work_level() is None
 
-    now[0] += first._idle_poll_s
+    hand_back(first)
     first.run_step()
 
     assert len(handed) == 5
+    hand_back(first)
     assert first.held_work_level() == "interactive"  # never given up
     assert item_row(db, commit)["state"] == "committing"
     assert setup.pool.running == 0
@@ -769,7 +767,6 @@ def test_the_first_try_of_an_unrecorded_outcome_waits_its_interval_like_the_othe
     setup = with_unrecorded(pools, db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
-    now = [float(NOW + 5)]
     handed: list = []
 
     def publisher(
@@ -778,34 +775,35 @@ def test_the_first_try_of_an_unrecorded_outcome_waits_its_interval_like_the_othe
         handed.append(prepared["operation_uuid"])
         raise RuntimeError("the publish broke")
 
-    first = setup.worker(db, music, clock=lambda: now[0], after_prepared=publisher)
-    second = setup.worker(db, music, clock=lambda: now[0], after_prepared=publisher)
+    first = setup.worker(db, music, after_prepared=publisher)
+    second = setup.worker(db, music, after_prepared=publisher)
     waits_of(first)
     waits_of(second)
     first.run_step()
     assert handed == [commit["op"]]
-    assert first.held_work_level() == "interactive"
+    assert first.held_work_level() is None
 
-    for _ in range(4):  # the clock unmoved since the outcome went unrecorded
+    for _ in range(4):  # nothing handed back since the outcome went unrecorded
         second.run_step()
         first.run_step()
 
     assert handed == [commit["op"]]  # no try yet
-    assert first.held_work_level() == "interactive"
+    assert first.held_work_level() is None
     assert journal(db, commit)["state"] == "prepared"
 
     for tries in (1, 2, 3):
-        now[0] += first._idle_poll_s
+        hand_back(first)
         for _ in range(3):
             second.run_step()
             first.run_step()
-        assert len(handed) == 1 + tries  # one try per interval
-        assert first.held_work_level() == "interactive"
+        assert len(handed) == 1 + tries  # one try per hand-back
+        assert first.held_work_level() is None
 
-    now[0] += first._idle_poll_s
+    hand_back(first)
     first.run_step()
 
     assert len(handed) == 5
+    hand_back(first)
     assert first.held_work_level() == "interactive"  # never given up
     assert item_row(db, commit)["state"] == "committing"
     assert setup.pool.running == 0
@@ -859,11 +857,10 @@ def test_each_importer_retries_only_its_own_unrecorded_outcomes(
     db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
 ) -> None:
     setup = with_unrecorded(pools, db)
-    now = [float(NOW + 5)]
-    first = setup.worker(db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music))
+    first = setup.worker(db, music, after_prepared=make_publisher(db, music))
     second = setup.worker(db, music, after_prepared=make_publisher(db, music))
     commit = unrecorded_import(db, music, setup, first)
-    now[0] += first._idle_poll_s  # its first try is due after one interval
+    hand_back(first)
     assert not second.held_work_level()
     handed: list[dict] = []
     second._hand_over = handed.append
@@ -1051,8 +1048,7 @@ def test_a_persons_unrecorded_import_is_retried_at_interactive_level_ahead_of_se
         handed.append(prepared["operation_uuid"])
         return "error" if first else publish(prepared)
 
-    now = [float(NOW + 5)]
-    worker = setup.worker(db, music, clock=lambda: now[0], after_prepared=publisher)
+    worker = setup.worker(db, music, after_prepared=publisher)
     waits_of(worker)
     setup.level.refresh()
 
@@ -1060,7 +1056,7 @@ def test_a_persons_unrecorded_import_is_retried_at_interactive_level_ahead_of_se
 
     assert handed == [mine["op"]] and item_row(db, mine)["state"] == "committing"
     continuations = continuations_of(worker)
-    now[0] += worker._idle_poll_s
+    hand_back(worker)
     setup.level.refresh()
     assert setup.level.current() is WorkLevel.INTERACTIVE
 
@@ -1116,32 +1112,8 @@ def failing_lookups(db: OwnedTestDatabase) -> list[tuple[object, ...]]:
         calls.append(args)
         raise sqlite3.OperationalError("disk I/O error")
 
-    db.list_upload_commit_journals_to_resume = lookup
+    db.get_upload_commit_journal_to_resume = lookup
     return calls
-
-
-def test_a_kept_import_whose_lookup_fails_waits_before_its_next_try(
-    db: OwnedTestDatabase, music: Path
-) -> None:
-    mine = commit_of(db, music, meta=LOSSY)
-    now = [float(NOW + 5)]
-    worker = make_commit_worker(
-        db, music, clock=lambda: now[0], after_prepared=lambda prepared: "error"
-    )
-    key = (mine["owner_id"], mine["op"])
-    assert worker.process_one() == "error"  # its outcome could not be recorded: kept
-    now[0] += worker._idle_poll_s  # its try is due
-    lookups = failing_lookups(db)
-
-    first = worker.process_one()
-    assert len(lookups) == 1
-    assert must(worker._resume_at[key].resume_at) == now[0] + worker._idle_poll_s  # one interval
-    second = worker.process_one()
-
-    assert len(lookups) == 1  # no second lookup with the clock unmoved
-    assert (first, second) == ("error", "idle")  # after the error the base waits
-    assert worker.held_work_level() == "interactive"  # kept: never given up
-    assert item_row(db, mine)["state"] == "committing"
 
 
 def test_a_kept_import_whose_lookup_fails_waits_on_the_list_again_untold(
@@ -1269,7 +1241,7 @@ def test_a_kept_import_under_a_lasting_lock_is_tried_once_per_retry_time(
     continuation = ((mine["owner_id"], mine["op"]), (WorkLevel.INTERACTIVE, 1))
 
     lock = LastingLock(
-        db, reads=("list_upload_commit_journals_to_resume",) if busy == "lookup" else ()
+        db, reads=("get_upload_commit_journal_to_resume",) if busy == "lookup" else ()
     )
     try:
         for window in range(1, 4):

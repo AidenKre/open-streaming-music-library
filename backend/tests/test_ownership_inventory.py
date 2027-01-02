@@ -323,6 +323,7 @@ UPLOAD_COMMIT_WORKER = {
     "record_upload_commit_art",
     "fail_upload_commit",
     "upload_commit_preflight",
+    "get_upload_commit_journal_to_resume",
     "mark_upload_commit_moved",
     "publish_upload_commit",
     "record_upload_commit_conflict",
