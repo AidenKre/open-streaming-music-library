@@ -168,6 +168,7 @@ def test_a_name_dropped_again_after_its_file_was_handled_is_handled_again(
     watcher.on_created(FileCreatedEvent(str(song)))
     watcher.executor.shutdown(wait=True)
     watcher.executor = TurnExecutor(2, watcher._turn_of)
+    song.write_bytes(b"another recording of it")
     watcher.on_created(FileCreatedEvent(str(song)))
     watcher.executor.shutdown(wait=True)
 

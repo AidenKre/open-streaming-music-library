@@ -66,6 +66,8 @@ class StatsPage extends ConsumerWidget {
   ) => [
     SliverToBoxAdapter(
       child: StatsPickerOpener(
+        state: statsStateProvider,
+        commands: statsCommandsProvider,
         measures: measures,
         builder: (buttonsKey) => StatsControls(
           state,

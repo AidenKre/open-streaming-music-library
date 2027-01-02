@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/features/auth/auth_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/server_answer.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/credential_store.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -34,15 +37,26 @@ class AuthHarness {
     String? error,
     Object? startError,
     ServerBlockedReason blocked = ServerBlockedReason.none,
+    List<Override> overrides = const [],
+    DownloadsUsage? downloads,
   }) async {
     final service = FakeSessionService(
       start: SessionStart(kind, serverUrl: serverUrl, error: error),
     )..startError = startError;
     service.blocked.value = blocked;
     final container = testContainer(
-      overrides: [sessionServiceProvider.overrideWithValue(service)],
+      overrides: [
+        sessionServiceProvider.overrideWithValue(service),
+        downloadedStatsProvider.overrideWith(
+          (_) => Stream.fromIterable([?downloads]),
+        ),
+        ...overrides,
+      ],
     );
     await launched(container);
+    // The app keeps the count in sight, as the Settings page does.
+    container.listen(downloadedStatsProvider, (_, _) {});
+    await pumpEventQueue();
     return AuthHarness._(service, container);
   }
 

@@ -82,7 +82,10 @@ def module_app_seed(seeded: dict[str, Track]) -> Callable[[AppClient], None]:
     def seed(client: AppClient) -> None:
         library = client.app.state.admin_library
         seeded["track"] = library_track(
-            library, library.root / "Radiohead" / "Airbag.flac", title="Airbag", write=MARKER
+            library,
+            client.app.state.settings.music_library_dir / "admin" / "Radiohead" / "Airbag.flac",
+            title="Airbag",
+            write=MARKER,
         )
 
     return seed

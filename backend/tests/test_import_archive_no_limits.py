@@ -45,7 +45,7 @@ from tests.archive_builders import write_rar, write_tar
 from tests.conftest import ConfigureApp
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
-from tests.import_startup_fixtures import WATCH, _drain_imports
+from tests.import_startup_fixtures import WATCH, _drain_imports, admin_pipeline
 from tests.owned_database import add_test_user
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 from tests.upload_zip_fixtures import Entry, build_zip, patch_eocd_count
@@ -418,9 +418,8 @@ def test_the_server_unpacks_with_the_import_limits(
 
     with TestClient(configure_app(env={**WATCH, "ARCHIVE_MAX_ENTRIES": "7"}).app) as c:
         _drain_imports(c)
-        limits = (
-            c.app.state.ingestor._archives._limits()
-        )  # the admin's pipeline, as the dispatcher builds it
+        _, ingestor = admin_pipeline(c)
+        limits = ingestor._archives._limits()
 
     assert isinstance(limits, ArchiveLimits)
     assert limits.max_archive_entries == 7

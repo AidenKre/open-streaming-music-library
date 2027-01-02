@@ -4,6 +4,7 @@ import 'package:frontend/models/app/known_server.dart';
 import 'package:frontend/models/app/server_answer.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/local_reset_service.dart';
+import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/session/known_servers.dart';
 import 'package:frontend/services/session/server_address.dart';
 import 'package:frontend/services/session_service.dart';
@@ -31,6 +32,10 @@ class ScenarioSessionService implements SessionService {
   @override
   Future<SessionStart> resumeSavedSession() async => start;
 
+  /// A scripted run has no library to sync.
+  @override
+  Future<void> onSessionActivated() async {}
+
   @override
   Future<List<String>> pendingLossSummaries() async => const [
     '2 unsent uploads',
@@ -46,6 +51,16 @@ class ScenarioSessionService implements SessionService {
           ),
         ])
       : null;
+
+  @override
+  Future<LogoutLosses> pendingLogoutLosses() async => const LogoutLosses(
+    unsentUploads: 2,
+    reviewDrafts: 0,
+    unsentReviews: 0,
+    unsentCancels: 0,
+    unsentDeletions: 0,
+    unconfirmedDeletions: 0,
+  );
 
   @override
   Future<void> logout({bool keepUnsent = false}) async {}

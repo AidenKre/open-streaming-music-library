@@ -247,8 +247,8 @@ class TestEnqueueValidation:
         )
         assert db.add_track(added, owner_id=other)
         track = must(db.get_track_by_uuid(added.uuid_id, owner_id=other))
-
-        job_id = orch.enqueue(Library(db, other), track.uuid_id, "aac", 192, track.revision)
+        library = Library(db, other, root=_root(tmp_path))
+        job_id = orch.enqueue(library, track.uuid_id, "aac", 192, track.revision)
 
         assert must(db.get_conversion_job(job_id, owner_id=other))["owner_id"] == other
 
