@@ -134,7 +134,7 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(
     with TestClient(main.app):
         db_path = main.app.state.database.context.database_path
         owner = main.app.state.admin_user_id
-        root = main.app.state.admin_library.root
+        root = main.settings.music_library_dir / "admin"
     content = b"audio-bytes-for-wiring"
     music = tmp_path / "music"
     item_dir = music / ".uploads" / str(owner) / "b" / "i"

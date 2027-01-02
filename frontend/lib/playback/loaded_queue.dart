@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:frontend/models/queue_repeat_mode.dart';
-import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_window.dart';
@@ -59,23 +58,9 @@ class LoadedQueue {
     _follow();
   }
 
-  /// Has the engine build its streams again at [quality], [all] of them or
-  /// the current one, and go on where it stands, or where it is still moving to
-  /// in the [shown] entry.
-  Future<void> rebuildSources(
-    String quality, {
-    required bool all,
-    required AudioState shown,
-  }) async {
-    final rebuild = all
-        ? _engine.rebuildAllSources
-        : _engine.rebuildCurrentSource;
-    final isMovingInShown =
-        isMoving && _engine.currentItemId == shown.queue.currentItemId;
-    await rebuild(
-      quality,
-      isMovingInShown ? shown.playback.position : _engine.position,
-    );
+  /// Has the engine build its streams again, [all] of them or the current one.
+  Future<void> rebuildSources({required bool all}) async {
+    await (all ? _engine.rebuildAllSources() : _engine.rebuildCurrentSource());
     _follow();
   }
 

@@ -19,6 +19,7 @@ from app.models.track import Track
 from app.services.audio_identity import exact_match, snapshot_size, stat_snapshot
 from app.services.folder_tracks import family_number, stored_hash
 from app.services.identity_wakeup import Notifier
+from app.services.master_paths import LibraryFolderAway, master_is_gone
 from app.services.path_sanitize import PathEscapesRoot
 from app.services.track_locks import TrackLocks
 
@@ -38,18 +39,13 @@ class LossUnknown(Exception):
 
 
 def is_gone(path: Path, root: Path) -> bool:
-    """Whether nothing lies at ``path``, inside the folder ``root``. Raises
-    ``LossUnknown`` when that cannot be told now."""
+    """``master_is_gone``. Raises ``LossUnknown`` when that cannot be told now."""
     try:
-        os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        # On a disk that is not mounted every file seems gone.
-        if not os.path.isdir(root):
-            raise LossUnknown("the library folder is not there") from None
-        return True
+        return master_is_gone(path, root)
+    except LibraryFolderAway as e:
+        raise LossUnknown("the library folder is not there") from e
     except OSError as e:
         raise LossUnknown("the path of the file cannot be examined") from e
-    return False
 
 
 def is_file_missing(path: Path, root: Path) -> bool:

@@ -171,7 +171,7 @@ def test_every_recovery_step_runs_twice_with_the_same_result(
     with TestClient(main.app):
         db_path = main.app.state.database.context.database_path
         owner = main.app.state.admin_user_id
-        root = main.app.state.admin_library.root
+        root = main.settings.music_library_dir / "admin"
     music = tmp_path / "music"
     staging = music / ".staging"
     database = Database(DatabaseContext(database_path=db_path, init_sql_path=INIT_SQL))

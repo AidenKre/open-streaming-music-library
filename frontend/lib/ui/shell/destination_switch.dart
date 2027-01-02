@@ -11,6 +11,7 @@ import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
+import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
@@ -27,12 +28,12 @@ import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
-import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/app_root.dart';
+import 'package:frontend/ui/shell/blocked_server_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
@@ -62,11 +63,13 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenRecentlyAdded() => _oldPage(const TracksBrowsePage()),
   OpenSearch() => const ShowsTabRoot(ShellTab.search),
   OpenSeeAll() => _oldPage(_seeAllPage(destination)),
-  OpenStats() || OpenRanking() => _oldPage(const ListeningStatsPage()),
+  OpenStats() => const OpensPage(StatsPage()),
+  OpenRanking() => OpensPage(RankingPage(destination)),
   OpenQueue() => const ShowsTabRoot(ShellTab.queue),
   OpenPlayer() => const OpensPage(PlayerPage()),
   OpenEditConflict() => _above((above, _) => showEditIssues(above)),
-  OpenSettings() || OpenChangeServer() => const OpensAboveFrame(SettingsPage()),
+  OpenSettings() => const OpensAboveFrame(SettingsPage()),
+  OpenChangeServer() => const OpensAboveFrame(BlockedServerPage()),
   OpenSyncDiagnostics() => const OpensPage(SyncStoragePage()),
   OpenLicences() => const OpensAboveFrame(LicensePage()),
   OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),

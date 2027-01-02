@@ -130,7 +130,7 @@ class QueueHarness extends LibraryHarness {
       playingItemId: () => current,
       isShuffleOn: false,
     );
-    return added!;
+    return added;
   }
 
   /// Adds [songs] by hand behind the current track, and gives their entries.
