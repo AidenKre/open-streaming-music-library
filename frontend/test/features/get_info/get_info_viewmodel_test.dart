@@ -215,7 +215,13 @@ void _totalTests() {
   ) async {
     final h = await GetInfoHarness.create(uuid: uuid, otherTracks: tracks);
     await h.open();
-    return h.shows(isRead);
+    final state = await h.shows(isRead);
+    // Before Edit, Cancel and the switch can be pressed and change nothing.
+    h.commands
+      ..pressCancel()
+      ..setWritesFile(writesFile: true);
+    expect(h.state, state);
+    return state;
   }
 
   test('the total of a track number counts the tracks of its disc, and that '

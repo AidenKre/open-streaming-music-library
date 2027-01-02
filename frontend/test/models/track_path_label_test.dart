@@ -23,7 +23,7 @@ void main() {
       );
     });
 
-    test('is a dash for a track with no local file', () {
+    test('is null for a track with no local file', () {
       expect(_track().localPathLabel, isNull);
     });
   });
