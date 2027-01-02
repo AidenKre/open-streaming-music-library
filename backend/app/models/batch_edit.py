@@ -125,6 +125,8 @@ class BatchEditResponse(BaseModel):
     renamed_albums: list[RenamedAlbum]
     # Every changed track with its new revision, ordered by uuid.
     tracks: list[BatchEditedTrack]
+    # The saved tracks whose file is still to be written.
+    files_pending: int
 
 
 class BatchEditAccepted(BaseModel):
@@ -142,8 +144,6 @@ class BatchEditStatus(BaseModel):
     track_count: int
     # The tracks that need nothing more before the save.
     tracks_prepared: int
-    # The saved tracks whose file is still to be written; null before the save.
-    files_pending: int | None
     result: BatchEditResponse | None
 
 

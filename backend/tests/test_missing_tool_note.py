@@ -28,7 +28,8 @@ def _quick_check() -> None:
 
 
 def _read_tags() -> None:
-    assert metadata.ffprobe_for_metadata(SONG) is None
+    with pytest.raises(metadata.ProbeUnavailable):
+        metadata.ffprobe_for_metadata(SONG)
 
 
 @pytest.mark.parametrize(

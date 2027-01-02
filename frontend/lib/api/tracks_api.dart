@@ -16,7 +16,7 @@ class TracksApi {
   /// the edit outbox sends a batch, and asks about one, again itself.
   static const _batchPolicy = RetryPolicy(
     maxAttempts: 1,
-    perAttemptTimeout: Duration(minutes: 5),
+    silenceLimit: Duration(minutes: 5),
     triggerOfflineHook: false,
   );
 

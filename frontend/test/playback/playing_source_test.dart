@@ -56,7 +56,7 @@ void _landingTests() {
     await _refresh(engine, onDevice: {_playing});
     expect(plugin.calls, isEmpty);
 
-    await engine.rebuildCurrentSource('320', _place);
+    await engine.rebuildCurrentSource();
     await engine.whenApplied();
 
     expect(plugin.playingAddress.toFilePath(), '/dl/5');
@@ -98,8 +98,10 @@ void _brokenTests() {
 
 /// The two ways to another quality.
 final _qualityChanges = <String, Future<void> Function(JustAudioEngine)>{
-  'of the playing song': (engine) => engine.rebuildCurrentSource('320', _place),
-  'of every song': (engine) => engine.rebuildAllSources('320', _place),
+  'of the playing song': (engine) =>
+      (engine..setStreamQuality('320')).rebuildCurrentSource(),
+  'of every song': (engine) =>
+      (engine..setStreamQuality('320')).rebuildAllSources(),
 };
 
 void _swapTests() {
@@ -140,6 +142,7 @@ void _swapTests() {
 
       await change(engine);
       await engine.whenApplied();
+      await pumpEventQueue();
 
       expect(plugin.calls.first, 'stop');
       expect(plugin.calls.last, 'play');
@@ -164,7 +167,7 @@ void _swapTests() {
         'to the new queue', () async {
       final (:engine, :plugin) = await _loaded();
       final held = plugin.held[call] = Completer<void>();
-      await engine.rebuildCurrentSource('320', _place);
+      await engine.rebuildCurrentSource();
       await pumpEventQueue();
 
       await engine.setSeed([
@@ -256,6 +259,7 @@ Future<void> _refresh(
       _entry(id, at, onDevice: onDevice.contains(id)),
   ]);
   await engine.whenApplied();
+  await pumpEventQueue();
 }
 
 /// An engine that is 42 seconds into the item [_playing] of the queue [items].

@@ -90,12 +90,11 @@ Future<T?> _atFirstAnswering<T extends Object>(
 }
 
 /// Whether [error] is this device's database refused for being of another
-/// schema version: the controller then shows the refusal screen, whose
-/// Reset… deletes that database.
+/// schema version, which only a reset, deleting that database, gets past.
 bool isDatabaseRefusal(Object error) => databaseVersionRefusalIn(error) != null;
 
-/// The session rules (model code; formerly inside StartupGate): which
-/// server we use, what a health result means, and the local reset.
+/// The session rules (model code): which server we use, what a health result
+/// means, and the local reset.
 ///
 /// This class is the entry point. The rules live in the parts it owns, in
 /// the files under `session/`. The constructor below shows which part is
@@ -112,7 +111,8 @@ bool isDatabaseRefusal(Object error) => databaseVersionRefusalIn(error) != null;
 /// - [_SessionLaunch] (`session_launch.dart`): the saved-session launch.
 /// - [_ManualConnect] (`manual_connect.dart`): the manual connect.
 ///
-/// [_askServer] (`typed_server.dart`) asks an address that is not saved.
+/// [_askServer] (`typed_server.dart`) asks an address for its public
+/// information.
 class SessionService {
   SessionService(this._ref) {
     _resetCheck = _PendingResetCheck(_ref);
@@ -150,7 +150,7 @@ class SessionService {
   Future<ConnectOutcome> connect(String url) =>
       _namingRefusal(() => _connect.connect(url));
 
-  /// Asks a typed address whether its server answers ([_askServer]).
+  /// Asks an address whether its server answers ([_askServer]).
   Future<ServerAnswer?> askServer(String typed) => _askServer(_ref, typed);
 
   /// A database of another schema version fails launch and connect; the
@@ -217,7 +217,7 @@ class SessionService {
 
   bool _activated = false;
 
-  /// The live session's UI exists (the session host mounted): run the one
+  /// The signed-in app opens: run the one
   /// initial catalog sync, on first login and on saved-session startup
   /// alike (Home and Search need the mirror without visiting a browse page;
   /// recovery triggers keep covering resume/reconnect). Once per session:

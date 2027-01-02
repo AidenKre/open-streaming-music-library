@@ -157,33 +157,11 @@ class _GatedLogins {
     if (req.url.path == '/auth/login') {
       final i = requests++;
       await _answers[i].future;
-      return http.Response(
-        jsonEncode({
-          'token': 'tok-$i',
-          'media_token': 'med-$i',
-          'server_instance_id': 'inst-1',
-          'user': {
-            'id': 8,
-            'username': 'bob',
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-        }),
-        200,
-      );
+      return signedInAnswer(userId: 8, username: 'bob', suffix: '-$i');
     }
     if (req.url.path == '/auth/logout') return http.Response('', 204);
     return http.Response('{"message":"Healthy"}', 200);
   });
-}
-
-class _FailingDbWipe extends AppDatabase {
-  _FailingDbWipe() : super(memoryExecutor());
-  @override
-  Future<void> resetLocalState() async {
-    _events.add('wipe db (fails)');
-    throw StateError('db wipe failed');
-  }
 }
 
 void main() {
@@ -240,19 +218,12 @@ void main() {
       if (authStatus != 200) {
         return http.Response(jsonEncode({'detail': authError}), authStatus);
       }
-      return http.Response(
-        jsonEncode({
-          'token': 'tok-$username',
-          'media_token': 'med-$username',
-          'server_instance_id': instanceId,
-          'user': {
-            'id': userId,
-            'username': username,
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-        }),
-        path == '/auth/register' ? 201 : 200,
+      return signedInAnswer(
+        userId: userId,
+        username: username,
+        instanceId: instanceId,
+        suffix: '-$username',
+        status: path == '/auth/register' ? 201 : 200,
       );
     }
     if (path == '/auth/logout') return http.Response('', logoutStatus);
@@ -431,8 +402,7 @@ void main() {
         'serverUrl': 'http://s',
         'resetPending': true,
       });
-      final failingDb = _FailingDbWipe();
-      addTearDown(failingDb.close);
+      final failingDb = FailingDbWipe(StateError('db wipe failed'));
       final c = scope(wipeSteps: [failingDb]);
       final outcome = await c
           .read(sessionServiceProvider)
@@ -601,20 +571,7 @@ void main() {
         if (req.url.path == '/auth/login') {
           final i = n++;
           await answers[i].future;
-          return http.Response(
-            jsonEncode({
-              'token': 'tok-$i',
-              'media_token': 'med-$i',
-              'server_instance_id': 'inst-1',
-              'user': {
-                'id': 8,
-                'username': 'bob',
-                'is_admin': false,
-                'is_master_admin': false,
-              },
-            }),
-            200,
-          );
+          return signedInAnswer(userId: 8, username: 'bob', suffix: '-$i');
         }
         if (req.url.path == '/auth/logout') return http.Response('', 204);
         return http.Response('{"message":"Healthy"}', 200);
@@ -761,8 +718,7 @@ void main() {
 
     test('a failed database wipe persists nothing', () async {
       await seedAlice();
-      final failingDb = _FailingDbWipe();
-      addTearDown(failingDb.close);
+      final failingDb = FailingDbWipe(StateError('db wipe failed'));
       final c = scope(wipeSteps: [wipe, store, failingDb]);
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');

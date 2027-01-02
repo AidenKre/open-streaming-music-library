@@ -650,7 +650,7 @@ void main() {
         first,
         reason: 'a metadata update keeps the created source',
       );
-      await controller!.rebuildCurrentSource('low', Duration.zero);
+      await controller!.rebuildCurrentSource();
       await pumpEventQueue();
       final rebuilt = seen.last;
       expect(rebuilt.transitionCause, PlaybackTransitionCause.qualityRebuild);
@@ -843,7 +843,7 @@ void main() {
       await pumpEventQueue();
       expect(calls, isEmpty, reason: 'nothing changed the second time');
       clearInteractions(player);
-      await controller!.rebuildCurrentSource('low', Duration.zero);
+      await controller!.rebuildCurrentSource();
       await pumpEventQueue();
       expect(calls, [
         'insert@1',
@@ -3040,10 +3040,7 @@ void main() {
           () => player.seek(any(), index: any(named: 'index')),
         ).thenAnswer((_) async {});
         await seeded(); // b at 1
-        await controller!.rebuildCurrentSource(
-          '320',
-          const Duration(seconds: 30),
-        );
+        await controller!.rebuildCurrentSource();
         await pumpEventQueue();
         // The seek goes to b' at 2, behind b; without b it is at 1. The c that
         // was at 2 is not what plays.
@@ -3140,10 +3137,7 @@ void main() {
       test('a quality rebuild of the last source, reported late (behind '
           'the old one, then in its place)', () async {
         await seeded(current: 4); // d at 3, last
-        await controller!.rebuildCurrentSource(
-          '320',
-          const Duration(seconds: 30),
-        );
+        await controller!.rebuildCurrentSource();
         await pumpEventQueue();
         await reportAll([4, 3]);
         expect(
@@ -3160,10 +3154,7 @@ void main() {
       test('a quality rebuild of the last source with only the final '
           'report: certain on the playing item', () async {
         await seeded(current: 4);
-        await controller!.rebuildCurrentSource(
-          '320',
-          const Duration(seconds: 30),
-        );
+        await controller!.rebuildCurrentSource();
         await pumpEventQueue();
         await reportAll([3]);
         expect(failures, isEmpty);
@@ -3185,10 +3176,7 @@ void main() {
           final index = inv.namedArguments[#index] as int?;
           if (index != null) report(index);
         });
-        await controller!.rebuildCurrentSource(
-          '320',
-          const Duration(seconds: 30),
-        );
+        await controller!.rebuildCurrentSource();
         await pumpEventQueue();
         expect(failures, isEmpty);
         expect(items, isEmpty);
@@ -3206,10 +3194,7 @@ void main() {
           );
           await pumpEventQueue();
           seen.clear();
-          await controller!.rebuildAllSources(
-            '320',
-            const Duration(seconds: 30),
-          );
+          await controller!.rebuildAllSources();
           await pumpEventQueue();
           await reportAll([0]);
           expect(failures, isEmpty);
@@ -3222,7 +3207,7 @@ void main() {
       test('a quality rebuild of every source while the first item '
           'plays, reported late: confirmed, ticks certain again', () async {
         await seeded(current: 1); // a at 0
-        await controller!.rebuildAllSources('320', const Duration(seconds: 30));
+        await controller!.rebuildAllSources();
         await pumpEventQueue();
         await reportAll([1, 0]);
         expect(failures, isEmpty);
@@ -3243,10 +3228,7 @@ void main() {
           'platform that coalesces): nothing committed, no failure, and '
           'certain, as every step was on the playing item', () async {
         await seeded(); // b at 1
-        await controller!.rebuildCurrentSource(
-          '320',
-          const Duration(seconds: 30),
-        );
+        await controller!.rebuildCurrentSource();
         await pumpEventQueue();
         await reportAll([1]);
         expect(failures, isEmpty);
@@ -3636,16 +3618,11 @@ void main() {
         when(
           () => player.processingState,
         ).thenReturn(ja.ProcessingState.loading);
+        when(() => player.position).thenReturn(const Duration(seconds: 9));
         if (all) {
-          await controller!.rebuildAllSources(
-            'low',
-            const Duration(seconds: 9),
-          );
+          await controller!.rebuildAllSources();
         } else {
-          await controller!.rebuildCurrentSource(
-            'low',
-            const Duration(seconds: 9),
-          );
+          await controller!.rebuildCurrentSource();
         }
         await pumpEventQueue();
         expect(failures.single.command, EngineCommand.seek);
@@ -3952,7 +3929,7 @@ void main() {
         await controller!.refreshLoadedSourcesForAvailabilityChanges([
           _entry(itemId: 1, playPosition: 0, uuidId: 'u1', filePath: '/dl/u1b'),
         ]);
-        await controller!.rebuildCurrentSource('320', Duration.zero);
+        await controller!.rebuildCurrentSource();
         await pumpEventQueue();
         expect(inserted.single.$2.toFilePath(), '/dl/u1b');
         expect(controller!.sourceKindOf(1), PlaybackSourceKind.local);
@@ -3961,7 +3938,8 @@ void main() {
 
     test('a quality rebuild of the current source keeps it a stream', () async {
       await seedRemote();
-      await controller!.rebuildCurrentSource('320', Duration.zero);
+      controller!.setStreamQuality('320');
+      await controller!.rebuildCurrentSource();
       await pumpEventQueue();
       expect(inserted.single.$2.scheme, isNot('file'));
       expect(inserted.single.$2.queryParameters['quality'], '320');
@@ -3978,7 +3956,7 @@ void main() {
       await pumpEventQueue();
       expect(calls, isEmpty, reason: 'still a stream: nothing to rebuild');
       await controller!.refreshLoadedSourcesForAvailabilityChanges([recorded]);
-      await controller!.rebuildCurrentSource('320', Duration.zero);
+      await controller!.rebuildCurrentSource();
       await pumpEventQueue();
       expect(inserted.single.$2.toFilePath(), '/dl/u1');
       expect(controller!.sourceKindOf(1), PlaybackSourceKind.local);
@@ -4019,11 +3997,20 @@ void main() {
 
     test('a full quality rebuild keeps every applied kind', () async {
       await seedRemote();
-      await controller!.rebuildAllSources('320', Duration.zero);
+      controller!.setStreamQuality('320');
+      await controller!.rebuildAllSources();
+      await pumpEventQueue();
+      await controller!.addEntries([
+        _entry(itemId: 3, playPosition: 2, uuidId: 'u3'),
+      ]);
       await pumpEventQueue();
       expect(
+        [for (final (_, uri) in inserted) uri.queryParameters['quality']],
+        ['320', '320', '320'],
+      );
+      expect(
         [for (final (_, uri) in inserted) uri.scheme != 'file'],
-        [true, true],
+        [true, true, true],
       );
       expect(controller!.sourceKindOf(1), PlaybackSourceKind.remote);
     });

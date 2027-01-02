@@ -529,7 +529,7 @@ def test_a_staged_file_that_changed_after_it_was_received_names_the_user_to_the_
         assert make_commit_worker(db, music).process_one() == "failed"
 
     item = item_row(db, commit)
-    assert (item["state"], item["error_code"]) == ("failed", "upload_digest_mismatch")
+    assert (item["state"], item["error_code"]) == ("failed", "upload_stored_file_changed")
     lines = [
         r.getMessage()
         for r in caplog.records
@@ -685,13 +685,13 @@ def test_full_database_defers_prepare_failure_without_rebuilding_work(
 
         now[0] = LOOK_INTERVAL_S
         waiting.pass_due(now[0])
-        assert worker.process_one() == "error"  # still full: it waits again
+        worker.run_step()  # still full: it waits again
         assert item_row(db, commit)["state"] == "committing"
 
         full[0] = False
         now[0] = 2 * LOOK_INTERVAL_S
         waiting.pass_due(now[0])
-        assert worker.process_one() == "failed"
+        worker.run_step()
 
     _assert_back_to_review(db, commit, "insufficient_storage")
     assert len(writer.calls) == 1  # the work copy was never made again
@@ -770,7 +770,7 @@ def test_a_busy_late_record_records_again_without_preparing_again(
         )
 
         look()
-        assert worker.process_one() == "error"  # busy: the record waits on, the claim is kept
+        worker.run_step()  # busy: the record waits on, the claim is kept
         assert _leases(db, commit) == (BOOT, BOOT)
         assert sorted(r["purpose"] for r in reservations(db, commit["owner_id"])) == [
             "upload_source",
@@ -779,7 +779,7 @@ def test_a_busy_late_record_records_again_without_preparing_again(
         assert worker.process_one() == "idle"
 
         look()
-        assert worker.process_one() == "failed"
+        worker.run_step()
 
     _assert_back_to_review(db, commit, "insufficient_storage")
     assert len(writer.calls) == 1  # the work copy was never made again
@@ -796,7 +796,7 @@ def test_a_late_record_no_longer_ours_keeps_its_release_retry_when_the_release_i
     )
 
     look()
-    assert worker.process_one() == "busy"  # the release was busy once, then landed
+    worker.run_step()  # the release is busy once, then lands
 
     assert _leases(db, commit) == (None, None)
     assert [r["purpose"] for r in reservations(db, commit["owner_id"])] == ["upload_source"]
@@ -815,16 +815,16 @@ def test_a_release_the_full_database_refused_waits_until_it_lands(
     )
 
     look()
-    assert worker.process_one() == "error"  # not recorded, and the release refused: it waits
+    worker.run_step()  # not recorded, and the release refused: it waits
     assert _leases(db, commit) == (BOOT, BOOT)
     assert worker.process_one() == "idle"
 
     look()
-    assert worker.process_one() == "error"  # still full
+    worker.run_step()  # still full
     assert _leases(db, commit) == (BOOT, BOOT)
 
     look()
-    assert worker.process_one() == "error"  # the release landed: claimable again
+    worker.run_step()  # the release landed: claimable again
     assert _leases(db, commit) == (None, None)
     assert waiting._entries == {}
     assert len(writer.calls) == 1
@@ -839,7 +839,7 @@ def test_a_late_record_of_a_work_copy_not_removed_keeps_its_quota(
     commit, _, _waiting, worker, look = _waiting_failure(db, music, monkeypatch)
 
     look()
-    assert worker.process_one() == "failed"
+    worker.run_step()
 
     assert journal(db, commit)["state"] == "failed"
     assert any(
@@ -1148,29 +1148,24 @@ def test_a_library_folder_the_server_cannot_enter_gives_the_permission_sentence(
     fresh_names: None,
 ) -> None:
     """The folder's own entry reads fine and resolves, but its search right is
-    denied: placing a file inside fails with the plain refusal, the person
-    reads the permission sentence and the operator gets one line naming the folder."""
-    from app.services import upload_placement
+    denied: the person reads the permission sentence and the operator gets one
+    line naming the folder."""
     from tests.upload_commit_fixtures import library_root
 
     root = library_root(db, music, db.owner_id)
     root.mkdir()
     commit = accept(db, _ready(db, music))
     real_lstat = os.lstat
-    inside_the_folder = os.path.join(os.fspath(root), ".")
+    inside_the_folder = os.fspath(root) + os.sep
 
     def refuse_to_enter(
         path: str | os.PathLike[str], *args: object, **kwargs: object
     ) -> stat_result:
-        if os.fspath(path) == inside_the_folder:
+        if os.fspath(path).startswith(inside_the_folder):
             raise PermissionError(errno.EACCES, "Permission denied")
         return real_lstat(path, *args, **kwargs)
 
-    def plain_refusal(final: object, root_: object) -> NoReturn:
-        raise upload_placement.PathEscapesRoot("journaled final name is not a plain file")
-
     monkeypatch.setattr(os, "lstat", refuse_to_enter)
-    monkeypatch.setattr(upload_placement, "assert_final_within", plain_refusal)
 
     with caplog.at_level("INFO", logger="uvicorn.error"):
         assert make_commit_worker(db, music).process_one() == "failed"

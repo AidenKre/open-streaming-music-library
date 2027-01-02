@@ -666,7 +666,7 @@ def test_a_release_that_fails_after_a_complete_edit_answers_success(
     db = app_client.app.state.database
     owner = app_client.app.state.admin_library.owner_id
 
-    with caplog.at_level("WARNING", logger=editor_mod.__name__):
+    with caplog.at_level("WARNING", logger="uvicorn.error"):
         response = _master_patch(app_client, track, EDITS[edit])
 
     assert response.status_code == 200, response.text
@@ -680,9 +680,10 @@ def test_a_release_that_fails_after_a_complete_edit_answers_success(
         assert row.metadata.artist == "Elsewhere"
         assert not Path(track.file_path).exists()
     assert Path(row.file_path).read_bytes() == b"fake-audio-bytes+new-tags"
-    warnings = [r.getMessage() for r in caplog.records if r.name == editor_mod.__name__]
-    assert any("OperationalError" in m for m in warnings), warnings
-    assert not any(str(tmp_path) in m for m in warnings), warnings
+    warnings = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
+    assert [m for m in warnings if "reservation" in m] == [
+        "storage reservation not released (OperationalError)"
+    ]
 
 
 def _refuse_the_swap(

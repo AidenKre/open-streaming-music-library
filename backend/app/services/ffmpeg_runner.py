@@ -68,11 +68,14 @@ def exit_category(returncode: int) -> str:
     return KILLED if returncode < 0 else f"exit {returncode}"
 
 
+# What older versions of the tool exit with for every error, a passing one too.
+GENERAL_ERROR = exit_category(1)
+
 # The failures that can come from the content of the file given to ffmpeg: 183 is "invalid
-# data", 234 "invalid argument" (the format takes no such header). Older versions exit 1 for
-# every error, so 1 says it only when the files are in reach. A drive that has gone and a
-# stopped server have exits of their own.
-CONTENT_FAILURES = frozenset({"exit 1", "exit 183", "exit 234", NO_OUTPUT})
+# data", 234 "invalid argument" (the format takes no such header). The general error says it
+# only when the files are in reach. A drive that has gone and a stopped server have exits of
+# their own.
+CONTENT_FAILURES = frozenset({GENERAL_ERROR, "exit 183", "exit 234", NO_OUTPUT})
 
 
 def describe_tool_error(error: BaseException) -> str:

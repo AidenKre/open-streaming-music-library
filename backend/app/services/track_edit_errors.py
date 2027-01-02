@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from fastapi import HTTPException
 
 from app.core.api_errors import ApiError
+from app.services.path_sanitize import PathEscapesRoot
 from app.services.storage_ledger import InsufficientStorage
 
 
@@ -28,8 +29,19 @@ class MasterFileRefused(Exception):
 
 
 class NewFolderRefused(Exception):
-    """The track's file could not be placed at its new path: permission refused; nothing
+    """The track's file could not be placed in its folder: permission refused; nothing
     was changed."""
+
+
+class TrackOutsideLibrary(PathEscapesRoot):
+    """The track's file, or with ``new_place`` the place it would go to, lies outside the
+    library folder; nothing was written."""
+
+    def __init__(self, uuid_id: str, title: str | None, *, new_place: bool) -> None:
+        super().__init__(f"track {uuid_id} leads out of the library folder")
+        self.uuid_id = uuid_id
+        self.title = title
+        self.new_place = new_place
 
 
 def tag_edit_storage_refused(exc: InsufficientStorage) -> TrackEditError:
@@ -103,6 +115,20 @@ def batch_path_occupied(uuid_id: str, title: str | None) -> TrackEditError:
     )
 
 
+def track_outside_library(err: TrackOutsideLibrary) -> TrackEditError:
+    named = _named(err.title)
+    what = (
+        f"The place where the file of {named} would go" if err.new_place else f"The file of {named}"
+    )
+    return TrackEditError(
+        422,
+        "track_outside_library",
+        f"{what} is outside the library folder. Nothing was changed.",
+        retryable=False,
+        uuid_id=err.uuid_id,
+    )
+
+
 def batch_file_unreadable(uuid_id: str, title: str | None) -> TrackEditError:
     return TrackEditError(
         500,
@@ -124,6 +150,17 @@ def new_folder_not_writable() -> TrackEditError:
     )
 
 
+def earlier_change_unfinished() -> TrackEditError:
+    """The code of ``new_folder_not_writable``: a right the admin has to give."""
+    return TrackEditError(
+        500,
+        "track_folder_not_writable",
+        "The server doesn't have permission to finish an earlier change to this track's file. "
+        "The server's admin needs to fix it. Nothing was changed.",
+        retryable=False,
+    )
+
+
 def tags_never_written() -> TrackEditError:
     """A 422, as ``batch_file_never_written``."""
     return TrackEditError(
@@ -140,6 +177,17 @@ def batch_folder_not_writable(uuid_id: str, title: str | None) -> TrackEditError
         "track_folder_not_writable",
         "The server doesn't have permission to write to the folder where the file of "
         f"{_named(title)} would go. The server's admin needs to fix it. Nothing was changed.",
+        retryable=False,
+        uuid_id=uuid_id,
+    )
+
+
+def batch_earlier_change_unfinished(uuid_id: str, title: str | None) -> TrackEditError:
+    return TrackEditError(
+        500,
+        "track_folder_not_writable",
+        "The server doesn't have permission to finish an earlier change to the file of "
+        f"{_named(title)}. The server's admin needs to fix it. Nothing was changed.",
         retryable=False,
         uuid_id=uuid_id,
     )

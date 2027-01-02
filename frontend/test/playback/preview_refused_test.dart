@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/playback/audio_focus.dart';
+import 'package:frontend/playback/playback_engine.dart';
 
 import '../helpers/fake_audio_focus.dart' show RelinquishingOwner;
 import '../helpers/preview_harness.dart';
@@ -15,6 +16,7 @@ void main() {
   _notSoundedTests();
   _soundedTest();
   _outputRefusedTest();
+  _startRefusedTest();
   _endedDuringInterruptionTests();
 }
 
@@ -138,5 +140,24 @@ void _endedDuringInterruptionTests() {
     await pumpEventQueue();
     expect(harness.playerState.status, PreviewStatus.failed);
     expect(harness.engine.loads, hasLength(1));
+  });
+}
+
+void _startRefusedTest() {
+  const wanted = EngineTransportState(true, EngineProcessingState.ready);
+  const paused = EngineTransportState(false, EngineProcessingState.ready);
+
+  test('a start that the engine takes back shows the preview paused; the late '
+      'report of a load does not', () async {
+    final preview = PreviewHarness();
+    await preview.startPlaying(() => unawaited(preview.player.play(_first)));
+    preview.engine.emit(paused);
+    await pumpEventQueue();
+    expect(preview.playerState.status, PreviewStatus.playing);
+
+    preview.engine.emit(wanted);
+    preview.engine.emit(paused);
+    await pumpEventQueue();
+    expect(preview.playerState.status, PreviewStatus.paused);
   });
 }

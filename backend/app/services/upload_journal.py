@@ -3,8 +3,7 @@
 import json
 from pathlib import Path
 
-from app.database.tracks import normalize_edit_fields
-from app.services.metadata import is_wav
+from app.services.metadata import is_wav, limited_tags
 from app.services.upload_errors import upload_item_not_committable
 from app.services.upload_receipt import _item_dir
 
@@ -40,11 +39,27 @@ def validated_extension(detected: dict | None) -> str | None:
     return None if container is None else _EXTENSIONS.get(container)
 
 
+def with_limited_tags(detected: dict) -> dict:
+    """A stored check result, its tags within the limits of the tags read from a file."""
+    tags = detected.get("tags")
+    return {**detected, "tags": limited_tags(tags)} if isinstance(tags, dict) else detected
+
+
 def tag_write_supported(detected: dict | None) -> bool | None:
     extension = validated_extension(detected)
     if extension is None:
         return None
     return not is_wav(Path("x" + extension))
+
+
+def with_typed_tags(row: dict, edits: dict) -> dict:
+    """``edits`` over the tags typed for an earlier, failed commit of the item; an edit of
+    year or date replaces both."""
+    stored = row["detected_metadata"]
+    typed = {} if stored is None else json.loads(stored).get("typed_tags", {})
+    if edits.keys() & {"year", "date"}:
+        typed = {k: v for k, v in typed.items() if k not in ("year", "date")}
+    return {**typed, **edits}
 
 
 def commit_journal_fields(
@@ -82,12 +97,3 @@ def commit_journal_fields(
             _item_dir(uploads_root, owner_id, row) / f"work-{operation_uuid}{extension}"
         ),
     }
-
-
-def reviewed_fields(journaled: str) -> dict:
-    """The journaled edits with year and date in agreement. A year typed beside an
-    emptied date is an edit of the year alone: the emptied date would empty it too."""
-    edits = json.loads(journaled)
-    if edits.get("year") is not None and edits.get("date") is None:
-        edits.pop("date", None)
-    return normalize_edit_fields(edits)

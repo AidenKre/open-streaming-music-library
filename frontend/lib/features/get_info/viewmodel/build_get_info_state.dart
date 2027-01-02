@@ -29,7 +29,7 @@ GetInfoState buildGetInfoState(GetInfoReading reading, TagEditing editing) {
     suggestions: editing.suggestions,
     isEditing: editing.isEditing,
     isSaving: editing.isSaving,
-    hasUnsavedChanges: edit.changesFrom(stored).isNotEmpty,
+    hasUnsavedChanges: edit.submittedOver(stored).isNotEmpty,
     writesFile: editing.writesFile ?? reading.isFileWriteQueued,
     offersEdit: tags.isNotEmpty,
     offersConvert: reading.offersConvert,

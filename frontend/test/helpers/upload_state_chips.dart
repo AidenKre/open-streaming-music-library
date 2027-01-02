@@ -20,7 +20,7 @@ const chipOfState = {
   'imported': UploadFilter.done,
   'duplicate': UploadFilter.done,
   'expanded': UploadFilter.done,
+  'expired': UploadFilter.failed,
   'cancelled': UploadFilter.all,
   'cancelling': UploadFilter.all,
-  'expired': UploadFilter.all,
 };

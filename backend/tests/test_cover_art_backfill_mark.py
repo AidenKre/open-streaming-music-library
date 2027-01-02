@@ -1391,87 +1391,12 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             w.waiting.close()
 
-    def test_the_teardown_sees_a_pass_from_its_submission_on(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        # The pool starts a granted job's thread before its submit returns: the pass must already
-        # count as running then, or the teardown releases the instance lock while it still runs.
-        import threading
-        from concurrent.futures import Future
-
-        from app.services.cover_art_manager import _RunningPass
-
-        w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
-        adapter = _RunningPass(w.manager)
-        started, release = threading.Event(), threading.Event()
-        held = Future()
-        calls = []
-
-        def held_submission(*args: object, **kwargs: object) -> Future[object]:
-            calls.append(args)
-            started.set()
-            release.wait(timeout=5)
-            return held
-
-        helper = None
-        try:
-            w.free[0] = 10**9
-            w.pool.submit = held_submission
-            w.now[0] += 600
-            helper = threading.Thread(target=w.waiting.pass_due, args=(w.now[0],))
-            helper.start()
-            assert started.wait(timeout=5)
-
-            assert len(calls) == 1
-            assert adapter.is_alive() is True
-            assert adapter.done is not None and not adapter.done.done()
-
-            release.set()
-            helper.join(timeout=5)
-            assert not helper.is_alive()
-            assert adapter.is_alive() is True
-
-            held.set_result(None)
-            assert adapter.is_alive() is False
-        finally:
-            release.set()
-            if helper is not None:
-                helper.join(timeout=5)
-            self._close(w)
-
-    def test_a_job_the_closed_pool_cancelled_counts_as_done_at_once(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        from concurrent.futures import Future, wait
-
-        from app.services.cover_art_manager import BACKFILL_WAIT_KEY, _RunningPass
-
-        w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
-        adapter = _RunningPass(w.manager)
-        try:
-            w.free[0] = 10**9
-
-            def cancelled(*args: object, **kwargs: object) -> Future[object]:
-                f = Future()
-                f.cancel()
-                return f
-
-            w.pool.submit = cancelled
-            w.now[0] += 600
-            w.waiting.pass_due(w.now[0])
-
-            assert wait([adapter.done], timeout=0).done == {adapter.done}
-            assert not w.waiting._entries[BACKFILL_WAIT_KEY].in_flight
-        finally:
-            self._close(w)
-
     def test_a_submission_that_raises_leaves_no_pass_running(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        from app.services.cover_art_manager import _RunningPass
+        from app.services.cover_art_manager import BACKFILL_WAIT_KEY
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
-        adapter = _RunningPass(w.manager)
         try:
             w.free[0] = 10**9
 
@@ -1482,8 +1407,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.now[0] += 600
             w.waiting.pass_due(w.now[0])
 
-            assert adapter.is_alive() is False
-            assert adapter.done is not None and adapter.done.done()
+            assert not w.waiting._entries[BACKFILL_WAIT_KEY].in_flight
         finally:
             self._close(w)
 

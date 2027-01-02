@@ -59,9 +59,18 @@ void _entryTests() {
         uploadRun('ended', label: 'Jazz', notSentLimit: 3000, imported: 2),
         uploadRun('sends', label: 'Rock', notSentLimit: 1, queued: 2),
         uploadRun('waits', state: UploadRunState.needsFolder),
-        uploadRun('done', state: UploadRunState.done, imported: 1),
+        uploadRun(
+          'done',
+          kind: UploadRunKind.files,
+          state: UploadRunState.done,
+          imported: 1,
+        ),
       ],
       others: [_otherDevice],
+    );
+    expect(
+      [for (final run in h.runsState.runs) run.isFolder],
+      [true, true, true, false],
     );
     expect(
       [

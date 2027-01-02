@@ -17,13 +17,12 @@ from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
 from app.config import Settings
 from app.core.disk_full import is_disk_full
-from app.core.fast_upload import ExactMatchTags, FastDecision
+from app.core.fast_upload import FastDecision
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelToken, CancelTokens
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
-from app.core.upload_states import HoldReason
-from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS, tag_match_key
+from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS
 from app.database.database import Database
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.services import audio_identity, upload_errors
@@ -52,6 +51,7 @@ from app.services.duplicate_detection import (
     merge_duplicate_report,
     prepare_fingerprint,
 )
+from app.services.fast_upload import Decide, fast_upload_steps
 from app.services.ffmpeg_runner import (
     NO_OPTIONS,
     CaptureResult,
@@ -71,8 +71,8 @@ from app.services.identity_reasons import (
 from app.services.matching_helper import MatchingHelper, MatchingUnavailable
 from app.services.media_input import UPLOAD_PROBE_ARGS, demuxer_for
 from app.services.metadata import METADATA_PROBE_MAX_STDOUT_BYTES, build_track_metadata
+from app.services.music_disk import music_disk_there
 from app.services.path_sanitize import assert_within
-from app.services.upload_journal import commit_journal_fields, validated_extension
 
 # Importing upload_receipt also registers the upload_items job table.
 from app.services.upload_receipt import (
@@ -163,8 +163,6 @@ class ZipHandler(Protocol):
     ) -> CheckOutcome: ...
 
 
-_Decide = Callable[[Sequence[ExactMatchTags], str], FastDecision]
-_CommitFields = Callable[[dict, str, str], dict]
 _Check = Callable[[sqlite3.Connection, sqlite3.Row, list[sqlite3.Row]], str]
 _ReadRows = Callable[[], list[sqlite3.Row]]
 _Outside = tuple[AudioIdentity, DuplicateReport]
@@ -432,41 +430,6 @@ def _fingerprint_second_look(
     return found
 
 
-def decide_fast_upload(
-    *,
-    exact_matches: Sequence[ExactMatchTags],
-    detected_tags: Mapping[str, Any] | None,
-    exact_state: str,
-    report_ok: bool,
-    extension: str | None,
-    import_duplicates: bool,
-    person_decides: bool = False,
-) -> FastDecision:
-    """What to do with a checked file of an Import without review upload. A library track with
-    the same audio, title, artist and album skips it; same audio with other tags, missing tags
-    or an incomplete check holds it (``HoldReason``); anything else is imported. With
-    ``import_duplicates`` no match counts; with ``person_decides`` it is always held."""
-    if import_duplicates:
-        exact_matches = ()
-    tags = detected_tags or {}
-    file_key = tuple(tag_match_key(tags.get(name)) for name in ("title", "artist", "album"))
-    first_by_tags = {
-        tuple(map(tag_match_key, (m.title, m.artist, m.album))): m for m in exact_matches[::-1]
-    }
-    same_tags = first_by_tags.get(file_key)
-    if same_tags is not None and not person_decides:
-        return FastDecision("skip", track_uuid=same_tags.track_uuid)
-    if exact_matches and same_tags is None:
-        return FastDecision("hold", hold_reason=HoldReason.SAME_AUDIO_OTHER_TAGS)
-    if file_key[0] is None or (
-        file_key[1] is None and tag_match_key(tags.get("album_artist")) is None
-    ):
-        return FastDecision("hold", hold_reason=HoldReason.NEEDS_TAGS)
-    if exact_state != "current" or not report_ok or extension is None:
-        return FastDecision("hold", hold_reason=HoldReason.CHECK_INCOMPLETE)
-    return FastDecision("hold" if person_decides else "commit")
-
-
 def upload_check_level(database: Database, *, boot_id: str) -> str | None:
     """The check queue's level as the checkers' claim sees it: the ZIPs waiting
     for an unpack slot are passed over."""
@@ -525,8 +488,6 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             idle_poll_s=idle_poll_s,
             kill_registry=registry,
         )
-        # The application's list of waiting work (None: an outcome the database
-        # refused to record is given back, and the item is checked again).
         self.waiting_work = waiting_work
         # Failures the full database did not let this worker record, by list key:
         # (claimed, error, path). Only this worker's thread reads or changes it.
@@ -534,14 +495,18 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         self._outcome_waits = False  # this step's failure waits on the list
         self._sources = sources
         self._turns = turns
-        # None only for a worker built directly by a test: it then compares
-        # prints in this process. A worker given a helper sends its library
-        # lookup to the helper; its second look, inside the write transaction,
-        # still compares in this process, against the few waiting prints that
-        # finished during this check.
+        # None only in tests. The helper does the library lookup; the second look,
+        # inside the write transaction, compares the few newer prints here.
         self._matching_helper = matching_helper
         self._database = database
         self._uploads_root = uploads_root
+        self._disk_there = partial(music_disk_there, database, settings.music_library_dir)
+        self._fast_upload_steps = partial(
+            fast_upload_steps,
+            database,
+            uploads_root=uploads_root,
+            music_library_dir=settings.music_library_dir,
+        )
         self._boot_id = boot_id
         self._tokens = tokens
         self._registry = registry
@@ -586,39 +551,6 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             return duplicate_report_to_json(merged)
 
         return check
-
-    def _fast_upload(
-        self, claimed: dict, detected_json: str, stored: Mapping[str, Any]
-    ) -> tuple[_Decide, _CommitFields]:
-        """For ``finish_upload_validation``, for an item of an Import without review upload:
-        ``decide`` runs ``decide_fast_upload`` on what was found under the lock; ``commit_fields``
-        freezes a server-made commit: empty edits, no tags written, nothing acknowledged."""
-        detected = json.loads(detected_json)
-
-        def decide(exact_matches: Sequence[ExactMatchTags], report_json: str) -> FastDecision:
-            return decide_fast_upload(
-                exact_matches=exact_matches,
-                detected_tags=detected.get("tags"),
-                exact_state=stored["exact_state"],
-                report_ok=json.loads(report_json)["status"] == "complete",
-                extension=validated_extension(detected),
-                import_duplicates=bool(claimed["import_duplicates"]),
-                person_decides=not claimed["auto_import"],
-            )
-
-        def commit_fields(row: dict, operation_uuid: str, new_uuid: str) -> dict:
-            return commit_journal_fields(
-                row,
-                owner_id=claimed["owner_id"],
-                uploads_root=self._uploads_root,
-                operation_uuid=operation_uuid,
-                edits={},
-                write_tags=False,
-                acknowledged={},
-                new_uuid=new_uuid,
-            )
-
-        return decide, commit_fields
 
     def _advisory_report(
         self, claimed: dict, identity: AudioIdentity, conn: sqlite3.Connection, read_rows: _ReadRows
@@ -836,6 +768,8 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         """The next item at ``level`` (None: any level), users in turn."""
         from app.services import upload_zip  # upload_zip imports this module
 
+        if not self._disk_there():
+            return None  # waiting files stay as they are until the disk is back
         turns = self._turns
         return self._database.claim_upload_validation(
             boot_id=self._boot_id,
@@ -851,7 +785,10 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         )
 
     def fail(self, claimed: dict, error: BaseException) -> CheckOutcome:
-        return self._safe_fail(claimed, upload_errors.upload_validation_failed(), None)
+        outcome = self._safe_fail(claimed, upload_errors.upload_validation_failed(), None)
+        if outcome is CheckOutcome.INTERRUPTED:  # not through run's give-back
+            self.give_back(claimed)
+        return outcome
 
     def process_one(self, *, level: WorkLevel | None = None, slot: Slot | None = None) -> object:
         outcome = super().process_one(level=level, slot=slot)
@@ -923,8 +860,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         return self._stop.is_set() or (step_token is not None and step_token.cancelled)
 
     def _reweigh_stops(self, token: CancelToken) -> bool:
-        """A wide re-weigh's wait ends: the worker stops or the item is
-        cancelled (a closed pool ends the re-weigh by its own answer)."""
+        """A wide re-weigh's wait ends: the worker stops or the item is cancelled."""
         return self._stop.is_set() or token.cancelled
 
     def _run(
@@ -975,7 +911,9 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                 return why
             decide, commit_fields = None, None
             if claimed["batch_auto_import"]:
-                decide, commit_fields = self._fast_upload(claimed, detected_json, stored)
+                decide, commit_fields = self._fast_upload_steps(
+                    claimed, detected_json, stored, outside
+                )
             done = self._database.finish_upload_validation(
                 owner_id=claimed["owner_id"],
                 item_uuid=claimed["item_uuid"],
@@ -1035,7 +973,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         self,
         claimed: dict,
         path: Path,
-        decide: _Decide | None,
+        decide: Decide | None,
         done: bool | FastDecision | None,
     ) -> CheckOutcome:
         if not done:
@@ -1100,9 +1038,8 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
 
     def _release_skipped(self, claimed: dict, path: Path) -> None:
         """After the transaction that ended the item as a duplicate: give its
-        staged source back at once, from ``duplicate`` only. A release that
-        raises leaves the item ``duplicate`` with its source recorded; the
-        janitor's next pass removes it."""
+        staged source back at once, from ``duplicate`` only. A release that raises
+        leaves the item ``duplicate``, source recorded, for the janitor's next pass."""
         owner = claimed["owner_id"]
         try:  # the path was checked inside the owner's stage when the step read it
             release_staged_source(
@@ -1123,13 +1060,14 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
     def _safe_fail(
         self, claimed: dict, error: upload_errors.UploadError, path: Path | None
     ) -> CheckOutcome:
-        """Writes the failure. One the full database refused keeps this boot's
-        lease and waits on the list until the database lets it (the same
-        failure again, never a new check), and so does a late write the busy
-        database refused; the wait ends once it is written or is no longer
-        this boot's to write."""
+        """Writes the failure; interrupted while the music disk is away, and the caller
+        gives the item back. A write the full database refused (later: or the busy one)
+        keeps this boot's lease and waits on the list; the same failure is written again,
+        never a new check, until it lands or is no longer this boot's to write."""
         key = ("upload check failure", claimed["owner_id"], claimed["item_uuid"])
         late = key in self._unrecorded
+        if not late and not self._disk_there():  # no fault of the file
+            return CheckOutcome.INTERRUPTED
         try:
             outcome = self._fail(claimed, error, path=path)
         except Exception as e:

@@ -73,11 +73,11 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
   final damaged = scope is TrackScope && scope.track.isDownloadDamaged;
   final canPlay = availability.canPlay;
   // Awaited, and a failure is reported (not silent).
-  Future<String?> download() => failureMessageOf(
+  Future<String?> download() => _failureMessageOf(
     () => actions.download(scope),
     damaged ? redownloadFailedMessage : downloadFailedMessage(scope),
   );
-  Future<String?> deleteDownloads() => failureMessageOf(
+  Future<String?> deleteDownloads() => _failureMessageOf(
     () => actions.deleteDownloads(scope),
     deleteDownloadsFailedMessage(scope),
   );
@@ -118,7 +118,7 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
     ] else if (availability.canDownload)
       LibraryMenuDownload(
         onDownload: download,
-        onDownloadAtQuality: (q) => failureMessageOf(
+        onDownloadAtQuality: (q) => _failureMessageOf(
           () => actions.downloadAtQuality(scope, q),
           downloadFailedMessage(scope),
         ),
@@ -209,4 +209,18 @@ class _MenuRows extends StatelessWidget {
         },
     ],
   );
+}
+
+/// Awaits an [action] that gives no outcome: null when it went through, else
+/// [failure].
+Future<String?> _failureMessageOf(
+  Future<void> Function() action,
+  String failure,
+) async {
+  try {
+    await action();
+    return null;
+  } catch (_) {
+    return failure;
+  }
 }

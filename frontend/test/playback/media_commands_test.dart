@@ -7,6 +7,7 @@ import '../helpers/download_job.dart';
 void main() {
   _connectedTest();
   _newerSessionTest();
+  _waitingPressTest();
   _titleTest();
 }
 
@@ -78,6 +79,23 @@ void _newerSessionTest() {
     await bridge.play();
     expect(older.calls, isEmpty);
     expect(newer.calls, ['play']);
+  });
+}
+
+void _waitingPressTest() {
+  test('a press of play before the first connection is given to that one, and '
+      'to no later one', () async {
+    final bridge = AudioServiceBridge();
+    final (first, later) = (_Heard(), _Heard());
+    await bridge.play();
+
+    bridge.connect(first);
+    bridge.disconnect(first);
+    await bridge.play();
+    bridge.connect(later);
+
+    expect(first.calls, ['play']);
+    expect(later.calls, isEmpty);
   });
 }
 

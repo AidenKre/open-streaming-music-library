@@ -48,6 +48,7 @@
     "upload_review_version_conflict",
     "upload_slots_busy",
     "upload_source_missing",
+    "upload_stored_file_changed",
     "upload_too_large",
     "upload_transfer_in_progress",
     "upload_unsupported_audio",

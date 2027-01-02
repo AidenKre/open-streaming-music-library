@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/auth/auth.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/session/session_host.dart';
@@ -7,7 +8,6 @@ import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/signed_in_frame.dart';
 import 'package:frontend/ui/shell/tab_navigators.dart';
-import 'package:frontend/ui/startup_gate.dart';
 
 /// The app as someone who is signed in has it: the frame in the session host,
 /// below the app root. Needs the providers of a session.
@@ -32,11 +32,17 @@ Widget signedInApp({
 Widget signedInAppWith(Widget page) =>
     signedInApp(root: TabNavigators(rootOf: (_) => page));
 
-/// The sign-in gate, which shows the signed-in app during a live session.
-Widget signInGate() => AppRoot(
-  child: StartupGate(
-    signedIn: _sessionHost(
-      const SignedInFrame(markLettering: _markLettering, markLabel: _markLabel),
+/// The sign-in gate, which shows the signed-in app during a live session. With
+/// [root] that stands in place of the frame.
+Widget signInGate({Widget? root}) => AppRoot(
+  child: AuthGate(
+    child: _sessionHost(
+      root == null
+          ? const SignedInFrame(
+              markLettering: _markLettering,
+              markLabel: _markLabel,
+            )
+          : _FrameStandIn(child: root),
     ),
   ),
 );

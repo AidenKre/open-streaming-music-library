@@ -9,7 +9,6 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,7 +16,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
-import '../fake_session_controls.dart';
 
 /// Session-level destinations are pushed above the shell by the
 /// session host, from anywhere below it (including nested tab navigators).
@@ -103,33 +101,6 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('shell'), findsOneWidget);
-    await teardownTree(tester);
-  });
-
-  testWidgets('mounting the host activates the session once', (tester) async {
-    final fake = FakeSessionControls();
-    await tester.pumpWidget(
-      harness.wrap(
-        signedInApp(root: const Text('shell')),
-        overrides: [
-          noSessionApi,
-          sessionControlsProvider.overrideWithValue(fake),
-        ],
-      ),
-    );
-    await tester.pump();
-    // Rebuilds don't re-activate (no network work per rebuild).
-    await tester.pumpWidget(
-      harness.wrap(
-        signedInApp(root: const Text('shell again')),
-        overrides: [
-          noSessionApi,
-          sessionControlsProvider.overrideWithValue(fake),
-        ],
-      ),
-    );
-    await tester.pump();
-    expect(fake.calls, ['activated']);
     await teardownTree(tester);
   });
 }

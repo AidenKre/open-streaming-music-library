@@ -14,7 +14,6 @@ from app.services.metadata import (
     ProbeUnavailable,
     confirmed_probe,
     get_track_metadata,
-    probe_unavailable_raises,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,14 +43,13 @@ class AudioReading:
 def read_audio(path: Path) -> AudioReading:
     """A timed probe of ``path`` and, when it reads as audio, its exact hash."""
     try:
-        with probe_unavailable_raises():
-            metadata = confirmed_probe(
-                lambda: get_track_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S), path
-            )
-            if metadata is None:
-                # A file that is gone was not refused.
-                probe = PROBE_REFUSED if path.is_file() else PROBE_UNKNOWN
-                return AudioReading(probe, None, None)
+        metadata = confirmed_probe(
+            lambda: get_track_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S), path
+        )
+        if metadata is None:
+            # A file that is gone was not refused.
+            probe = PROBE_REFUSED if path.is_file() else PROBE_UNKNOWN
+            return AudioReading(probe, None, None)
         exact = audio_identity.compute_exact(
             path, metadata.codec, options=ToolOptions(held=ToolLane.STARTUP)
         )

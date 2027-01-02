@@ -1,4 +1,4 @@
-breaking_change_count 2
+breaking_change_count 3
 DELETE /jobs/{job_id} answer | demands reads object
 DELETE /jobs/{job_id} answer.cancelled | demands reads boolean
 DELETE /jobs/{job_id} answer.cancelled | has
@@ -715,10 +715,6 @@ GET /tracks/batch-edit/{batch_id} answer.detail | demands reads object
 GET /tracks/batch-edit/{batch_id} answer.detail | demands reads string
 GET /tracks/batch-edit/{batch_id} answer.detail | has
 GET /tracks/batch-edit/{batch_id} answer.detail | has always
-GET /tracks/batch-edit/{batch_id} answer.files_pending | demands reads integer
-GET /tracks/batch-edit/{batch_id} answer.files_pending | demands reads null
-GET /tracks/batch-edit/{batch_id} answer.files_pending | has
-GET /tracks/batch-edit/{batch_id} answer.files_pending | has always
 GET /tracks/batch-edit/{batch_id} answer.result | demands reads null
 GET /tracks/batch-edit/{batch_id} answer.result | demands reads object
 GET /tracks/batch-edit/{batch_id} answer.result | has
@@ -729,6 +725,9 @@ GET /tracks/batch-edit/{batch_id} answer.result.batch_id | has always
 GET /tracks/batch-edit/{batch_id} answer.result.changed_count | demands reads integer
 GET /tracks/batch-edit/{batch_id} answer.result.changed_count | has
 GET /tracks/batch-edit/{batch_id} answer.result.changed_count | has always
+GET /tracks/batch-edit/{batch_id} answer.result.files_pending | demands reads integer
+GET /tracks/batch-edit/{batch_id} answer.result.files_pending | has
+GET /tracks/batch-edit/{batch_id} answer.result.files_pending | has always
 GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums | demands reads array
 GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums | has
 GET /tracks/batch-edit/{batch_id} answer.result.renamed_albums | has always
@@ -2244,6 +2243,9 @@ POST /tracks/batch-edit answer.batch_id | has always
 POST /tracks/batch-edit answer.changed_count | demands reads integer
 POST /tracks/batch-edit answer.changed_count | has
 POST /tracks/batch-edit answer.changed_count | has always
+POST /tracks/batch-edit answer.files_pending | demands reads integer
+POST /tracks/batch-edit answer.files_pending | has
+POST /tracks/batch-edit answer.files_pending | has always
 POST /tracks/batch-edit answer.renamed_albums | demands reads array
 POST /tracks/batch-edit answer.renamed_albums | has
 POST /tracks/batch-edit answer.renamed_albums | has always
@@ -2340,6 +2342,9 @@ POST /tracks/deletions body | has accepts object
 POST /tracks/deletions body.confirmed_count | demands sending
 POST /tracks/deletions body.confirmed_count | has
 POST /tracks/deletions body.confirmed_count | has accepts integer
+POST /tracks/deletions body.must_remain | has
+POST /tracks/deletions body.must_remain | has accepts null
+POST /tracks/deletions body.must_remain | has accepts string
 POST /tracks/deletions body.operation_uuid | demands sending
 POST /tracks/deletions body.operation_uuid | has
 POST /tracks/deletions body.operation_uuid | has accepts string
@@ -2545,6 +2550,8 @@ POST /tracks/uploads/items/{item_uuid}/commit body.edits.year | has accepts null
 POST /tracks/uploads/items/{item_uuid}/commit body.operation_uuid | demands sending
 POST /tracks/uploads/items/{item_uuid}/commit body.operation_uuid | has
 POST /tracks/uploads/items/{item_uuid}/commit body.operation_uuid | has accepts string
+POST /tracks/uploads/items/{item_uuid}/commit body.use_file_tags | has
+POST /tracks/uploads/items/{item_uuid}/commit body.use_file_tags | has accepts boolean
 POST /tracks/uploads/items/{item_uuid}/commit body.write_tags | demands sending
 POST /tracks/uploads/items/{item_uuid}/commit body.write_tags | has
 POST /tracks/uploads/items/{item_uuid}/commit body.write_tags | has accepts boolean

@@ -226,12 +226,26 @@ class PreviewPlayer extends Notifier<PreviewState>
     }
   }
 
+  /// The engine can take a start back by itself. A load can report `ready`
+  /// without play after this preview shows as playing: that is no such one.
+  void _pauseIfStartTakenBack(EngineTransportState report) {
+    if (!_engineReportsPlaying ||
+        report.playing ||
+        report.processingState != EngineProcessingState.ready ||
+        state.status != PreviewStatus.playing) {
+      return;
+    }
+    _wantPlaying = false;
+    _update(status: PreviewStatus.paused);
+  }
+
   PreviewEngine _ensureEngine() {
     final existing = _engine;
     if (existing != null) return existing;
     final engine = _engine = _newEngine();
     _engineSub = engine.transportStates.listen((report) {
       if (_disposed) return;
+      _pauseIfStartTakenBack(report);
       _engineReportsPlaying = report.playing;
       // A loaded engine goes idle by itself only when it cannot read on, as
       // when the server has replaced the file.

@@ -7,7 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/services/artist_merge_preview.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/edit_outbox_harness.dart';
+import '../helpers/edit_server.dart';
 import '../helpers/library_seed.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -16,6 +19,7 @@ void main() {
   _numberTests();
   _nameTests();
   _serverTableTests();
+  _spellingTests();
 }
 
 /// The preview of giving artist [artistId] of [library] the name [newName].
@@ -36,8 +40,10 @@ SeedTrack _track(
   required (int, String) artist,
   required (int, String?) album,
   ({String? artist, String? albumArtist})? tags,
+  int revision = 1,
 }) => SeedTrack(
   uuid: uuid,
+  revision: revision,
   title: 'Title $uuid',
   artistId: artist.$1,
   artist: artist.$2,
@@ -130,7 +136,7 @@ List<SeedTrack> _libraryOf(List<Map<String, dynamic>> tracks) {
   }
 
   return [
-    for (final track in tracks)
+    for (final (i, track) in tracks.indexed)
       () {
         final artist = track['artist'] as String;
         final albumArtist = track['album_artist'] as String?;
@@ -141,6 +147,7 @@ List<SeedTrack> _libraryOf(List<Map<String, dynamic>> tracks) {
           artist: (idIn(artists, listedUnder), listedUnder),
           album: (idIn(albums, '$listedUnder/${album?.toLowerCase()}'), album),
           tags: (artist: artist, albumArtist: albumArtist),
+          revision: i + 1,
         );
       }(),
   ];
@@ -197,5 +204,43 @@ void _serverTableTests() {
     expect([
       for (final album in preview.renamedAlbums) [album.oldName, album.newName],
     ], merge['renamed_albums']);
+  });
+}
+
+void _spellingTests() {
+  group('the name of an album both artists have', () {
+    test('is the one the track saved last spells, and not one a track has '
+        'been moved to', () async {
+      SharedPreferences.setMockInitialValues({});
+      final h = await EditOutboxHarness.onServer(testDatabase(), EditServer());
+      await seedLibrary(h.db, [
+        placedTrack('q', (4, 'Quintet'), (1, 'morning')),
+      ]);
+      await h.editTrack('a', {'album': 'MORNING'});
+      await h.outbox.flush();
+      Future<List<RenamedAlbum>?> renamed() async =>
+          (await h.container
+                  .read(artistMergePreviewsProvider)
+                  .read(theBand, 'Quintet'))
+              ?.renamedAlbums;
+
+      expect(await renamed(), const [
+        RenamedAlbum(
+          albumId: 3,
+          oldName: 'MORNING',
+          newName: 'MORNING (The Band)',
+        ),
+      ]);
+
+      h.offline = true;
+      await h.editTrack('a', {'album': 'Noon'}, baseRevision: 2);
+      expect(await renamed(), const [
+        RenamedAlbum(
+          albumId: 3,
+          oldName: 'Morning',
+          newName: 'Morning (The Band)',
+        ),
+      ]);
+    });
   });
 }

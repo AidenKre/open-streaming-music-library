@@ -8,8 +8,8 @@ import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 /// The stretch of the stored queue that the engine holds, brought up to date
-/// after the store has changed, where a move from it goes, and the seek that is
-/// on its way in it. Its steps run in the playback lane.
+/// after the store has changed, where a move from it goes, and the move of the
+/// engine that is still on its way. Its steps run in the playback lane.
 class LoadedQueue {
   LoadedQueue(this._queue, this._engine, this._window, this._targets);
 
@@ -25,25 +25,73 @@ class LoadedQueue {
   /// or a stream as the engine last had it. Null while it is seeded.
   ({int itemId, Duration position})? stopped;
 
+  /// The item the last certain engine observation named: the engine's
+  /// position belongs to it.
+  int? settledItemId;
+
+  /// Where a reseed of [item] resumes: a failed seek's position for its own
+  /// item; where its sound ended, if it is [stopped]; the engine's when that
+  /// belongs to [item] (the last settled one, or nothing settled yet); else the
+  /// start.
+  Duration resumePlaceOf(int item, [EngineCommandFailure? failure]) {
+    if (failure != null &&
+        failure.command == EngineCommand.seek &&
+        failure.position != null &&
+        failure.target?.itemId == item) {
+      return failure.position!;
+    }
+    if (stopped case final stopped?) {
+      return stopped.itemId == item ? stopped.position : Duration.zero;
+    }
+    return settledItemId == null || item == settledItemId
+        ? _engine.position
+        : Duration.zero;
+  }
+
   /// The entry the engine stands on, null once it is [stopped].
   int? get currentItemId => stopped == null ? _engine.currentItemId : null;
 
-  /// The newest seek, until the audio player has done it, it has failed or
-  /// another queue is loaded.
-  Future<bool>? _seek;
+  /// The newest seek, move to an entry, load or rebuild, until the audio
+  /// player has done it, it has failed or another queue is loaded.
+  Future<bool>? _move;
 
-  /// Whether a seek is on its way. The position that the engine reports is then
+  /// Whether a move is on its way. The position that the engine reports is then
   /// not yet the wanted one.
-  bool get isSeeking => _seek != null;
+  bool get isMoving => _move != null;
 
   /// Has the engine go to [position] in its entry, and does not wait until it
   /// is there.
   Future<void> seek(Duration position) async {
     await _engine.seek(position);
-    final applied = _seek = _engine.whenApplied();
+    _follow();
+  }
+
+  /// As [seek], to the start of the entry [itemId].
+  Future<void> seekToItem(
+    int itemId, {
+    PlaybackTransitionCause cause = PlaybackTransitionCause.userSkip,
+  }) async {
+    await _engine.seekToItem(itemId, cause: cause);
+    _follow();
+  }
+
+  /// The engine has been given a queue to load.
+  void seeded() {
+    stopped = null;
+    _follow();
+  }
+
+  /// Has the engine build its streams again, [all] of them or the current one.
+  Future<void> rebuildSources({required bool all}) async {
+    await (all ? _engine.rebuildAllSources() : _engine.rebuildCurrentSource());
+    _follow();
+  }
+
+  void _follow() {
+    final applied = _move = _engine.whenApplied();
     unawaited(
       applied.whenComplete(() {
-        if (identical(_seek, applied)) _seek = null;
+        if (identical(_move, applied)) _move = null;
       }),
     );
   }
@@ -199,8 +247,9 @@ class LoadedQueue {
     await refreshMetadata(sessionId);
   }
 
-  /// Takes out what is gone from the store, and leaves the rest, the playing
-  /// entry included, as it is loaded. That one has to be in the store.
+  /// Takes out what is gone from the store, loads what it has between the
+  /// loaded entries, and leaves the rest, the playing entry included, as it is.
+  /// That one has to be in the store.
   Future<void> removeDeleted(int sessionId) async {
     if (stopped != null) return;
     final stored = await _stored(sessionId);

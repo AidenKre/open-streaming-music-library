@@ -17,6 +17,7 @@ import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
+import 'package:frontend/services/uploads/upload_allocation.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
@@ -63,6 +64,9 @@ class _Shortcut implements PreparationShortcut {
 class _ReattachOf implements ReattachLookup {
   _ReattachOf(this.rows);
   final Map<String, String> rows;
+
+  @override
+  Future<void> writeEnded(UploadIntentRecord intent) async {}
 
   @override
   Future<String?> waitingIntentFor(String sha256, int length) async =>

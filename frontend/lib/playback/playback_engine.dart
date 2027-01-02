@@ -311,8 +311,13 @@ abstract interface class PlaybackEngine {
 
   /// Stream quality applied to sources built from now on.
   void setStreamQuality(String quality);
-  Future<void> rebuildCurrentSource(String quality, Duration seekTo);
-  Future<void> rebuildAllSources(String quality, Duration seekTo);
+
+  /// Builds the current source anew at the present stream quality and goes on
+  /// where the current track stands.
+  Future<void> rebuildCurrentSource();
+
+  /// The same for every loaded source.
+  Future<void> rebuildAllSources();
 
   Future<void> seekToItem(
     int itemId, {
@@ -337,6 +342,9 @@ abstract interface class PlaybackEngine {
   /// Whether the loaded source of [stored] streams a file that the server has
   /// replaced since, by what [stored] says.
   bool streamsOldFileOf(QueuePlaybackEntry stored);
+
+  /// After a failure the audio player starts nothing until it is seeded again.
+  bool get needsSeed;
 
   /// Bumped by every structural playlist change the engine issues.
   int get playlistRevision;

@@ -19,6 +19,7 @@ void main() {
   _nothingLeftToShowTest();
   _additionTests();
   _additionFailureTests();
+  _addWhileAnotherIsShownTests();
   _manyChangesOfNetworkTest();
 }
 
@@ -193,6 +194,33 @@ void _nothingLeftToShowTest() {
     expect(queue.shown, ('a', _place, false));
     expect(await queue.uuids(), ['a', 'b']);
   });
+}
+
+void _addWhileAnotherIsShownTests() {
+  // The saved track, the other downloaded one, and the order the add gives.
+  for (final (saved, shown, order) in [
+    ('c', 'a', ['a', 'b', 'c', 'x']),
+    ('a', 'c', ['a', 'x', 'b', 'c']),
+  ]) {
+    for (final position in EnqueuePosition.values) {
+      test('an add at the ${position.name} while $shown is shown for $saved '
+          'goes behind the saved track', () async {
+        final queue = await _offline(at: saved, downloaded: [shown, 'x']);
+        expect(queue.shown, (shown, Duration.zero, false));
+
+        final accepted = await queue.submit(Enqueue(const ['x'], position));
+
+        expect(accepted.addition, isNotNull);
+        expect(queue.shown, (shown, Duration.zero, false));
+        expect(queue.state.queue.totalCount, 4);
+        await queue.expectLoadedAsStored();
+        expect(await queue.storedPlace(), (saved, 12345));
+        await queue.goOnline();
+        expect(queue.shown, (saved, _place, false));
+        expect(await queue.uuids(), order);
+      });
+    }
+  }
 }
 
 void _additionTests() {

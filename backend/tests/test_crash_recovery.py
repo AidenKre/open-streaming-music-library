@@ -49,9 +49,10 @@ def _owner_library(client: AppClient, owner: str, tmp_path: Path) -> "tuple[Libr
     from app.library import Library
     from tests.owned_database import add_test_user
 
-    if owner == "admin":
-        return client.app.state.admin_library, "admin"
     db = client.app.state.database
+    if owner == "admin":
+        root = tmp_path / "music" / "admin"
+        return Library(db, client.app.state.admin_user_id, root=root), "admin"
     sam_id = add_test_user(db, "sam")
     return Library(db, sam_id, root=tmp_path / "music" / "sam"), "sam"
 

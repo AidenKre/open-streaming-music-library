@@ -31,6 +31,16 @@ void main() {
 
   _positionTests();
 
+  test('a refused start is taken back with a pause', () async {
+    when(() => plugin.play()).thenAnswer(
+      (_) async => throw StateError('refused http://srv/p?access_token=secret'),
+    );
+    await engine.play();
+    await pumpEventQueue();
+    verify(() => plugin.pause()).called(1);
+    expect(logs, isNotEmpty);
+  });
+
   test('its own player is built with plugin interruption handling off', () {
     bool? handled;
     JustAudioPreviewEngine.create(

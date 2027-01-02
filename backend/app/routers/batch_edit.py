@@ -81,14 +81,14 @@ def batch_edit_tracks(
     - 422: a listed track is not under the target, the edit would leave a
       track with no title, artist, album or album artist, or it changes the title
       or the track number of more than one track;
-    - 413: the body is over ``BATCH_EDIT_BODY_LIMIT``; 422 for more than
-      ``BATCH_EDIT_MAX_TRACKS`` tracks: a larger target cannot be batch edited;
+    - 413: the body is over ``BATCH_EDIT_BODY_LIMIT``; 422: over ``BATCH_EDIT_MAX_TRACKS``;
     - 503 ``server_busy`` (retryable): a listed track's lock or the slot was not
       free in time, or the merge's names changed while its files were copied;
     - 507 ``insufficient_storage`` (retryable): no room for the copies of the
       files, or the disk filled;
     - 500 ``track_file_unreadable`` (not retryable): the server may not read a file;
-    - 500 ``track_folder_not_writable`` (not retryable): no right to write to the new folder;
+    - 500 ``track_folder_not_writable`` (not retryable): no right to write to a folder or file;
+    - 422 ``track_outside_library`` (not retryable): a file, or its new place, is outside;
     - 422 ``master_write_failed`` (not retryable): a file never takes the new tags;
     - 500 ``master_write_failed`` (retryable): a file could not be written this time.
 
@@ -130,15 +130,12 @@ def get_batch_edit_status(
     if isinstance(found, RefusedBatch):
         return BatchEditRefused(batch_id=str(batch_id), status="refused", **found._asdict())
     if isinstance(found, UnendedBatch):
-        return BatchEditStatus(
-            batch_id=str(batch_id), files_pending=None, result=None, **found._asdict()
-        )
+        return BatchEditStatus(batch_id=str(batch_id), result=None, **found._asdict())
     unfinished = library.unfinished_batch_files(found)
     return BatchEditStatus(
         batch_id=str(batch_id),
         status="saved",
         track_count=len(found.tracks),
         tracks_prepared=len(found.tracks),
-        files_pending=len(unfinished),
         result=batch_answer(str(batch_id), found, unfinished),
     )
