@@ -247,8 +247,8 @@ class TestEnqueueValidation:
         )
         assert db.add_track(added, owner_id=other)
         track = must(db.get_track_by_uuid(added.uuid_id, owner_id=other))
-
-        job_id = orch.enqueue(Library(db, other), track.uuid_id, "aac", 192, track.revision)
+        library = Library(db, other, root=_root(tmp_path))
+        job_id = orch.enqueue(library, track.uuid_id, "aac", 192, track.revision)
 
         assert must(db.get_conversion_job(job_id, owner_id=other))["owner_id"] == other
 
@@ -1385,8 +1385,8 @@ class TestEndToEndConversion:
         assert len(hashed) == 2
         assert hashed[0] == source.name
         assert ".tagged." in hashed[1]
-        # The source probe of a lossless target, and the result's probe.
-        assert names.count("ffprobe_for_metadata") == 2
+        # Of the source and of the result, and both again to compare their lengths.
+        assert names.count("ffprobe_for_metadata") == 4
         assert "write_metadata_tags" in names
 
     def test_mp3_to_mp3_new_bitrate__same_path__replaces_in_place(

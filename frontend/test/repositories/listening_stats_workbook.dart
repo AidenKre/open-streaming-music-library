@@ -15,12 +15,13 @@ import 'catalog_seed.dart';
 class Workbook {
   Workbook._(this.json);
 
-  /// Loads the workbook, or another fixture of the same shape at [path]
-  /// (for example the annual-recap fixture).
-  factory Workbook.load([
-    String path = 'test/fixtures/listening_stats/workbook.json',
-  ]) => Workbook._(
-    jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>,
+  factory Workbook.load() => Workbook._(
+    jsonDecode(
+          File(
+            'test/fixtures/listening_stats/workbook.json',
+          ).readAsStringSync(),
+        )
+        as Map<String, Object?>,
   );
 
   final Map<String, Object?> json;
@@ -121,10 +122,13 @@ class WorkbookCase {
   StatsRange get range {
     final r = json['range']! as Map<String, Object?>;
     return switch (r['type']) {
-      'rolling' => RollingDaysRange(r['days']! as int),
-      'thisYear' => StatsRange.thisUtcYear,
-      'year' => StatsRange.year(r['year']! as int),
-      'allTime' => StatsRange.allTime,
+      'week' => LocalWeekRange(
+        DateTime.parse(r['date']! as String),
+        firstWeekday: r['firstWeekday']! as int,
+      ),
+      'month' => LocalMonthRange(r['year']! as int, r['month']! as int),
+      'year' => LocalYearRange(r['year']! as int),
+      'allTime' => const LocalAllTimeRange(),
       _ => throw FormatException('bad range $r'),
     };
   }
@@ -133,13 +137,7 @@ class WorkbookCase {
   int get qualifiedPlays => expected['qualifiedPlays']! as int;
   int get uniqueTracks => expected['uniqueTracks']! as int;
   int get activeDays => expected['activeDays']! as int;
-  double get unavailableSeconds =>
-      _num((expected['unavailable']! as Map)['listeningSeconds'])!;
-  int get unavailableQualified =>
-      (expected['unavailable']! as Map)['qualifiedPlays']! as int;
-  int get futureTimestampCount => expected['futureTimestampCount']! as int;
   String get bucketUnit => expected['bucketUnit']! as String;
-  bool get chartCapped => expected['chartCapped']! as bool;
 
   /// `(label, seconds)`; label `YYYY-MM-DD` or `YYYY-MM` of the bucket start.
   List<(String, double)> get buckets => [

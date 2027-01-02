@@ -40,6 +40,7 @@ void main() {
   _coverTests();
   _coversAgainTests();
   _historyTests();
+  _failedHistoryTests();
 }
 
 void _sectionTests() {
@@ -65,6 +66,23 @@ void _sectionTests() {
 
     page.commands.search('sync now');
     expect(page.shownTitles, ['Library sync']);
+  });
+
+  test('a search finds Cover cache by what its button clears and by the room '
+      'it takes', () async {
+    final page = await _open(SyncAndStorageSources());
+
+    for (final word in const [
+      'clear',
+      'clear cache',
+      'space',
+      'room',
+      'size',
+    ]) {
+      page.commands.search(word);
+
+      expect(page.shownTitles, ['Cover cache'], reason: word);
+    }
   });
 }
 
@@ -344,5 +362,24 @@ void _historyTests() {
       page.container.read(effectsQueueProvider).single.effect,
       const DestinationEffect(OpenSyncDiagnostics()),
     );
+  });
+}
+
+void _failedHistoryTests() {
+  test('History sync says that a sync failed although events wait, but not '
+      'while the device is offline', () async {
+    for (final (offline, line) in const [
+      (false, 'Last sync failed'),
+      (true, '3 events waiting to upload'),
+    ]) {
+      final sources = SyncAndStorageSources(offline: offline);
+      final page = await _open(sources);
+      expect(_row(page, _historyId).subtitle, isNull);
+
+      sources.history = const HistoryDiagnostics(pending: 3, lastError: 'boom');
+      await page.container.pump();
+
+      expect(_row(page, _historyId).subtitle, line);
+    }
   });
 }

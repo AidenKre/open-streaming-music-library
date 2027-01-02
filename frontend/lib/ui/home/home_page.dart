@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/feed/feed.dart';
@@ -7,6 +8,7 @@ import 'package:frontend/ui/feed/feed_header.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_sections.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
@@ -22,13 +24,15 @@ class HomeEntryPoint {
     required this.id,
     required this.label,
     required this.icon,
-    required this.destination,
+    this.destination,
   });
 
   final String id;
   final String label;
   final IconData icon;
-  final BrowseDestination destination;
+
+  /// The list of the library it opens; null for Listening stats.
+  final BrowseDestination? destination;
 }
 
 /// The entry points, then Listening stats.
@@ -62,7 +66,6 @@ final homeEntryPointsProvider = Provider<List<HomeEntryPoint>>(
       id: 'listening_stats',
       label: 'Listening stats',
       icon: Icons.insights,
-      destination: BrowseDestination.listeningStats,
     ),
   ],
 );
@@ -311,7 +314,10 @@ final homeEntryPointsSectionSpec = HomeSectionSpec(
           id: e.id,
           label: e.label,
           icon: e.icon,
-          onSelected: () => openBrowse(context, e.destination),
+          onSelected: () => switch (e.destination) {
+            null => askForDestination(context, const OpenStats()),
+            final list => openBrowse(context, list),
+          },
         ),
     ],
   ),

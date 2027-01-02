@@ -21,7 +21,6 @@ typedef HistoryConflictPair = ({
 class HistoryDiagnostics {
   const HistoryDiagnostics({
     this.pending = 0,
-    this.pendingListens = 0,
     this.quarantined = 0,
     this.lastError,
     this.syncRefusal,
@@ -35,9 +34,6 @@ class HistoryDiagnostics {
 
   /// Unsent events still eligible for upload.
   final int pending;
-
-  /// The listens among all unsent events, whatever their date.
-  final int pendingListens;
 
   /// Unsent events held back by a failure record (conflict, rejected,
   /// oversized).
@@ -62,8 +58,9 @@ class HistoryDiagnostics {
   /// shown as `unknownTrackName`, never as the reference itself.
   final Map<String, String> trackNames;
 
-  /// The state in one line. Of several that hold, the most serious one.
-  String get summary {
+  /// The state in one line. Of several that hold, the most serious one. While
+  /// [isOffline], a failed sync is no news as long as something waits.
+  String summary({required bool isOffline}) {
     if (serverRegressed) return 'Server history looks restored';
     if (conflicts.isNotEmpty) {
       return countText(
@@ -76,19 +73,21 @@ class HistoryDiagnostics {
     if (quarantined > 0) {
       return countText(quarantined, '1 event held back', 'events held back');
     }
-    if (pending > 0) {
-      return countText(
-        pending,
-        '1 event waiting to upload',
-        'events waiting to upload',
-      );
+    if (lastError != null && !(isOffline && pending > 0)) {
+      return 'Last sync failed';
     }
-    if (lastError != null) return 'Last sync failed';
     if (frozenListens > 0) {
       return countText(
         frozenListens,
         '1 listen waiting to be saved',
         'listens waiting to be saved',
+      );
+    }
+    if (pending > 0) {
+      return countText(
+        pending,
+        '1 event waiting to upload',
+        'events waiting to upload',
       );
     }
     if (listenError != null) return 'A listen could not be saved';
@@ -104,7 +103,6 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
   final status = ref.read(historySyncServiceProvider).status;
   final listenError = ref.read(listenRecordingErrorProvider);
   var frozenListens = 0;
-  int? pendingListens;
   final controller = StreamController<HistoryDiagnostics>();
   HistorySyncCounts? counts;
   var closed = false;
@@ -113,8 +111,7 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
   Future<void> publish() async {
     final sequence = ++publishSequence;
     final c = counts;
-    final waiting = pendingListens;
-    if (c == null || waiting == null) return;
+    if (c == null) return;
     final s = status.value;
     final conflicts = <HistoryConflictPair>[];
     for (final server in s.blockedConflicts) {
@@ -145,7 +142,6 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
     controller.add(
       HistoryDiagnostics(
         pending: c.pending,
-        pendingListens: waiting,
         quarantined: c.quarantined,
         lastError: s.lastError,
         syncRefusal: s.syncRefusal,
@@ -166,10 +162,6 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
     frozenListens = n;
     unawaited(publish());
   }, onError: controller.addError);
-  final listensSub = repository.watchPendingListenCount().listen((n) {
-    pendingListens = n;
-    unawaited(publish());
-  }, onError: controller.addError);
   final countsSub = repository.watchCounts().listen((c) {
     counts = c;
     unawaited(publish());
@@ -179,7 +171,6 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
     status.removeListener(onStatus);
     listenError.removeListener(onStatus);
     unawaited(frozenSub.cancel());
-    unawaited(listensSub.cancel());
     unawaited(countsSub.cancel());
     unawaited(controller.close());
   });

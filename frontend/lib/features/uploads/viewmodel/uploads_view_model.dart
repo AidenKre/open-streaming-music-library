@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:frontend/features/uploads/viewmodel/upload_row_buttons.dart';
 import 'package:frontend/features/uploads/viewmodel/upload_rows.dart';
+import 'package:frontend/features/uploads/viewmodel/upload_storage.dart';
 import 'package:frontend/features/uploads/viewmodel/uploads_commands.dart';
 import 'package:frontend/features/uploads/viewmodel/uploads_notice_view_model.dart';
 import 'package:frontend/features/uploads/viewmodel/uploads_page_presence.dart';
@@ -22,6 +23,7 @@ import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_source_picker.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
+import 'package:frontend/services/uploads/upload_storage_use.dart';
 import 'package:frontend/services/uploads/uploads_notices.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
@@ -50,6 +52,8 @@ class UploadsViewModel extends ViewModel<UploadsState>
     final isRead = counts != null && _reading.overview != null;
     int count(UploadFilter filter) =>
         UploadIntentStore.countUnder(counts!, filter);
+    // A chip chosen before must not hide files that are added later.
+    if (isRead && count(UploadFilter.all) == 0) _filter = UploadFilter.all;
     final rowCount = isRead ? count(_filter) : null;
     return UploadsState(
       status: switch (rowCount) {
@@ -58,6 +62,10 @@ class UploadsViewModel extends ViewModel<UploadsState>
           canRetry: true,
         ),
         null => const LoadingStatus(),
+        // An upload without a row, being prepared or refused as a whole, is
+        // an upload all the same.
+        0 when _filter == UploadFilter.all && _hasUploadWithoutRows =>
+          const ReadyStatus(),
         0 => EmptyStatus(message: noUploadsText(_filter)),
         _ => const ReadyStatus(),
       },
@@ -70,9 +78,19 @@ class UploadsViewModel extends ViewModel<UploadsState>
               UploadChip(filter, count: n, isChosen: filter == _filter),
       ],
       rowCount: rowCount,
+      isUploading: isUploadingIn(_reading),
+      checkLines: [
+        ?waitingToCheckText(_reading.usage),
+        ?serverBusyText(_reading.usage),
+      ],
       offReason: _reading.overview?.actionsOffText,
-      storage: _reading.storage,
+      storage: uploadStorageOf(_reading.usage),
     );
+  }
+
+  bool get _hasUploadWithoutRows {
+    final overview = _reading.overview!;
+    return overview.runs.isNotEmpty || overview.otherBatches.isNotEmpty;
   }
 
   @override

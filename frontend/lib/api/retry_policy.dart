@@ -8,9 +8,9 @@
 /// a `Retry-After` header (whole seconds) overrides the backoff up to
 /// [maxRetryAfter].
 ///
-/// [perAttemptTimeout] bounds how long any single attempt may wait for the
-/// HTTP response (the underlying request is not actually cancelled — see the
-/// note at `ApiClient._runAttempt`).
+/// [silenceLimit] is how long the server may send nothing, before its answer
+/// begins and between two parts of it; an attempt that reaches it has failed.
+/// The body of a streamed answer is for whoever reads it to limit.
 ///
 /// [triggerOfflineHook] is the policy-level opt-out for the global
 /// network-failure listeners: probes (health check, cover art) want their
@@ -21,12 +21,12 @@ class RetryPolicy {
   static const retryableStatusCodes = {408, 429, 502, 503, 504};
 
   final int maxAttempts;
-  final Duration perAttemptTimeout;
+  final Duration silenceLimit;
   final bool triggerOfflineHook;
 
   const RetryPolicy({
     this.maxAttempts = 3,
-    this.perAttemptTimeout = const Duration(seconds: 10),
+    this.silenceLimit = const Duration(seconds: 10),
     this.triggerOfflineHook = true,
   }) : assert(maxAttempts >= 1, 'maxAttempts must be >= 1');
 
@@ -42,6 +42,6 @@ class RetryPolicy {
   /// [rules] for a request whose failure must not take the app offline.
   RetryPolicy.withoutOfflineHook(RetryPolicy rules)
     : maxAttempts = rules.maxAttempts,
-      perAttemptTimeout = rules.perAttemptTimeout,
+      silenceLimit = rules.silenceLimit,
       triggerOfflineHook = false;
 }

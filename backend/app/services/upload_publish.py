@@ -23,6 +23,7 @@ from app.core.permission_refusal import (
     permission_refusal,
     report_permission_refusal,
 )
+from app.core.publish_facts import FoundOnDisk
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database import Database
 from app.database.core import CoverArtGone
@@ -30,8 +31,10 @@ from app.library import library_root
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity, metadata, organizer, upload_placement
-from app.services.audio_identity import identity_from_columns
+from app.services.audio_identity import ExactAudioHash, identity_from_columns
+from app.services.duplicate_detection import exact_library_matches
 from app.services.identity_wakeup import Notifier
+from app.services.lost_tracks import gone_tracks_of
 from app.services.media_input import item_demuxer
 from app.services.path_sanitize import assert_within
 from app.services.upload_errors import (
@@ -159,18 +162,19 @@ class UploadPublisher:
         owner = prepared["owner_id"]
         progress = {"final": None, "work_removed": False}  # what this run placed
         try:
+            gone = self._gone_copies(prepared)
             if state == "prepared":
-                conflicts = self._database.upload_commit_preflight(
+                matches = self._database.upload_commit_preflight(
                     owner_id=owner, operation_uuid=prepared["operation_uuid"]
                 )
-                if conflicts is None:
+                if matches is None:
                     return "error"
-                if conflicts:
+                if conflicts := [t for t in matches if t not in gone]:
                     return self._conflict_before_move(prepared, conflicts)
                 self._move(prepared, progress)
             else:
                 self._resume_moved(prepared, progress)
-            status = self._publish(prepared, progress["final"], progress["work_removed"])
+            status = self._publish(prepared, progress["final"], progress["work_removed"], gone)
         except _MoveFailed as e:
             return self._fail_safely(prepared, None, False, e.error or e)
         except organizer.LinkUnknown as e:  # the conflict proof or an unreadable placement record
@@ -290,7 +294,21 @@ class UploadPublisher:
             audio_identity=identity_from_columns(prepared),
         )
 
-    def _publish(self, prepared: dict, final: Path, work_removed: bool) -> str:
+    def _gone_copies(self, prepared: dict) -> frozenset[str]:
+        """The library tracks with the commit's audio whose file is lost: no copy of it."""
+        owner, exact = prepared["owner_id"], identity_from_columns(prepared).exact
+        if not isinstance(exact, ExactAudioHash):
+            return frozenset()
+        matches = self._database.upload_report_read(
+            owner_id=owner,
+            item_uuid=prepared["item_uuid"],
+            report=lambda conn, _rows: exact_library_matches(conn, exact, owner, frozenset()),
+        )
+        return gone_tracks_of(self._database, self._music_library_dir, owner, matches)
+
+    def _publish(
+        self, prepared: dict, final: Path, work_removed: bool, gone: frozenset[str]
+    ) -> str:
         """Step 5; a vanished cover art row is re-registered from the final file
         and the transaction retried once. When the final file's snapshot cannot
         be read, ``lstat`` decides: a final file proven absent fails the commit;
@@ -312,9 +330,8 @@ class UploadPublisher:
                     owner_id=prepared["owner_id"],
                     operation_uuid=prepared["operation_uuid"],
                     track=track,
-                    file_size=audio_identity.snapshot_size(stat),
+                    found=FoundOnDisk(audio_identity.snapshot_size(stat), work_removed, gone),
                     fingerprinter_present=self._fingerprinter_present,
-                    work_removed=work_removed,
                     now=int(self._clock()),
                 )
                 return status

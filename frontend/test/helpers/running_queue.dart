@@ -3,6 +3,7 @@ import 'dart:math' show Random;
 
 import 'package:drift/drift.dart' show QueryInterceptor, Value;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
@@ -11,7 +12,6 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/playback/audio_state.dart';
-import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -32,6 +32,7 @@ import 'fake_clock.dart';
 import 'fake_playback_engine.dart';
 import 'fixed_random.dart';
 import 'library_fixture.dart';
+import 'logged_failures.dart';
 import 'no_server_api.dart';
 import 'queue_fixtures.dart';
 import 'run_async_until.dart';
@@ -303,12 +304,20 @@ final sixtyTracks = [for (var i = 0; i < 60; i++) 'f$i'];
 /// The real queue player and its requests over an in-memory library, with a
 /// fake engine. The track with the uuid `x` has the title `Track x`.
 class RunningQueue {
-  RunningQueue._(this.db, {required bool offline, Random? random})
-    : _offline = TestOffline(offline),
-      _random = random ?? FixedRandom(0);
+  RunningQueue._(
+    this.db, {
+    required bool offline,
+    Random? random,
+    PlaybackEngine? playedBy,
+  }) : _playedBy = playedBy,
+       _offline = TestOffline(offline),
+       _random = random ?? FixedRandom(0);
 
   final AppDatabase db;
   final engine = QueueEngine();
+
+  /// The engine the player has in place of [engine], if a test brings one.
+  final PlaybackEngine? _playedBy;
   final sync = RecordingTrackSync();
   final server = TrackServer();
   final clock = FakeClock();
@@ -325,8 +334,8 @@ class RunningQueue {
   final Random _random;
   final _downloaded = <String>{};
 
-  /// The error of every play or queue action that failed.
-  final loggedErrors = <Object?>[];
+  /// What the play and queue actions that failed left in the log.
+  final failures = LoggedFailures();
   final _tasks = <Future<void>>[];
   final _startedUp = Completer<void>();
   late final _store = _QueueStore(db, random: _random);
@@ -343,29 +352,36 @@ class RunningQueue {
     List<String> downloaded = const [],
     bool offline = false,
     Random? random,
+    ApiClient? api,
+    PlaybackEngine? playedBy,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final db = testDatabase(interceptor: interceptor);
     await seedTestBinding(db);
-    final queue = RunningQueue._(db, offline: offline, random: random);
+    final queue = RunningQueue._(
+      db,
+      offline: offline,
+      random: random,
+      playedBy: playedBy,
+    );
     await queue.fixture.insertSingles(library);
     for (final uuid in downloaded) {
       await queue.download(uuid);
     }
     if (saved != null) await saved._store(db);
-    queue._open();
+    queue._open(api ?? noServerApi());
     await queue._startedUp.future;
     await queue.settled();
     return queue;
   }
 
-  void _open() {
+  void _open(ApiClient api) {
     final session = FakeAudioSessionPort();
     addTearDown(session.controller.close);
     addTearDown(gate.dispose);
     container = testContainer(
       db: db,
-      api: noServerApi(),
+      api: api,
       clock: clock,
       gate: gate.gate,
       settings: const AppSettings(),
@@ -375,12 +391,10 @@ class RunningQueue {
           SessionReadiness()..markReady(),
         ),
         offlineModeProvider.overrideWith(() => _offline),
-        playbackEngineProvider.overrideWithValue(engine),
+        playbackEngineProvider.overrideWithValue(_playedBy ?? engine),
         trackSyncProvider.overrideWith(() => sync),
         tracksApiProvider.overrideWithValue(server),
-        failureLogProvider.overrideWithValue(
-          (_, {name = '', error, stackTrace}) => loggedErrors.add(error),
-        ),
+        failures.override,
         audioSessionPortProvider.overrideWithValue(session),
         audioServiceProvider.overrideWithValue(mediaSession),
         queueRandomProvider.overrideWithValue(_random),

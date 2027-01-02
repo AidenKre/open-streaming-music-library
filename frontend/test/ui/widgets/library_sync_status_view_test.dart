@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -21,7 +19,6 @@ void main() {
   late BrowseHarness h;
   late FakeSessionControls session;
 
-  setUpAll(() {});
   setUp(() async {
     db = testDatabase();
     h = await BrowseHarness.create(db);
@@ -80,12 +77,10 @@ void main() {
       await teardownTree(t);
     });
 
-    // A restored server shows its text; Reset… in place of Retry opens the
-    // existing "Reset and disconnect?" sheet. The app never resets on its
-    // own: declining changes nothing.
+    // A restored server shows its text and Reset… in place of Retry. The
+    // controls ask before anything is wiped.
     testWidgets('$name: a restored server shows its text and Reset…, which '
-        'opens the reset sheet; Cancel changes nothing', (t) async {
-      session.lossSummaries = const ['2 unsent history events'];
+        'goes to the controls', (t) async {
       await pump(t, const ServerRestoredLine());
       expect(
         find.text(
@@ -97,56 +92,7 @@ void main() {
       expect(find.text("Couldn't sync your library."), findsNothing);
       expect(find.widgetWithText(TextButton, 'Retry'), findsNothing);
       await t.tap(find.widgetWithText(TextButton, 'Reset…'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 400));
-      expect(find.text('Reset and disconnect?'), findsOneWidget);
-      expect(find.textContaining('2 unsent history events'), findsOneWidget);
-      await t.tap(find.text('Cancel'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 400));
-      expect(find.text('Reset and disconnect?'), findsNothing);
-      expect(session.calls, isEmpty);
-      await teardownTree(t);
-    });
-
-    testWidgets('$name: a restored server: confirming the sheet disconnects', (
-      t,
-    ) async {
-      await pump(t, const ServerRestoredLine());
-      await t.tap(find.widgetWithText(TextButton, 'Reset…'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 400));
-      await t.tap(find.widgetWithText(FilledButton, 'Reset and disconnect'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 400));
       expect(session.calls, ['disconnect']);
-      await teardownTree(t);
-    });
-
-    testWidgets('$name: a double tap on Reset… opens one sheet', (t) async {
-      session.lossSummariesGate = Completer<List<String>>();
-      await pump(t, const ServerRestoredLine());
-      await t.tap(find.widgetWithText(TextButton, 'Reset…'));
-      await t.pump();
-      await t.tap(find.widgetWithText(TextButton, 'Reset…'));
-      await t.pump();
-      session.lossSummariesGate!.complete(const []);
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 400));
-      expect(find.text('Reset and disconnect?'), findsOneWidget);
-      await t.tap(find.text('Cancel'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 400));
-      expect(find.text('Reset and disconnect?'), findsNothing);
-      // Usable again once the sheet closed.
-      session.lossSummariesGate = null;
-      await t.tap(find.widgetWithText(TextButton, 'Reset…'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 400));
-      expect(find.text('Reset and disconnect?'), findsOneWidget);
-      await t.tap(find.text('Cancel'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 400));
       await teardownTree(t);
     });
 

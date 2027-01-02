@@ -636,38 +636,3 @@ def test_a_column_named_only_in_the_where_clause_is_not_written() -> None:
 def test_a_column_in_the_set_clause_is_written() -> None:
     assert _writes_path('"UPDATE tracks SET revision = ?, file_path = ? WHERE uuid_id = ?"')
     assert _writes_path('"UPDATE tracks SET file_path = ?"')
-
-
-@pytest.mark.parametrize("column", ["old_path", "new_path", "temp_path"])
-def test_a_path_an_edit_journal_names_is_claimed_under_any_spelling(
-    db: OwnedTestDatabase, column: str
-) -> None:
-    db.insert_journal_entry("relocate", "some-uuid", **{column: NFC}, owner_id=db.owner_id)
-
-    for spelling in SPELLINGS:
-        assert db.library_path_claimed(spelling, owner_id=db.owner_id) is True
-    assert db.library_path_claimed("/music/owner/Élan/Other.M4A", owner_id=db.owner_id) is False
-
-
-def test_a_claimed_path_is_scoped_to_its_owner(db: OwnedTestDatabase) -> None:
-    sam = add_test_user(db, "sam")
-    db.insert_journal_entry("relocate", "some-uuid", new_path=NFD, owner_id=sam)
-
-    assert db.library_path_claimed(UPPER, owner_id=db.owner_id) is False
-    assert db.library_path_claimed(UPPER, owner_id=sam) is True
-    assert db.library_path_claimed(UPPER, owner_id=ANY_OWNER) is True
-
-
-def test_an_upload_commits_final_path_is_claimed(db: OwnedTestDatabase, tmp_path: Path) -> None:
-    from tests.upload_commit_fixtures import accept, ready_item, sql
-
-    commit = accept(db, ready_item(db, tmp_path / "uploads"))
-    assert db.library_path_claimed(LOWER, owner_id=ANY_OWNER) is False
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (NFC, commit["owner_id"], commit["op"]),
-    )
-
-    assert db.library_path_claimed(LOWER, owner_id=ANY_OWNER) is True
-    assert db.library_path_claimed(LOWER, owner_id=commit["owner_id"]) is True

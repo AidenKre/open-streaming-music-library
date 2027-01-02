@@ -21,7 +21,6 @@ import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/playback/saved_queue.dart';
 import 'package:frontend/playback/shown_track.dart';
 import 'package:frontend/playback/source_failure_classifier.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/clock.dart';
@@ -78,7 +77,7 @@ import 'package:riverpod/riverpod.dart';
 ///    session and `_recoveryExhausted` check, `_attemptedSources` and a drop
 ///    of the suspicion in [DownloadFaults]; after them, behind the session and
 ///    `_failureRun` re-check, that suspicion and `_transientStreamFailure`.
-///  * `_rescueStreamFailureOffline` (offline listener): clears
+///  * `_rescueFailedStream` (streams-unavailable listener): clears
 ///    `_transientStreamFailure`, no guard.
 ///  * The command-failure listener: `_engineDiverged`, only for the current
 ///    seed's revision.
@@ -94,8 +93,8 @@ import 'package:riverpod/riverpod.dart';
 ///    damage mark ([DownloadFaults]), the file that a refusal names, the
 ///    suspect set of `LocalSourcePolicy`, the startup prune of inactive
 ///    sessions, and the deletion of a replaced session.
-///  * [admitReplacement], [stop] and [quiesce] advance `_requestRevision`
-///    synchronously by design; [quiesce] also closes admission synchronously.
+///  * [admitReplacement] (which also queues a lane step), [stop] and [quiesce]
+///    advance `_requestRevision` synchronously; [quiesce] closes admission too.
 class QueuePlayer extends Notifier<AudioState>
     implements AudioFocusOwner, FocusRelinquisher, FocusReturnListener {
   static const _volumePreferenceKey = 'audioVolume';
@@ -138,10 +137,8 @@ class QueuePlayer extends Notifier<AudioState>
   bool _resumeWhenFocusReturns = false;
 
   /// How many pause and play commands have run in the lane, and whether the
-  /// newest of them asked for play. Written only by [_pauseInLane] and
-  /// [_resumeInLane]. An advance the engine reported is carried out later,
-  /// in the lane; these tell it whether a pause or play ran in between
-  /// ([_advancePlays]).
+  /// newest of them, or a later move to a track or request for a list, asked
+  /// for play: an advance ([_advancePlays]) and a prepared list go by it.
   int _transportCommands = 0;
   bool _newestCommandPlays = false;
 
@@ -208,14 +205,10 @@ class QueuePlayer extends Notifier<AudioState>
     _classifier = ref.read(sourceFailureClassifierProvider);
     _focus.bind(AudioOutput.queue, this);
 
-    // A stream that failed transiently while online
-    // is rescued under the offline policy once the app knows it is offline.
-    ref.listen<bool>(offlineModeProvider, (previous, offline) {
-      if (previous == false && offline) _rescueStreamFailureOffline();
-    });
-
+    // A stream that failed transiently is rescued once streams can't play.
     ref.listen<bool>(streamsUnavailableNowProvider, (_, unavailable) {
-      if (!unavailable) _runTask('saved place', _returnToSavedPlace);
+      if (unavailable) return _rescueFailedStream();
+      _runTask('saved place', _returnToSavedPlace);
     });
 
     // Push stream quality changes into the player so newly-built sources use
@@ -230,7 +223,7 @@ class QueuePlayer extends Notifier<AudioState>
         // Through the lane: never interleaved with a structural operation,
         // and at the position (and item) current when it runs.
         if (kind != null) {
-          _runTask('quality rebuild', () => _rebuildForQuality(kind, next));
+          _runTask('quality rebuild', () => _rebuildForQuality(kind));
         }
       }
     }, fireImmediately: true);
@@ -398,28 +391,26 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// Buffered tracks switch to the new quality: all of them, or for a temporary
   /// change only the current one, which spares the window ahead.
-  Future<void> _rebuildForQuality(
-    QualityChangeKind kind,
-    String quality,
-  ) async {
+  Future<void> _rebuildForQuality(QualityChangeKind kind) async {
     if (state.queue.sessionId == null || _stopped != null) return;
-    if (kind == QualityChangeKind.full) {
-      return _player.rebuildAllSources(quality, _player.position);
-    }
+    final all = kind == QualityChangeKind.full;
     // A downloaded file sounds the same at any stream quality: rebuilding it
     // would only interrupt playback.
     final item = _player.currentItemId;
     final kindOfItem = item == null ? null : _player.sourceKindOf(item);
-    if (kindOfItem == PlaybackSourceKind.local) return;
-    await _player.rebuildCurrentSource(quality, _player.position);
+    if (!all && kindOfItem == PlaybackSourceKind.local) return;
+    await _loaded.rebuildSources(all: all);
   }
 
   // ---- request entry points (used by PlaybackRequests) ------------------
 
-  /// Admits a replacement request: its revision is the
-  /// newest; any older pending replacement is superseded. Stop and quiesce
-  /// also advance it.
-  int admitReplacement() => ++_requestRevision;
+  /// Admits a replacement request: its revision is the newest, which
+  /// supersedes any older one, as stop and quiesce do. In the lane, after the
+  /// presses made before it, the request counts as one for play.
+  int admitReplacement() {
+    unawaited(_serialize(() async => _newestCommandPlays = true));
+    return ++_requestRevision;
+  }
 
   /// The newest admitted replacement revision (an Enqueue compares it to
   /// know whether a newer replacement was admitted while it waited).
@@ -437,7 +428,6 @@ class QueuePlayer extends Notifier<AudioState>
   Future<ActivationResult> activatePreparedSession(
     int sessionId,
     PlaybackTarget target, {
-    required bool autoPlay,
     required int requestRevision,
     required bool followsShuffle,
   }) async {
@@ -465,7 +455,7 @@ class QueuePlayer extends Notifier<AudioState>
         );
         await _startSession(
           sessionId,
-          autoPlay: autoPlay,
+          autoPlay: _newestCommandPlays,
           overrideCurrentItem: current,
           currentSourceKind: target.sourceKind,
         );
@@ -548,6 +538,7 @@ class QueuePlayer extends Notifier<AudioState>
       final backward = direction == PlayOrderDirection.backward;
       Future<void> stayOnTrack() async {
         if (!backward) return;
+        _leaveMove();
         final wantPlay = state.playback.playWhenReady;
         await _seekCurrentInLane(Duration.zero, wantPlay: wantPlay);
       }
@@ -560,7 +551,9 @@ class QueuePlayer extends Notifier<AudioState>
 
       if (state.queue.repeatMode == QueueRepeatMode.one) {
         if (_stopped != null) await _standOnStored(sessionId);
+        _leaveMove();
         await _seekCurrentInLane(Duration.zero, wantPlay: true);
+        _newestCommandPlays = true;
         return _player.play();
       }
 
@@ -592,11 +585,11 @@ class QueuePlayer extends Notifier<AudioState>
           sessionId: sessionId,
           preferredItemId: entry.itemId,
           totalCount: state.queue.totalCount,
-          offline: _isOffline,
+          offline: _streamsUnavailable,
         ),
       );
       final landing = resolution.target;
-      if (landing == null && _isOffline) return;
+      if (landing == null && _streamsUnavailable) return;
       if (landing != null) entry = landing.entry;
 
       await _playEntry(sessionId, entry, landing?.sourceKind);
@@ -609,9 +602,11 @@ class QueuePlayer extends Notifier<AudioState>
     PlaybackSourceKind? sourceKind,
   ) async {
     // An untrusted engine is reseeded onto the item: no seek on it.
+    _leaveMove();
     final reseeding = _engineDiverged;
     await _ensureItemLoaded(sessionId, entry, sourceKind: sourceKind);
-    if (!reseeding) await _player.seekToItem(entry.itemId);
+    if (!reseeding) await _loaded.seekToItem(entry.itemId);
+    _newestCommandPlays = true;
     await _player.play();
     // The next press counts from here, not from the engine's later report.
     await _onCurrentItemChanged(entry.itemId);
@@ -685,9 +680,7 @@ class QueuePlayer extends Notifier<AudioState>
             ? null
             : () => moveOn(end.since.elapsed - submitted.elapsed),
       );
-      result = EnqueueApplied(
-        addition: end == null ? added?.description : null,
-      );
+      result = EnqueueApplied(addition: end == null ? added.description : null);
     });
     return result;
   }
@@ -721,9 +714,9 @@ class QueuePlayer extends Notifier<AudioState>
   /// Adds entries with [add] ([QueueOrderManager.addEntries]) and returns what
   /// it gives. The engine and state follow only after the commit, then
   /// [moveOn] leaves the end of the queue.
-  Future<T?> _applyQueueEdit<T extends Object>(
+  Future<T> _applyQueueEdit<T extends Object>(
     int sessionId,
-    Future<T?> Function(int playingItemId) add, {
+    Future<T> Function(int playingItemId) add, {
     Future<void> Function()? moveOn,
   }) async {
     final added = await _orderManager.addEntries(
@@ -732,7 +725,6 @@ class QueuePlayer extends Notifier<AudioState>
       playingItemId: () => _currentItemId!,
       isShuffleOn: state.shuffle.shuffleOn,
     );
-    if (added == null) return null;
     await _followStoredEdit(
       sessionId,
       () async {
@@ -841,14 +833,15 @@ class QueuePlayer extends Notifier<AudioState>
       final ClearedQueue(:sessionId, :entries) = cleared;
       if (state.queue.sessionId != sessionId) return;
       if (_restoredClears.contains(cleared)) return;
-      final restored = await _applyQueueEdit(sessionId, (_) async {
-        final uuids = [for (final entry in entries) entry.uuid];
-        final known = await _queueRepo.getLocalSourcesForUuids(uuids);
-        uuids.retainWhere(known.containsKey);
-        if (uuids.isEmpty) return null;
-        return _queueRepo.appendManualItems(sessionId, uuids);
-      });
-      if (restored != null) _restoredClears.add(cleared);
+      try {
+        await _applyQueueEdit(sessionId, (_) {
+          final uuids = [for (final entry in entries) entry.uuid];
+          return _queueRepo.appendManualItems(sessionId, uuids);
+        });
+      } on NothingToQueue {
+        return;
+      }
+      _restoredClears.add(cleared);
     });
   }
 
@@ -953,13 +946,7 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// Headphones unplugged: pause, like a user pause.
   @override
-  void onBecameNoisy() {
-    _runTask('noisy output', () async {
-      if (state.playback.playWhenReady) await _pauseInLane();
-      _resumeAfterInterruption = false;
-      _resumeWhenFocusReturns = false;
-    });
-  }
+  void onBecameNoisy() => _runTask('noisy output', _pauseInLane);
 
   // Lane bodies (invariant: lane code never awaits a public lane method).
   /// [user] marks an explicit user resume: it plays even while preview holds
@@ -1335,7 +1322,7 @@ class QueuePlayer extends Notifier<AudioState>
     final saved = await _saved.read();
     if (saved == null || !ref.mounted) return;
     final savedItem = saved.currentItem!;
-    final offline = _isOffline;
+    final offline = _streamsUnavailable;
     final resolution = await _publishIssuesOf(
       await _targetResolver.resolveStart(
         sessionId: saved.session.id,
@@ -1366,7 +1353,9 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// Streams can be played again: what waited for them is shown.
   Future<void> _returnToSavedPlace() async {
-    if (!ref.mounted || _saved.waitingItemId == null || _isOffline) return;
+    if (!ref.mounted || _saved.waitingItemId == null || _streamsUnavailable) {
+      return;
+    }
     await _showSavedQueue();
   }
 
@@ -1454,8 +1443,8 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// Offline, or the server check failed: a stream is then handled like a
-  /// non-downloaded item offline.
-  bool get _isOffline => ref.read(streamsUnavailableProvider)();
+  /// non-downloaded item.
+  bool get _streamsUnavailable => ref.read(streamsUnavailableProvider)();
 
   Future<void> _applyMediaTokenAction(MediaTokenAction action) async {
     final Object player = _player;
@@ -1566,7 +1555,7 @@ class QueuePlayer extends Notifier<AudioState>
       fromItemId ?? state.queue.currentItemId,
       direction,
       repeatMode: state.queue.repeatMode,
-      offline: offline ?? _isOffline,
+      offline: offline ?? _streamsUnavailable,
     );
     return (await _publishIssuesOf(resolution)).target;
   }
@@ -1626,7 +1615,7 @@ class QueuePlayer extends Notifier<AudioState>
       sourceKind: target.sourceKind,
       cause: PlaybackTransitionCause.naturalAdvance,
     );
-    await _player.seekToItem(
+    await _loaded.seekToItem(
       target.entry.itemId,
       cause: PlaybackTransitionCause.naturalAdvance,
     );
@@ -1973,7 +1962,7 @@ class QueuePlayer extends Notifier<AudioState>
       sourceKind: target.sourceKind,
       cause: PlaybackTransitionCause.naturalAdvance,
     );
-    await _player.seekToItem(
+    await _loaded.seekToItem(
       target.entry.itemId,
       cause: PlaybackTransitionCause.naturalAdvance,
     );
@@ -2093,8 +2082,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// Rebuilds after diverging engine command failures in this run.
   int _rebuildsInRun = 0;
 
-  /// A command failure diverged the engine: its playlist is not trusted
-  /// until the next seed.
+  /// A command failure diverged the engine, or a press found it still moving:
+  /// the next command seeds it again.
   bool _engineDiverged = false;
 
   /// The item the last certain engine observation named: the engine's
@@ -2115,8 +2104,11 @@ class QueuePlayer extends Notifier<AudioState>
     _seedRevision = _player.playlistRevision;
     _engineDiverged = false;
     if (_stopped != null) _recoveryExhausted = false;
-    _loaded.stopped = null;
+    _loaded.seeded();
   }
+
+  /// Next, Previous and a tap wait for no move: the engine is seeded again.
+  void _leaveMove() => _engineDiverged |= _loaded.isMoving;
 
   bool get _reportsIgnored => _stopInProgress || _stopped != null;
 
@@ -2125,8 +2117,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// still count toward the bound.
   void _startRebuildRun() => _rebuildsInRun = 0;
 
-  /// The current item's stream failed transiently while online: going
-  /// offline skips it. Part of the failure run.
+  /// The current item's stream failed transiently while streams could play:
+  /// it is skipped once they can't. Part of the failure run.
   ({int sessionId, int itemId})? _transientStreamFailure;
 
   /// The playlist revision of the latest seed; the failure of its load
@@ -2148,11 +2140,11 @@ class QueuePlayer extends Notifier<AudioState>
       state.queue.currentItemId != itemId ||
       _recoveryExhausted;
 
-  void _rescueStreamFailureOffline() {
+  void _rescueFailedStream() {
     final failure = _transientStreamFailure;
     if (failure == null) return;
     _transientStreamFailure = null;
-    _runTask('offline stream rescue', () async {
+    _runTask('stream rescue', () async {
       if (_recoveryIsStale(failure.sessionId, failure.itemId)) return;
       await _skipFailedItem(failure.sessionId, failure.itemId);
     });
@@ -2184,12 +2176,12 @@ class QueuePlayer extends Notifier<AudioState>
   /// file, null for a stream), not the catalog's current path, which may
   /// have changed since (a download committed meanwhile). A confirmed
   /// missing or damaged file (the damaged one is kept) falls
-  /// back to the stream online (never the same missing URI) or is skipped
-  /// offline; a confirmed gone track is skipped; a transient stream failure
-  /// is skipped offline (now, or once the app goes offline); other transient
-  /// and unknown failures never skip. A file replaced on the server is loaded
-  /// anew, whatever is current by then. A failure run that would return to an
-  /// item it already skipped stops instead of looping.
+  /// back to the stream (never the same missing URI), or is skipped while
+  /// streams can't play; a confirmed gone track is skipped; a transient
+  /// stream failure is skipped once streams can't play (now or later); other
+  /// transient and unknown failures never skip. A file replaced on the server
+  /// is loaded anew, whatever is current by then. A failure run that would
+  /// return to an item it already skipped stops instead of looping.
   Future<void> _onSourceFailure({
     required int? itemId,
     required String? trackUuid,
@@ -2237,22 +2229,22 @@ class QueuePlayer extends Notifier<AudioState>
       // classified as a stream failure. (Only that path: a newer download
       // is kept.)
       await reportIssues([LocalFileMissing(uuid, sourcePath!)]);
-    } else if (kind == SourceFailureKind.damagedLocalFile && !_isOffline) {
+    } else if (kind == SourceFailureKind.damagedLocalFile &&
+        !_streamsUnavailable) {
       // A present download that failed is only suspected: it streams
       // (the recovery below) and is marked damaged once that stream plays.
-      // Offline it is skipped and never marked: a platform failure there
-      // would else mark every download in the run.
+      // While streams can't play it is skipped and never marked: a platform
+      // failure there would else mark every download in the run.
       _downloadFaults.suspect(sessionId, itemId, uuid, sourcePath!);
     }
     _issues.publish(PlaybackSourceFailed(uuid, kind, errorCode: errorCode));
-    // A stream (no recorded download) that fails transiently: offline, it is
-    // unavailable like any streaming item and is skipped to the next
-    // downloaded one; online it never skips, but going offline
-    // later still rescues it. The classifier's own track check may be what
-    // took the app offline, so offline is read after classifying.
+    // A stream (no recorded download) that fails transiently is skipped to
+    // the next downloaded item while streams can't play, else once they
+    // can't. The classifier's own track check may be what made them so,
+    // hence the read after classifying.
     final streamed = sourcePath == null;
     if (kind == SourceFailureKind.transient && streamed) {
-      if (_isOffline) {
+      if (_streamsUnavailable) {
         _runTask('source recovery', () async {
           if (_recoveryIsStale(sessionId, itemId)) return;
           await _skipFailedItem(sessionId, itemId);
@@ -2285,7 +2277,7 @@ class QueuePlayer extends Notifier<AudioState>
         return;
       case SourceFailureKind.missingLocalFile ||
               SourceFailureKind.damagedLocalFile
-          when !_isOffline && entry != null:
+          when !_streamsUnavailable && entry != null:
         await _player.refreshLoadedSourcesForAvailabilityChanges([
           // The stream stand-in: no file, but its codecs, so an "original"
           // stream of a codec this device can't decode streams transcoded.
@@ -2422,8 +2414,8 @@ class QueuePlayer extends Notifier<AudioState>
 
   void _onPositionChanged(Duration position) {
     // Like the other engine listeners: a report during or after a stop (or a
-    // quiesce) is not published, and none of the place a seek still leaves.
-    if (_reportsIgnored || _loaded.isSeeking) return;
+    // quiesce) is not published, and none of the place a move still leaves.
+    if (_reportsIgnored || _loaded.isMoving) return;
     state = state.copyWith(
       playback: state.playback.copyWith(position: position),
     );

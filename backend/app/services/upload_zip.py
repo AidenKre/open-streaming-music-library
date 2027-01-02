@@ -39,6 +39,7 @@ from app.services.storage_ledger import (
     UPLOAD_SOURCE,
     InsufficientStorage,
     StorageLedger,
+    StorageLimitExceeded,
 )
 from app.services.upload_receipt import (
     ReceiptFiles,
@@ -628,7 +629,7 @@ class ZipExpander:
             opened.close()
             for held in (run.reservation, run.overhead):
                 if held is not None:
-                    self._release(held)
+                    self._ledger.release_or_leave(held)
 
     @staticmethod
     def _open_and_plan(
@@ -677,11 +678,11 @@ class ZipExpander:
                 nbytes=fresh_cost - fresh,
                 subject_ref=run.parent,
             )
+        except StorageLimitExceeded as exc:
+            raise ValidationFailed(
+                errors.upload_archive_over_limit(exc, unpacked_bytes=unpacked)
+            ) from None
         except InsufficientStorage as exc:
-            if exc.code == "storage_limit_exceeded":
-                raise ValidationFailed(
-                    errors.upload_archive_over_limit(exc, unpacked_bytes=unpacked)
-                ) from None
             raise ValidationFailed(errors.upload_storage_refused(exc)) from None
         return reserved
 
@@ -816,14 +817,6 @@ class ZipExpander:
             # Reason: Only called from an except block, so this re-raises the step's exception.
             raise  # noqa: PLE0704
         raise mapped from None
-
-    def _release(self, reservation_id: int) -> None:
-        try:
-            self._ledger.release(reservation_id)
-        # Reason: Never replaces the step's outcome or skips the other reservation.
-        except Exception as e:  # noqa: BLE001
-            # The next start's reconcile releases the lease of this server run.
-            log.warning("expanded archive reservation not released: %s", type(e).__name__)
 
     def _discard_children(self, owner: int, children: list[dict]) -> None:
         for child in children:

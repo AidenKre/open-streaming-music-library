@@ -24,7 +24,6 @@ import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/queue_warm_service.dart';
-import 'package:frontend/services/recap_export_files.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session/known_servers.dart';
 import 'package:frontend/services/session_event_log.dart';
@@ -82,8 +81,8 @@ class LocalResetService {
   int get generation => _generation;
   int _generation = 0;
 
-  /// The Disconnect confirmation's "will be lost" lines, one per
-  /// [LossReporter] that has something pending, in registry order. A
+  /// The Disconnect confirmation's "will be lost" lines: those of each
+  /// [LossReporter], in registry order. A
   /// reporter that fails is unknown, not zero: it contributes
   /// [uncountedLossSummary] (once per call) instead of being dropped, so this
   /// never throws because of a reporter.
@@ -100,8 +99,7 @@ class LocalResetService {
     var uncounted = false;
     for (final reporter in reporters) {
       try {
-        final summary = await reporter.pendingLossSummary();
-        if (summary != null) summaries.add(summary);
+        summaries.addAll(await reporter.pendingLosses());
       } catch (error) {
         if (error is PartlyCounted) summaries.add(error.known);
         if (!uncounted) summaries.add(uncountedLossSummary);
@@ -193,7 +191,9 @@ class LocalResetService {
   /// Logout: not a reset, so no marker and no wipe. Bumps the
   /// generation, quiesces (playback admission first, then listens and
   /// history, so the last checkpoint lands), rotates the binding token so
-  /// late writes from the old scope are no-ops, stops the gate, revokes the
+  /// late writes from the old scope are no-ops (not when [keepUnsent] and the
+  /// token could not be noted: its records then stay the current token's, for
+  /// the next login), stops the gate, revokes the
   /// session best effort, and deletes the stored credentials. Right after the
   /// rotation, earlier sign-ins' upload and deletion records are removed
   /// (best effort, local only), unless [keepUnsent]: then they stay for the
@@ -208,6 +208,7 @@ class LocalResetService {
     final failures = <LocalResetFailure>[];
     await _quiesceAll(failures);
     // The kept records are found again by their token after the rotation.
+    var rotates = true;
     try {
       final dead = _ref.read(deadSignInRecordsProvider);
       if (keepUnsent) {
@@ -217,13 +218,16 @@ class LocalResetService {
         await dead.forgetKept();
       }
     } catch (e) {
+      rotates = !keepUnsent;
       developer.log(
         'kept sign-in token not updated: ${e.runtimeType}',
         name: 'LocalResetService',
       );
     }
     try {
-      final record = await _ref.read(serverBindingRepositoryProvider).rotate();
+      final record = rotates
+          ? await _ref.read(serverBindingRepositoryProvider).rotate()
+          : null;
       if (record != null && !keepUnsent) {
         // Earlier sign-ins' upload and deletion records are fenced for good;
         // dropping them must never fail the log-out.
@@ -530,7 +534,6 @@ final localResettablesProvider = Provider<List<LocalResettable>>((ref) {
     _OfflineExitResettable(ref),
     ref.read(downloadManagerProvider),
     ref.read(localCoverArtStoreProvider),
-    ref.read(recapExportFilesProvider),
     ref.read(coverArtCacheProvider),
     ref.read(databaseProvider),
     _PrefsClearResettable(ref),
@@ -618,7 +621,7 @@ class _HistoryLossReporter implements LossReporter {
   }
 
   @override
-  Future<String?> pendingLossSummary() async {
+  Future<List<String>> pendingLosses() async {
     final repository = _ref.read(historyRepositoryProvider);
     final answered = await _askAfterLibraryRestore(repository);
     final counts = await repository.counts();
@@ -627,7 +630,7 @@ class _HistoryLossReporter implements LossReporter {
     final drafts = (await repository.drafts()).length;
     final n = counts.pending + counts.quarantined + drafts;
     final line = n == 0 ? null : await _line(repository, n);
-    if (answered) return line;
+    if (answered) return [?line];
     if (line != null) throw PartlyCounted(line);
     throw StateError('the server did not say which listens it has');
   }

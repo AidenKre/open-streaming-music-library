@@ -22,15 +22,12 @@ import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/queue_warm_service.dart';
-import 'package:frontend/services/recap_export_files.dart';
-import 'package:frontend/services/recap_export_platform.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/fake_recap_export_platform.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
@@ -103,6 +100,38 @@ Future<SharedPreferences> _freshPreferences() async {
   return SharedPreferences.getInstance();
 }
 
+/// What a reset wipes, step by step; those of one step run in no set order.
+const _wipeOrder = [
+  {'offline mode'},
+  {'downloads'},
+  {'covers', 'session log'},
+  {'cover cache'},
+  {'database'},
+  {'preferences', 'credentials'},
+];
+
+/// The names of [steps], those of one priority together, highest first. The
+/// two adapters are private, so their priority names them.
+List<Set<String>> _wipeBands(
+  List<LocalResettable> steps,
+  Map<LocalResettable, String> names,
+) {
+  final bands = <int, Set<String>>{};
+  for (final step in steps) {
+    final name =
+        names[step] ??
+        switch (step.resetPriority) {
+          _ when step is CoverArtCacheManager => 'cover cache',
+          ResetPriority.stopBackgroundWork => 'offline mode',
+          ResetPriority.clearPreferences => 'preferences',
+          _ => '${step.runtimeType}',
+        };
+    (bands[step.resetPriority] ??= {}).add(name);
+  }
+  final ordered = bands.keys.toList()..sort((a, b) => b.compareTo(a));
+  return [for (final priority in ordered) bands[priority]!];
+}
+
 void main() {
   group('LocalResetService end-to-end', () {
     late AppDatabase db;
@@ -116,8 +145,7 @@ void main() {
     late CredentialStore credentials;
     late SessionEventLogFile sessionLog;
 
-    // The real default registry over the real subsystems; the recap export
-    // platform is a fake, so no reset reaches the native recap folder.
+    // The real default registry over the real subsystems.
     ProviderContainer scopeWith({
       SharedPreferences? preferences,
       CredentialStore? store,
@@ -136,9 +164,6 @@ void main() {
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
         queuePlayerProvider.overrideWith(() => audio),
         credentialStoreProvider.overrideWithValue(store ?? credentials),
-        recapExportPlatformProvider.overrideWithValue(
-          FakeRecapExportPlatform(tempDir),
-        ),
         if (log != null) sessionEventLogFileProvider.overrideWithValue(log),
       ],
     );
@@ -336,22 +361,16 @@ void main() {
       },
     );
 
-    test('default registry advertises the expected real subsystems', () {
-      final registered = container.read(localResettablesProvider);
-      // Identity check of the direct implementors this test holds; the two
-      // adapters are private to local_reset_service.dart.
-      expect(registered, contains(same(downloadManager)));
-      expect(registered, contains(same(coverStore)));
-      expect(registered, contains(same(db)));
-      expect(registered, contains(same(credentials)));
-      expect(registered, contains(same(sessionLog)));
-      // CoverArtCacheManager(noop) is registered via the provider override.
-      expect(registered.any((r) => r is CoverArtCacheManager), isTrue);
-      // 7 direct + 2 adapters = 9 reset steps (playback is a quiesce
-      // participant, not a wipe step; the session log file is one when the
-      // app gives it).
-      expect(registered.any((r) => r is RecapExportFiles), isTrue);
-      expect(registered.length, 9);
+    test('a reset wipes through these subsystems and no other, in this '
+        'order', () {
+      final bands = _wipeBands(container.read(localResettablesProvider), {
+        downloadManager: 'downloads',
+        coverStore: 'covers',
+        sessionLog: 'session log',
+        db: 'database',
+        credentials: 'credentials',
+      });
+      expect(bands, _wipeOrder);
     });
 
     // The credential store is a wipe participant: a reset deletes the stored

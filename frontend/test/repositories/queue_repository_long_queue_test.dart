@@ -1,4 +1,6 @@
 // What a long queue costs to write.
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -25,8 +27,14 @@ class _Store {
     final log = StatementLog();
     final db = testDatabase(interceptor: log);
     await seedTestBinding(db);
-    // Only the entry a queue starts at has to be in the library.
+    // Only the entry a queue starts at needs its metadata.
     await LibraryFixture(db).insertSingles(['a', 'b', 'c', 't1']);
+    await db.customStatement(
+      'INSERT OR IGNORE INTO tracks '
+      '(uuid_id, created_at, last_updated, revision) '
+      'SELECT value, 0, 0, 0 FROM json_each(?)',
+      [jsonEncode(_manyTracks)],
+    );
     log.statements.clear();
     return _Store._(db, log);
   }
@@ -35,11 +43,12 @@ class _Store {
   final StatementLog _log;
   late final repo = QueueRepository(db, random: FixedRandom(0));
 
-  /// How many INSERTs were run since the last call.
-  int takeInserts() {
-    final count = _log.countMatching((sql) => sql.startsWith('INSERT'));
+  /// How many INSERTs and SELECTs were run since the last call.
+  ({int inserts, int selects}) takeCounts() {
+    int count(String verb) => _log.countMatching((sql) => sql.startsWith(verb));
+    final counts = (inserts: count('INSERT'), selects: count('SELECT'));
     _log.statements.clear();
-    return count;
+    return counts;
   }
 
   /// A queue of [uuids] that starts at the second one.
@@ -99,7 +108,7 @@ void _newQueueTests() {
         shuffle: shuffle,
         playOrder: small,
       );
-      final statements = store.takeInserts();
+      final statements = store.takeCounts();
       expect(await store.order(four), order);
 
       final many = await store.start(
@@ -107,7 +116,7 @@ void _newQueueTests() {
         shuffle: shuffle,
         playOrder: large,
       );
-      expect(store.takeInserts(), statements);
+      expect(store.takeCounts(), statements);
       expect(await store.listed(many), _manyTracks);
       expect(
         (await store.repo.itemIdsInPlayOrder(many)).toSet(),
@@ -124,11 +133,11 @@ void _orderTests() {
       final store = await _Store.create();
       final sessionId = await store.start(_manyTracks);
       final listed = await store.repo.itemIdsInPlayOrder(sessionId);
-      store.takeInserts();
+      store.takeCounts();
 
       final backwards = listed.reversed.toList();
       await store.repo.replacePlayOrder(sessionId, backwards);
-      expect(store.takeInserts(), 1);
+      expect(store.takeCounts().inserts, 1);
       expect(await store.repo.itemIdsInPlayOrder(sessionId), backwards);
     },
   );
@@ -139,19 +148,22 @@ void _addedTests() {
       'two, before or behind the others', () async {
     final store = await _Store.create();
     final sessionId = await store.start(['a', 'b']);
-    store.takeInserts();
+    store.takeCounts();
     await store.repo.appendManualItems(sessionId, ['c', 'a']);
-    final statements = store.takeInserts();
-
+    final appended = store.takeCounts();
     await store.repo.appendManualItems(sessionId, _manyTracks);
-    expect(store.takeInserts(), statements);
+    expect(store.takeCounts(), appended);
+
     await store.repo.prependManualItems(sessionId, ['b', 'c']);
-    expect(store.takeInserts(), statements);
+    final prepended = store.takeCounts();
     expect((await store.order(sessionId)).take(4), [
       ('a', 0),
       ('b', 1),
       ('c', 2),
       ('a', 3),
     ]);
+    store.takeCounts();
+    await store.repo.prependManualItems(sessionId, _manyTracks);
+    expect(store.takeCounts(), prepended);
   });
 }

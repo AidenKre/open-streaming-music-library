@@ -25,6 +25,7 @@ class UploadRunEntry extends ValueEqual {
   const UploadRunEntry({
     required this.id,
     required this.name,
+    required this.isFolder,
     required this.statusText,
     required this.tallyText,
     required this.progress,
@@ -40,6 +41,7 @@ class UploadRunEntry extends ValueEqual {
 
   final String id;
   final String name;
+  final bool isFolder;
 
   /// Null: nothing to say beside [tallyText].
   final String? statusText;
@@ -70,6 +72,7 @@ class UploadRunEntry extends ValueEqual {
   List<Object?> get fields => [
     id,
     name,
+    isFolder,
     statusText,
     tallyText,
     progress,

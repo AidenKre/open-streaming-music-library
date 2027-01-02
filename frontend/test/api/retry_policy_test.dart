@@ -6,7 +6,7 @@ void main() {
     test('default constructor matches the documented standard policy', () {
       const p = RetryPolicy();
       expect(p.maxAttempts, 3);
-      expect(p.perAttemptTimeout, const Duration(seconds: 10));
+      expect(p.silenceLimit, const Duration(seconds: 10));
       expect(p.triggerOfflineHook, isTrue);
     });
 
@@ -18,7 +18,7 @@ void main() {
       const p = RetryPolicy.noRetry;
       expect(p.maxAttempts, 1);
       expect(p.triggerOfflineHook, isTrue);
-      expect(p.perAttemptTimeout, const Duration(seconds: 10));
+      expect(p.silenceLimit, const Duration(seconds: 10));
     });
 
     test('assertion: maxAttempts must be >= 1', () {
@@ -31,17 +31,17 @@ void main() {
 
 void _withoutTheOfflineSignal() {
   group('RetryPolicy — without the offline signal', () {
-    test('keeps the attempts and the timeout of the policy', () {
+    test('keeps the attempts and the silence limit of the policy', () {
       const policy = RetryPolicy(
         maxAttempts: 2,
-        perAttemptTimeout: Duration(seconds: 25),
+        silenceLimit: Duration(seconds: 25),
       );
 
       final silent = RetryPolicy.withoutOfflineHook(policy);
 
       expect(silent.triggerOfflineHook, isFalse);
       expect(silent.maxAttempts, 2);
-      expect(silent.perAttemptTimeout, const Duration(seconds: 25));
+      expect(silent.silenceLimit, const Duration(seconds: 25));
     });
   });
 }

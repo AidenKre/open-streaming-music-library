@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/features/search/viewmodel/build_search_state.dart';
 import 'package:frontend/features/search/viewmodel/search_commands.dart';
 import 'package:frontend/features/search/viewmodel/search_list_view_model.dart';
@@ -9,10 +10,9 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/browse_filters.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// A page with all matches, as `OpenSeeAll` opens it: [downloadedOnly] is where
@@ -101,11 +101,10 @@ class SearchSeeAllViewModel extends SearchListViewModel<SearchSeeAllState>
   }
 
   @override
-  Future<PlaybackOutcome> playFrom(
-    LibraryActionControls actions,
-    SearchListReading list,
-    TrackUI track,
-  ) => actions.playFrom(list.key.query, track);
+  PlaybackStart startFrom(MediaKind kind, TrackUI track) {
+    final query = reading.lists[kind]!.key.query;
+    return (actions) => actions.playFrom(query, track);
+  }
 }
 
 final searchSeeAllStateProvider = NotifierProvider.autoDispose

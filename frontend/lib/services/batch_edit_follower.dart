@@ -7,6 +7,7 @@ import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/activity/unchanged_files_toast.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/batch_edit_sender.dart';
@@ -17,7 +18,7 @@ import 'package:riverpod/riverpod.dart';
 final class FollowedBatchEdits extends ValueEqual {
   FollowedBatchEdits({
     Map<String, double> progress = const {},
-    Map<String, int?> filesLeft = const {},
+    Map<String, int> filesLeft = const {},
   }) : progress = Map.unmodifiable(progress),
        filesLeft = Map.unmodifiable(filesLeft);
 
@@ -25,9 +26,8 @@ final class FollowedBatchEdits extends ValueEqual {
   /// answered for yet is left out.
   final Map<String, double> progress;
 
-  /// How many files the server has still to write for each saved one; null
-  /// until it has said.
-  final Map<String, int?> filesLeft;
+  /// How many files the server has still to write for each saved one.
+  final Map<String, int> filesLeft;
 
   @override
   List<Object?> get fields => [progress, filesLeft];
@@ -102,7 +102,7 @@ class BatchEditFollower {
 
   FollowedBatchEdits get _told => sender.ref.read(followedBatchEditsProvider);
 
-  void _tell({Map<String, double>? progress, Map<String, int?>? filesLeft}) {
+  void _tell({Map<String, double>? progress, Map<String, int>? filesLeft}) {
     sender.ref
         .read(followedBatchEditsProvider.notifier)
         .set(
@@ -122,10 +122,11 @@ class BatchEditFollower {
     return _runner.whenIdle();
   }
 
-  /// Asks how many files of the saved batch [batchId] are left.
-  void askForFiles(String batchId) {
-    _tell(filesLeft: {..._told.filesLeft, batchId: null});
-    wake();
+  /// The batch [batchId], which was to change files, is saved, as [saved]
+  /// tells. While files are left, asks about them when their time has come.
+  void followFiles(String batchId, BatchEditSaved saved) {
+    _tellSaved(batchId, saved);
+    if (saved.filesLeft > 0) wake();
   }
 
   Future<void> quiesce() => _runner.quiesce();
@@ -180,11 +181,7 @@ class BatchEditFollower {
     for (final batchId in filesDue) {
       if (!sender.mayAsk(token)) return again;
       final answer = await _read(() => sender.api.batchEditStatus(batchId));
-      if (answer case BatchEditSaved(:final filesLeft?)) {
-        final isFirstNumber = _told.filesLeft[batchId] == null;
-        if (isFirstNumber) {
-          sender.tellUnchangedFiles(answer, filesLeft: filesLeft);
-        }
+      if (answer case BatchEditSaved(:final filesLeft)) {
         _tellFiles(batchId, filesLeft);
       } else {
         isUnread = true;
@@ -229,14 +226,11 @@ class BatchEditFollower {
         return false;
       case BatchEditRefused(:final error):
         return _endRefused(batch, error, token);
-      case BatchEditSaved(:final filesLeft):
+      case BatchEditSaved():
         await sender.recordSaved(batch.entryId, answer, token);
         _tellEnded(batchId);
-        if (filesLeft != null) {
-          if (batch.writeMode == EditWriteMode.dbAndMaster) {
-            sender.tellUnchangedFiles(answer, filesLeft: filesLeft);
-          }
-          _tellFiles(batchId, filesLeft);
+        if (batch.writeMode == EditWriteMode.dbAndMaster) {
+          _tellSaved(batchId, answer);
         }
         onOutOfTheWay();
         return true;
@@ -262,6 +256,17 @@ class BatchEditFollower {
 
   void _tellEnded(String batchId) =>
       _tell(progress: {..._told.progress}..remove(batchId));
+
+  /// Tells of the files that the saved batch was to change and never will, and
+  /// keeps the number of those still to be written.
+  void _tellSaved(String batchId, BatchEditSaved saved) {
+    if (!sender.ref.mounted) return;
+    sender.ref.read(unchangedFilesToastProvider)(
+      saved.unwritten,
+      stillToWrite: saved.filesLeft,
+    );
+    _tellFiles(batchId, saved.filesLeft);
+  }
 
   void _tellFiles(String batchId, int left) {
     final before = _told.filesLeft[batchId];

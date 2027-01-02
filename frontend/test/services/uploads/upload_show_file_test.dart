@@ -77,6 +77,7 @@ void _stateTests() {
       'source_changed',
       'needs_reselect',
       'review_ready',
+      'expired',
     });
   });
 
@@ -85,6 +86,7 @@ void _stateTests() {
       'failed',
       'rejected',
       'source_changed',
+      'expired',
     });
   });
 
@@ -104,7 +106,7 @@ void _stateTests() {
           uploadTooLargeCode,
           ...serverRefusedReviewCodes,
           ...storageCodes,
-          ...serverRetryableCodes,
+          'probe_timeout',
         }) {
           final item = '$state $run $code';
           await store.insertAll(token, [

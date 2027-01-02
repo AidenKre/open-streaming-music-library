@@ -113,7 +113,7 @@ class UploadReview {
   };
 
   /// Stores what the server said of [items] in their local intents, as
-  /// `mirrorReviewStates` does, and moves on those of [checking], as they were
+  /// `mirrorServerStates` does, and moves on those of [checking], as they were
   /// when the read began. One that changed since keeps its state: the read can
   /// be older than the change.
   Future<void> _storeStates(
@@ -121,8 +121,7 @@ class UploadReview {
     List<UploadItem> items,
     Map<String, UploadItemState> checking,
   ) async {
-    await _intents.storeRetryable(token, items);
-    await _intents.mirrorReviewStates(token, items);
+    await _intents.mirrorServerStates(token, items);
     for (final item in items) {
       final before = checking[item.itemUuid];
       if (before == null ||
@@ -130,13 +129,7 @@ class UploadReview {
           UploadStateGroup.awaitingOrReceivingBytes.contains(item.state)) {
         continue;
       }
-      await _intents.update(
-        token,
-        [item.itemUuid],
-        lastState: Value(item.rawState),
-        lastErrorCode: Value(item.error?.code),
-        onlyIfStateIn: {before},
-      );
+      await _intents.takeServerState(token, item, onlyIfStateIn: {before});
     }
   }
 
@@ -166,14 +159,16 @@ class UploadReview {
     required bool writeTags,
   }) => _send(item, edits.submitted.toPayload(), writeTags);
 
-  /// Imports as is: empty edits, no tag writing; the draft is ignored.
-  Future<void> skip(UploadItem item) => _send(item, const {}, false);
+  /// Imports with the file's own tags and writes none; the draft is ignored.
+  Future<void> skip(UploadItem item) =>
+      _send(item, const {}, false, useFileTags: true);
 
   Future<void> _send(
     UploadItem item,
     Map<String, Object?> edits,
-    bool writeTags,
-  ) => _manager.submitReviewAction(
+    bool writeTags, {
+    bool useFileTags = false,
+  }) => _manager.submitReviewAction(
     item.itemUuid,
     ReviewActionKind.commit,
     reviewVersion: item.reviewVersion,
@@ -181,6 +176,7 @@ class UploadReview {
       baseReviewVersion: item.reviewVersion,
       edits: edits,
       writeTags: writeTags,
+      useFileTags: useFileTags,
       acknowledged: _decisions.acknowledgementsFor(item),
     ).toJson(),
   );

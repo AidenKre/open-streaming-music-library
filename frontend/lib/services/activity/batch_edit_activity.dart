@@ -34,9 +34,8 @@ ActivityItem _editItem(PendingEdit batch, double? progress) {
   );
 }
 
-/// [left] is null while the number of files is not known.
-ActivityItem _filesItem(String batchId, int? left) {
-  final files = left == null ? 'Files' : countText(left, '1 file', 'files');
+ActivityItem _filesItem(String batchId, int left) {
+  final files = countText(left, '1 file', 'files');
   return ActivityItem(
     id: 'batch-edit-files:$batchId',
     kind: ActivityKind.batchEdit,

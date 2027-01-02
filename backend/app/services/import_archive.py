@@ -700,13 +700,7 @@ class ArchiveUnpacker:
                 raise
             finally:
                 if reservation is not None:
-                    try:
-                        not_none(self._ledger, "the ledger").release(reservation)
-                    # Reason: never replaces the outcome; the next start reconciles the reservation.
-                    except Exception as exc:  # noqa: BLE001
-                        operator_logger.warning(
-                            "An import unpack reservation was not released: %s", type(exc).__name__
-                        )
+                    not_none(self._ledger, "the ledger").release_or_leave(reservation)
         return folder, files, plan.other_audio
 
     def _room(self, workspace_dir: Path, nbytes: int) -> RoomNeeded:

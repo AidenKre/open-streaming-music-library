@@ -1,5 +1,6 @@
-/// What a launch, a manual connect and a sign-in can answer. Value types
-/// only; re-exported by `session_service.dart`.
+/// What a launch, a manual connect and a sign-in can answer, and the sentences
+/// for a connect or a sign-in that threw instead. Re-exported by
+/// `session_service.dart`.
 library;
 
 enum SessionStartKind {
@@ -34,6 +35,16 @@ class SessionStart {
   /// used.
   final String? error;
 }
+
+/// Shown when a connect threw: the address could not be saved.
+const connectNotSavedMessage = 'This device could not save the server address.';
+
+/// Shown when a sign-in threw instead of giving an outcome.
+const signInNotFinishedMessage = 'Could not finish signing in.';
+
+/// Shown where a server takes no new accounts.
+const newAccountsClosedMessage =
+    'This server is not accepting new accounts. Ask the person who runs it.';
 
 /// The result of a manual connect (login).
 sealed class ConnectOutcome {

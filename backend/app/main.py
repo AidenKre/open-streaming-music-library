@@ -28,13 +28,14 @@ from app.core.internal_dirs import (
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelTokens
 from app.core.operator_log import operator_logger
+from app.core.stop_steps import StopSteps
 from app.database import (
     ANY_OWNER,
     Database,
     DatabaseRefused,
     server_database,
 )
-from app.library import Library, library_root
+from app.library import Library
 from app.library_folders import FolderChoice
 from app.routers.all_routers import ALL_ROUTERS
 from app.routers.tracks import TagEditCounts
@@ -129,6 +130,7 @@ from app.services.upload_receipt import ReceiptRuntime
 from app.services.user_delete import start_user_deletes
 from app.services.waiting_work import WaitingWork
 from app.services.warm_up_room import WarmUpRoom
+from app.services.work_budget import base_budget, hard_maximum
 from app.services.work_monitor import BacklogThresholds, WorkMonitor
 from app.services.work_pool import (
     SourceLevel,
@@ -136,8 +138,6 @@ from app.services.work_pool import (
     WorkLevel,
     WorkPool,
     WorkSource,
-    base_budget,
-    hard_maximum,
 )
 from app.services.worker_thread import PoolClock
 
@@ -332,8 +332,6 @@ def startup_event() -> None:
     app.state.admin_user_id = None
     app.state.admin_library = None
     app.state.cover_art_manager = None
-    app.state.organizer = None
-    app.state.ingestor = None
     app.state.file_watcher = None
     app.state.user_file_watcher = None
     app.state.encoded_cache = None
@@ -494,11 +492,7 @@ def _open_database() -> Database:
             "server; each password is then hashed again with the normal settings "
             "at its user's next sign-in."
         )
-    app.state.admin_library = Library(
-        database,
-        app.state.admin_user_id,
-        root=library_root(settings.music_library_dir, database.get_user(app.state.admin_user_id)),
-    )
+    app.state.admin_library = Library(database, app.state.admin_user_id)
     app.state.database = database
     # One idle connection for the life of the process, so no call's close is the
     # last one (each would checkpoint the write-ahead log). Opened only once
@@ -530,7 +524,7 @@ def _build_shared_services(database: Database, uploads_root: Path, staging_dir: 
         uploads_root=uploads_root,
         boot_id=app.state.boot_id,
     )
-    # Old masters kept after a failed durable point; every runtime journal finisher
+    # Old masters the running server has still to delete; every runtime journal finisher
     # (edit, conversion, regular pass) shares this one registry.
     app.state.pending_old_masters = PendingOldMasters()
     app.state.track_editor = TrackEditor(
@@ -768,7 +762,7 @@ def _start_cover_art_pass() -> None:
     # Cover art a backfill could not store waits in the list and is run again on
     # the pool, until the import stop flag is set; the start-up pass may have left some owed.
     # Its extraction runs under the identity registry, which the teardown closes.
-    app.state.cover_art_pass = app.state.cover_art_manager.wait_when_owed(
+    app.state.cover_art_manager.wait_when_owed(
         waiting_work=app.state.waiting_work,
         pool=app.state.work_pool,
         should_stop=app.state.import_stop.is_set,
@@ -827,15 +821,12 @@ def _start_import_watchers(
     # The dispatcher is the single place per-owner pipelines are built
     # and cached; IMPORT_DIR feeds the master admin's.
     admin = not_none(database.get_user(app.state.admin_user_id), "the master admin's row")
-    organizer, ingestor = dispatcher.pipeline_for(admin)
-
-    app.state.organizer = organizer
-    app.state.ingestor = ingestor
 
     file_watcher = FileWatcher(
         import_dir=settings.import_dir,
         on_file=functools.partial(
-            app.state.ingestor.ingest,
+            dispatcher.ingest_for,
+            admin,
             imported_dir=settings.import_dir / IMPORTED_DIR_NAME,
         ),
         stop_event=import_stop,
@@ -1201,9 +1192,6 @@ _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
     ("identity_worker", None),
     # Records the sizes that are unknown; it owns no kill registry.
     ("size_pass", None),
-    # The cover art backfill run again on the pool: stopped by the import stop
-    # flag; its extraction's registry is the identity one, closed with it.
-    ("cover_art_pass", None),
 )
 
 
@@ -1241,11 +1229,10 @@ def _request_stop(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]])
                 logger.warning("kill registry close failed: %s", type(e).__name__)
 
 
-def _join(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]]) -> None:
+def _join(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]], deadline: float) -> None:
     # One deadline for all workers: every one was asked to stop first, so each has
     # had the whole time. A worker still running at the deadline is left; the
     # instance lock is kept until it ends.
-    deadline = time.monotonic() + IDENTITY_JOIN_TIMEOUT_S
     for worker, _ in workers:
         try:
             worker.join(timeout=max(0.0, deadline - time.monotonic()))
@@ -1297,17 +1284,8 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
     when a step raised."""
     workers = _background_workers(state)
     leftover_imports: set[Future[Any]] = set()
-    errors: list[Exception] = []
-
-    def step[**P, R](fn: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R | None:
-        try:
-            return fn(*args, **kwargs)
-        # Reason: The rest still stops; the first error is raised at the end.
-        except Exception as e:  # noqa: BLE001
-            if errors:
-                logger.warning("stop step failed: %s", type(e).__name__)
-            errors.append(e)
-            return None
+    unfinished_jobs: set[Future[Any]] = set()
+    step = StopSteps(logger)
 
     try:
         # The encoder pool is asked to stop first (its stop markers sort ahead of
@@ -1344,17 +1322,24 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
             held = getattr(state, name, None)
             if held is not None:
                 step(held.close)
-        leftover_imports = set(step(stop_watchers, watchers, WATCHER_STOP_TIMEOUT_S) or ())
-        _join(workers)
         # Closing the conversion registry kills a running conversion's ffmpeg (it
         # runs in its own session and would outlive this process) and kills on
         # arrival one that starts later; the job's own thread then puts that job
         # back to 'queued', and a job that was only queued stays queued for the next
-        # start. Every job still 'running' is then put back to 'queued' before the
-        # database closes, so the outcome does not depend on which write comes first.
+        # start. A job past its ffmpeg is moving files and is waited for below.
         orchestrator = getattr(state, "conversion_orchestrator", None)
         if orchestrator:
             step(orchestrator.shutdown)
+        leftover_imports = set(step(stop_watchers, watchers, WATCHER_STOP_TIMEOUT_S) or ())
+        deadline = time.monotonic() + IDENTITY_JOIN_TIMEOUT_S
+        _join(workers, deadline)
+        # The pool's jobs get what the workers leave of the one deadline. Every
+        # conversion still 'running' is then put back to 'queued' before the database
+        # closes, so the outcome does not depend on which write comes first.
+        pool = getattr(state, "work_pool", None)
+        if pool is not None:
+            unfinished_jobs = step(pool.unfinished_jobs, deadline - time.monotonic()) or set()
+        if orchestrator:
             step(orchestrator.requeue_running)
         step(_close_lastfm_client_when_sender_ends, state)
         # Last of the stop steps, after everything that was asked to stop, so this
@@ -1363,8 +1348,7 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
         database = getattr(state, "database", None)
         if database is not None:
             step(database.close)
-        if errors:
-            raise errors[0]  # reported once everything was asked to stop
+        step.raise_first()  # reported once everything was asked to stop
     finally:
         # The tool rule off and the startup lane open again, before the lock goes.
         ffmpeg_runner.require_held(False)
@@ -1375,8 +1359,9 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
         finally:
             instance_lock = getattr(state, "instance_lock", None)
             if instance_lock is not None:
-                # Kept while an import or any worker still runs; released after the last.
-                _release_instance_lock(instance_lock, leftover_imports | _still_running(workers))
+                # Kept while an import, worker or pool job runs; released after the last.
+                still = leftover_imports | _still_running(workers) | unfinished_jobs
+                _release_instance_lock(instance_lock, still)
 
 
 def shutdown_event() -> None:
@@ -1386,7 +1371,7 @@ def shutdown_event() -> None:
 
 
 def _release_lock_when_done(instance_lock: InstanceLock, futures: set[Future[Any]]) -> None:
-    """Keep the lock while imports or workers outlive the shutdown
+    """Keep the lock while imports, workers or pool jobs outlive the shutdown
     bound; release it once the last of them ends."""
     if len(futures) == 1:
         operator_logger.warning(

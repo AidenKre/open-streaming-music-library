@@ -451,12 +451,7 @@ void main() {
       api.setDelayFnForTest((d) async => delays.add(d));
 
       await expectLater(
-        api.send(
-          () => Request(
-            'GET',
-            Uri.parse('http://localhost:8000/tracks/x/stream'),
-          ),
-        ),
+        api.getStream(Uri.parse('http://localhost:8000/tracks/x/stream')),
         throwsA(
           isA<ApiException>()
               .having((e) => e.statusCode, 'statusCode', 503)
@@ -509,22 +504,22 @@ void main() {
     );
   });
 
-  group('ApiClient retry — per-attempt timeout', () {
+  group('ApiClient retry — silence limit', () {
     // Virtual time (testWidgets): both the mock's Future.delayed and the
     // client's .timeout() are Dart timers, so the fake clock drives them.
-    testWidgets('hung request hits per-attempt timeout, retries, '
+    testWidgets('hung request hits the silence limit, retries, '
         'then throws NetworkException', (tester) async {
       var calls = 0;
       api = testApiClient(
         'http://localhost:8000',
         MockClient((req) async {
           calls++;
-          // Longer than the per-attempt timeout: only the timeout ends it.
+          // Longer than the silence limit: only the limit ends it.
           await Future<void>.delayed(const Duration(milliseconds: 500));
           return Response('never', 200);
         }),
       );
-      api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 100));
+      api.setSilenceLimitForTest(const Duration(milliseconds: 100));
 
       var done = false;
       final outcome = expectLater(
@@ -548,7 +543,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
     });
 
-    testWidgets('each attempt ends at the configured timeout', (tester) async {
+    testWidgets('each attempt ends at the configured silence limit', (
+      tester,
+    ) async {
       api = testApiClient(
         'http://localhost:8000',
         MockClient((req) async {
@@ -556,7 +553,7 @@ void main() {
           return Response('never', 200);
         }),
       );
-      api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 50));
+      api.setSilenceLimitForTest(const Duration(milliseconds: 50));
 
       var done = false;
       final outcome = expectLater(
@@ -655,9 +652,9 @@ void main() {
     });
   });
 
-  group('ApiClient retry — send (streamed)', () {
+  group('ApiClient retry — getStream', () {
     test(
-      'send retries on initial 503 and returns StreamedResponse on success',
+      'getStream retries on initial 503 and returns the answer on success',
       () async {
         var calls = 0;
         api = testApiClient(
@@ -678,11 +675,8 @@ void main() {
           }),
         );
 
-        final response = await api.send(
-          () => Request(
-            'GET',
-            Uri.parse('http://localhost:8000/tracks/x/stream'),
-          ),
+        final response = await api.getStream(
+          Uri.parse('http://localhost:8000/tracks/x/stream'),
         );
 
         expect(calls, 2);
@@ -695,34 +689,23 @@ void main() {
       },
     );
 
-    test(
-      'send invokes factory once per attempt (BaseRequest is one-shot)',
-      () async {
-        var factoryCalls = 0;
-        var serverCalls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient.streaming((req, body) async {
-            serverCalls++;
-            if (serverCalls < 3) {
-              return StreamedResponse(Stream.value(utf8.encode('busy')), 503);
-            }
-            return StreamedResponse(Stream.empty(), 200);
-          }),
-        );
+    test('getStream sends a request anew for each attempt', () async {
+      var serverCalls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient.streaming((req, body) async {
+          serverCalls++;
+          if (serverCalls < 3) {
+            return StreamedResponse(Stream.value(utf8.encode('busy')), 503);
+          }
+          return StreamedResponse(Stream.empty(), 200);
+        }),
+      );
 
-        await api.send(() {
-          factoryCalls++;
-          return Request(
-            'GET',
-            Uri.parse('http://localhost:8000/tracks/x/stream'),
-          );
-        });
+      await api.getStream(Uri.parse('http://localhost:8000/tracks/x/stream'));
 
-        expect(factoryCalls, 3);
-        expect(serverCalls, 3);
-      },
-    );
+      expect(serverCalls, 3);
+    });
   });
 
   group('ApiClient retry — ClientException exhaustion', () {
@@ -883,13 +866,14 @@ void main() {
     );
   });
 
-  group('ApiClient retry — send() mid-stream failure is NOT retried', () {
+  group('ApiClient retry — getStream() mid-stream failure is NOT retried', () {
     test('a 200 StreamedResponse whose stream errors mid-flight '
         'escapes raw to caller', () async {
-      var factoryCalls = 0;
+      var serverCalls = 0;
       api = testApiClient(
         'http://localhost:8000',
         MockClient.streaming((req, body) async {
+          serverCalls++;
           return StreamedResponse(
             Stream<List<int>>.error(const SocketException('mid-stream drop')),
             200,
@@ -899,17 +883,13 @@ void main() {
 
       // The initial handshake (status 200) succeeds — retry boundary closes.
       // Stream errors AFTER that point are the caller's problem.
-      final response = await api.send(() {
-        factoryCalls++;
-        return Request(
-          'GET',
-          Uri.parse('http://localhost:8000/tracks/x/stream'),
-        );
-      });
+      final response = await api.getStream(
+        Uri.parse('http://localhost:8000/tracks/x/stream'),
+      );
 
       expect(response.statusCode, 200);
-      // Factory invoked exactly once — no retries on mid-stream failure.
-      expect(factoryCalls, 1);
+      // Sent exactly once — no retries on mid-stream failure.
+      expect(serverCalls, 1);
       // Iterating the stream surfaces the original error, not a wrapped one.
       await expectLater(
         response.stream.toList(),
@@ -947,7 +927,7 @@ void main() {
             return Response('', 200);
           }),
         );
-        api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 50));
+        api.setSilenceLimitForTest(const Duration(milliseconds: 50));
         final outcome = expectLater(
           api.postJson(['tracks', 'warm'], body: {}, retry: true),
           throwsA(
@@ -980,7 +960,7 @@ void main() {
       );
     });
 
-    test('send: persistent SocketException → NetworkException', () async {
+    test('getStream: persistent SocketException → NetworkException', () async {
       api = testApiClient(
         'http://localhost:8000',
         MockClient.streaming((req, body) async {
@@ -988,12 +968,7 @@ void main() {
         }),
       );
       await expectLater(
-        api.send(
-          () => Request(
-            'GET',
-            Uri.parse('http://localhost:8000/tracks/x/stream'),
-          ),
-        ),
+        api.getStream(Uri.parse('http://localhost:8000/tracks/x/stream')),
         throwsA(
           isA<NetworkException>().having(
             (e) => e.cause,

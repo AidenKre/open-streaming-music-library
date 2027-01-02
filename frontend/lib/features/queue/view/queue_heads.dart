@@ -13,9 +13,10 @@ import 'package:frontend/ui/design/spoken_heading.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-/// '7 tracks · 28 min': what is still to come. Null while nothing is, or while
-/// that is not known.
-String? toComeLine(QueueState state) => joinKnownFacts(_toComeFacts(state));
+/// '7 tracks  ·  28 min' as the queue draws what is still to come. Null while
+/// nothing is, or while that is not known.
+String? toComeLine(QueueState state) =>
+    joinKnownFacts(_toComeFacts(state), separator: RowWords.betweenFacts);
 
 List<String> _toComeFacts(QueueState state) {
   final QueueState(:queuedCount, :queuedLength) = state;
@@ -29,7 +30,8 @@ List<String> _toComeFacts(QueueState state) {
   ];
 }
 
-/// The [toComeLine] as the queue has it beside or below its name.
+/// The [toComeLine] as the queue has it beside or below its name, spoken with
+/// narrower gaps.
 class QueueToCome extends StatelessWidget {
   const QueueToCome(this.state, {super.key});
 
@@ -37,8 +39,8 @@ class QueueToCome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-    _toComeFacts(state).join(RowWords.betweenFacts),
-    semanticsLabel: toComeLine(state) ?? '',
+    toComeLine(state) ?? '',
+    semanticsLabel: joinKnownFacts(_toComeFacts(state)) ?? '',
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
     style: context.osml
