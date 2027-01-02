@@ -181,6 +181,40 @@ void main() {
     });
   });
 
+  _getInfo();
+
+  testWidgets('TrackTile shows an unknown duration as —', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          coverArtCacheProvider.overrideWithValue(
+            CoverArtCacheManager.noop(
+              api: testApiClient(
+                'http://localhost:8000',
+                MockClient((_) async => http.Response('', 404)),
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(body: TrackTile(track: _unknownTrack())),
+        ),
+      ),
+    );
+    expect(find.text('—'), findsOneWidget);
+    expect(find.text('0:00'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('OS media item duration is null when unknown', () async {
+    final bridge = AudioServiceBridge();
+    bridge.updateNowPlaying(_unknownTrack());
+    expect(bridge.mediaItem.value?.id, 'u-unknown');
+    expect(bridge.mediaItem.value?.duration, isNull);
+  });
+}
+
+void _getInfo() {
   for (final album in ['An album', null]) {
     testWidgets('Get info says of unknown properties that they are unknown, '
         '${album == null ? 'for a single' : 'on an album'}', (tester) async {
@@ -217,34 +251,4 @@ void main() {
       await teardownTree(tester);
     });
   }
-
-  testWidgets('TrackTile shows an unknown duration as —', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          coverArtCacheProvider.overrideWithValue(
-            CoverArtCacheManager.noop(
-              api: testApiClient(
-                'http://localhost:8000',
-                MockClient((_) async => http.Response('', 404)),
-              ),
-            ),
-          ),
-        ],
-        child: MaterialApp(
-          home: Scaffold(body: TrackTile(track: _unknownTrack())),
-        ),
-      ),
-    );
-    expect(find.text('—'), findsOneWidget);
-    expect(find.text('0:00'), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-  });
-
-  test('OS media item duration is null when unknown', () async {
-    final bridge = AudioServiceBridge();
-    bridge.updateNowPlaying(_unknownTrack());
-    expect(bridge.mediaItem.value?.id, 'u-unknown');
-    expect(bridge.mediaItem.value?.duration, isNull);
-  });
 }
