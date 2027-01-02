@@ -140,15 +140,9 @@ void main() {
 
       counts.add(groupsByState({.imported: 1}));
       await tester.pump();
-      expect(reads, 4, reason: 'read when the last work ends, not at a tick');
+      expect(reads, 4, reason: 'the last work ended: read before a tick');
       await tester.pump(usageRefreshInterval * 4);
-      expect(
-        reads,
-        4,
-        reason:
-            'one read when the last local work ended, then the timer is '
-            'cancelled when nothing runs',
-      );
+      expect(reads, 4, reason: 'nothing runs, so the timer is cancelled');
     },
   );
 
