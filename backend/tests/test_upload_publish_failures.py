@@ -38,6 +38,7 @@ from tests.upload_commit_fixtures import (
     FakeCoverArt,
     FakeProbe,
     accept,
+    import_without_review,
     journal,
     make_commit_worker,
     ready_item,
@@ -354,23 +355,8 @@ def test_a_crash_after_the_failure_journal_leaves_the_work_file(
 # ── the reason a failed automatic import is held for review ──────────────────
 
 
-def _import_without_review(db: OwnedTestDatabase, staged: dict) -> dict:
-    """Mark the item's upload as Import without review (batch and item)."""
-    sql(
-        db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]),
-    )
-    sql(
-        db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]),
-    )
-    return staged
-
-
 def _automatic(db: OwnedTestDatabase, music: Path, who: str) -> tuple[dict, int]:
-    commit = accept(db, _import_without_review(db, ready_item(db, music / ".uploads")))
+    commit = accept(db, import_without_review(db, ready_item(db, music / ".uploads")))
     sql(
         db,
         "UPDATE upload_commit_journal SET decided_by = ? WHERE owner_id = ? AND operation_uuid = ?",

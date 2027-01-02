@@ -38,11 +38,11 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.rows import must
+from tests.upload_commit_fixtures import make_ledger
 from tests.upload_zip_fixtures import (
     Entry,
     build_zip,
     corrupt_member_data,
-    make_ledger,
     tiny_limits,
 )
 

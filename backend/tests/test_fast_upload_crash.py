@@ -20,7 +20,7 @@ from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_receipt import remove_verified as upload_receipt_remove
 from app.services.upload_recovery import reconcile_upload_commits
 from tests.database_fixtures import OwnedTestDatabase
-from tests.identity_worker_fixtures import add_track, sql
+from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.upload_commit_fixtures import (
     FakeArt,
@@ -30,8 +30,11 @@ from tests.upload_commit_fixtures import (
     make_commit_worker,
     make_ledger,
 )
-from tests.upload_publish_fixtures import make_publisher
-from tests.upload_validation_fixtures import exact_for, item_row, make_worker, new_uuid, stage_item
+from tests.upload_publish_fixtures import (
+    library_copy,
+    make_publisher,
+)
+from tests.upload_validation_fixtures import item_row, make_worker, stage_item
 
 _boots = itertools.count(1)
 FAR = 10**10  # the janitor's expiry and retention: nothing here ages out
@@ -47,33 +50,6 @@ def _fast_item(
     """A staged item of an Import without review upload."""
     staged = stage_item(db, music / ".uploads", content=content)
     return import_without_review(db, staged, import_duplicates=import_duplicates)
-
-
-def _library_copy(db: OwnedTestDatabase, content: bytes = b"fast") -> str:
-    """A live library track with the same audio as ``content`` and the same tags."""
-    path = db.context.database_path.parent / f"{new_uuid()}.flac"
-    path.write_bytes(content)
-    track = add_track(
-        db,
-        path,
-        identity={
-            "exact_state": "current",
-            "exact_kind": "pcm_sha256",
-            "exact_digest": exact_for(content).digest,
-            "sample_rate_hz": 44100,
-            "channels": 2,
-            "bits_per_sample": 16,
-            "fp_state": "unavailable",
-            "match_state": "current",
-        },
-    )
-    sql(
-        db,
-        "UPDATE trackmetadata SET title = 'Airbag', artist = 'Radiohead', album = 'OK Computer'"
-        " WHERE uuid_id = ?",
-        (track,),
-    )
-    return track
 
 
 class _Seam:
@@ -148,6 +124,7 @@ def _restart(db: OwnedTestDatabase, music: Path) -> None:
 
 
 def _files(music: Path) -> set[Path]:
+    # The library copies stand in ``music.parent``, so this never counts them.
     return {p for p in music.rglob("*") if p.is_file() or p.is_symlink()}
 
 
@@ -232,7 +209,7 @@ def test_a_crash_after_the_skip_at_the_check_is_released_by_the_janitor(
     crash: Callable[[ReceiptFiles, Path], NoReturn],
     source_left: bool,
 ) -> None:
-    track = _library_copy(db)
+    track = library_copy(db, music.parent, b"fast")
     staged = _fast_item(db, music)
     monkeypatch.setattr(upload_validation, "remove_verified", crash)
 
@@ -338,7 +315,7 @@ def _import_until(db: OwnedTestDatabase, music: Path, seam: _Seam) -> None:
 def test_a_wanted_copy_is_imported_once_after_a_stop_between_its_check_and_its_import(
     db: OwnedTestDatabase, music: Path, crash_at: str | None
 ) -> None:
-    track = _library_copy(db)
+    track = library_copy(db, music.parent, b"fast")
     staged = _fast_item(db, music, import_duplicates=True)
     assert make_worker(db, music / ".uploads").process_one() == "committing"
     [journal] = _journals(db, staged)
@@ -370,11 +347,11 @@ def test_a_crash_after_the_skip_at_import_before_its_clean_up_is_finished_at_sta
         seam = _Seam(
             "after_conflict_journal",
             effect_at="before_insert_commit",
-            effect=lambda: _library_copy(db),
+            effect=lambda: library_copy(db, music.parent, b"fast"),
         )
     else:
         seam = _Seam("after_conflict_journal")
-        seam.seen["effect"] = _library_copy(db)
+        seam.seen["effect"] = library_copy(db, music.parent, b"fast")
     _import_until(db, music, seam)
     track = seam.seen["effect"]
 
@@ -403,7 +380,9 @@ def test_a_crash_after_the_placed_file_is_removed_before_the_source_goes_back(
 ) -> None:
     staged = _decided_to_import(db, music)
     seam = _Seam(
-        "after_conflict_cleanup", effect_at="before_insert_commit", effect=lambda: _library_copy(db)
+        "after_conflict_cleanup",
+        effect_at="before_insert_commit",
+        effect=lambda: library_copy(db, music.parent, b"fast"),
     )
     _import_until(db, music, seam)
     track = seam.seen["effect"]
@@ -466,7 +445,11 @@ def test_a_skip_whose_clean_up_step_fails_keeps_its_source_until_the_janitor_ran
     staged = _decided_to_import(db, music)
     [journal] = _journals(db, staged)
     if moved:
-        seam = _Seam(None, effect_at="before_insert_commit", effect=lambda: _library_copy(db))
+        seam = _Seam(
+            None,
+            effect_at="before_insert_commit",
+            effect=lambda: library_copy(db, music.parent, b"fast"),
+        )
         failed = _failing_once(
             monkeypatch,
             lambda path: (
@@ -475,7 +458,7 @@ def test_a_skip_whose_clean_up_step_fails_keeps_its_source_until_the_janitor_ran
         )
     else:
         seam = _Seam(None)
-        seam.seen["effect"] = _library_copy(db)
+        seam.seen["effect"] = library_copy(db, music.parent, b"fast")
         failed = _failing_once(monkeypatch, lambda path: path == Path(journal["work_path"]))
     importer = make_commit_worker(db, music, after_prepared=make_publisher(db, music, seam=seam))
     caplog.set_level(logging.WARNING, logger=upload_publish.__name__)

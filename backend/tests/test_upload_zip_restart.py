@@ -16,6 +16,7 @@ from app.services.upload_zip import reconcile_expanded_archives
 from tests.crash import Crash
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.upload_commit_fixtures import make_ledger
 from tests.upload_validation_fixtures import BOOT, FakeProbe, item_row
 from tests.upload_zip_fixtures import (
     BOOT2,
@@ -28,7 +29,6 @@ from tests.upload_zip_fixtures import (
     crash_at,
     files_under,
     make_expander,
-    make_ledger,
     many_entries,
     many_worker,
     stage_zip,

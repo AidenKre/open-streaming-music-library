@@ -22,17 +22,16 @@ from app.services.upload_validation import ValidationFailed
 from app.services.work_pool import Slot, SourceLevel, WorkLevel, WorkPool
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
-from tests.identity_worker_fixtures import add_track, sql
+from tests.upload_commit_fixtures import import_without_review
+from tests.upload_publish_fixtures import library_copy
 from tests.upload_stream import put
 from tests.upload_test_fixtures import Wakes
 from tests.upload_validation_fixtures import (
     CheckPool,
     FakeProbe,
     detected,
-    exact_for,
     item_row,
     make_worker,
-    new_uuid,
     stage_item,
 )
 
@@ -355,30 +354,8 @@ def test_nothing_outside_a_checkers_source_calls_a_checkers_wake() -> None:
 # ── after an automatic commit ────────────────────────────────────────────
 
 
-def _same_audio_in_the_library(db: OwnedTestDatabase) -> None:
-    track = add_track(
-        db,
-        f"/m/{new_uuid()}.flac",
-        identity={
-            "exact_state": "current",
-            "exact_kind": "pcm_sha256",
-            "exact_digest": exact_for(b"fast").digest,
-            "sample_rate_hz": 44100,
-            "channels": 2,
-            "bits_per_sample": 16,
-            "fp_state": "unavailable",
-            "match_state": "current",
-        },
-    )
-    sql(
-        db,
-        "UPDATE trackmetadata SET title = ?, artist = ?, album = ? WHERE uuid_id = ?",
-        ("Airbag", "Radiohead", "OK Computer", track),
-    )
-
-
 @pytest.mark.parametrize(
-    "probe, library_copy, outcome, refreshes",
+    "probe, in_library, outcome, refreshes",
     [
         (None, False, "committing", 1),
         (None, True, "duplicate", 0),
@@ -389,23 +366,14 @@ def test_a_checker_refreshes_the_import_source_after_an_automatic_commit_only(
     db: OwnedTestDatabase,
     root: Path,
     probe: FakeProbe | None,
-    library_copy: bool,
+    in_library: bool,
     outcome: str,
     refreshes: int,
 ) -> None:
-    if library_copy:
-        _same_audio_in_the_library(db)
+    if in_library:
+        library_copy(db, root.parent, b"fast")
     staged = stage_item(db, root, content=b"fast")
-    sql(
-        db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]),
-    )
-    sql(
-        db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]),
-    )
+    import_without_review(db, staged)
     sources = {"upload_check": Source(), "upload_import": Source()}
 
     assert make_worker(db, root, probe=probe, sources=sources).process_one() == outcome
@@ -418,15 +386,6 @@ def test_a_checker_without_an_import_source_still_commits(
     db: OwnedTestDatabase, root: Path
 ) -> None:
     staged = stage_item(db, root, content=b"fast")
-    sql(
-        db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]),
-    )
-    sql(
-        db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]),
-    )
+    import_without_review(db, staged)
 
     assert make_worker(db, root, sources={"upload_check": Source()}).process_one() == "committing"

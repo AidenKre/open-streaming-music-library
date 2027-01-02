@@ -132,9 +132,10 @@ def library_copy(
     title: str = "Airbag",
     artist: str = "Radiohead",
     album: str = "OK Computer",
+    owner_id: int | None = None,
 ) -> str:
     """A library track with ``content``'s audio and, by default, the tags ``detected`` gives."""
-    track = library_track(db, music, content)
+    track = library_track(db, music, content, owner_id=owner_id)
     sql(
         db,
         "UPDATE trackmetadata SET title = ?, artist = ?, album = ? WHERE uuid_id = ?",

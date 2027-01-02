@@ -24,7 +24,10 @@ from tests.fingerprint_fixtures import ALGO, BASE, noisy, pin_matcher_settings
 from tests.identity_worker_fakes import FakeFingerprinter, make_worker
 from tests.identity_worker_fixtures import add_journal, add_track, sql
 from tests.rows import must
-from tests.upload_commit_fixtures import make_commit_worker
+from tests.upload_commit_fixtures import (
+    import_without_review,
+    make_commit_worker,
+)
 from tests.upload_publish_fixtures import identity_of, library_track, make_publisher
 from tests.upload_validation_fixtures import make_worker as make_checker
 from tests.upload_validation_fixtures import stage_item
@@ -252,16 +255,7 @@ def test_the_worker_pairs_a_fast_imports_near_copy_with_the_library_track_after_
     # A fast item as the real path makes it: the checker computes no print, so the
     # staged row says "unavailable"; the importer then publishes it as a library track.
     staged = stage_item(db, music / ".uploads", content=b"fast")
-    sql(
-        db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]),
-    )
-    sql(
-        db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]),
-    )
+    import_without_review(db, staged)
     assert make_checker(db, music / ".uploads").process_one() == "committing"
     [staged_identity] = sql(
         db,

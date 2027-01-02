@@ -45,12 +45,12 @@ from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
 from tests.owned_database import add_test_user
 from tests.rows import stored_tracks
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
+from tests.upload_commit_fixtures import make_ledger
 from tests.upload_zip_fixtures import (
     Entry,
     LedgerSpy,
     build_zip,
     corrupt_member_data,
-    make_ledger,
     tiny_limits,
 )
 

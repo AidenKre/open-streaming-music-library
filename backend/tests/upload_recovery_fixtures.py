@@ -5,7 +5,7 @@ import itertools
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
-from typing import TypedDict, Unpack
+from typing import Unpack
 
 import pytest
 
@@ -16,6 +16,7 @@ from app.services.upload_publish import SimulatedCrash, UploadPublisher
 from app.services.upload_recovery import _ComputeExact, reconcile_upload_commits
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (
+    AcceptOptions,
     FakeArt,
     FakeExact,
     accept,
@@ -52,17 +53,6 @@ def art_ids(db: Database) -> list[int]:
 
 WITH_ART = {**detected(), "has_album_art": True}
 _boots = itertools.count(1)
-
-
-class AcceptFields(TypedDict, total=False):
-    edits: dict | None
-    write_tags: bool
-    acks: str
-    op: str | None
-    track: str | None
-    ext: str
-    created_at: int
-    lease: str | None
 
 
 class World:
@@ -102,7 +92,7 @@ class World:
             after_prepared=after_prepared or self.publisher(seam),
         )
 
-    def commit(self, staged: dict | None = None, **accept_kwargs: Unpack[AcceptFields]) -> dict:
+    def commit(self, staged: dict | None = None, **accept_kwargs: Unpack[AcceptOptions]) -> dict:
         staged = staged or ready_item(self.db, self.music / ".uploads")
         return accept(self.db, staged, **accept_kwargs)
 

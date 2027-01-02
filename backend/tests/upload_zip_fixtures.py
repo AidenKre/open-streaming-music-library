@@ -9,7 +9,6 @@ import zipfile
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 from typing import BinaryIO, NotRequired, TypedDict, Unpack
 
 import pytest
@@ -26,6 +25,7 @@ from app.services.upload_validation import UploadValidationWorker
 from app.services.upload_zip import ArchiveLimits, ZipExpander
 from tests.crash import Crash
 from tests.identity_worker_fixtures import sql
+from tests.upload_commit_fixtures import make_ledger
 from tests.upload_validation_fixtures import (
     BOOT,
     CheckerOptions,
@@ -154,25 +154,6 @@ def stage_zip(
     item_uuid, batch_uuid, source)."""
     built = build_zip(Path(tmp_path) / f"src-{next(_zip_counter)}.zip", entries)
     return stage_item(db, root, content=built.read_bytes(), filename="album.zip", **kw)
-
-
-def make_ledger(
-    db: Database,
-    tmp_path: Path,
-    *,
-    free: int | Callable[[], int] = 10**12,
-    boot_id: str = BOOT,
-) -> StorageLedger:
-    """A real StorageLedger with no floor and a fake disk reporting ``free`` bytes
-    (or ``free()`` when it is a function, read at each admission)."""
-    return StorageLedger(
-        db,
-        path=tmp_path,
-        floor_bytes=0,
-        boot_id=boot_id,
-        default_limit_bytes=None,
-        disk_usage=lambda p: SimpleNamespace(free=free() if callable(free) else free),
-    )
 
 
 class ReserveArgs(TypedDict):

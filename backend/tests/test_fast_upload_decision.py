@@ -30,10 +30,12 @@ from app.services.upload_validation import (
 )
 from tests.database_fixtures import OwnedTestDatabase
 from tests.fingerprint_fixtures import fp_track, noisy, pin_matcher_settings
-from tests.identity_worker_fixtures import add_track, sql
+from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
+from tests.upload_commit_fixtures import import_without_review
+from tests.upload_publish_fixtures import library_copy
 from tests.upload_validation_fixtures import (
     BOOT,
     FINGERPRINTER,
@@ -212,51 +214,7 @@ def fast_item(
     db: OwnedTestDatabase, root: "Path", *, content: bytes = b"fast", **kwargs: Unpack[StageFields]
 ) -> dict:
     """A staged item of an Import without review upload."""
-    staged = stage_item(db, root, content=content, **kwargs)
-    sql(
-        db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]),
-    )
-    sql(
-        db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]),
-    )
-    return staged
-
-
-def library_copy(
-    db: OwnedTestDatabase,
-    content: bytes = b"fast",
-    *,
-    title: str = "Airbag",
-    artist: str = "Radiohead",
-    album: str = "OK Computer",
-    owner_id: int | None = None,
-) -> str:
-    """A live library track with the same audio as ``content`` and these tags."""
-    track = add_track(
-        db,
-        f"/m/{new_uuid()}.flac",
-        owner_id=owner_id,
-        identity={
-            "exact_state": "current",
-            "exact_kind": "pcm_sha256",
-            "exact_digest": exact_for(content).digest,
-            "sample_rate_hz": 44100,
-            "channels": 2,
-            "bits_per_sample": 16,
-            "fp_state": "unavailable",
-            "match_state": "current",
-        },
-    )
-    sql(
-        db,
-        "UPDATE trackmetadata SET title = ?, artist = ?, album = ? WHERE uuid_id = ?",
-        (title, artist, album, track),
-    )
-    return track
+    return import_without_review(db, stage_item(db, root, content=content, **kwargs))
 
 
 def journals(db: OwnedTestDatabase, staged: dict) -> list[dict]:
@@ -270,7 +228,7 @@ def journals(db: OwnedTestDatabase, staged: dict) -> list[dict]:
 def test_a_copy_with_the_same_tags_ends_as_a_duplicate_of_that_track(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
-    track = library_copy(db)
+    track = library_copy(db, root.parent, b"fast")
     staged = fast_item(db, root)
 
     assert make_worker(db, root).process_one() == "duplicate"
@@ -289,7 +247,7 @@ def test_a_copy_with_the_same_tags_ends_as_a_duplicate_of_that_track(
 def test_a_copy_with_other_tags_is_held_as_same_audio_other_tags(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
-    library_copy(db, title="Another song")
+    library_copy(db, root.parent, b"fast", title="Another song")
     staged = fast_item(db, root)
 
     assert make_worker(db, root).process_one() == "review_ready"
@@ -402,7 +360,7 @@ def test_everything_in_order_goes_to_committing_through_a_server_made_commit(
 
 
 def test_another_users_copy_does_not_skip_the_file(db: OwnedTestDatabase, root: "Path") -> None:
-    library_copy(db, owner_id=add_test_user(db, "other"))
+    library_copy(db, root.parent, b"fast", owner_id=add_test_user(db, "other"))
     staged = fast_item(db, root)
 
     assert make_worker(db, root).process_one() == "committing"
@@ -413,7 +371,7 @@ def test_another_users_copy_does_not_skip_the_file(db: OwnedTestDatabase, root: 
 def test_a_batch_without_import_without_review_ends_as_today(
     db: OwnedTestDatabase, root: "Path", probe: FakeProbe | None
 ) -> None:
-    library_copy(db)
+    library_copy(db, root.parent, b"fast")
     staged = stage_item(db, root, content=b"fast")
 
     assert make_worker(db, root, probe=probe).process_one() == "review_ready"
@@ -462,7 +420,7 @@ def test_the_copy_decided_is_the_one_found_under_the_lock(
     real_finish: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
 
     def finish(**kwargs: object) -> bool | FastDecision | None:
-        added.append(library_copy(db))  # imported after the outside report
+        added.append(library_copy(db, root.parent, b"fast"))  # imported after the outside report
         return real_finish(**kwargs)
 
     monkeypatch.setattr(db, "finish_upload_validation", finish)
@@ -519,8 +477,8 @@ def test_the_library_tags_are_read_through_an_index(
     db: OwnedTestDatabase, root: "Path", monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for _ in range(20):
-        library_copy(db, content=new_uuid().encode())
-    library_copy(db)
+        library_copy(db, root.parent, new_uuid().encode())
+    library_copy(db, root.parent, b"fast")
     fast_item(db, root)
     statements = []
     real_open: Callable[..., sqlite3.Connection] = core.open_connection
@@ -563,7 +521,7 @@ def test_another_users_identical_track_never_skips_this_users_file(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
     other = add_test_user(db, "neighbour")
-    theirs = library_copy(db, owner_id=other)
+    theirs = library_copy(db, root.parent, b"fast", owner_id=other)
     staged = fast_item(db, root)
 
     _imported_by_rule_4(db, root, staged)
@@ -576,7 +534,7 @@ def test_another_users_identical_track_never_skips_this_users_file(
 def test_this_users_track_pending_deletion_does_not_skip_the_file(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
-    mark_pending_deletion(db.context.database_path, library_copy(db))
+    mark_pending_deletion(db.context.database_path, library_copy(db, root.parent, b"fast"))
     staged = fast_item(db, root)
 
     _imported_by_rule_4(db, root, staged)
@@ -585,7 +543,7 @@ def test_this_users_track_pending_deletion_does_not_skip_the_file(
 def test_this_users_deleted_track_does_not_skip_the_file(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
-    track = library_copy(db)
+    track = library_copy(db, root.parent, b"fast")
     [row] = sql(db, "SELECT track_id FROM trackmetadata WHERE uuid_id = ?", (track,))
     # The search row its tags give, so the deletion can remove it.
     sql(
@@ -650,7 +608,7 @@ def _released(db: OwnedTestDatabase, staged: dict, track: str) -> None:
 def test_a_skipped_file_is_removed_and_its_reservation_released_at_once(
     db: OwnedTestDatabase, root: "Path"
 ) -> None:
-    track = library_copy(db)
+    track = library_copy(db, root.parent, b"fast")
     staged = fast_item(db, root)
 
     assert make_worker(db, root).process_one() == "duplicate"
@@ -664,7 +622,7 @@ def test_a_release_that_raises_keeps_the_source_for_the_next_janitor_pass(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    track = library_copy(db)
+    track = library_copy(db, root.parent, b"fast")
     staged = fast_item(db, root)
 
     def fails(files: ReceiptFiles, path: "Path") -> NoReturn:
@@ -689,7 +647,7 @@ def test_a_release_that_raises_keeps_the_source_for_the_next_janitor_pass(
 def test_a_crash_before_the_release_leaves_the_stage_to_the_janitors_start_up_pass(
     db: OwnedTestDatabase, root: "Path", monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    track = library_copy(db)
+    track = library_copy(db, root.parent, b"fast")
     staged = fast_item(db, root)
 
     def crash(files: ReceiptFiles, path: "Path") -> NoReturn:
@@ -745,23 +703,14 @@ def test_the_members_of_a_zip_in_a_fast_upload_are_each_decided_and_the_zip_is_n
     db: OwnedTestDatabase, root: Path, tmp_path: Path
 ) -> None:
     copy, untagged, new = b"zip-member-copy", b"zip-member-untagged", b"zip-member-new"
-    track = library_copy(db, content=copy)
+    track = library_copy(db, root.parent, copy)
     staged = stage_zip(
         db,
         root,
         tmp_path,
         [Entry("1 copy.flac", copy), Entry("2 untagged.flac", untagged), Entry("3 new.flac", new)],
     )
-    sql(
-        db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]),
-    )
-    sql(
-        db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]),
-    )
+    import_without_review(db, staged)
     worker = zip_worker(db, root, tmp_path, probe=_ProbeByContent(untagged))
 
     assert worker.process_one() == "expanded"

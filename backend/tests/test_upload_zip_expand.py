@@ -22,6 +22,7 @@ from app.services.upload_zip import Member, copy_declared_member
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
+from tests.upload_commit_fixtures import make_ledger
 from tests.upload_validation_fixtures import FakeProbe, item_row, source_rows
 from tests.upload_zip_fixtures import (
     Entry,
@@ -30,7 +31,6 @@ from tests.upload_zip_fixtures import (
     children_of,
     files_under,
     make_expander,
-    make_ledger,
     stage_zip,
     tiny_limits,
     zip_worker,

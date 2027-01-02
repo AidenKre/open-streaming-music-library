@@ -19,6 +19,7 @@ from app.services.upload_zip import ArchiveLimits
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.sqlite_helpers import sqlite_error
+from tests.upload_commit_fixtures import make_ledger
 from tests.upload_validation_fixtures import item_row, source_rows
 from tests.upload_zip_fixtures import (
     Entry,
@@ -29,7 +30,6 @@ from tests.upload_zip_fixtures import (
     corrupt_member_data,
     files_under,
     make_expander,
-    make_ledger,
     stage_zip,
     tiny_limits,
     zip_worker,

@@ -15,7 +15,7 @@ import hashlib
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn, TypedDict, Unpack
+from typing import NoReturn, Unpack
 
 import pytest
 
@@ -34,6 +34,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (
     BOOT,
+    AcceptOptions,
     FakeCoverArt,
     FakeExact,
     FakeTagWriter,
@@ -46,17 +47,6 @@ from tests.upload_commit_fixtures import (
 )
 from tests.upload_publish_fixtures import RecordingSeam
 from tests.upload_validation_fixtures import exact_for, item_row, print_of
-
-
-class _AcceptOptions(TypedDict, total=False):
-    edits: dict | None
-    write_tags: bool
-    acks: str
-    op: str | None
-    track: str | None
-    ext: str
-    created_at: int
-    lease: str | None
 
 
 def _ready(db: OwnedTestDatabase, music: Path, **kwargs: object) -> dict:
@@ -346,7 +336,7 @@ def test_a_failed_staged_print_is_journaled_as_not_computed(
 # ── a copy whose SHA-256 differs from the received bytes ────────────────────
 
 
-def _mismatched(db: OwnedTestDatabase, music: Path, **kwargs: Unpack[_AcceptOptions]) -> dict:
+def _mismatched(db: OwnedTestDatabase, music: Path, **kwargs: Unpack[AcceptOptions]) -> dict:
     """An untagged import with a current staged hash whose received SHA-256 is
     not the staged file's: the copy cannot match it."""
     commit = accept(db, _ready(db, music, content=b"audio-A"), **kwargs)

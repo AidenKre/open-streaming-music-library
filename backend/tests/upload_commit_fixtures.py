@@ -13,7 +13,8 @@ import json
 import uuid as uuid_mod
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, TypedDict
 
 from app.database.database import Database
 from app.services.audio_identity import (
@@ -49,23 +50,25 @@ NO_ACKS = '{"library_tracks":[],"staged_items":[]}'
 
 
 class FreeSpace:
-    def __init__(self, free: int | BaseException = 10**12) -> None:
+    """A fake disk: ``free`` bytes, ``free()`` read at each admission, or an error."""
+
+    def __init__(self, free: int | Callable[[], int] | BaseException = 10**12) -> None:
         self.free = free
 
     def __call__(self, path: Path) -> object:
-        class Usage:
-            free: int
-
-        usage = Usage()
         if isinstance(self.free, BaseException):
             raise self.free
-        usage.free = self.free
-        return usage
+        return SimpleNamespace(free=self.free() if callable(self.free) else self.free)
 
 
 def make_ledger(
-    db: Database, music: Path, *, free: int | BaseException = 10**12, boot_id: str = BOOT
+    db: Database,
+    music: Path,
+    *,
+    free: int | Callable[[], int] | BaseException = 10**12,
+    boot_id: str = BOOT,
 ) -> StorageLedger:
+    """A real StorageLedger with no floor and no limit on a ``FreeSpace`` disk."""
     return StorageLedger(
         db,
         path=music,
@@ -210,6 +213,17 @@ def ready_item(
         (staged["owner_id"], staged["item_uuid"], *identity_columns.values()),
     )
     return {**staged, "meta": meta, "content": content}
+
+
+class AcceptOptions(TypedDict, total=False):
+    edits: dict | None
+    write_tags: bool
+    acks: str
+    op: str | None
+    track: str | None
+    ext: str
+    created_at: int
+    lease: str | None
 
 
 def accept(

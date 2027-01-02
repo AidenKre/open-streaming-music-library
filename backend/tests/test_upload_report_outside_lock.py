@@ -39,6 +39,7 @@ from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.rows import must
 from tests.sqlite_helpers import sql_rows, sqlite_error
+from tests.upload_commit_fixtures import import_without_review
 from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     CheckPool,
@@ -1062,16 +1063,7 @@ def test_a_fast_item_reads_no_waiting_identity_rows(
 ) -> None:
     _review_ready_beside(db, root, 5)
     staged = stage_item(db, root, content=b"fast", progress_at=2000)
-    sql(
-        db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]),
-    )
-    sql(
-        db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]),
-    )
+    import_without_review(db, staged)
     worker = make_worker(db, root, fingerprinter=FINGERPRINTER)
     traced.clear()
 

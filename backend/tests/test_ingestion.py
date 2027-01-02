@@ -2200,7 +2200,8 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         should_stop: Callable[[], bool] = lambda: False,
     ) -> Ingestor:
         from tests.owned_database import add_test_user
-        from tests.upload_zip_fixtures import LedgerSpy, make_ledger
+        from tests.upload_commit_fixtures import make_ledger
+        from tests.upload_zip_fixtures import LedgerSpy
 
         self.db = db
         owner = add_test_user(db, "sam")

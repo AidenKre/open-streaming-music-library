@@ -26,6 +26,7 @@ from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_validation import ValidationFailed
 from app.services.upload_zip import ArchiveLimits, ArchivePlan, Member, inspect_archive
 from tests.database_fixtures import OwnedTestDatabase
+from tests.upload_commit_fixtures import make_ledger
 from tests.upload_validation_fixtures import FakeProbe, item_row
 from tests.upload_zip_fixtures import (
     Entry,
@@ -34,7 +35,6 @@ from tests.upload_zip_fixtures import (
     children_of,
     files_under,
     make_expander,
-    make_ledger,
     patch_eocd_count,
     stage_item,
     tiny_limits,

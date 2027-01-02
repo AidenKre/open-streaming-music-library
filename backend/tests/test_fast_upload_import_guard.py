@@ -18,7 +18,13 @@ from app.services import upload_placement
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
-from tests.upload_commit_fixtures import FakeCoverArt, journal, make_commit_worker, reservations
+from tests.upload_commit_fixtures import (
+    FakeCoverArt,
+    import_without_review,
+    journal,
+    make_commit_worker,
+    reservations,
+)
 from tests.upload_publish_fixtures import (
     library_copy,
     make_publisher,
@@ -43,16 +49,7 @@ def _commit(db: OwnedTestDatabase, music: Path, *, decided_by: str) -> dict:
     copy and work reservation on disk and art it created journaled."""
     commit = prepared_commit(db, music)
     owner = commit["owner_id"]
-    sql(
-        db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (owner, commit["batch_uuid"]),
-    )
-    sql(
-        db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (owner, commit["item_uuid"]),
-    )
+    import_without_review(db, commit)
     sql(
         db,
         "UPDATE upload_commit_journal SET decided_by = ?, final_metadata = ?, cover_art_id = 500,"
@@ -159,7 +156,20 @@ def test_a_server_made_import_whose_copy_has_other_tags_is_held_with_its_source(
     db: OwnedTestDatabase, music: Path, field: str
 ) -> None:
     commit = _commit(db, music, decided_by="server")
-    track = library_copy(db, music, commit["content"], **{field: "Something else"})
+    tags = {
+        "title": "Airbag",
+        "artist": "Radiohead",
+        "album": "OK Computer",
+        field: "Something else",
+    }
+    track = library_copy(
+        db,
+        music,
+        commit["content"],
+        title=tags["title"],
+        artist=tags["artist"],
+        album=tags["album"],
+    )
 
     outcome, covers = _publish(db, music, commit)
 
@@ -278,17 +288,7 @@ def _two_identical_files(db: OwnedTestDatabase, music: Path) -> list[dict]:
     second = stage_item(
         db, music / ".uploads", content=b"twice", batch_uuid=first["batch_uuid"], filename="b.flac"
     )
-    sql(
-        db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (first["owner_id"], first["batch_uuid"]),
-    )
-    sql(
-        db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (first["owner_id"], first["batch_uuid"]),
-    )
-    return [first, second]
+    return [import_without_review(db, staged) for staged in (first, second)]
 
 
 class _ProbeByFolder(FakeProbe):

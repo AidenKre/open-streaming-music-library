@@ -14,7 +14,7 @@ import os
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn, Self, TypedDict, Unpack
+from typing import NoReturn, Self, Unpack
 
 import pytest
 
@@ -25,24 +25,20 @@ from app.services.work_pool import WorkLevel
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
-from tests.upload_commit_fixtures import FakeArt, accept, journal, make_commit_worker, ready_item
+from tests.upload_commit_fixtures import (
+    AcceptOptions,
+    FakeArt,
+    accept,
+    journal,
+    make_commit_worker,
+    ready_item,
+)
 from tests.upload_publish_fixtures import make_publisher, track_row
 from tests.upload_recovery_fixtures import art_ids, art_manager, png
 from tests.upload_validation_fixtures import FakeProbe, ProbeKwargs, detected, item_row
 
 WAIT_S = 10  # an upper bound only; every wait ends on an event
 FAILED_MESSAGE = "The import could not be prepared. Try again."
-
-
-class _AcceptOptions(TypedDict, total=False):
-    edits: dict | None
-    write_tags: bool
-    acks: str
-    op: str | None
-    track: str | None
-    ext: str
-    created_at: int
-    lease: str | None
 
 
 # links taken, the copy, the move; named ids, as the errno numbers differ by system
@@ -144,7 +140,7 @@ class Importers:
 
 
 def committed(
-    db: OwnedTestDatabase, music: Path, content: bytes, **kwargs: Unpack[_AcceptOptions]
+    db: OwnedTestDatabase, music: Path, content: bytes, **kwargs: Unpack[AcceptOptions]
 ) -> dict:
     return accept(db, ready_item(db, music / ".uploads", content=content), **kwargs)
 

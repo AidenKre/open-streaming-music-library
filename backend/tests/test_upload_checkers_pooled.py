@@ -36,6 +36,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
+from tests.upload_commit_fixtures import import_without_review
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,
@@ -93,16 +94,7 @@ def pools() -> Iterator[_MakePool]:
 
 def stage_bulk(db: OwnedTestDatabase, root: Path, **kwargs: Unpack[StageOptions]) -> dict:
     staged = stage_item(db, root, **kwargs)
-    sql(
-        db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]),
-    )
-    sql(
-        db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]),
-    )
+    import_without_review(db, staged)
     return staged
 
 

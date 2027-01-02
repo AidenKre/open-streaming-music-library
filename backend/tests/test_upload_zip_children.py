@@ -15,7 +15,10 @@ from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import make_db, sql
 from tests.sqlite_helpers import sqlite_error
-from tests.upload_commit_fixtures import import_without_review
+from tests.upload_commit_fixtures import (
+    import_without_review,
+    make_ledger,
+)
 from tests.upload_publish_fixtures import library_copy
 from tests.upload_stream import put
 from tests.upload_test_fixtures import UploadApi, Wakes
@@ -27,7 +30,6 @@ from tests.upload_zip_fixtures import (
     children_of,
     files_under,
     make_expander,
-    make_ledger,
     stage_zip,
     zip_worker,
 )

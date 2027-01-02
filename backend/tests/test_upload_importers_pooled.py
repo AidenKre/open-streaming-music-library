@@ -39,6 +39,7 @@ from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import (
     NOW,
+    AcceptOptions,
     CommitPool,
     accept,
     journal,
@@ -60,17 +61,6 @@ class _BudgetOptions(TypedDict, total=False):
 
 class _PoolOptions(_BudgetOptions, total=False):
     query: Callable[[], WorkLevel | None] | None
-
-
-class _AcceptOptions(TypedDict, total=False):
-    edits: dict | None
-    write_tags: bool
-    acks: str
-    op: str | None
-    track: str | None
-    ext: str
-    created_at: int
-    lease: str | None
 
 
 @pytest.fixture
@@ -98,7 +88,7 @@ def commit_of(
     content: bytes = b"audio-A",
     meta: dict | None = None,
     identity: AudioIdentity | None = None,
-    **accepted: Unpack[_AcceptOptions],
+    **accepted: Unpack[AcceptOptions],
 ) -> dict:
     """An accepted commit: a user's (interactive) or a server-made (bulk) one."""
     commit = accept(

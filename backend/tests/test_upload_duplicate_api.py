@@ -20,7 +20,10 @@ from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
 from tests.track_removal import delete_track
-from tests.upload_commit_fixtures import make_commit_worker
+from tests.upload_commit_fixtures import (
+    import_without_review,
+    make_commit_worker,
+)
 from tests.upload_publish_fixtures import make_publisher
 from tests.upload_test_fixtures import ApiClient, UploadApi
 from tests.upload_validation_fixtures import (
@@ -441,19 +444,6 @@ def test_the_items_page_carries_the_same_fields(env: Env) -> None:
     assert item["detected_metadata"] == detected()
 
 
-def _make_fast(env: Env, staged: dict) -> None:
-    sql(
-        env.db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]),
-    )
-    sql(
-        env.db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]),
-    )
-
-
 UNKNOWN = {"library_pending": None, "library_failed": None, "library_not_comparable": None}
 
 
@@ -461,7 +451,7 @@ def test_a_held_fast_items_answer_has_unknown_counts_and_a_fingerprint_layer_tha
     env: Env,
 ) -> None:
     staged = env.stage(content=b"a")
-    _make_fast(env, staged)
+    import_without_review(env.db, staged)
     env.track(b"a", title="Another title")
     env.validate(fingerprinter=FINGERPRINTER)
 
@@ -478,7 +468,7 @@ def test_an_imported_fast_items_answer_has_unknown_counts_and_a_fingerprint_laye
     env: Env,
 ) -> None:
     staged = env.stage(content=b"a")
-    _make_fast(env, staged)
+    import_without_review(env.db, staged)
     env.validate(fingerprinter=FINGERPRINTER)
     # The identity row goes when the item is imported: read before the import.
     stored_identity = sql(

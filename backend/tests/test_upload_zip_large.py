@@ -35,6 +35,7 @@ from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.sqlite_helpers import database_path, trace_connections
 from tests.test_fast_upload_decision import _janitor_pass
+from tests.upload_commit_fixtures import make_ledger
 from tests.upload_validation_fixtures import BOOT, item_row, stage_item
 from tests.upload_zip_fixtures import (
     BOOT2,
@@ -44,7 +45,6 @@ from tests.upload_zip_fixtures import (
     children_of,
     files_under,
     make_expander,
-    make_ledger,
     many_worker,
     stage_zip,
     stop_at,

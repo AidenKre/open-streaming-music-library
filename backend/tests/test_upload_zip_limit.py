@@ -27,6 +27,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
+from tests.upload_commit_fixtures import make_ledger
 from tests.upload_validation_fixtures import BOOT, item_row, source_rows
 from tests.upload_zip_fixtures import (
     CallbackFiles,
@@ -36,7 +37,6 @@ from tests.upload_zip_fixtures import (
     children_of,
     files_under,
     make_expander,
-    make_ledger,
     stage_zip,
     tiny_limits,
     zip_worker,
