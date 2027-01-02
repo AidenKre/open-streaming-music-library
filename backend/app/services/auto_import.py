@@ -10,7 +10,7 @@ from app.core.auto_import import AutoImportDecision, Decide, ExactMatchTags, Upl
 from app.core.upload_states import HoldReason
 from app.database.core import tag_match_key
 from app.database.database import Database
-from app.services.duplicate_detection import DuplicateReport
+from app.services.duplicate_detection import DuplicateReport, TrackRef
 from app.services.lost_tracks import gone_tracks_of
 from app.services.upload_journal import (
     commit_journal_fields,
@@ -23,7 +23,11 @@ _CommitFields = Callable[[dict, str, str], dict]
 
 def exact_library_copies(report: DuplicateReport) -> tuple[str, ...]:
     """The library tracks of ``report`` with the same audio, in its order."""
-    raise NotImplementedError
+    return tuple(
+        m.subject.uuid_id
+        for m in report.matches
+        if m.kind == "exact" and isinstance(m.subject, TrackRef)
+    )
 
 
 def decide_auto_import(

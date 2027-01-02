@@ -35,7 +35,7 @@ from app.services.audio_identity import (
     identity_from_columns,
     identity_to_columns,
 )
-from app.services.auto_import import auto_import_steps
+from app.services.auto_import import auto_import_steps, exact_library_copies
 from app.services.duplicate_detection import (
     DuplicateMatch,
     DuplicateReport,
@@ -360,7 +360,11 @@ def duplicate_report_to_json(report: DuplicateReport | None) -> str:
 
 def check_result(report: DuplicateReport | None) -> UploadCheckResult:
     """The result of a check that ended with ``report`` (None: a finder error)."""
-    raise NotImplementedError
+    return UploadCheckResult(
+        report_json=duplicate_report_to_json(report),
+        complete=report is not None,
+        exact_copies=() if report is None else exact_library_copies(report),
+    )
 
 
 def duplicate_report_from_json(text: str) -> DuplicateReport | None:
