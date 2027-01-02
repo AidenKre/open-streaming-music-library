@@ -24,7 +24,6 @@ from app.services.import_outcome import (
     ImportOutcome,
     attempt_note,
     entry_key,
-    expected_special_entry,
     file_identity,
     file_signature,
     open_regular_file,
@@ -145,7 +144,7 @@ class FileWatcher(FileSystemEventHandler):
         self._counted: dict[Path, _Counted] = {}
         # Guards ``_counted``: the watcher's threads change it, the monitor's thread counts it.
         self._counted_lock = threading.Lock()
-        # Entries that are no regular file, handed over once (by their entry_key).
+        # Entries that are no regular file, told to the operator once (by their entry_key).
         self._skipped = EntryMemory()
         # Tries planned for later, on the application's list (None:
         # a file left behind waits for a change or a scan).
@@ -207,8 +206,8 @@ class FileWatcher(FileSystemEventHandler):
         """Event entry point: ignore names that are neither audio nor archives (``scan_existing``
         shares that name rule) and a file an earlier attempt left behind that is still the same
         one, unchanged (the scan does not apply that rule): the import that puts a file back
-        makes a create event of it too. An entry that is no regular file, handed
-        over before and still the same entry, is not attempted again. True when the file was
+        makes a create event of it too. An entry that is no regular file, told of
+        before and still the same entry, is not queued again. True when the file was
         queued."""
         if not is_import_candidate(path):
             return False
@@ -268,7 +267,7 @@ class FileWatcher(FileSystemEventHandler):
 
     def scan_existing(self, directory: Path | None = None) -> None:
         """Feed every existing entry but a folder under ``directory`` (default: the import dir)
-        through the same path as a newly created file (a FIFO or a link too: the ingest says once
+        through the same path as a newly created file (a FIFO or a link too: the worker says once
         why it is skipped); names that are neither audio nor archives are skipped."""
         root = directory or self.import_dir
         if not root.is_dir():
@@ -478,7 +477,7 @@ class FileWatcher(FileSystemEventHandler):
         waits the whole window whatever its modification time says."""
         key = entry_key(path)
         if _is_special(key):
-            return self._hand_over_special(path, key)
+            return self._skip_special(path, key)
         ready = self._await_ready(path, found_by_scan)
         if not ready.ok:
             return False
@@ -495,20 +494,16 @@ class FileWatcher(FileSystemEventHandler):
         self._uncount(path)
         self._in_flight.discard(path)
 
-    def _hand_over_special(self, path: Path, key: EntryKey) -> bool:
-        """A FIFO, a link, a socket or a device: handed to the ingest at once,
-        never waited on or opened (a FIFO would hold this worker)."""
-        token = expected_special_entry.set(key)
+    def _skip_special(self, path: Path, key: EntryKey) -> bool:
+        """A FIFO, a link, a socket or a device: the operator is told once what it is, and it is
+        left there, never waited on, opened or imported (a FIFO would hold this worker)."""
         self._record_taken_up(path)
-        try:
-            self.handle_new_file(path)
-        # Reason: Any ingest error for a special entry is logged and the entry given up.
-        except Exception as exc:  # noqa: BLE001
-            self._log_raised(path, exc)
-            self._give_up(path)
-            return False
-        finally:
-            expected_special_entry.reset(token)
+        if not self._skipped.knows(path, key):
+            operator_logger.warning(
+                "An entry in an import folder is skipped: %s is %s, not a file.",
+                _in_folder(path, self.import_dir),
+                key.kind_in_words,
+            )
         self._give_up(path)
         if entry_key(path) == key:
             self._skipped.remember(path, key)

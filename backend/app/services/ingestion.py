@@ -44,7 +44,6 @@ from app.services.import_outcome import (
     ImportOutcome,
     attempt_note,
     entry_key,
-    expected_special_entry,
     file_identity,
     importing_archive_members,
     open_regular_file,
@@ -146,7 +145,8 @@ class _AlreadyRefused(Exception):
 
 
 class _SkippedEntry(Exception):
-    """An entry that is no regular file: NOT_AUDIO, and only its own skip line."""
+    """An entry that is no regular file or lies under a linked folder: NOT_AUDIO, and no
+    not-imported line."""
 
 
 class Ingestor:
@@ -154,8 +154,6 @@ class Ingestor:
         self.ctx = ctx
         self.organize_function = ctx.organize_function
         self._archives = ctx.archives
-        # Entries that are no regular file, named once (by their entry_key).
-        self._skipped = EntryMemory()
         # archive path -> (identity, imported, other_audio, planned): its songs are in, only its
         # set-aside failed, for a reason that may pass.
         self._set_aside_due: dict = {}
@@ -222,13 +220,7 @@ class Ingestor:
         # through a linked folder: it does not lie in this import folder, and
         # moving it would take it from wherever it really is.
         import_folder = imported_dir.parent
-        # Handed over by the watcher as an entry that is no regular file: what
-        # lies there now (a regular file) is new and gets the watcher's wait.
-        expected = expected_special_entry.get()
-        if expected is not None and entry_key(file_path) != expected:
-            return ImportOutcome.CHANGED
         if _is_no_regular_file(file_path):
-            self._name_skipped(file_path, import_folder)
             raise _SkippedEntry()
         linked_folder = _under_a_linked_folder(file_path, import_folder)
         if linked_folder is not None:
@@ -255,20 +247,6 @@ class Ingestor:
             )
         finally:
             os.close(folder)
-
-    def _name_skipped(self, path: Path, import_folder: Path) -> None:
-        """Tells the operator once what lies at ``path`` (looked at with
-        ``lstat`` only, never opened); again only for a new entry at the name."""
-        key = entry_key(path)
-        if key is None or self._skipped.knows(path, key):
-            return
-        self._skipped.remember(path, key)
-        operator_logger.warning(
-            "An entry in an import folder of user %s is skipped: %s is %s, not a file.",
-            self._archives.owner_id,
-            _in_folder(path, import_folder),
-            _kind_of_entry(key[2]),
-        )
 
     def _ingest_archive(self, file_path: Path, imported_dir: Path) -> ImportOutcome:
         """Unpacks the archive's planned audio files and imports each. An archive
@@ -622,21 +600,6 @@ def _is_no_regular_file(path: Path) -> bool:
         return not stat.S_ISREG(os.lstat(path).st_mode)
     except OSError:
         return False
-
-
-_ENTRY_KINDS = (
-    (stat.S_ISFIFO, "a named pipe"),
-    (stat.S_ISLNK, "a symbolic link"),
-    (stat.S_ISSOCK, "a socket"),
-    (stat.S_ISCHR, "a device"),
-    (stat.S_ISBLK, "a device"),
-    (stat.S_ISDIR, "a folder"),
-)
-
-
-def _kind_of_entry(mode: int) -> str:
-    """What an entry that is no regular file is, in plain words."""
-    return next((words for test, words in _ENTRY_KINDS if test(mode)), "a special file")
 
 
 def _open_own_folder(path: Path, import_folder: Path) -> int:

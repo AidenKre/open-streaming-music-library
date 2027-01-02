@@ -2630,7 +2630,7 @@ class TestTheRegularLook:
             assert watcher.look_again() == 1
             watcher.executor.run_pending()
 
-        on_file.assert_called_once_with(link)
+        on_file.assert_not_called()
 
     @staticmethod
     def _linked_user_folder(tmp_path: Path, watcher: FileWatcher) -> tuple[Path, Path]:

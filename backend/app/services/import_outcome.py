@@ -101,10 +101,24 @@ class FileIdentity(NamedTuple):
     mtime_ns: int
 
 
+_SPECIAL_KINDS = (
+    (stat.S_ISFIFO, "a named pipe"),
+    (stat.S_ISLNK, "a symbolic link"),
+    (stat.S_ISSOCK, "a socket"),
+    (stat.S_ISCHR, "a device"),
+    (stat.S_ISBLK, "a device"),
+)
+
+
 class EntryKey(NamedTuple):
     device: int
     inode: int
     kind: int  # the ``S_IFMT`` bits of the mode
+
+    @property
+    def kind_in_words(self) -> str:
+        """What an entry that is neither a regular file nor a folder is, in plain words."""
+        return next((words for test, words in _SPECIAL_KINDS if test(self.kind)), "a special file")
 
 
 def file_signature(path: Path) -> FileSignature | None:
@@ -199,14 +213,6 @@ class EntryMemory:
     def forget(self, path: Path) -> None:
         with self._lock:
             self._keys.pop(path, None)
-
-
-# Set by the watcher, around handing over an entry that is no regular file, to
-# the ``entry_key`` it saw: if another entry (a regular file) lies there by the
-# time the ingest looks, that is a new file, not imported without its wait.
-expected_special_entry: contextvars.ContextVar = contextvars.ContextVar(
-    "expected_special_entry", default=None
-)
 
 
 @dataclass(eq=False)
