@@ -72,9 +72,9 @@ from app.services.matching_helper import MatchingHelper, MatchingUnavailable
 from app.services.media_input import UPLOAD_PROBE_ARGS, demuxer_for
 from app.services.metadata import METADATA_PROBE_MAX_STDOUT_BYTES, build_track_metadata
 from app.services.path_sanitize import assert_within
+from app.services.upload_check import check_result
 
 # Importing upload_receipt also registers the upload_items job table.
-from app.services.upload_check import check_result
 from app.services.upload_receipt import (
     ReceiptFiles,
     discard_child_files,
