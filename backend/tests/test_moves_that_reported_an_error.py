@@ -3,8 +3,7 @@ the file arrived. The move counts as done."""
 
 import errno
 import os
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 from unittest.mock import patch
@@ -14,8 +13,9 @@ import pytest
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import file_ops, ingestion, organizer
-from app.services.file_ops import MoveResult, OpenedSource
+from app.services.file_ops import MoveResult
 from app.services.import_outcome import ImportOutcome, file_identity
+from tests.opened_import_folder import opened_import_folder
 
 LOST = OSError(errno.ESTALE, "Stale file handle")
 
@@ -40,16 +40,6 @@ def _source(tmp_path: Path) -> Path:
     return source
 
 
-@contextmanager
-def _opened(path: Path) -> Iterator[OpenedSource]:
-    folder = os.open(path.parent, os.O_RDONLY)
-    try:
-        found = os.stat(path)
-        yield OpenedSource(path, folder, path.name, (found.st_dev, found.st_ino))
-    finally:
-        os.close(folder)
-
-
 @pytest.mark.parametrize(
     "error", [LOST, PermissionError(errno.EACCES, "Permission denied")], ids=["stale", "refused"]
 )
@@ -59,15 +49,15 @@ def test_a_file_that_arrived_counts_as_moved(
     source = _source(tmp_path)
     destination = tmp_path / "music" / "song.flac"
 
-    def another_file_arrives(self: Path, target: Path) -> NoReturn:
+    def another_file_arrives(_source: Path, target: Path, **_folders: int | None) -> NoReturn:
         target.write_bytes(b"another")
         raise error
 
     with monkeypatch.context() as patched:
-        patched.setattr(Path, "replace", another_file_arrives)
+        patched.setattr(os, "replace", another_file_arrives)
         assert not file_ops.move_file(source, destination).moved
     destination.unlink()
-    _lose_the_answer(monkeypatch, Path, "replace", error)
+    _lose_the_answer(monkeypatch, os, "replace", error)
 
     assert file_ops.move_file(source, destination) == MoveResult(moved=True)
     assert destination.read_bytes() == b"audio"
@@ -79,25 +69,24 @@ def test_a_file_taken_from_its_opened_folder_counts_as_moved_there_and_back(
 ) -> None:
     source = _source(tmp_path)
     destination = tmp_path / "music" / "song.flac"
-    with _opened(source) as opened:
-        _lose_the_answer(monkeypatch, os, "rename")
+    with opened_import_folder(source) as opened:
+        _lose_the_answer(monkeypatch, os, "replace")
 
         assert file_ops.move_file(source, destination, source=opened).moved
-        assert file_ops.rollback_move(destination, source, source=opened)
+        assert file_ops.move_back(destination, source, source=opened)
 
     assert source.read_bytes() == b"audio"
 
 
-@pytest.mark.parametrize("undo", [file_ops.move_back, file_ops.rollback_move])
 def test_a_file_that_arrived_back_counts_as_moved_back(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, undo: Callable[[Path, Path], bool]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     original = _source(tmp_path)
     destination = tmp_path / "song.flac"
     original.rename(destination)
-    _lose_the_answer(monkeypatch, Path, "replace")
+    _lose_the_answer(monkeypatch, os, "replace")
 
-    assert undo(destination, original) is True
+    assert file_ops.move_back(destination, original) is True
     assert original.read_bytes() == b"audio"
 
 
@@ -142,7 +131,7 @@ def test_an_import_whose_move_arrived_gets_its_track(
             add_to_database=add,
         )
     )
-    _lose_the_answer(monkeypatch, Path, "replace")
+    _lose_the_answer(monkeypatch, os, "replace")
     meta = TrackMetaData(title="Song", artist="Artist", album="Album", codec="flac", duration=1.0)
 
     with patch("app.services.organizer.get_track_metadata", return_value=meta):
@@ -158,7 +147,7 @@ def test_an_archive_that_arrived_where_it_is_set_aside_counts_as_set_aside(
 ) -> None:
     source = _source(tmp_path)
     imported = source.parent / ".imported"
-    _lose_the_answer(monkeypatch, os, "rename")
+    _lose_the_answer(monkeypatch, os, "replace")
 
     target = ingestion.move_to_imported(source, imported, file_identity(source))
 

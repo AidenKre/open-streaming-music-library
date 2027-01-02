@@ -272,7 +272,7 @@ def _other_filesystem(rig: ImportRig, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _rename_refused(rig: ImportRig, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(os, "rename", _raise(OSError(errno.EROFS, "Read-only file system")))
+    monkeypatch.setattr(os, "replace", _raise(OSError(errno.EROFS, "Read-only file system")))
 
 
 def _not_written_through(rig: ImportRig, monkeypatch: pytest.MonkeyPatch) -> None:

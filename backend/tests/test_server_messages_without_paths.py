@@ -132,7 +132,7 @@ def test_a_move_that_cannot_be_rolled_back(tmp_path: Path, lines: Callable[[], l
         path.parent.mkdir(parents=True)
         path.write_bytes(b"audio")
 
-    assert file_ops.rollback_move(placed, original) is False
+    assert file_ops.move_back(placed, original) is False
 
     lines()
 

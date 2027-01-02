@@ -638,15 +638,24 @@ def _permission_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     ]
 
 
-def _placing_refused(monkeypatch: pytest.MonkeyPatch, name: str) -> Callable[[dict], None]:
-    """The placing raises the system's refusal of access naming ``prepared[name]``."""
-    from app.services import upload_publish
+def _link_refused(monkeypatch: pytest.MonkeyPatch, err: int) -> Callable[[dict], None]:
+    """The system refuses a hard link to the final name with ``err``, naming both files."""
+    real_link = os.link
 
     def before(prepared: dict) -> None:
-        def refused(*args: object, **kwargs: object) -> NoReturn:
-            raise PermissionError(errno.EACCES, "Permission denied", prepared[name])
+        final = os.fspath(prepared["final_path"])
 
-        monkeypatch.setattr(upload_publish.organizer, "place_no_replace", refused)
+        def no_link(
+            src: str | os.PathLike[str],
+            dst: str | os.PathLike[str],
+            *args: object,
+            **kwargs: object,
+        ) -> None:
+            if os.fspath(dst) == final:
+                raise PermissionError(err, os.strerror(err), os.fspath(src), None, final)
+            return real_link(src, dst, *args, **kwargs)
+
+        monkeypatch.setattr(file_ops.os, "link", no_link)
 
     return before
 
@@ -660,7 +669,7 @@ def test_a_placing_the_system_refuses_by_permission_gives_the_sentence(
 ) -> None:
     commit, _version = setup(db, music)
     seen = {}
-    refuse = _placing_refused(monkeypatch, "final_path")
+    refuse = _link_refused(monkeypatch, errno.EACCES)
 
     def before(prepared: dict) -> None:
         seen["final"] = prepared["final_path"]
@@ -733,9 +742,23 @@ def test_a_refusal_on_the_work_copy_is_not_blamed_on_the_library(
     fresh_names: None,
 ) -> None:
     commit, version = setup(db, music)
+    refuse_link = _link_refused(monkeypatch, errno.EPERM)
+    real_lstat = os.lstat
+
+    def before(prepared: dict) -> None:
+        refuse_link(prepared)
+        work = os.fspath(prepared["work_path"])
+
+        def lstat(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> os.stat_result:
+            # Before the move that stands in for the refused link.
+            if os.fspath(path) == work:
+                raise PermissionError(errno.EACCES, "Permission denied", work)
+            return real_lstat(path, dir_fd=dir_fd)
+
+        monkeypatch.setattr(file_ops.os, "lstat", lstat)
 
     with caplog.at_level("INFO", logger="uvicorn.error"):
-        assert run(db, music, _placing_refused(monkeypatch, "work_path")) == "failed"
+        assert run(db, music, before) == "failed"
 
     assert_failed(db, commit, version)
     assert _permission_lines(caplog) == []
@@ -791,22 +814,11 @@ def _link_refused_then_rename_fails(
     """Hard links to the final name are refused with EPERM (a library that
     takes none), and the move that stands in for the link fails with
     ``rename_error(source, destination)``."""
-    real_link, real_rename = os.link, os.rename
+    refuse_link, real_rename = _link_refused(monkeypatch, errno.EPERM), os.rename
 
     def before(prepared: dict) -> None:
+        refuse_link(prepared)
         final = os.fspath(prepared["final_path"])
-
-        def no_link(
-            src: str | os.PathLike[str],
-            dst: str | os.PathLike[str],
-            *args: object,
-            **kwargs: object,
-        ) -> None:
-            if os.fspath(dst) == final:
-                raise PermissionError(
-                    errno.EPERM, "Operation not permitted", os.fspath(src), None, final
-                )
-            return real_link(src, dst, *args, **kwargs)
 
         def failing_rename(
             src: str | os.PathLike[str],
@@ -818,7 +830,6 @@ def _link_refused_then_rename_fails(
                 raise rename_error(os.fspath(src), final)
             return real_rename(src, dst, *args, **kwargs)
 
-        monkeypatch.setattr(file_ops.os, "link", no_link)
         monkeypatch.setattr(file_ops.os, "rename", failing_rename)
 
     return before

@@ -107,10 +107,10 @@ def test_a_rename_the_system_refuses_is_a_refusal_carrying_the_error(
     source, destination = paths
     error = _refused(str(source), None, str(destination))
 
-    def replace(self: Path, target: Path) -> NoReturn:
+    def replace(_source: Path, _target: Path, **_folders: int | None) -> NoReturn:
         raise error
 
-    monkeypatch.setattr(pathlib.Path, "replace", replace)
+    monkeypatch.setattr(os, "replace", replace)
 
     with caplog.at_level(logging.WARNING, logger=LOGGER):
         result = file_ops.move_file(file_path=source, destination_path=destination)
@@ -127,10 +127,10 @@ def test_a_rename_that_fails_for_another_reason_is_still_false(
 ) -> None:
     source, destination = paths
 
-    def replace(self: Path, target: Path) -> NoReturn:
-        raise OSError(errno.EXDEV, "Invalid cross-device link", str(self), None, str(target))
+    def replace(source: Path, target: Path, **_folders: int | None) -> NoReturn:
+        raise OSError(errno.EXDEV, "Invalid cross-device link", str(source), None, str(target))
 
-    monkeypatch.setattr(pathlib.Path, "replace", replace)
+    monkeypatch.setattr(os, "replace", replace)
 
     with caplog.at_level(logging.WARNING, logger=LOGGER):
         result = file_ops.move_file(file_path=source, destination_path=destination)

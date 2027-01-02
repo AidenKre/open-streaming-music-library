@@ -823,18 +823,18 @@ def test_a_master_edit_whose_move_the_system_refuses_names_the_folder(
     def copying_tags(source: Path, dest: Path, tags: object, **kwargs: object) -> None:
         pathlib.Path(dest).write_bytes(pathlib.Path(source).read_bytes())
 
-    real_replace = pathlib.Path.replace
+    real_replace = os.replace
     refused = []
 
-    def replace(self: Path, target: str | os.PathLike[str]) -> Path:
+    def replace(source: Path, target: Path, **folders: int | None) -> None:
         if pathlib.Path(target).is_relative_to(library_root):
             refused.append(pathlib.Path(target))
             # As the system raises it: the refusal names the staged copy first.
-            raise PermissionError(errno.EACCES, "Permission denied", str(self), None, str(target))
-        return real_replace(self, target)
+            raise PermissionError(errno.EACCES, "Permission denied", str(source), None, str(target))
+        real_replace(source, target, **folders)
 
     monkeypatch.setattr(track_editor_module, "write_metadata_tags", copying_tags)
-    monkeypatch.setattr(pathlib.Path, "replace", replace)
+    monkeypatch.setattr(os, "replace", replace)
 
     with caplog.at_level(logging.WARNING):
         response = _edit(client, track)

@@ -170,15 +170,15 @@ def test_a_failure_during_a_stop_of_the_server_leaves_the_batch_to_the_next_star
 def test_a_new_folder_the_server_may_not_write_to_is_named_as_that(jobs: WaitRig) -> None:
     album = jobs.album()
     before = jobs.library()
-    replace = Path.replace
+    replace = os.replace
 
-    def refuse(source: Path, target: str | os.PathLike[str]) -> Path:
+    def refuse(source: Path, target: Path, **folders: int | None) -> None:
         if Path(target) == jobs.folder / "Radiohead" / "OKNOTOK" / Path(album[1].file_path).name:
             # As the system raises it: the refusal names the staged copy first.
             raise PermissionError(errno.EACCES, "Denied", str(source), None, str(target))
-        return replace(source, target)
+        replace(source, target, **folders)
 
-    jobs.patch.setattr(Path, "replace", refuse)
+    jobs.patch.setattr(os, "replace", refuse)
 
     assert _refused(jobs, album, album="OKNOTOK") == (
         500,

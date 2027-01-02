@@ -84,19 +84,6 @@ def rename_into(
     )
 
 
-def move_back(destination_path: Path, file_path: Path) -> bool:
-    """Undo a ``move_file``: put the file at ``destination_path`` back at
-    ``file_path``. False when it could not be moved back."""
-    try:
-        _rename_unless_arrived(
-            lambda: destination_path.replace(file_path), os.lstat(destination_path), file_path
-        )
-        return True
-    except OSError as e:
-        logger.warning("could not move a file back: %s", e.strerror or type(e).__name__)
-        return False
-
-
 def flush_move(placed: Path, came_from: Path, root: Path | None = None) -> None:
     """``flush_moves`` for one file."""
     flush_moves([(placed, came_from)], root)
@@ -266,6 +253,23 @@ def move_file(
                     logger.warning("could not move a file back: %s", e.strerror or type(e).__name__)
             return _NOT_MOVED
         return _MOVED
+
+
+def move_back(
+    destination_path: Path, file_path: Path, *, source: OpenedSource | None = None
+) -> bool:
+    """Undo a ``move_file``: put the file at ``destination_path`` back at
+    ``file_path``. False when it could not be moved back."""
+    if source is not None:
+        raise NotImplementedError
+    try:
+        _rename_unless_arrived(
+            lambda: destination_path.replace(file_path), os.lstat(destination_path), file_path
+        )
+        return True
+    except OSError as e:
+        logger.warning("could not move a file back: %s", e.strerror or type(e).__name__)
+        return False
 
 
 class LinkUnknown(OSError):

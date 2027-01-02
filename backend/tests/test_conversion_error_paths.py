@@ -1570,17 +1570,17 @@ def test_a_converted_file_whose_move_the_system_refuses_fails_with_the_permissio
 ) -> None:
     db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
     root = conv._root(tmp_path)
-    real_replace = pathlib.Path.replace
+    real_replace = os.replace
     refused = []
 
-    def replace(self: Path, target: str | os.PathLike[str]) -> Path:
+    def replace(source: Path, target: Path, **folders: int | None) -> None:
         if pathlib.Path(target).is_relative_to(root):
-            refused.append((self, pathlib.Path(target)))
+            refused.append((source, pathlib.Path(target)))
             # As the system raises it: the refusal names the staged copy first.
-            raise PermissionError(errno.EACCES, "Permission denied", str(self), None, str(target))
-        return real_replace(self, target)
+            raise PermissionError(errno.EACCES, "Permission denied", str(source), None, str(target))
+        real_replace(source, target, **folders)
 
-    monkeypatch.setattr(pathlib.Path, "replace", replace)
+    monkeypatch.setattr(os, "replace", replace)
 
     with caplog.at_level(logging.WARNING):
         conv._run_submitted(coordinator)

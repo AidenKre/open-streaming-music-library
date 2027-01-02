@@ -3,7 +3,7 @@
 ``APP_DATA_DIR`` is on another disk than the music library."""
 
 import errno
-import pathlib
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,21 +33,21 @@ def test_an_archive_imports_when_the_data_folder_is_on_another_disk(
         sam_id = add_test_user(c.app.state.database, "sam")
     zip_of_marker(tmp_path / "import-users" / "sam" / "album.zip", "Lucky")
     data, music = (tmp_path / "data").resolve(), (tmp_path / "music").resolve()
-    real_replace = pathlib.Path.replace
+    real_replace = os.replace
     sources = []
 
-    def two_disks(self: pathlib.Path, target: str | Path) -> Path:
-        source, destination = pathlib.Path(self).resolve(), pathlib.Path(target).resolve()
+    def two_disks(moved: str | Path, target: str | Path, **folders: int | None) -> None:
+        source, destination = Path(moved).resolve(), Path(target).resolve()
         sources.append(source)
         if any(
             source.is_relative_to(disk) != destination.is_relative_to(disk)
             for disk in (data, music)
         ):
             raise OSError(errno.EXDEV, "Invalid cross-device link")
-        return real_replace(self, target)
+        real_replace(moved, target, **folders)
 
     with (
-        patch.object(pathlib.Path, "replace", two_disks),
+        patch.object(os, "replace", two_disks),
         TestClient(configure_app(env=WATCH, encoders=()).app) as c,
     ):
         _drain_imports(c)

@@ -236,24 +236,16 @@ def test_a_move_that_fails_for_another_reason_stays_rename(
     )
     assert journal(world, uuid_id) is None
     assert live(world, uuid_id) and revision(world, uuid_id) == rev
-    assert _lines(caplog) == []
 
-
-def test_a_move_that_raises_a_permission_error_stays_rename(
-    world: World,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    fresh_names: None,
-) -> None:
     def raises(src: Path, dst: Path) -> NoReturn:
-        raise PermissionError(13, "Permission denied", str(dst.parent))
+        raise RuntimeError("not an error of the file system")
 
-    uuid_id = add_master(world, REL)
+    another = add_master(world, "Radiohead/Kid A/01 Everything.flac")
     _move_answers(monkeypatch, raises)
 
-    op, _rev = _delete_with_move(world, uuid_id, caplog)
+    op, _rev = _delete_with_move(world, another, caplog)
 
-    assert item(world, op, uuid_id)["error"] == "rename"
+    assert item(world, op, another)["error"] == "rename"
     assert _lines(caplog) == []
 
 

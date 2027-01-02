@@ -1068,9 +1068,9 @@ OperationalError
         log WARNING deletion_worker: deletion commit failed: OperationalError
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
         worker.put_back_file(owner/A/Album/a.flac, .deleting/1/<op>/<uuid>.flac, \
-prove_identity=<identity>) raises HardLinkError(EACCES)
+prove_identity=<identity>) raises PermissionError(EACCES)
         os.link .deleting/1/<op>/<uuid>.flac -> owner/A/Album/a.flac raises PermissionError(EACCES)
-        log WARNING deletion_worker: deletion restore failed: HardLinkError
+        log WARNING deletion_worker: deletion restore failed: PermissionError
         db.get_deletion_journal(<key>) -> <journal moved>
         db.get_user(1) -> <user owner>
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
@@ -1079,10 +1079,10 @@ prove_identity=<identity>) raises HardLinkError(EACCES)
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=1) -> False
         recovery.put_back_file(owner/A/Album/a.flac, .deleting/1/<op>/<uuid>.flac, \
-in_use=<function>, prove_identity=<identity>) raises HardLinkError(EACCES)
+in_use=<function>, prove_identity=<identity>) raises PermissionError(EACCES)
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=1) -> False
         os.link .deleting/1/<op>/<uuid>.flac -> owner/A/Album/a.flac raises PermissionError(EACCES)
-        log WARNING deletion_worker: deletion journal verdict failed: HardLinkError
+        log WARNING deletion_worker: deletion journal verdict failed: PermissionError
         db.finish_deletion_item(<key>, boot_id=boot-test, details=(), \
 error_code=recovery_required, status=failed, tombstone_revision=None) -> True
         lock(<uuid>).release()

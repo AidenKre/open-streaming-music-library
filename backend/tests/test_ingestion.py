@@ -3020,7 +3020,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
                 raise OSError(13, os.strerror(13))  # EACCES: it may pass
             return real_rename(src, dst, **kwargs)
 
-        monkeypatch.setattr(ingestion.os, "rename", refuse_once)
+        monkeypatch.setattr(ingestion.os, "replace", refuse_once)
         monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
         svc = self._ingestor(tmp_path, organize)
         first, note = self._under_a_note(svc, archive, folder / ".imported")
@@ -3073,7 +3073,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
                 raise OSError(13, os.strerror(13))
             return real_rename(src, dst, **kwargs)
 
-        monkeypatch.setattr(ingestion.os, "rename", refuse_once)
+        monkeypatch.setattr(ingestion.os, "replace", refuse_once)
         monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
         svc = self._ingestor(tmp_path, organize)
         first, _ = self._under_a_note(svc, archive, folder / ".imported")

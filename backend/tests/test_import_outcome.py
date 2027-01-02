@@ -10,12 +10,11 @@ member must not be set aside.
 
 import contextlib
 import errno
-import pathlib
+import os
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
@@ -30,9 +29,6 @@ from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import stored_tracks
 from tests.schema_fixtures import INIT_SQL
 from tests.sqlite_helpers import sqlite_error
-
-if TYPE_CHECKING:
-    from _typeshed import StrPath
 
 FILES_OWN = {
     ImportOutcome.DUPLICATE,
@@ -165,14 +161,14 @@ def test_a_rename_refused_across_mounts_is_environmental(
 ) -> None:
     db, sam, organizer, tmp = env
     source = _source(tmp)
-    real_replace = pathlib.Path.replace
+    real_replace = os.replace
 
-    def cross_device(self: Path, target: "StrPath") -> Path:
-        if pathlib.Path(self) == source:
+    def cross_device(moved: Path, target: Path, **folders: int | None) -> None:
+        if Path(moved) == source:
             raise OSError(errno.EXDEV, "Invalid cross-device link")
-        return real_replace(self, target)
+        real_replace(moved, target, **folders)
 
-    monkeypatch.setattr(pathlib.Path, "replace", cross_device)
+    monkeypatch.setattr(os, "replace", cross_device)
     with _tags():
         outcome = organizer.organize(source)
 

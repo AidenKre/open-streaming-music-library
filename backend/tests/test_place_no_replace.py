@@ -281,17 +281,22 @@ def test_a_name_a_track_uses_is_refused_before_the_hook(
 
 
 @pytest.mark.parametrize("err", [errno.EIO, errno.EACCES, errno.ENOSPC, errno.EROFS])
-def test_another_link_refusal_is_not_a_fallback(
+def test_another_link_refusal_reaches_the_caller_as_the_disk_raised_it(
     paths: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:
     source, library, final = paths
-    _refuse(monkeypatch, err)
+    refusal = OSError(err, os.strerror(err), str(source), None, str(final))
+
+    def link(_source: Path, _destination: Path) -> NoReturn:
+        raise refusal
+
+    monkeypatch.setattr(organizer.os, "link", link)
     modes = []
 
-    with pytest.raises(organizer.HardLinkError) as e:
+    with pytest.raises(OSError) as e:
         organizer.place_no_replace(source, final, in_use=_never, before_fallback=modes.append)
 
-    assert e.value.errno == err
+    assert e.value is refusal
     assert modes == []
     assert _tree(library) == set()  # the folders made for the link are gone
     assert source.exists()
@@ -313,7 +318,6 @@ def test_a_real_permission_refusal_after_eperm_fails_with_nothing_placed(
     with pytest.raises(OSError) as e:
         organizer.place_no_replace(source, final, in_use=_never)
 
-    assert not isinstance(e.value, organizer.HardLinkError)
     assert e.value.errno == errno.EACCES
     assert _tree(library) == set()
     assert source.exists()
@@ -332,7 +336,6 @@ def test_a_failed_copy_removes_its_temp_and_folders(
     with pytest.raises(OSError) as e:
         organizer.place_no_replace(source, final, in_use=_never, seam=seam)
 
-    assert not isinstance(e.value, organizer.HardLinkError)
     assert e.value.errno == errno.ENOSPC
     assert _tree(library) == set()  # temp and the folders made for it are gone
     assert source.exists()
@@ -426,7 +429,6 @@ def test_a_copy_that_would_go_below_the_floor_is_refused_with_nothing_made(
         )
 
     assert e.value.errno == errno.ENOSPC
-    assert not isinstance(e.value, organizer.HardLinkError)
     assert _tree(library) == set()
     assert source.exists()
 

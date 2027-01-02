@@ -16,7 +16,7 @@ path has been vacated (by a relocation, a conversion or a hand move).
 import contextlib
 import errno
 import logging
-import pathlib
+import os
 import sqlite3
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -173,16 +173,16 @@ def test_an_archive_whose_tracks_cannot_be_renamed_across_mounts_stays_for_the_n
     """A rename out of the extraction workspace that the
     filesystem refuses with EXDEV keeps the archive."""
     workspace = (tmp_path / "music" / ".import-unpack").resolve()
-    real_replace = pathlib.Path.replace
+    real_replace = os.replace
 
-    def cross_device(self: Path, target: Path) -> Path:
-        if pathlib.Path(self).resolve().is_relative_to(workspace):
+    def cross_device(source: Path, target: Path, **folders: int | None) -> None:
+        if Path(source).resolve().is_relative_to(workspace):
             raise OSError(errno.EXDEV, "Invalid cross-device link")
-        return real_replace(self, target)
+        real_replace(source, target, **folders)
 
     _sam_zip_kept_then_imported(
         configure_app,
         tmp_path,
         caplog,
-        lambda: patch.object(pathlib.Path, "replace", cross_device),
+        lambda: patch.object(os, "replace", cross_device),
     )

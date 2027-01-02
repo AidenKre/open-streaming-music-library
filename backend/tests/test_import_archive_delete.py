@@ -428,7 +428,7 @@ def test_a_folder_swapped_right_before_the_set_aside_never_moves_another_archive
             os.symlink(alices, albums, target_is_directory=True)
         return real_rename(src, dst, *args, **kwargs)
 
-    monkeypatch.setattr(ingestion.os, "rename", swap_then_rename)
+    monkeypatch.setattr(ingestion.os, "replace", swap_then_rename)
 
     outcome = _ingestor(tmp_path, _by_name({"b.flac": ImportOutcome.DUPLICATE})).ingest(
         archive, imported_dir=folder / ".imported"
@@ -493,7 +493,7 @@ def test_an_archive_gone_at_its_set_aside_is_a_changed_file_not_a_kept_one(
             archive.unlink()
         return real_rename(src, dst, *args, **kwargs)
 
-    monkeypatch.setattr(ingestion.os, "rename", removed_then_rename)
+    monkeypatch.setattr(ingestion.os, "replace", removed_then_rename)
     ingestor = _ingestor(tmp_path, _by_name({"b.flac": ImportOutcome.DUPLICATE}))
 
     with caplog.at_level(logging.INFO):
@@ -548,7 +548,7 @@ def test_a_refused_set_aside_keeps_the_archive_with_one_line_and_is_not_unpacked
     def refuse(src: "StrOrBytesPath", dst: "StrOrBytesPath", **kwargs: int | None) -> NoReturn:
         raise OSError(err, os.strerror(err))
 
-    monkeypatch.setattr(ingestion.os, "rename", refuse)
+    monkeypatch.setattr(ingestion.os, "replace", refuse)
 
     folder, archive, _, organize, outcomes = _set_aside_twice(tmp_path, caplog)
 
@@ -585,7 +585,7 @@ def test_an_archive_kept_after_a_refused_set_aside_is_tried_again_once_it_change
     def refuse(src: "StrOrBytesPath", dst: "StrOrBytesPath", **kwargs: int | None) -> NoReturn:
         raise OSError(errno.EACCES, os.strerror(errno.EACCES))
 
-    monkeypatch.setattr(ingestion.os, "rename", refuse)
+    monkeypatch.setattr(ingestion.os, "replace", refuse)
     folder, archive, ingestor, organize, _ = _set_aside_twice(tmp_path, caplog)
     st = archive.stat()
     os.utime(archive, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
@@ -618,7 +618,7 @@ def test_the_watchers_retry_of_a_failed_set_aside_repeats_only_the_set_aside(
             raise OSError(errno.EACCES, os.strerror(errno.EACCES))
         return real_rename(src, dst, **kwargs)
 
-    monkeypatch.setattr(ingestion.os, "rename", refuse_once)
+    monkeypatch.setattr(ingestion.os, "replace", refuse_once)
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
     organize = _by_name({"b.flac": ImportOutcome.DUPLICATE})
@@ -651,7 +651,7 @@ def test_a_cross_device_set_aside_under_the_watcher_keeps_its_line_and_its_memor
     def refuse(src: "StrOrBytesPath", dst: "StrOrBytesPath", **kwargs: int | None) -> NoReturn:
         raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
 
-    monkeypatch.setattr(ingestion.os, "rename", refuse)
+    monkeypatch.setattr(ingestion.os, "replace", refuse)
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
     ingestor = _ingestor(tmp_path, _by_name({"b.flac": ImportOutcome.DUPLICATE}))

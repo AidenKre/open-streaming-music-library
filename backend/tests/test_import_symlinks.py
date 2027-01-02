@@ -372,12 +372,14 @@ def test_move_file_never_moves_a_link(
     link.parent.mkdir()
     link.symlink_to(pointed)
     dest = tmp_path / "music" / "Artist" / "song.flac"
-    real_replace = pathlib.Path.replace
+    real_replace = os.replace
     renames = []
     monkeypatch.setattr(
-        pathlib.Path,
+        os,
         "replace",
-        lambda self, target: renames.append(self) or real_replace(self, target),
+        lambda source, target, **folders: (
+            renames.append(source) or real_replace(source, target, **folders)
+        ),
     )
 
     assert file_ops.move_file(link, dest) == file_ops.MoveResult(moved=False)
@@ -400,17 +402,17 @@ def test_a_link_swapped_in_just_before_the_move_does_not_stay_in_the_library(
     source.parent.mkdir()
     source.write_bytes(b"a real file")
     dest = tmp_path / "music" / "Artist" / "song.flac"
-    real_replace = pathlib.Path.replace
+    real_replace = os.replace
     swapped = []
 
-    def replace_after_the_swap(self: Path, target: "StrPath") -> Path:
+    def replace_after_the_swap(moved: Path, target: Path, **folders: int | None) -> None:
         if not swapped:  # only the move itself, not the way back
-            swapped.append(self)
-            os.unlink(self)
-            os.symlink(pointed, self)
-        return real_replace(self, target)
+            swapped.append(moved)
+            os.unlink(moved)
+            os.symlink(pointed, moved)
+        real_replace(moved, target, **folders)
 
-    monkeypatch.setattr(pathlib.Path, "replace", replace_after_the_swap)
+    monkeypatch.setattr(os, "replace", replace_after_the_swap)
 
     assert file_ops.move_file(source, dest) == file_ops.MoveResult(moved=False)
 
@@ -575,7 +577,7 @@ def test_an_imported_folder_on_another_filesystem_is_a_failed_move_not_a_copy(
     ) -> NoReturn:
         raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
 
-    monkeypatch.setattr(ingestion.os, "rename", other_filesystem)
+    monkeypatch.setattr(ingestion.os, "replace", other_filesystem)
 
     outcome = _ingestor(tmp_path, MagicMock(return_value=ImportOutcome.IMPORTED)).ingest(
         archive, imported_dir=sams / ".imported"

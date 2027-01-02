@@ -225,7 +225,7 @@ def record(rig: ImportRig, monkeypatch: pytest.MonkeyPatch, calls: list[str]) ->
         (organizer, "flush_move", "folders"),
         (rig.db, "add_track", "track"),
         (rig.db, "refresh_same_audio_file", "track"),
-        (organizer, "rollback_move", "back"),
+        (organizer, "move_back", "back"),
         (rig.db, "delete_journal_entry", "forget"),
     ):
         real = getattr(owner, name)
@@ -318,7 +318,7 @@ def test_a_file_that_cannot_be_moved_back_becomes_a_track_at_the_next_start(
 ) -> None:
     with monkeypatch.context() as patched:
         patched.setattr(rig.db, "add_track", lambda *args, **kwargs: False)
-        patched.setattr(organizer, "rollback_move", lambda **kwargs: False)
+        patched.setattr(organizer, "move_back", lambda *args, **kwargs: False)
         assert rig.drop("song.flac", b"one|t") is ImportOutcome.DATABASE_ERROR
     assert notes(rig) == [note_of(rig.folder / "song.flac")]
 

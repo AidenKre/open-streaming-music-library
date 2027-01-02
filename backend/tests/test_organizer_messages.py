@@ -5,8 +5,8 @@ so it is not used)."""
 
 import errno
 import logging
+import os
 from collections.abc import Callable
-from os import PathLike
 from pathlib import Path
 from typing import NoReturn
 from unittest.mock import patch
@@ -53,11 +53,11 @@ def _assert_no_path_in_output(
     return [r for r in caplog.records if r.name == LOGGER]
 
 
-def _refusing_replace() -> Callable[[Path, str | PathLike[str]], NoReturn]:
+def _refusing_replace() -> Callable[..., NoReturn]:
     """An OSError as the OS raises it: its text names both files."""
 
-    def replace(self: Path, target: str | PathLike[str]) -> NoReturn:
-        raise PermissionError(errno.EACCES, "Permission denied", str(self), None, str(target))
+    def replace(source: Path, target: Path, **_folders: int | None) -> NoReturn:
+        raise PermissionError(errno.EACCES, "Permission denied", str(source), None, str(target))
 
     return replace
 
@@ -113,7 +113,7 @@ def test_a_failed_move_logs_the_reason_without_paths(
     source, root = world
     destination = root / "Secret Artist" / "Secret Album" / "Hidden Song.flac"
 
-    with patch.object(Path, "replace", _refusing_replace()):
+    with patch.object(os, "replace", _refusing_replace()):
         result = organizer.move_file(file_path=source, destination_path=destination)
     assert not result.moved and result.refusal is not None  # a refusal by permission
 
@@ -134,7 +134,7 @@ def test_a_failed_move_back_logs_the_reason_without_paths(
     placed.parent.mkdir()
     placed.write_bytes(b"audio bytes")
 
-    with patch.object(Path, "replace", _refusing_replace()):
+    with patch.object(os, "replace", _refusing_replace()):
         assert organizer.move_back(placed, source) is False
 
     records = _assert_no_path_in_output(capsys, caplog, tmp_path)

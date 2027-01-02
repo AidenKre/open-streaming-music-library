@@ -1294,23 +1294,21 @@ class TestNamesNeverReplaceAFile:
         two moves into them must not both pass the exists check before either
         replaces (the second would overwrite the first). Thread A is held inside
         its move (just before the rename); B's move must wait for A's lock."""
-        import pathlib
-
         src_a, src_b = tmp_path / "a.flac", tmp_path / "b.flac"
         src_a.write_bytes(b"A")
         src_b.write_bytes(b"B")
         dest_a = tmp_path / "music" / "ABBA" / "Gold" / "song.flac"
         dest_b = tmp_path / "music" / "Abba" / "Gold" / "song.flac"
         inside, go = threading.Event(), threading.Event()
-        real_replace = pathlib.Path.replace
+        real_replace = os.replace
 
-        def held_replace(self: Path, target: str | os.PathLike[str]) -> Path:
-            if Path(self) == src_a:
+        def held_replace(source: Path, target: Path, **folders: int | None) -> None:
+            if Path(source) == src_a:
                 inside.set()
                 assert go.wait(10)
-            return real_replace(self, target)
+            real_replace(source, target, **folders)
 
-        monkeypatch.setattr(pathlib.Path, "replace", held_replace)
+        monkeypatch.setattr(os, "replace", held_replace)
         results = {}
         ta = threading.Thread(target=lambda: results.update(a=organizer.move_file(src_a, dest_a)))
         tb = _contender(watched_locks, lambda: results.update(b=organizer.move_file(src_b, dest_b)))

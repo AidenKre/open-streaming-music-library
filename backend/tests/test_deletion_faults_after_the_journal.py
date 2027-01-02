@@ -91,10 +91,10 @@ def test_a_rename_that_raises_is_a_failed_rename_with_the_master_intact(
 ) -> None:
     uuid_id, op, master = _job(world)
 
-    def raising(source: Path, destination: Path) -> NoReturn:
-        raise PermissionError(13, "Permission denied")
+    def raising(source: Path, destination: Path, **_folders: int | None) -> NoReturn:
+        raise OSError(5, "Input/output error")
 
-    monkeypatch.setattr(file_ops, "move_file", raising)
+    monkeypatch.setattr(os, "replace", raising)
 
     make_executor(world).run_one()
 
