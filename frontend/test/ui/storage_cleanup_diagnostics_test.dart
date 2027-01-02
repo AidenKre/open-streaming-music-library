@@ -2,8 +2,6 @@
 // row: "Storage cleanup pending (N)" while rows wait for a retry, "Nothing
 // pending" otherwise. The count is model state (a stream over
 // `owned_file_cleanup`); the row only observes it.
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +11,7 @@ import 'package:frontend/ui/settings/storage_cleanup_diagnostics_view.dart';
 import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
 import '../helpers/pump_app.dart';
+import '../helpers/shown_states.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
@@ -29,42 +28,15 @@ void main() {
   test('the pending count follows the cleanup table', () async {
     final db = testDatabase();
     final container = testContainer(db: db);
-    final seen = <int>[];
-    // The next distinct count, attached before the write that should change
-    // it; an error of the subscription fails the wait instead.
-    Completer<int>? next;
-    Future<int> nextCount() => (next = Completer<int>()).future;
-    void settle(void Function(Completer<int> waiting) done) {
-      final waiting = next;
-      next = null;
-      if (waiting != null) done(waiting);
-    }
-
-    var counted = nextCount();
-    final sub = container.listen<AsyncValue<int>>(
+    final seen = <int?>[];
+    // Stays listened to, so that one watch of the table sees both writes.
+    container.listen(
       ownedFileCleanupPendingCountProvider,
-      (_, value) {
-        if (value case AsyncError(:final error, :final stackTrace)) {
-          settle((waiting) => waiting.completeError(error, stackTrace));
-          return;
-        }
-        final v = value.value;
-        if (v != null && (seen.isEmpty || seen.last != v)) {
-          seen.add(v);
-          settle((waiting) => waiting.complete(v));
-        }
-      },
-      onError: (error, stackTrace) =>
-          settle((waiting) => waiting.completeError(error, stackTrace)),
-      fireImmediately: true,
+      (_, count) => seen.add(count.value),
     );
-    addTearDown(sub.close);
-
-    expect(await counted, 0);
-    counted = nextCount();
     // Through drift's API, as the cleanup's own writes are (a raw
     // customStatement notifies no stream).
-    await db.transaction(() async {
+    Future<void> addEntries() => db.transaction(() async {
       for (final path in ['/d/tracks/a', '/d/tracks/b']) {
         await db
             .into(db.ownedFileCleanupEntries)
@@ -77,12 +49,29 @@ void main() {
             );
       }
     });
-    expect(await counted, 2);
-    counted = nextCount();
-    await (db.delete(
+
+    Future<void> removeOne() => (db.delete(
       db.ownedFileCleanupEntries,
     )..where((r) => r.path.equals('/d/tracks/a'))).go();
-    expect(await counted, 1);
+
+    /// The next count after [change] that is not [last].
+    Future<int> countAfter(Future<void> Function() change, int last) async {
+      final count = await container.shows(
+        ownedFileCleanupPendingCountProvider,
+        (count) => count.hasError || count.value != last,
+        trigger: change,
+        onlyChanges: true,
+      );
+      return count.requireValue;
+    }
+
+    final before = await container.shows(
+      ownedFileCleanupPendingCountProvider,
+      (count) => count.hasValue || count.hasError,
+    );
+    expect(before.requireValue, 0);
+    expect(await countAfter(addEntries, 0), 2);
+    expect(await countAfter(removeOne, 2), 1);
     expect(seen, [0, 2, 1]);
   });
 

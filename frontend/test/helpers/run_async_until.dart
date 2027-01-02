@@ -4,9 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/services/clock.dart';
 
-/// How long [runAsyncUntil], [turnsUntil] and [waitForEmission] wait, by
-/// default, before they fail.
-const turnsUntilLimit = Duration(seconds: 10);
+/// How long a wait of this file lasts before it fails, unless it is told
+/// another limit.
+const waitLimit = Duration(seconds: 10);
 
 /// Turns after which each further turn also waits a real millisecond, so that
 /// work on other threads gets time without a core spinning; a condition that
@@ -27,7 +27,7 @@ Future<void> runAsyncUntil(
   WidgetTester tester,
   FutureOr<bool> Function() condition, {
   required String reason,
-  Duration limit = turnsUntilLimit,
+  Duration limit = waitLimit,
   ({int there, int missing}) Function()? progress,
   Clock clock = const SystemClock(),
 }) async {
@@ -66,7 +66,7 @@ Matcher failsWith(Object message) =>
 Future<void> turnsUntil(
   bool Function() done, {
   required String reason,
-  Duration limit = turnsUntilLimit,
+  Duration limit = waitLimit,
 }) async {
   final watch = Stopwatch()..start();
   for (var turn = 0; !done() && watch.elapsed < limit; turn++) {
@@ -86,7 +86,7 @@ Future<void> turnsUntil(
 Future<T> withinTime<T>(
   Future<T> future, {
   required String reason,
-  Duration limit = const Duration(seconds: 10),
+  Duration limit = waitLimit,
 }) => future.timeout(
   limit,
   onTimeout: () => fail('Waited ${limit.inSeconds} s for: $reason'),
@@ -99,18 +99,19 @@ Future<T> withinTime<T>(
 /// unsubscribe callback exists. The wait listens before [trigger] runs, so a
 /// value published inside the trigger is seen. It completes once and stops
 /// listening on a match, on an error of [matches] or [trigger] (rethrown
-/// with its own stack), after [limit], or when the test ends.
+/// with its own stack), on the error of [failure], after [waitLimit], or when
+/// the test ends.
 ///
-/// A value that has not come within [limit] fails the wait, naming
+/// A value that has not come within [waitLimit] fails the wait, naming
 /// [waitedFor] (without it, the type) and the last value delivered, as
 /// [describe] writes it.
 Future<T> waitForEmission<T>({
   required void Function() Function(void Function(T value) onValue) subscribe,
   required bool Function(T value) matches,
   FutureOr<void> Function()? trigger,
+  Future<Never>? failure,
   String? waitedFor,
   String Function(T? last)? describe,
-  Duration limit = turnsUntilLimit,
 }) async {
   // An error that comes while [trigger] runs is still the wait's to throw.
   final result = Completer<T>()..future.ignore();
@@ -145,7 +146,7 @@ Future<T> waitForEmission<T>({
         describe?.call(last) ?? (hasShown ? _written(last) : 'nothing');
     result.completeError(
       TestFailure(
-        'Waited ${limit.inSeconds} s for ${waitedFor ?? 'a matching $T'}. '
+        'Waited ${waitLimit.inSeconds} s for ${waitedFor ?? 'a matching $T'}. '
         'It stayed at $shown',
       ),
       StackTrace.current,
@@ -157,9 +158,10 @@ Future<T> waitForEmission<T>({
   if (result.isCompleted) {
     close();
   } else {
-    timer = Timer(limit, giveUp);
+    timer = Timer(waitLimit, giveUp);
   }
   addTearDown(close);
+  _failOn(failure, result, close);
   if (trigger != null) {
     try {
       await trigger();
@@ -171,6 +173,22 @@ Future<T> waitForEmission<T>({
   return result.future;
 }
 
+/// Ends the wait for [result] with the error of [failure], if that comes first.
+void _failOn<T>(
+  Future<Never>? failure,
+  Completer<T> result,
+  void Function() close,
+) => unawaited(
+  failure?.then<void>(
+    (_) {},
+    onError: (Object error, StackTrace stack) {
+      if (result.isCompleted) return;
+      result.completeError(error, stack);
+      close();
+    },
+  ),
+);
+
 /// [value] with the fields of each value class in it, which its own text
 /// leaves out.
 String _written(Object? value) => switch (value) {
@@ -178,5 +196,9 @@ String _written(Object? value) => switch (value) {
   // ignore: invalid_use_of_protected_member
   ValueEqual() => '${value.runtimeType}${_written(value.fields)}',
   Iterable() => '[${value.map(_written).join(', ')}]',
+  Map() => '{${value.entries.map(_writtenEntry).join(', ')}}',
   _ => '$value',
 };
+
+String _writtenEntry(MapEntry<Object?, Object?> entry) =>
+    '${_written(entry.key)}: ${_written(entry.value)}';

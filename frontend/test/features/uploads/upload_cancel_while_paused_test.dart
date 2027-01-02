@@ -132,7 +132,7 @@ void main() {
             .firstWhere(
               (counts) => counts.containsKey(UploadItemState.cancelling),
             );
-        // Stays listened to: the command below is on what the page shows.
+        // Watched to the end: a command acts on a row of the watched page.
         c.listen(uploadsStateProvider, (_, _) {});
         await c.shows(uploadsStateProvider, (state) => state.rowCount == 3);
         c.read(uploadsCommandsProvider).pressRowAction('u-4', .cancel);

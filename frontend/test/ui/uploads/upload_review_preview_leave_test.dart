@@ -8,7 +8,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/audio_preview.dart';
@@ -211,15 +210,6 @@ class _ObservedReviewController extends UploadReviewController {
   }
 }
 
-/// The first value of [provider] in [container] that [matches], listening
-/// (with the current value) before [trigger] runs.
-Future<T> _stateOf<T>(
-  ProviderContainer container,
-  ProviderListenable<T> provider,
-  bool Function(T value) matches, {
-  FutureOr<void> Function()? trigger,
-}) => container.shows(provider, matches, trigger: trigger);
-
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;
@@ -392,8 +382,7 @@ void main() {
         sourceType: 'test',
       );
       expect(await focus.beforePlay(AudioOutput.queue), isTrue);
-      final playing = _stateOf<bool>(
-        container,
+      final playing = container.shows<bool>(
         audioPlayWhenReadyProvider,
         (wants) => wants && container.read(currentTrackProvider)?.uuidId == 'a',
         trigger: () => library.emitPlayerState(
@@ -463,7 +452,7 @@ void main() {
     if (focus.holder != AudioOutput.queue) return;
     await join(
       tester,
-      _stateOf<bool>(container, audioPlayWhenReadyProvider, (wants) => wants),
+      container.shows<bool>(audioPlayWhenReadyProvider, (wants) => wants),
       reason: 'the library plays again',
     );
   }
@@ -672,8 +661,7 @@ void main() {
     expect(focus.holder, AudioOutput.preview, reason: 'precondition: granted');
     await join(
       tester,
-      _stateOf<PreviewState>(
-        container,
+      container.shows<PreviewState>(
         previewPlayerProvider,
         (s) => s.status != PreviewStatus.loading,
         trigger: () => sessionPort.emit(const AudioBecameNoisy()),

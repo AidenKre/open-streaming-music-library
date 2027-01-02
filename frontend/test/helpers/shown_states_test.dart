@@ -83,6 +83,17 @@ void _limitTests() {
       await failure;
     });
 
+    testWidgets('writes the fields of the states in a map', (tester) async {
+      final tags = Provider((_) => const {'first': _Tag('b')});
+      final failure = expectLater(
+        testContainer().shows(tags, (_) => false),
+        failsWith(endsWith('It stayed at {first: _Tag[b]}')),
+      );
+
+      await tester.pump(const Duration(seconds: 10));
+      await failure;
+    });
+
     testWidgets('is written as the caller describes it', (tester) async {
       final failure = expectLater(
         testContainer().shows(
@@ -150,6 +161,15 @@ void _errorTests() {
         throwsA(
           isA<StateError>().having((e) => e.message, 'message', 'no database'),
         ),
+      );
+    });
+
+    testWidgets('leaves no limit running', (tester) async {
+      final broken = Provider<int>((_) => throw StateError('no database'));
+
+      await expectLater(
+        testContainer().shows(broken, (_) => true),
+        throwsStateError,
       );
     });
 
