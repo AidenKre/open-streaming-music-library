@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/annual_recap.dart';
+import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/ui/annual_recap_controller.dart';
 import 'package:frontend/ui/annual_recap_export_image.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_format.dart';
@@ -278,14 +280,14 @@ class _AnnualRecapPageState extends ConsumerState<AnnualRecapPage> {
       if (!empty) ...[
         _section('recap.top_tracks', 'Top tracks', [
           for (final e in recap.topTracks)
-            (e.entity.title ?? 'Unknown title', e.entity.artist),
+            (trackTitleOrUnknown(e.entity.title), e.entity.artist),
         ]),
         _section('recap.top_artists', 'Top artists', [
           for (final e in recap.topArtists) (e.entity.name, null),
         ]),
         _section('recap.top_albums', 'Top albums', [
           for (final e in recap.topAlbums)
-            (e.entity.name ?? 'Unknown album', e.entity.artist),
+            (e.entity.name ?? unknownAlbumName, e.entity.artist),
         ]),
       ],
       if (recap.months.isNotEmpty)

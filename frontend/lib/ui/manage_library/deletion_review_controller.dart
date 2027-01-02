@@ -147,11 +147,7 @@ class DeletionReviewController extends ChangeNotifier
     final p = _preview;
     if (p == null || _stage != ReviewStage.ready) return null;
     if (!p.confirmable) {
-      return notConfirmableText(
-        needsRefresh: p.targets.any(
-          (t) => t.verdict == PreviewVerdict.revisionUnknown,
-        ),
-      );
+      return notConfirmableText();
     }
     return _awaiting ? awaitingAnswerText() : null;
   }
@@ -259,7 +255,7 @@ class DeletionReviewController extends ChangeNotifier
         if (t.uuid == uuid) t.refreshed,
     ].firstOrNull;
     if (refreshed == null) return;
-    _selection.refreshRevision(uuid, refreshed.baseRevision!);
+    _selection.refreshRevision(uuid, refreshed.baseRevision);
     await requestPreview();
   }
 

@@ -5,7 +5,6 @@ import enum
 import logging
 import os
 import re
-import stat
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -14,6 +13,7 @@ from typing import ClassVar, Protocol
 
 from app.core.durable_fs import fsync_dir
 from app.core.invariant import not_none
+from app.core.journaled_file import JournaledFile
 from app.core.owner import ANY_OWNER
 from app.core.permission_refusal import OPEN_FOR_WRITING, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
@@ -28,10 +28,12 @@ from app.services.journal_recovery import (
     finish_track_journal_rows,
     reached_durable_point,
 )
+from app.services.keyed_locks import LocksBusy
 
 # The master-path judgements live in master_paths.py, re-exported here.
 from app.services.master_paths import (
     MasterState,
+    MasterVerdict,
     check_master_path,
     is_journaled_file,
     put_back_file,
@@ -48,12 +50,12 @@ _EXTENSION = re.compile(r"^\.[A-Za-z0-9]{1,16}$")
 
 _MAX_RELEASES = 3
 
-# The outcome of a target whose deletion was undone (the file put back), by
-# reason: (status, error code).
+# The outcome of a target that was not deleted, by reason: (status, error code).
 _UNDONE_OUTCOME = {
     "conflict": ("conflict", "conflict"),
     "busy": ("busy", "busy"),
     "internal_error": ("failed", "internal_error"),
+    "other_copy_gone": ("failed", "other_copy_gone"),
 }
 
 
@@ -73,7 +75,7 @@ class _Deletion:
     key: dict  # the journal row's key: the same three values
     original: Path  # the master's path, as the track row stores it
     quarantine: Path | None  # where the master is moved to; None: the master is missing
-    identity: tuple | None  # (device, inode, size) of the journaled master; None: missing
+    identity: JournaledFile | None  # None: the master is missing
     cause: Exception | None = None  # the error that made the commit fail, once it has
 
 
@@ -117,7 +119,7 @@ class DeletionExecutor:
         self._lock_timeout_s = lock_timeout_s
         self._clock = clock
         self._seam = seam
-        # The server's one registry of old files kept after a failed flush (shared
+        # The server's one registry of old files still to be deleted (shared
         # with the tag editor and the conversion) and the identity worker's
         # wake-up; without the registry a kept row whose old file is still there
         # waits.
@@ -265,14 +267,12 @@ class DeletionExecutor:
             return self._finish(item, "failed", error="not_found")
         if facts["state"] == "tombstone":
             return self._finish(item, "already_deleted", tombstone_revision=facts["revision"])
-        lock = self._track_locks.lock_for(item["uuid_id"])
-        # A short bounded wait, never an unbounded one under another lock.
-        if not lock.acquire(timeout=self._lock_timeout_s):
-            return self._finish(item, "busy", error="busy")
         try:
-            status, cleanup = self._execute_locked(item)
-        finally:
-            lock.release()
+            # A short bounded wait, never an unbounded one under another lock.
+            with self._track_locks.lock_all((item["uuid_id"],), self._lock_timeout_s):
+                status, cleanup = self._execute_locked(item)
+        except LocksBusy:
+            return self._finish(item, "busy", error="busy")
         if cleanup is not None:
             job = (item["owner_id"], item["operation_uuid"])
             self._deferred.append((job, cleanup))
@@ -290,7 +290,7 @@ class DeletionExecutor:
     def _read_target(self, uuid_id: str, owner: int) -> dict:
         """The target's facts, read under its lock. A finished edit or
         conversion can have left its journal row behind (its old file waits for
-        a database flush): such rows are finished first, as an edit and a
+        a database flush or the right to delete it): such rows are finished first, as an edit and a
         conversion do under this lock, so they do not make the track read busy.
         A row that cannot be finished stays, and the track stays busy."""
         facts = self._database.read_deletion_target(uuid_id, owner_id=owner)
@@ -323,22 +323,40 @@ class DeletionExecutor:
             return self._finish(item, "busy", error="busy"), None
         return self._delete_live(item, facts)
 
+    def _finish_rejected(self, item: dict, verdict: MasterVerdict) -> str:
+        """End the target for a master path that may not be looked at or used."""
+        if verdict.refusal is None:
+            return self._finish(item, "failed", error="path_rejected")
+        path, attempt, exc = verdict.refusal
+        report_permission_refusal(
+            user_id=item["owner_id"], root=verdict.root, path=path, attempt=attempt, exc=exc
+        )
+        return self._finish(item, "failed", error="permission_refused")
+
+    def _refuse_without_kept_file(self, item: dict, user: dict | None) -> str | None:
+        """The target's outcome when the job's ``must_remain`` track has no usable
+        file; None: go on. Its row is judged by ``begin_track_deletion``."""
+        if item["must_remain"] is None:
+            return None
+        kept = self._database.read_deletion_target(item["must_remain"], owner_id=item["owner_id"])
+        if kept["state"] != "live":
+            return None
+        verdict = check_master_path(self._music_library_dir, user, kept["file_path"])
+        if verdict.state is MasterState.OK:
+            return None
+        if verdict.refusal is not None:  # denied by permission: not proof it is gone
+            return self._finish_rejected(item, verdict)
+        return self._finish_undone(item, "other_copy_gone")
+
     def _delete_live(self, item: dict, facts: dict) -> tuple[str, Callable[[], None] | None]:
         owner = item["owner_id"]
         user = self._database.get_user(owner)
         verdict = check_master_path(self._music_library_dir, user, facts["file_path"])
         if verdict.state is MasterState.REJECTED:
-            if verdict.refusal is not None:
-                path, attempt, exc = verdict.refusal
-                report_permission_refusal(
-                    user_id=owner,
-                    root=verdict.root,
-                    path=path,
-                    attempt=attempt,
-                    exc=exc,
-                )
-                return self._finish(item, "failed", error="permission_refused"), None
-            return self._finish(item, "failed", error="path_rejected"), None
+            return self._finish_rejected(item, verdict), None
+        # After the target's own look: an unreachable library folder ends there.
+        if (refused := self._refuse_without_kept_file(item, user)) is not None:
+            return refused, None
         missing = verdict.state is MasterState.MISSING
         # Another track's row names this path, in any owner's library and in
         # any spelling a caseless disk reads as the same name: the file there
@@ -359,8 +377,7 @@ class DeletionExecutor:
                 assert_within(target, owner_quarantine)
             except PathEscapesRoot:
                 return self._finish(item, "failed", error="path_rejected"), None
-            st = not_none(verdict.st, "an OK master's stat")
-            identity = (st.st_dev, st.st_ino, st.st_size)
+            identity = JournaledFile.of(not_none(verdict.st, "an OK master's stat"))
             quarantine = target
         key = {
             "owner_id": owner,
@@ -383,8 +400,8 @@ class DeletionExecutor:
         )
         if begun == "gone":
             return "gone", None
-        if begun in ("conflict", "busy"):
-            return self._finish(item, begun, error=begun), None
+        if begun != "ok":
+            return self._finish_undone(item, begun), None
         self._at("after_journal")
         final_details = ["master_missing"] if missing else []
         try:
@@ -408,10 +425,9 @@ class DeletionExecutor:
                 self._at("after_rename")
                 try:
                     self._database.mark_deletion_moved(**key, now=int(self._clock()))
-                # Reason: The stage update is advisory: recovery reads the files, so any failure is
-                # logged.
+                # Reason: The stage update is advisory: recovery mostly reads the files, so a failed
+                # update is only logged.
                 except Exception as exc:  # noqa: BLE001
-                    # The stage update is advisory: recovery reads the files.
                     logger.warning("deletion stage update failed: %s", type(exc).__name__)
                 self._at("after_moved")
             try:
@@ -543,7 +559,7 @@ class DeletionExecutor:
         return self._put_back(deletion, reason, prove_identity=deletion.identity)
 
     def _put_back(
-        self, deletion: _Deletion, reason: str, *, prove_identity: Sequence[int] | None
+        self, deletion: _Deletion, reason: str, *, prove_identity: JournaledFile | None
     ) -> str:
         """The one link-back: return the quarantined file to the original path
         without replacing anything. After a failed commit the quarantined file
@@ -576,15 +592,12 @@ class DeletionExecutor:
             "operation_uuid": row["operation_uuid"],
             "uuid_id": row["uuid_id"],
         }
-        identity = (
-            None if row["src_dev"] is None else (row["src_dev"], row["src_ino"], row["src_size"])
-        )
         deletion = _Deletion(
             item=dict(key),
             key=key,
             original=Path(row["original_path"]),
             quarantine=None if missing else Path(row["quarantine_path"]),
-            identity=identity,
+            identity=None if missing else JournaledFile.in_row(row),
         )
         self._cleanup(deletion, row["cover_art_id"], user, ["master_missing"] if missing else [])
 
@@ -609,11 +622,7 @@ class DeletionExecutor:
                 except FileNotFoundError:
                     pass
                 else:
-                    if (
-                        not stat.S_ISREG(st.st_mode)
-                        or (st.st_dev, st.st_ino, st.st_size)
-                        != not_none(deletion.identity, "the master's identity")[:3]
-                    ):
+                    if not not_none(deletion.identity, "the master's identity").matches(st):
                         return
                     os.unlink(quarantine)
                 self._at("after_unlink")

@@ -1,25 +1,28 @@
 // The review model: the batch's ready-item snapshot over every page,
 // per-item drafts kept in the local intent, and the Confirm / Skip / Cancel
 // sends. Model code: nothing from ui/.
+import 'dart:typed_data';
+
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/uploads/upload_draft_codec.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
+import 'package:frontend/services/uploads/upload_item_pages.dart';
 import 'package:frontend/services/uploads/upload_manager.dart'
     show UploadManager, uploadIntentStoreProvider, uploadManagerProvider;
 import 'package:frontend/services/uploads/upload_review_transport.dart';
 import 'package:frontend/services/uploads/upload_types.dart'
     show RetryOutcome, UploadsUnavailable;
+import 'package:riverpod/riverpod.dart';
 
 export 'package:frontend/services/uploads/upload_draft_codec.dart'
     show encodeDraft, decodeDraft;
@@ -54,55 +57,90 @@ class UploadReview {
 
   /// The batch's items that are `review_ready` or `duplicate_conflict` (both
   /// need a decision) or in [keep], in the server's order, over every page.
-  /// Listed ZIP children of a local archive get a
-  /// local intent on the way, and every listed item's fresh state is mirrored
-  /// into its local review intent (see `mirrorReviewStates`).
+  /// A listed item without a local intent gets one on the way (see
+  /// `adoptListedItems`), and every fresh state is stored (see [_storeStates]).
   Future<List<UploadItem>> snapshot(
     String batchUuid, {
     Set<String> keep = const {},
   }) async {
     final token = await _token();
+    final checking = _checkingAmong(
+      await _intents.forBatches(token, {batchUuid}, _checkingStates),
+    );
     final result = <UploadItem>[];
-    String? cursor;
-    // A repeated cursor would loop forever.
-    final seenCursors = <String>{};
-    do {
-      // The review page's read: like the person's own action, it waits for
-      // a server check only within the gate's bound, and fails at once on a
-      // different server, signed out, or offline with the server still
-      // verified; never without a limit.
-      final page = await _api.listItems(
-        batchUuid,
-        after: cursor,
-        // The server's maximum page: fewer requests for a large batch.
-        limit: 100,
-        wait: BindingWait.forPendingVerdict,
-      );
-      await _intents.adoptListedChildren(token, page.items);
-      await _intents.storeRetryable(token, page.items);
-      await _intents.mirrorReviewStates(token, page.items);
-      for (final item in page.items) {
-        if (reviewableStates.contains(item.rawState) ||
+    // The review page's read: like the person's own action, it waits for a
+    // server check only within the gate's bound, and fails at once on a
+    // different server, signed out, or offline with the server still
+    // verified; never without a limit.
+    await for (final items in uploadItemPages(
+      _api,
+      batchUuid,
+      wait: BindingWait.forPendingVerdict,
+    )) {
+      await _intents.adoptListedItems(token, items);
+      await _storeStates(token, items, checking);
+      for (final item in items) {
+        if (UploadStateGroup.reviewable.contains(item.state) ||
             keep.contains(item.itemUuid)) {
           result.add(item);
         }
       }
-      cursor = page.nextAfter;
-    } while (cursor != null && seenCursors.add(cursor));
+    }
     return result;
   }
 
-  /// The item as the server has it now. A ready or conflicting item the
-  /// server has since ended is mirrored into its local intent, so the review
-  /// stops offering it; a submitted or committing intent is never overwritten.
+  /// The item as the server has it now; its state is stored in its local intent
+  /// (see [_storeStates]).
   Future<UploadItem> item(String itemUuid) async {
-    final item = await _api.getItem(itemUuid);
     final token = (await _binding.current())?.localBindingId;
-    if (token != null) {
-      await _intents.storeRetryable(token, [item]);
-      await _intents.mirrorReviewStates(token, [item]);
-    }
+    if (token == null) return _api.getItem(itemUuid);
+    final checking = _checkingAmong([?await _intents.find(token, itemUuid)]);
+    final item = await _api.getItem(itemUuid);
+    await _storeStates(token, [item], checking);
     return item;
+  }
+
+  /// Those that the server moves on by itself, before a review.
+  static final _checkingStates = UploadStateGroup.serverDriven.states
+      .difference(UploadStateGroup.reviewInFlight.states);
+
+  /// The state of each of [intents] that the server still takes or checks.
+  Map<String, UploadItemState> _checkingAmong(
+    List<UploadIntentRecord> intents,
+  ) => {
+    for (final intent in intents)
+      if (_checkingStates.contains(intent.state)) intent.itemUuid: intent.state,
+  };
+
+  /// Stores what the server said of [items] in their local intents, as
+  /// `mirrorServerStates` does, and moves on those of [checking], as they were
+  /// when the read began. One that changed since keeps its state: the read can
+  /// be older than the change.
+  Future<void> _storeStates(
+    String token,
+    List<UploadItem> items,
+    Map<String, UploadItemState> checking,
+  ) async {
+    await _intents.mirrorServerStates(token, items);
+    for (final item in items) {
+      final before = checking[item.itemUuid];
+      if (before == null ||
+          before == item.state ||
+          UploadStateGroup.awaitingOrReceivingBytes.contains(item.state)) {
+        continue;
+      }
+      await _intents.takeServerState(token, item, onlyIfStateIn: {before});
+    }
+  }
+
+  /// The picture inside the file; null when it has none or it could not be
+  /// read, which no page tells apart.
+  Future<Uint8List?> pictureOf(String itemUuid) async {
+    try {
+      return await _api.itemCover(itemUuid);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<MetadataEdit> draftOf(String itemUuid) async {
@@ -119,16 +157,18 @@ class UploadReview {
     UploadItem item,
     MetadataEdit edits, {
     required bool writeTags,
-  }) => _send(item, edits.toPayload(), writeTags);
+  }) => _send(item, edits.submitted.toPayload(), writeTags);
 
-  /// Imports as is: empty edits, no tag writing; the draft is ignored.
-  Future<void> skip(UploadItem item) => _send(item, const {}, false);
+  /// Imports with the file's own tags and writes none; the draft is ignored.
+  Future<void> skip(UploadItem item) =>
+      _send(item, const {}, false, useFileTags: true);
 
   Future<void> _send(
     UploadItem item,
     Map<String, Object?> edits,
-    bool writeTags,
-  ) => _manager.submitReviewAction(
+    bool writeTags, {
+    bool useFileTags = false,
+  }) => _manager.submitReviewAction(
     item.itemUuid,
     ReviewActionKind.commit,
     reviewVersion: item.reviewVersion,
@@ -136,6 +176,7 @@ class UploadReview {
       baseReviewVersion: item.reviewVersion,
       edits: edits,
       writeTags: writeTags,
+      useFileTags: useFileTags,
       acknowledged: _decisions.acknowledgementsFor(item),
     ).toJson(),
   );
@@ -171,12 +212,6 @@ class UploadReview {
       _suggest(key, query);
 }
 
-/// The imported track as the local library holds it (null until synced).
-final uploadedTrackProvider = StreamProvider.autoDispose
-    .family<TrackUI?, String>(
-      (ref, uuid) => ref.watch(browseRepositoryProvider).watchTrack(uuid),
-    );
-
 final uploadReviewProvider = Provider<UploadReview>(
   (ref) => UploadReview(
     api: ref.read(uploadsApiProvider),
@@ -196,15 +231,10 @@ final uploadReviewIntentsProvider =
     Provider<
       Stream<List<UploadIntentRecord>> Function(List<String> batchUuids)
     >((ref) {
-      // Read while building: the stream body runs later and must not use ref.
       final store = ref.read(uploadIntentStoreProvider);
       final binding = ref.read(serverBindingRepositoryProvider);
-      return (batchUuids) async* {
-        final token = (await binding.current())?.localBindingId;
-        if (token == null) {
-          yield const <UploadIntentRecord>[];
-          return;
-        }
-        yield* store.watchBatches(token, batchUuids);
-      };
+      return (batchUuids) => binding.watchForSignedIn(
+        empty: const [],
+        watch: (token) => store.watchBatches(token, batchUuids),
+      );
     });

@@ -4,8 +4,6 @@
 // stored batch is the server's limit.
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -57,14 +55,7 @@ void _windowCases() {
 
   setUp(() async {
     h = await UploadHarness.create(shortcut: _PreparedDigests());
-    // No transfer slot: nothing is ever sent, so allocated items stay unsent.
-    h.feature = const AdvertisedFeature(
-      UploadsFeature(
-        version: 1,
-        limits: UploadLimits(maxFilesPerBatch: 100, receivesPerDevice: 0),
-      ),
-      fromCache: false,
-    );
+    h.feature = noSendingUploads;
   });
   tearDown(() => h.dispose());
 
@@ -85,8 +76,8 @@ void _windowCases() {
 
     // The batch size is the server's limit, unchanged by the window.
     expect(result.batchUuids, hasLength(6));
-    final stored = await _perBatch(h, UploadIntentState.allocating);
-    final allocated = await _perBatch(h, UploadIntentState.allocated);
+    final stored = await _perBatch(h, 'allocating');
+    final allocated = await _perBatch(h, 'allocated');
     expect([...stored.values, ...allocated.values], everyElement(100));
     expect(allocated, hasLength(2));
     expect(stored, hasLength(4));
@@ -98,17 +89,13 @@ void _windowCases() {
       for (final r in await h.intents())
         if (r['batch_uuid'] == first) r['item_uuid'] as String,
     ];
-    await h.store.update(
-      h.token,
-      sent,
-      lastState: const Value(ServerItemState.receiving),
-    );
+    await h.store.update(h.token, sent, lastState: Value('receiving'));
     h.manager.request('items sent');
     await h.settlePass();
 
     expect(h.api.allocations, hasLength(3));
-    expect(await _perBatch(h, UploadIntentState.allocated), hasLength(2));
-    expect(await _perBatch(h, UploadIntentState.allocating), hasLength(3));
+    expect(await _perBatch(h, 'allocated'), hasLength(2));
+    expect(await _perBatch(h, 'allocating'), hasLength(3));
   });
 
   test('the allocated items of a run waiting for its folder do not fill the '
@@ -143,7 +130,7 @@ void _windowCases() {
             mtimeMs: null,
           ),
         ),
-    ], state: ServerItemState.allocated);
+    ], state: .allocated);
 
     final result = await h.manager.addFiles([
       FileUploadSource(
@@ -157,7 +144,7 @@ void _windowCases() {
     expect(result.batchUuids, hasLength(1));
     expect(h.api.allocations, hasLength(1));
     expect(
-      await _perBatch(h, UploadIntentState.allocated),
+      await _perBatch(h, 'allocated'),
       containsPair(result.batchUuids.single, 1),
     );
     expect(
