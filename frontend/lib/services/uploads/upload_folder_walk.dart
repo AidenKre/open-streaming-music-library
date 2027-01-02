@@ -10,13 +10,16 @@ import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:path/path.dart' as p;
 
 /// The line saying how many archives a folder walk left out.
-String archivesNotIncludedText(int n) => n == 1
+String _archivesNotIncludedText(int n) => n == 1
     ? '1 archive is not included.'
     : '${formatCount(n)} archives are not included.';
 
+/// Whether [name] is a ZIP file's, in any case.
+bool isZipFileName(String name) => name.toLowerCase().endsWith('.zip');
+
 /// The line saying how many ZIP files a folder walk left out, and where they
 /// can be added.
-String zipFilesNotIncludedText(int n) => n == 1
+String _zipFilesNotIncludedText(int n) => n == 1
     ? '1 ZIP file is not included. You can add it with Add files.'
     : '${formatCount(n)} ZIP files are not included. '
           'You can add them with Add files.';
@@ -62,6 +65,12 @@ enum FolderLeftOut {
     links || zipFiles || archives || otherFiles => false,
   };
 
+  /// Whether its line also says why a folder gave no audio file.
+  bool get saysWhyNoAudio => switch (this) {
+    zipFiles || archives => true,
+    unreadableFolders || unreadableAudioFiles || links || otherFiles => false,
+  };
+
   /// The line for those of [walk]; null when there are none.
   String? textOf(FolderWalkResult walk) {
     final n = switch (this) {
@@ -89,15 +98,15 @@ enum FolderLeftOut {
         n == 1
             ? '1 linked folder or file is not included.'
             : '$count linked folders or files are not included.',
-      zipFiles => zipFilesNotIncludedText(n),
-      archives => archivesNotIncludedText(n),
+      zipFiles => _zipFilesNotIncludedText(n),
+      archives => _archivesNotIncludedText(n),
       otherFiles => otherFilesIgnoredText(n),
     };
   }
 }
 
 /// Names ending in one of these, in lower case, are archives that no upload
-/// takes. A ZIP file is one that Add files takes.
+/// takes.
 const _otherArchiveExtensions = ['.tar', '.tar.gz', '.tgz', '.rar'];
 
 /// An audio file's size and modification time (UTC milliseconds), read by
@@ -305,7 +314,7 @@ class FolderWalk {
         }
         if (entity is! File) continue;
         final lower = name.toLowerCase();
-        if (lower.endsWith('.zip')) {
+        if (isZipFileName(name)) {
           zipFilesSkipped++;
           continue;
         }

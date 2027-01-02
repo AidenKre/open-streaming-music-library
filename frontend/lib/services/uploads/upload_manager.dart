@@ -352,7 +352,7 @@ class UploadManager {
     return _prepareRun(token, limits, run, sources, const []);
   }
 
-  /// Walks [path]. Throws [UploadsUnavailable] without the server's kinds.
+  /// [FolderWalk.walk] of [path]; [UploadsUnavailable] without the kinds.
   Future<FolderWalkResult> walkFolder(
     String path, {
     bool Function()? stopped,

@@ -24,7 +24,7 @@ import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart'
     show valuesRefusedCode;
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
-    show archivesNotIncludedText, zipFilesNotIncludedText;
+    show FolderLeftOut, FolderWalkResult, isZipFileName;
 import 'package:frontend/services/uploads/upload_intent_store.dart'
     show archiveChildrenHeldCode;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
@@ -298,7 +298,7 @@ String? uploadDetailText(
     'upload_too_large' => 'This file is larger than the server accepts.',
     'upload_limit_exceeded' => 'This upload is over a limit set by the server.',
     'storage_limit_exceeded' =>
-      displayName != null && displayName.toLowerCase().endsWith('.zip')
+      displayName != null && isZipFileName(displayName)
           ? storageLimitArchiveText
           : storageLimitFileText,
     'upload_digest_mismatch' || 'upload_length_mismatch' =>
@@ -426,14 +426,10 @@ String leftOutReasonText(LeftOutReason reason) => switch (reason) {
 const waitingForFolderText = 'Waiting for the folder';
 
 /// The notice when a folder holds no audio file.
-String noAudioFilesText(
-  String folderName, {
-  int zipFiles = 0,
-  int archives = 0,
-}) => [
+String noAudioFilesText(String folderName, FolderWalkResult walk) => [
   'No audio files in $folderName.',
-  if (zipFiles > 0) zipFilesNotIncludedText(zipFiles),
-  if (archives > 0) archivesNotIncludedText(archives),
+  for (final kind in FolderLeftOut.values)
+    if (kind.saysWhyNoAudio) ?kind.textOf(walk),
 ].join(' ');
 
 /// The notice when a folder could not be read.

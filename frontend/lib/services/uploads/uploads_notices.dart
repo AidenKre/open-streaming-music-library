@@ -38,11 +38,7 @@ UploadsNotice? leftOutNotice({
 UploadsNotice noReadableAudioNotice(String name, FolderWalkResult walk) =>
     UploadsNotice(
       walk.unreadablePaths.isEmpty && walk.unreadableFolders == 0
-          ? noAudioFilesText(
-              name,
-              zipFiles: walk.zipFilesSkipped,
-              archives: walk.archivesSkipped,
-            )
+          ? noAudioFilesText(name, walk)
           : folderUnreadableText(name),
     );
 

@@ -38,13 +38,16 @@ const noSendingUploads = AdvertisedFeature(
   fromCache: false,
 );
 
+/// The audio kinds the server of [listedFeature] lists.
+const listedAudioKinds = ['flac', 'm4a', 'mp3', 'wav'];
+
 /// A server's live block with [limits] that lists its audio kinds.
 AdvertisedFeature<UploadsFeature> listedFeature(UploadLimits limits) =>
     AdvertisedFeature(
       UploadsFeature(
         version: 1,
         limits: limits,
-        audioExtensions: const ['flac', 'm4a', 'mp3', 'wav'],
+        audioExtensions: listedAudioKinds,
       ),
       fromCache: false,
     );

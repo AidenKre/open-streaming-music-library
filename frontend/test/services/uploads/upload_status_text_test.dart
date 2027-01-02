@@ -11,7 +11,7 @@ import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
-    show archivesNotIncludedText;
+    show FolderLeftOut, FolderWalkResult;
 import 'package:frontend/services/uploads/upload_manager.dart'
     show LeftOutReason, ReselectOutcome, RetryOutcome;
 import 'package:frontend/services/uploads/upload_run_store.dart';
@@ -20,6 +20,13 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart' show overviewOfIntents;
+
+FolderWalkResult _archivesOnly(int n) => FolderWalkResult(
+  audioFiles: const [],
+  bytesFound: 0,
+  otherFiles: 0,
+  archivesSkipped: n,
+);
 
 UploadTally _tally({
   int imported = 0,
@@ -87,6 +94,45 @@ const _codes = <String?>[
 final _leak = RegExp(r'[a-z]+_[a-z_]+|/[A-Za-z]|[0-9a-f]{8}-[0-9a-f]{4}-');
 
 const _unsentRows = <UploadItemState, int>{.allocating: 100, .allocated: 196};
+
+void _folderNoticeTests() {
+  group('folder notices', () {
+    test('no audio files names the folder', () {
+      expect(
+        noAudioFilesText('Music', _archivesOnly(0)),
+        'No audio files in Music.',
+      );
+    });
+
+    test('no audio files says how many archives are not included', () {
+      expect(
+        noAudioFilesText('Music', _archivesOnly(1)),
+        'No audio files in Music. 1 archive is not included.',
+      );
+      expect(
+        noAudioFilesText('Music', _archivesOnly(2)),
+        'No audio files in Music. 2 archives are not included.',
+      );
+      expect(
+        FolderLeftOut.archives.textOf(_archivesOnly(1000)),
+        '1,000 archives are not included.',
+      );
+    });
+
+    test('an unreadable folder names the folder', () {
+      expect(
+        folderUnreadableText('Music'),
+        "The folder Music couldn't be read.",
+      );
+    });
+
+    test('more left-out files, singular and plural with a thousands comma', () {
+      expect(moreLeftOutText(1), 'and 1 more file');
+      expect(moreLeftOutText(5), 'and 5 more files');
+      expect(moreLeftOutText(1500), 'and 1,500 more files');
+    });
+  });
+}
 
 void main() {
   group('the reason a file is held', () {
@@ -1326,34 +1372,5 @@ void main() {
     },
   );
 
-  group('folder notices', () {
-    test('no audio files names the folder', () {
-      expect(noAudioFilesText('Music'), 'No audio files in Music.');
-    });
-
-    test('no audio files says how many archives are not included', () {
-      expect(
-        noAudioFilesText('Music', archives: 1),
-        'No audio files in Music. 1 archive is not included.',
-      );
-      expect(
-        noAudioFilesText('Music', archives: 2),
-        'No audio files in Music. 2 archives are not included.',
-      );
-      expect(archivesNotIncludedText(1000), '1,000 archives are not included.');
-    });
-
-    test('an unreadable folder names the folder', () {
-      expect(
-        folderUnreadableText('Music'),
-        "The folder Music couldn't be read.",
-      );
-    });
-
-    test('more left-out files, singular and plural with a thousands comma', () {
-      expect(moreLeftOutText(1), 'and 1 more file');
-      expect(moreLeftOutText(5), 'and 5 more files');
-      expect(moreLeftOutText(1500), 'and 1,500 more files');
-    });
-  });
+  _folderNoticeTests();
 }
