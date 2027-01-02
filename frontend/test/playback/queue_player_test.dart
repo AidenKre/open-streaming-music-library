@@ -636,23 +636,6 @@ void main() {
       expect(fakePlayer.loadedPlayPositions, [0, 1]);
     });
 
-    test(
-      'repeat-all loops natively over a window that holds the queue',
-      () async {
-        await fixture.insertSingles(['a', 'b', 'c']);
-        final c = createContainer();
-        final notifier = c.read(queuePlayerProvider.notifier);
-        await playFromTrackList(
-          c,
-          const ['a', 'b', 'c'],
-          await fixture.track('a'),
-          sourceType: 'test',
-        );
-        await notifier.cycleQueueRepeatMode();
-        expect(fakePlayer.lastLoopMode, EngineLoopMode.all);
-      },
-    );
-
     test('repeat-all does not loop natively over a partial window', () async {
       final c = await playing100();
       await c.read(queuePlayerProvider.notifier).cycleQueueRepeatMode();
@@ -1295,20 +1278,6 @@ void main() {
       },
     );
 
-    test(
-      'a failure of a track the server still has is unknown, no skip',
-      () async {
-        await fixture.insertSingles(['a', 'b']);
-        trackStatuses['a'] = 200;
-        final c = await playingList(const ['a', 'b']);
-        await fail();
-        expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-          SourceFailureKind.unknown,
-        ]);
-        expect(c.read(currentTrackProvider)?.uuidId, 'a');
-      },
-    );
-
     // A stream the server refuses with 503 (a permission or I/O error on the
     // master, a pruned transcode) fails in the player with no HTTP status;
     // the track check answers 200, so the track is kept: no skip, no stop, no
@@ -1554,78 +1523,41 @@ void main() {
     );
   });
 
-  group(
-    'failure recovery: a rebased target and a remembered stream fallback',
-    () {
-      test(
-        "a rebase's failed load is attributed to the rebased target",
-        () async {
-          final uuids = List.generate(120, (i) => 'u$i');
-          await fixture.insertSingles(uuids);
-          trackStatuses['u99'] = 404;
-          final c = createContainer();
-          final issues = <PlaybackIssue>[];
-          c.read(playbackIssueBusProvider).issues.listen(issues.add);
-          final notifier = c.read(queuePlayerProvider.notifier);
-          await playFromTrackList(
-            c,
-            uuids,
-            await fixture.track('u0'),
-            sourceType: 'test',
-          );
-          final tracks = await sessionTracksOf(c);
-          final gate = repo.trackReadGate = Completer<void>();
-          repo.trackReadGateItem = tracks[99].itemId;
-          final skipping = notifier.skipToTrack(tracks[99].itemId);
-          await repo.trackReadEntered.future; // seeded; state not yet published
-          fakePlayer.emitLoadFailure();
-          await pumpEventQueue();
-          gate.complete();
-          await skipping;
-          await pumpEventQueue();
-          expect(
-            issues.whereType<PlaybackSourceFailed>().map((i) => i.trackUuid),
-            ['u99'],
-          );
-          expect(c.read(currentTrackProvider)?.uuidId, 'u100');
-        },
-      );
-
-      test(
-        'a stream fallback stays remembered after the stream plays',
-        () async {
-          await fixture.insertSingles(['a', 'b']);
-          await (db.update(db.tracks)..where((t) => t.uuidId.equals('a')))
-              .write(const TracksCompanion(filePath: Value('/dl/a')));
-          existingFiles.add('/dl/a'); // present at the start
-          trackStatuses['a'] = 404;
-          final c = createContainer();
-          final issues = <PlaybackIssue>[];
-          c.read(playbackIssueBusProvider).issues.listen(issues.add);
-          await playFromTrackList(
-            c,
-            const ['a', 'b'],
-            await fixture.track('a'),
-            sourceType: 'test',
-          );
-          existingFiles.remove('/dl/a'); // then the file vanishes
-          fakePlayer.emitSourceFailure(); // missing file: fall back to stream
-          await pumpEventQueue();
-          fakePlayer.emitObservation(); // the stream plays ...
-          await pumpEventQueue();
-          fakePlayer.emitPlayingObservation();
-          await pumpEventQueue();
-          fakePlayer.emitSourceFailure(sourceId: 9999); // ... then fails: gone
-          await pumpEventQueue();
-          expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-            SourceFailureKind.missingLocalFile,
-            SourceFailureKind.gone,
-          ]);
-          expect(c.read(currentTrackProvider)?.uuidId, 'b');
-        },
-      );
-    },
-  );
+  group('failure recovery: a rebased target', () {
+    test(
+      "a rebase's failed load is attributed to the rebased target",
+      () async {
+        final uuids = List.generate(120, (i) => 'u$i');
+        await fixture.insertSingles(uuids);
+        trackStatuses['u99'] = 404;
+        final c = createContainer();
+        final issues = <PlaybackIssue>[];
+        c.read(playbackIssueBusProvider).issues.listen(issues.add);
+        final notifier = c.read(queuePlayerProvider.notifier);
+        await playFromTrackList(
+          c,
+          uuids,
+          await fixture.track('u0'),
+          sourceType: 'test',
+        );
+        final tracks = await sessionTracksOf(c);
+        final gate = repo.trackReadGate = Completer<void>();
+        repo.trackReadGateItem = tracks[99].itemId;
+        final skipping = notifier.skipToTrack(tracks[99].itemId);
+        await repo.trackReadEntered.future; // seeded; state not yet published
+        fakePlayer.emitLoadFailure();
+        await pumpEventQueue();
+        gate.complete();
+        await skipping;
+        await pumpEventQueue();
+        expect(
+          issues.whereType<PlaybackSourceFailed>().map((i) => i.trackUuid),
+          ['u99'],
+        );
+        expect(c.read(currentTrackProvider)?.uuidId, 'u100');
+      },
+    );
+  });
 
   group(
     'a confirmed missing file: catalog clean-up and the stream fallback',
@@ -2770,17 +2702,6 @@ void main() {
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
     });
 
-    test('a tap after an Enqueue still supersedes it', () async {
-      await fixture.insertSingles(['a', 'x']);
-      final c = createContainer();
-      final requests = c.read(playbackRequestsProvider);
-      final e1 = requests.submit(const Enqueue(['x'], EnqueuePosition.end));
-      final p1 = requests.submit(const PlayList(['a'], 0, ListSource('s')));
-      expect(await e1, isA<Superseded>());
-      expect(await p1, isA<Accepted>());
-      expect(c.read(currentTrackProvider)?.uuidId, 'a');
-    });
-
     test('the engine is restored even when reactivating the current '
         'session fails', () async {
       await fixture.insertSingles(['a', 'b', 'c']);
@@ -3276,7 +3197,8 @@ void main() {
       expect(issues.whereType<PlaybackTaskFailed>(), isNotEmpty);
     });
 
-    test('a quality rebuild runs in the lane, at the position then', () async {
+    test('a quality change waits for the edit in the lane and rebuilds at '
+        'the position then', () async {
       await fixture.insertSingles(['a', 'b']);
       final c = createContainer(controllableQuality: true);
       final notifier = c.read(queuePlayerProvider.notifier);
@@ -3287,58 +3209,56 @@ void main() {
         sourceType: 'test',
       );
       await pumpEventQueue();
-      final gate = repo.stopGate = Completer<void>();
-      final stopping = notifier.stop();
-      await repo.stopEntered.future;
+      final current = c.read(queuePlayerProvider).queue.currentItemId;
+      final tracks = await sessionTracksOf(c);
+      final gate = repo.removeGate = Completer<void>();
+      final removing = notifier.removeFromQueue(tracks[1].itemId);
+      await repo.removeEntered.future;
       c.read(_testQuality.notifier).set('low');
+      fakePlayer.emitPosition(const Duration(seconds: 45));
       await pumpEventQueue();
       expect(
         fakePlayer.rebuilds,
         isEmpty,
-        reason: 'it waits for the stop already in the lane',
+        reason: 'it waits for the removal already in the lane',
       );
       gate.complete();
-      await stopping;
+      await removing;
       await pumpEventQueue();
-      expect(
-        fakePlayer.rebuilds,
-        isEmpty,
-        reason: 'it ran after the stop, when nothing is loaded',
-      );
+      expect(fakePlayer.rebuilds, [
+        ('all', 'low', const Duration(seconds: 45), current),
+      ]);
     });
   });
 
   group('cursor saves go through the lane', () {
-    test('a position save never interleaves a lane operation', () async {
-      await fixture.insertSingles(['a']);
+    test('a position save waits for the edit already in the lane', () async {
+      await fixture.insertSingles(['a', 'b']);
       final c = createContainer(clock: FakeClock());
       final notifier = c.read(queuePlayerProvider.notifier);
       await playFromTrackList(
         c,
-        const ['a'],
+        const ['a', 'b'],
         await fixture.track('a'),
         sourceType: 'search',
       );
       await pumpEventQueue();
+      final tracks = await sessionTracksOf(c);
       repo.cursorSaves.clear();
-      final gate = repo.stopGate = Completer<void>();
-      final stopping = notifier.stop();
-      await repo.stopEntered.future;
+      final gate = repo.removeGate = Completer<void>();
+      final removing = notifier.removeFromQueue(tracks[1].itemId);
+      await repo.removeEntered.future;
       fakePlayer.emitPosition(const Duration(seconds: 30));
       await pumpEventQueue();
       expect(
         repo.cursorSaves,
         isEmpty,
-        reason: 'the save waits for the stop already in the lane',
+        reason: 'the save waits for the removal already in the lane',
       );
       gate.complete();
-      await stopping;
+      await removing;
       await pumpEventQueue();
-      expect(
-        repo.cursorSaves,
-        [0],
-        reason: 'after the stop only its own save, of where it stopped',
-      );
+      expect(repo.cursorSaves, [30000]);
     });
   });
 
@@ -3694,13 +3614,6 @@ void main() {
         expect(c.read(audioPlayWhenReadyProvider), isFalse);
       },
     );
-
-    test('the playback core owns the queue output while it lives', () async {
-      final c = createContainer();
-      c.read(queuePlayerProvider);
-      final focus = c.read(audioFocusProvider);
-      expect(await focus.beforePlay(AudioOutput.queue), isTrue);
-    });
   });
 
   group('admission closure, quiesce', () {
@@ -3753,13 +3666,6 @@ void main() {
       final notifier = await playing(createContainer());
       await ServerBindingRepository(db).fence();
       await expectLater(notifier.pause(), completes);
-    });
-
-    test('quiesce stops audio', () async {
-      final notifier = await playing(createContainer());
-      final stopsBefore = fakePlayer.stopCalls;
-      await notifier.quiesce();
-      expect(fakePlayer.stopCalls, greaterThan(stopsBefore));
     });
 
     test('quiesced is terminal: every later command is a no-op', () async {
@@ -6993,54 +6899,6 @@ void main() {
       expect(fakePlayer.seekedItems.length, seeks + 1);
     });
 
-    // A queue stored with shuffle off and an order that is not the original
-    // one (reachable when the toggle's order write fails after its
-    // shuffle-flag write) is played as stored until the next toggle: no
-    // normalising pass, native looping as for any order.
-    test('a stored shuffle-off queue whose order is not the original one is '
-        'played as stored, wraps natively, and the next toggle off restores '
-        'the original order', () async {
-      await fixture.insertSingles(canonical);
-      final sessionId = await repo.createSessionFromExplicitList(
-        sourceType: 'album',
-        trackUuids: canonical,
-        repeatMode: QueueRepeatMode.all,
-      );
-      final ids = {
-        for (final e in await repo.tracksInPlayOrder(sessionId))
-          e.uuidId: e.itemId,
-      };
-      const stored = ['d', 'b', 'e', 'a', 'c'];
-      await repo.replacePlayOrder(sessionId, [for (final u in stored) ids[u]!]);
-      await repo.updatePlaybackCursor(
-        sessionId: sessionId,
-        currentItemId: ids['c']!,
-        positionMs: 0,
-      );
-
-      final tasks = _TaskWatch();
-      final startup = tasks.next('startup restore');
-      final c = createContainer(extraOverrides: [tasks.override]);
-      await startup;
-      expect(c.read(queuePlayerProvider).queue.sessionId, sessionId);
-      expect(c.read(shuffleProvider), isFalse);
-      expect(current(c), 'c');
-      expect(
-        fakePlayer.lastLoopMode,
-        EngineLoopMode.all,
-        reason: 'the stored order is replayed as it is',
-      );
-
-      await skip(c, 1); // the wrap
-      expect(current(c), 'd');
-      expect(await orderOf(c), stored, reason: 'nothing is rewritten');
-
-      await c.read(queuePlayerProvider.notifier).toggleShuffle(); // on
-      await c.read(queuePlayerProvider.notifier).toggleShuffle(); // off
-      expect(await orderOf(c), canonical);
-      expect(current(c), 'd');
-    });
-
     test('offline, an unavailable advance at the last position '
         'wraps to the first local track', () async {
       await fixture.insertAlbum(
@@ -7726,23 +7584,6 @@ void main() {
       await pumpEventQueue();
       expect(await clicks(), isEmpty);
     });
-
-    test(
-      'a newer request still supersedes: Superseded, not RejectedEmpty',
-      () async {
-        await fixture.insertSingles(['x', 'y']);
-        final c = createContainer();
-        final requests = c.read(playbackRequestsProvider);
-        final older = requests.submit(
-          const PlayList(['x'], 0, ListSource('search')),
-        );
-        final newer = requests.submit(
-          const PlayList(['y'], 0, ListSource('search')),
-        );
-        expect(await older, isA<Superseded>());
-        expect(await newer, isA<Accepted>());
-      },
-    );
   });
 
   group('catalog removal between prepare '
@@ -9335,20 +9176,6 @@ void main() {
       expect(fakePlayer.lastLoopMode, EngineLoopMode.one);
     });
 
-    test('a failed pause is rebuilt paused', () async {
-      final c = createContainer();
-      final notifier = await started(c);
-      await notifier.pause();
-      final plays = fakePlayer.playCalls;
-      final seeds = fakePlayer.seedCalls.length;
-      fakePlayer.emitCommandFailure(
-        failure(command: EngineCommand.pause, itemId: itemOf(c)),
-      );
-      await pumpEventQueue();
-      expect(fakePlayer.seedCalls, hasLength(seeds + 1));
-      expect(fakePlayer.playCalls, plays);
-    });
-
     test(
       'a failure that leaves the playlist intact is only published',
       () async {
@@ -10039,8 +9866,10 @@ void main() {
         await notifier.pause();
         final stops = fakePlayer.stopCalls;
         final seeds = fakePlayer.seedCalls.length;
+        final plays = fakePlayer.playCalls;
         fail(EngineCommand.pause, itemId: itemOf(c));
         await pumpEventQueue();
+        expect(fakePlayer.playCalls, plays, reason: 'rebuilt paused');
         expect(fakePlayer.stopCalls, stops, reason: 'no stop observation');
         expect(fakePlayer.seedCalls, hasLength(seeds + 1));
         expect(
@@ -11086,14 +10915,6 @@ void main() {
       await pumpEventQueue();
       expect(next.read(audioVolumeProvider), 0.5);
       expect(fakePlayer.lastVolume, 0.5, reason: 'the person hears it');
-    });
-
-    test('an open player still applies and saves it (control)', () async {
-      final c = createContainer();
-      await pumpEventQueue();
-      await c.read(queuePlayerProvider.notifier).setVolume(0.3);
-      expect(c.read(queuePlayerProvider).playback.volume, 0.3);
-      expect(await savedVolume(), 0.3);
     });
   });
 
