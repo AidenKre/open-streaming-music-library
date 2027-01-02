@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 
 from app.core.api_errors import answer_errors
-from app.core.bounded_body import json_body
+from app.core.bounded_body import JSON_BODY_LIMIT, json_body
 from app.library import Library, current_library
 from app.models.duplicates import DuplicatePairPage, DuplicateSummaryOut, PairRequest, PairStatusOut
 from app.services import duplicates as duplicate_rules
@@ -42,7 +42,7 @@ def _set_status(
 @router.post("/dismiss", response_model=PairStatusOut)
 def dismiss_pair(
     library: Library = Depends(current_library),
-    body: PairRequest = Depends(json_body(PairRequest, 64 * 1024)),
+    body: PairRequest = Depends(json_body(PairRequest, JSON_BODY_LIMIT)),
 ) -> PairStatusOut:
     return _set_status(library, body, "dismissed")
 
@@ -51,7 +51,7 @@ def dismiss_pair(
 def restore_pair(
     request: Request,
     library: Library = Depends(current_library),
-    body: PairRequest = Depends(json_body(PairRequest, 64 * 1024)),
+    body: PairRequest = Depends(json_body(PairRequest, JSON_BODY_LIMIT)),
 ) -> PairStatusOut:
     out = _set_status(library, body, "open")
     # The restore sent both tracks back to matching: run it now.

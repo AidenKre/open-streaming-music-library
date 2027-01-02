@@ -1,6 +1,5 @@
 """Typed API error envelope, and the error carrier the services raise."""
 
-import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 
@@ -11,16 +10,23 @@ from app.core.sqlite_busy import is_sqlite_busy
 
 
 def api_error(
-    status: int, code: str, message: str, *, retryable: bool, **extra: object
+    status: int,
+    code: str,
+    message: str,
+    *,
+    retryable: bool,
+    retry_after_s: int | None = None,
+    **extra: object,
 ) -> HTTPException:
-    if re.fullmatch(r"[a-z][a-z0-9_]*", code) is None:
-        raise ValueError("Error code must be lowercase snake_case")
+    """``retry_after_s`` is answered in the body and as ``Retry-After``."""
     if {"error", "message", "retryable"}.intersection(extra):
         raise ValueError("Extra fields cannot override error envelope keys")
-    return HTTPException(
-        status_code=status,
-        detail={"error": code, "message": message, "retryable": retryable, **extra},
-    )
+    detail = {"error": code, "message": message, "retryable": retryable, **extra}
+    headers = None
+    if retry_after_s is not None:
+        detail["retry_after_s"] = retry_after_s
+        headers = {"Retry-After": str(retry_after_s)}
+    return HTTPException(status_code=status, detail=detail, headers=headers)
 
 
 class ApiError(Exception):
@@ -37,6 +43,7 @@ class ApiError(Exception):
         *,
         retryable: bool,
         headers: Mapping[str, str] | None = None,
+        retry_after_s: int | None = None,
         **extra: object,
     ) -> None:
         super().__init__(message)
@@ -45,6 +52,7 @@ class ApiError(Exception):
         self.message = message
         self.retryable = retryable
         self.headers = headers
+        self.retry_after_s = retry_after_s
         self.extra = extra
 
     def to_http(self) -> HTTPException:
@@ -53,10 +61,11 @@ class ApiError(Exception):
             self.code,
             self.message,
             retryable=self.retryable,
+            retry_after_s=self.retry_after_s,
             **self.extra,
         )
         if self.headers:
-            exc.headers = dict(self.headers)
+            exc.headers = {**(exc.headers or {}), **self.headers}
         return exc
 
 
@@ -83,15 +92,13 @@ def answer_errors(kind: type[ApiError], *, keep_cause: bool = True) -> Iterator[
 
 def database_busy_error() -> HTTPException:
     """The one answer for a database that stayed locked past the busy timeout."""
-    exc = api_error(
+    return api_error(
         503,
         "database_busy",
         "The server is busy. Try again in a moment.",
         retryable=True,
         retry_after_s=1,
     )
-    exc.headers = {"Retry-After": "1"}
-    return exc
 
 
 def server_busy() -> ApiError:
@@ -101,7 +108,6 @@ def server_busy() -> ApiError:
         "server_busy",
         "The server is busy. Nothing was changed.",
         retryable=True,
-        headers={"Retry-After": "5"},
         retry_after_s=5,
     )
 

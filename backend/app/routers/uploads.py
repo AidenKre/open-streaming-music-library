@@ -14,7 +14,7 @@ from starlette.requests import ClientDisconnect
 
 from app.auth.principal import current_principal
 from app.core.api_errors import answer_errors, api_error, cover_art_not_found
-from app.core.bounded_body import bounded_body, json_body
+from app.core.bounded_body import LARGE_JSON_BODY_LIMIT, bounded_body, json_body
 from app.core.byte_range import ranged_file_response
 from app.library import Library, current_library, writable_library
 from app.models.uploads import (
@@ -107,7 +107,7 @@ def post_allocation(
 @router.post("/known-files", response_model=KnownFilesOut)
 def post_known_files(
     library: Library = Depends(current_library),
-    body: KnownFilesRequest = Depends(json_body(KnownFilesRequest, 256 * 1024)),
+    body: KnownFilesRequest = Depends(json_body(KnownFilesRequest, LARGE_JSON_BODY_LIMIT)),
 ) -> KnownFilesOut:
     """Which of the listed files the caller's library already has, or is waiting on."""
     return KnownFilesOut(
@@ -123,7 +123,7 @@ def retry_upload_item(
     item_uuid: UUID,
     request: Request,
     library: Library = Depends(writable_library),
-    body: RetryRequest = Depends(json_body(RetryRequest, 256 * 1024)),
+    body: RetryRequest = Depends(json_body(RetryRequest, LARGE_JSON_BODY_LIMIT)),
     now: int = Depends(upload_clock),
 ) -> UploadItemOut:
     with _api_errors():
@@ -144,7 +144,7 @@ def commit_upload_item(
     item_uuid: UUID,
     request: Request,
     library: Library = Depends(writable_library),
-    body: CommitRequest = Depends(json_body(CommitRequest, 256 * 1024)),
+    body: CommitRequest = Depends(json_body(CommitRequest, LARGE_JSON_BODY_LIMIT)),
     now: int = Depends(upload_clock),
 ) -> JSONResponse:
     with _api_errors():
@@ -165,7 +165,9 @@ def resolve_upload_duplicate(
     item_uuid: UUID,
     request: Request,
     library: Library = Depends(writable_library),
-    body: ResolveDuplicateRequest = Depends(json_body(ResolveDuplicateRequest, 256 * 1024)),
+    body: ResolveDuplicateRequest = Depends(
+        json_body(ResolveDuplicateRequest, LARGE_JSON_BODY_LIMIT)
+    ),
     now: int = Depends(upload_clock),
 ) -> UploadItemOut:
     with _api_errors():

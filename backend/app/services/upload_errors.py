@@ -49,7 +49,7 @@ def upload_limit_exceeded(
         retryable=False,
         limit=limit,
         limit_value=limit_value,
-        # Reason: callers never pass headers in extra; pyright cannot see that.
+        # Reason: callers never pass headers or a wait in extra; pyright cannot see that.
         **extra,  # pyright: ignore[reportArgumentType]
     )
 
@@ -64,7 +64,6 @@ def upload_slots_busy(*, retry_after_s: int) -> UploadError:
         "This device is already sending as many files at once as the server allows. "
         "Try again when one of them finishes.",
         retryable=True,
-        headers={"Retry-After": str(retry_after_s)},
         retry_after_s=retry_after_s,
     )
 

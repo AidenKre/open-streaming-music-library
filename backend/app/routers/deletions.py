@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 
 from app.core.api_errors import answer_errors
-from app.core.bounded_body import json_body
+from app.core.bounded_body import JSON_BODY_LIMIT, json_body
 from app.library import Library, current_library
 from app.models.deletions import (
     DeletionJobOut,
@@ -20,8 +20,6 @@ from app.models.deletions import (
 )
 from app.services import deletions as deletion_rules
 from app.services.deletion_errors import DeletionError, library_delete_disabled
-
-DELETION_BODY_LIMIT = 64 * 1024
 
 router = APIRouter(prefix="/tracks/deletions")
 
@@ -63,7 +61,7 @@ def require_library_delete_enabled(request: Request) -> None:
 )
 def preview_deletion(
     library: Library = Depends(current_library),
-    body: DeletionPreviewRequest = Depends(json_body(DeletionPreviewRequest, DELETION_BODY_LIMIT)),
+    body: DeletionPreviewRequest = Depends(json_body(DeletionPreviewRequest, JSON_BODY_LIMIT)),
 ) -> DeletionPreviewResponse:
     return deletion_rules.preview(library, body)
 
@@ -72,7 +70,7 @@ def preview_deletion(
 def create_deletion(
     request: Request,
     library: Library = Depends(current_library),
-    body: DeletionJobRequest = Depends(json_body(DeletionJobRequest, DELETION_BODY_LIMIT)),
+    body: DeletionJobRequest = Depends(json_body(DeletionJobRequest, JSON_BODY_LIMIT)),
     now: int = Depends(deletion_clock),
 ) -> JSONResponse:
     with _api_errors():

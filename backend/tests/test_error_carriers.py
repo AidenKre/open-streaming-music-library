@@ -901,7 +901,8 @@ def _assert_full_answer(
         detail["message"],
         detail["retryable"],
     )
-    envelope = {"error", "message", "retryable"}
+    assert error.retry_after_s == detail.get("retry_after_s")
+    envelope = {"error", "message", "retryable", "retry_after_s"}
     assert error.extra == {k: v for k, v in detail.items() if k not in envelope}
 
     http = error.to_http()

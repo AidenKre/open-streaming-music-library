@@ -15,9 +15,14 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from starlette.types import Message
 
 from app.auth.principal import auth_error
-from app.core.bounded_body import bounded_body, validation_error_422
+from app.core.bounded_body import (
+    JSON_BODY_LIMIT,
+    LARGE_JSON_BODY_LIMIT,
+    bounded_body,
+    validation_error_422,
+)
 from app.library import current_library
-from tests.conftest import AppClient
+from tests.conftest import AppClient, OpenAppClient
 
 CAP = 16
 SECRET = b"SECRET-PAYLOAD-SHOULD-NOT-ECHO"
@@ -292,3 +297,34 @@ def test_a_client_that_goes_away_while_a_json_body_is_read_ends_quietly(
     assert [r.getMessage() for r in operator] == [
         "client went away before its request body was read"
     ]
+
+
+# ── the routes that share one of the two caps ────────────────────────────────
+
+_ITEM = f"/tracks/uploads/items/{SAMPLE_ID}"
+SHARED_CAP_ROUTES = {
+    "/history": LARGE_JSON_BODY_LIMIT,
+    "/tracks/uploads/known-files": LARGE_JSON_BODY_LIMIT,
+    f"{_ITEM}/retry": LARGE_JSON_BODY_LIMIT,
+    f"{_ITEM}/commit": LARGE_JSON_BODY_LIMIT,
+    f"{_ITEM}/resolve-duplicate": LARGE_JSON_BODY_LIMIT,
+    "/tracks/duplicates/dismiss": JSON_BODY_LIMIT,
+    "/tracks/duplicates/restore": JSON_BODY_LIMIT,
+    "/tracks/deletions/preview": JSON_BODY_LIMIT,
+    "/tracks/deletions": JSON_BODY_LIMIT,
+}
+
+
+def test_each_route_reads_a_body_at_its_cap_and_refuses_one_byte_more(
+    open_app_client: OpenAppClient,
+) -> None:
+    with open_app_client(env={"LIBRARY_DELETE_ENABLED": "true"}) as client:
+        answers = {
+            path: tuple(
+                client.post(path, content=b" " * size).status_code for size in (cap, cap + 1)
+            )
+            for path, cap in SHARED_CAP_ROUTES.items()
+        }
+
+    # 422: read whole, then found to be no JSON. 413: refused for its size.
+    assert answers == dict.fromkeys(SHARED_CAP_ROUTES, (422, 413))

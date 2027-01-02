@@ -26,9 +26,9 @@ from app.core.operator_log import operator_logger
 
 Model = TypeVar("Model", bound=BaseModel)
 
-# The cap on the JSON body of the warm-up, quality setting, track edit and job
-# routes.
+# The two caps that routes share on a JSON body.
 JSON_BODY_LIMIT = 64 * 1024
+LARGE_JSON_BODY_LIMIT = 256 * 1024
 
 
 class BodyTooLarge(Exception):

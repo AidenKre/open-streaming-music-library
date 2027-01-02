@@ -130,11 +130,9 @@ class StreamFileChanging(TrackSourceError):
         super().__init__(503, "The track's file is changing on the server. Try again in a moment.")
 
     def http(self) -> HTTPException:
-        exc = api_error(
+        return api_error(
             self.status, "track_file_changing", self.detail, retryable=True, retry_after_s=1
         )
-        exc.headers = {"Retry-After": "1"}
-        return exc
 
 
 class StreamFileWaitsForRestart(TrackSourceError):
