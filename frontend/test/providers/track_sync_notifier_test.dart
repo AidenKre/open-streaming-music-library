@@ -31,7 +31,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/spy_inner_client.dart';
-import '../helpers/stamped_server.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
@@ -565,7 +564,11 @@ void main() {
             if (!patchArrived.isCompleted) patchArrived.complete();
             await releasePatch.future;
             return Response(
-              jsonEncode(savedEditAnswer('uuid-1', 3)),
+              jsonEncode({
+                'uuid_id': 'uuid-1',
+                'revision': 3,
+                'master_written': false,
+              }),
               200,
               headers: {'content-type': 'application/json'},
             );
@@ -2534,7 +2537,11 @@ void main() {
             // server-side to a new Artist "New" (id 32), GC-ing Artist
             // "Old" (31), as the next `/changes` pull below reflects.
             return Response(
-              jsonEncode(savedEditAnswer('uuid-moving', 2)),
+              jsonEncode({
+                'uuid_id': 'uuid-moving',
+                'revision': 2,
+                'master_written': false,
+              }),
               200,
               headers: {'content-type': 'application/json'},
             );

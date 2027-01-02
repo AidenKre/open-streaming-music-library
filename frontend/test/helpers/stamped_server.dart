@@ -13,14 +13,6 @@ import 'taken_history.dart';
 const boundInstance = '3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
 const otherInstance = '9d8e7f6a-5b4c-4d3e-8f2a-1b0c9d8e7f6a';
 
-/// The answer to an edit of [uuid] that made [revision] and wrote no file.
-Map<String, Object?> savedEditAnswer(String uuid, int revision) => {
-  'uuid_id': uuid,
-  'revision': revision,
-  'master_written': false,
-  'master_pending': false,
-};
-
 /// A scripted server whose every answer carries the instance stamp the test
 /// picks (null: a server without the header). Records every
 /// request it receives, in order, as `METHOD /path`.
@@ -46,7 +38,8 @@ class StampedServer {
 
   /// PATCH /tracks/{uuid} (an edit). Default: 200 with revision 6.
   FutureOr<(int, Object?)> Function(String uuid, Map<String, dynamic> body)
-  onPatchTrack = (uuid, _) => (200, savedEditAnswer(uuid, 6));
+  onPatchTrack = (uuid, _) =>
+      (200, {'uuid_id': uuid, 'revision': 6, 'master_written': false});
 
   /// POST /tracks/batch-edit (an edit of an album or an artist). Default: 404.
   FutureOr<(int, Object?)> Function(Map<String, dynamic> body) onBatchEdit =

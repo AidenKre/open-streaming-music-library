@@ -41,7 +41,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
-import '../helpers/stamped_server.dart';
 import '../helpers/taken_history.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -149,7 +148,7 @@ void main() {
         return http.Response('', 204);
       case 'PATCH /tracks/u1':
         return http.Response(
-          jsonEncode(savedEditAnswer('u1', 6)),
+          jsonEncode({'uuid_id': 'u1', 'revision': 6, 'master_written': false}),
           200,
           headers: json,
         );

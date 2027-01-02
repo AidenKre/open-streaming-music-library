@@ -87,7 +87,7 @@ void main() {
   void expectDifferentServer() => _expectDifferentServer(controlled.gate);
 
   final statuses = <int, Object?>{
-    200: savedEditAnswer('x', 6),
+    200: {'uuid_id': 'x', 'revision': 6, 'master_written': false},
     409: {
       'detail': {'error': 'revision_conflict', 'current_revision': 8},
     },
@@ -143,7 +143,7 @@ void main() {
       server.onPatchTrack = (uuid, _) {
         // The server is replaced after the first edit was answered.
         if (++patches == 2) server.stamp = otherInstance;
-        return (200, savedEditAnswer(uuid, 6));
+        return (200, {'uuid_id': uuid, 'revision': 6, 'master_written': false});
       };
 
       await syncNow();

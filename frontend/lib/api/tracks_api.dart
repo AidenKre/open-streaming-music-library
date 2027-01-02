@@ -8,12 +8,13 @@ import 'package:frontend/models/instance_stamp.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
 
-/// The server saved the edit of one track, which made [revision] of it. A file
-/// that the edit was to change and that it did not write may be written later.
+/// The server saved the edit of one track, which made [revision] of it. Whether
+/// its file holds the edit, or is still to be written, is null when the answer
+/// does not say: an older server leaves out the second.
 typedef SavedTrackEdit = ({
   int revision,
-  bool isFileWritten,
-  bool isFileWritePending,
+  bool? isFileWritten,
+  bool? isFileWritePending,
 });
 
 class TracksApi {
@@ -84,8 +85,8 @@ class TracksApi {
     );
     return (
       revision: jsonInt(answer, 'revision'),
-      isFileWritten: jsonBool(answer, 'master_written'),
-      isFileWritePending: jsonBool(answer, 'master_pending'),
+      isFileWritten: jsonBoolOrNull(answer, 'master_written'),
+      isFileWritePending: jsonBoolOrNull(answer, 'master_pending'),
     );
   }
 

@@ -124,7 +124,7 @@ void _stoppedTests() {
     }
     _server.onPatchTrack = (uuid, _) {
       unawaited(_controlled.gate.startConnection('http://s'));
-      return (200, savedEditAnswer(uuid, 6));
+      return (200, {'uuid_id': uuid, 'revision': 6, 'master_written': false});
     };
     final asked = _server.requestsMatching('GET /changes').length;
 
