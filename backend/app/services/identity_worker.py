@@ -387,7 +387,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         values = self._exact_values(subject, exact, stat1, now)
         self._tool_runs("ffmpeg")
         if self._write(subject, values):
-            self._undefer(uuid_id)
+            self._lift_set_aside(uuid_id)
             return StepResult("written", uuid_id)
         return StepResult("discarded", uuid_id)
 
@@ -445,19 +445,19 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             now=now,
             owner_id=owner,
         ):
-            self._undefer(uuid_id)
+            self._lift_set_aside(uuid_id)
             return StepResult("matched", uuid_id)
         return StepResult("discarded", uuid_id)
 
-    def _undefer(self, uuid_id: str) -> None:
+    def _lift_set_aside(self, uuid_id: str) -> None:
         shared = self.shared
         with shared.lock:
             shared.deferred.pop(uuid_id, None)
             shared.deferred_until.pop(uuid_id, None)
 
     def _set_aside(self, subject: dict) -> None:
-        """Leave a row for BACKOFF_S[0], unless its generation moves first (bounded;
-        the oldest entry goes first when full)."""
+        """Skip a row for BACKOFF_S[0] or until its generation moves (bounded; the
+        oldest entry goes first when full)."""
         uuid_id, shared = subject["uuid_id"], self.shared
         until = self._clock() + BACKOFF_S[0]
         with shared.lock:
@@ -698,7 +698,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         }
         if self._write(subject, values, fingerprint=fingerprint_to_columns(result)):
             self._tool_runs("fpcalc")
-            self._undefer(uuid_id)
+            self._lift_set_aside(uuid_id)
             return StepResult("written", uuid_id)
         return StepResult("discarded", uuid_id)
 

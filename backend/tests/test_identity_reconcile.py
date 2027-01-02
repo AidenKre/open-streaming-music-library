@@ -17,7 +17,6 @@ from typing import NoReturn, TypedDict, Unpack
 import pytest
 
 from app import config
-from app.database.database import Database
 from app.services.duplicate_detection import MatcherParams
 from app.services.identity_worker import reconcile_audio_identity
 from tests.database_fixtures import OwnedTestDatabase
@@ -260,62 +259,55 @@ def test_the_reconcile_primitives_take_any_owner_only(db: OwnedTestDatabase, nam
 # --- one step that raises ------------------------------------------------------------------------
 
 
-class _OneStepRaises(Database):
-    """A database stand-in: each step answers a count of its own, the second one raises."""
-
-    def __init__(self, master: Path) -> None:
-        self.master = master
-
-    def insert_missing_identity_rows(self, **kwargs: object) -> int:
-        return 1
-
-    def set_fingerprint_availability(self, *args: object, **kwargs: object) -> int:
-        raise sqlite_error("database is locked")
-
-    def requeue_fingerprint_algorithm(self, *args: object, **kwargs: object) -> int:
-        return 3
-
-    def reclassify_fingerprints(self, *args: object, **kwargs: object) -> int:
-        return 4
-
-    def reset_failed_identity_rows(self, *args: object, **kwargs: object) -> int:
-        return 5
-
-    def requeue_unknown_duration_prints(self, *args: object, **kwargs: object) -> int:
-        return 6
-
-    def requeue_matching(self, *args: object, **kwargs: object) -> int:
-        return 7
-
-    def list_master_missing_identity(self, **kwargs: object) -> list[tuple[str, str]]:
-        return [("u-1", str(self.master))]
-
-    def reset_master_missing_identity(self, *args: object, **kwargs: object) -> int:
-        return 8
-
-
 def test_a_step_that_raises_is_named_and_every_other_step_still_runs(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    db: OwnedTestDatabase,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     master = tmp_path / "back.flac"
     master.write_bytes(b"back")
+    # Each step answers a count of its own, so the summary shows which is which.
+    steps = (
+        "insert_missing_identity_rows",
+        "set_fingerprint_availability",
+        "requeue_fingerprint_algorithm",
+        "reclassify_fingerprints",
+        "reset_failed_identity_rows",
+        "requeue_unknown_duration_prints",
+        "requeue_matching",
+        "reset_master_missing_identity",
+    )
+    for count, step in enumerate(steps, start=1):
+        monkeypatch.setattr(db, step, lambda *args, count=count, **kwargs: count)
+    monkeypatch.setattr(db, "list_master_missing_identity", lambda **kwargs: [("u-1", str(master))])
+
+    def locked(*args: object, **kwargs: object) -> NoReturn:
+        raise sqlite_error("database is locked")
+
+    monkeypatch.setattr(db, "set_fingerprint_availability", locked)
 
     with caplog.at_level(logging.INFO):
-        reconcile_audio_identity(
-            _OneStepRaises(master),
-            tool_versions=TOOLS,
-            fingerprinter_present=True,
-            matcher_version="matcher-2",
-            fingerprint_algorithm="chromaprint-2",
-            classifier_params=MatcherParams.from_settings(config.settings),
-        )
+        for present in (True, False):
+            reconcile_audio_identity(
+                db,
+                tool_versions=TOOLS,
+                fingerprinter_present=present,
+                matcher_version="matcher-2",
+                fingerprint_algorithm="chromaprint-2",
+                classifier_params=MatcherParams.from_settings(config.settings),
+            )
 
     assert [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"] == [
         "identity reconcile: 1 rows inserted, fingerprint availability changes: failed, "
         "3 prints re-queued for a new algorithm, 4 prints reclassified, 5 failed rows reset, "
         "6 prints re-queued for the new duration rule, 7 rows re-queued for matching, "
-        "8 missing masters back"
+        "8 missing masters back",
+        "identity reconcile: 1 rows inserted, fingerprint availability changes: failed, "
+        "prints re-queued for a new algorithm: not run, 4 prints reclassified, "
+        "5 failed rows reset, prints re-queued for the new duration rule: not run, "
+        "7 rows re-queued for matching, 8 missing masters back",
     ]
     assert [r.getMessage() for r in caplog.records if r.name != "uvicorn.error"] == [
         "identity reconcile: fingerprint availability failed: OperationalError"
-    ]
+    ] * 2
