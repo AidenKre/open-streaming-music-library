@@ -138,7 +138,7 @@ class ScenarioRecents implements RecentsSnapshotPager {
   }) => _watch(token).map((all) {
     final asked = refs();
     return (
-      of: asked.length,
+      asked: asked.length,
       rows: [
         for (final recent in all)
           if (asked.contains(recent.ref)) recent,

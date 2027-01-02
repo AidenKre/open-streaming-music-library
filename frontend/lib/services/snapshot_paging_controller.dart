@@ -296,7 +296,6 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
     _isSpent = false;
     _notice = SnapshotStaleness.fresh;
     unawaited(_freshness?.cancel());
-    _freshness = null;
     _freshness = _watchFreshness?.call(token).listen(
       (value) {
         if (expired || value == _notice) return;
@@ -314,7 +313,7 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
     _rowWatch = _watchRows?.call(token, () => _rows!).listen(
       (read) {
         // A page that came during the read stays after the rows it read.
-        _rows = List.unmodifiable([...read.rows, ..._rows!.skip(read.of)]);
+        _rows = List.unmodifiable([...read.rows, ..._rows!.skip(read.asked)]);
         notifyListeners();
       },
       // A failed read leaves the rows as they were.

@@ -1,8 +1,9 @@
 // See all's loaded rows update live (payloads, download badges) without
-// reordering. The stream re-hydrates exactly the refs it was given, in
+// reordering. Each read re-hydrates exactly the refs its caller gives, in
 // their given order: deleted entities drop out, under Downloaded a row
-// losing membership drops out and stays out, and nothing outside the list
-// is ever inserted (newly eligible rows wait for an explicit Refresh).
+// losing membership drops out, and stays out for a caller that asks only for
+// the rows it was given, and nothing outside the list is ever inserted (newly
+// eligible rows wait for an explicit Refresh).
 import 'dart:async';
 
 import 'package:drift/drift.dart' show OrderingTerm, Value;

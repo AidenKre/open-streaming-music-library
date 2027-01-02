@@ -111,7 +111,7 @@ class _Owner {
 
   /// [watch] read all rows that are loaded, and they are [rows] now.
   Future<void> change(_RowWatch watch, List<String> rows) {
-    watch.changes.add((of: watch.loaded().length, rows: rows));
+    watch.changes.add((asked: watch.loaded().length, rows: rows));
     return pumpEventQueue();
   }
 
@@ -187,6 +187,7 @@ void _rowTests() {
 
         await owner.change(watch, ['a', 'C']);
         expect(owner.pager.rows, ['a', 'C']);
+        expect(watch.loaded(), ['a', 'C'], reason: 'b is not asked for again');
         expect(owner.pager.hasMore, isTrue);
         owner.pager.loadMore();
         expect(owner.fetches.last.after, 3);
@@ -232,7 +233,7 @@ void _laterPageTests() {
       await owner.answer(['c', 'd'], 4);
 
       // Of the two it asked for, `a` is gone.
-      watch.changes.add((of: asked, rows: ['B']));
+      watch.changes.add((asked: asked, rows: ['B']));
       await pumpEventQueue();
       expect(owner.pager.rows, ['B', 'c', 'd']);
     });

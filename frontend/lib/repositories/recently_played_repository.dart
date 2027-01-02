@@ -333,7 +333,7 @@ class RecentlyPlayedRepository {
       boundaryLocalId: boundaryLocalId,
       withPlays: withPlays,
     );
-    return (of: asked.length, rows: resolved);
+    return (asked: asked.length, rows: resolved);
   }, quietTime: burstQuietTime);
 
   /// The (type name, ref) pairs among [refs] that pass the SQL eligibility

@@ -76,13 +76,24 @@ void _snapshotTests() {
 }
 
 void _liveTests() {
-  test('the live list takes the time of each read, not that of its start', () {
-    return _expectLive(
-      _repo.watchRecent().map((rows) => _listed(rows.map((row) => row.ref))),
-      before: [('t1', 200)],
-      after: [('t2', 2000), ('t1', 200)],
-    );
-  });
+  test(
+    'the live list takes the time of each read, not that of its start',
+    () async {
+      await _seed.click('track', 't1', at: 200);
+      await _seed.click('track', 't1', at: 9000);
+      final lists = StreamIterator(
+        _repo.watchRecent().map((rows) => _listed(rows.map((row) => row.ref))),
+      );
+      addTearDown(lists.cancel);
+      await lists.moveNext();
+      expect(lists.current, [('t1', 200)]);
+
+      _clock.advance(const Duration(seconds: 1));
+      await _seed.click('track', 't2', at: 2000);
+      await lists.moveNext();
+      expect(lists.current, [('t2', 2000), ('t1', 200)]);
+    },
+  );
 
   test('whether anything was played takes the time of each read too', () async {
     await _seed.click('track', 't1', at: 9000);
@@ -96,22 +107,4 @@ void _liveTests() {
     await answers.moveNext();
     expect(answers.current, isTrue);
   });
-}
-
-Future<void> _expectLive(
-  Stream<List<(String, int)>> live, {
-  required List<(String, int)> before,
-  required List<(String, int)> after,
-}) async {
-  await _seed.click('track', 't1', at: 200);
-  await _seed.click('track', 't1', at: 9000);
-  final values = StreamIterator(live);
-  addTearDown(values.cancel);
-  await values.moveNext();
-  expect(values.current, before);
-
-  _clock.advance(const Duration(seconds: 1));
-  await _seed.click('track', 't2', at: 2000);
-  await values.moveNext();
-  expect(values.current, after);
 }

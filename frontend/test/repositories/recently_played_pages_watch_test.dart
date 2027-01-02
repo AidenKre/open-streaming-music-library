@@ -24,6 +24,7 @@ import 'catalog_seed.dart';
 
 late SelectRecorder _reads;
 late AppDatabase _db;
+final _seeded = <String>{};
 
 /// The tracks t10 to t[last], each tapped once, the highest last.
 Future<void> _seedTaps(int last) async {
@@ -32,6 +33,7 @@ Future<void> _seedTaps(int last) async {
   await seed.artist(1, 'Aria');
   await seed.album(1, artistId: 1, name: 'One');
   for (var n = 10; n <= last; n++) {
+    _seeded.add('t$n');
     await seed.track('t$n', artistId: 1, albumId: 1);
     await seed.click('track', 't$n', at: n);
   }
@@ -48,13 +50,14 @@ String? _titleOf(ResolvedRecent row) => (row.entity as TrackUI).title;
 Set<Object?> _tracksAskedFor() => {
   for (final statement in _reads.statements)
     for (final arg in statement.args)
-      if (arg is String && RegExp(r'^t\d\d$').hasMatch(arg)) arg,
+      if (_seeded.contains(arg)) arg,
 };
 
 void main() {
   setUp(() {
     _reads = SelectRecorder(capture: true);
     _db = testDatabase(interceptor: _reads);
+    _seeded.clear();
   });
 
   _pageTests();
