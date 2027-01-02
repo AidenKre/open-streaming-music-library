@@ -185,8 +185,8 @@ class _TrackFilter {
   final String? uuid;
   final int? artistId;
 
-  /// With an album the [artistId] does not count: it may be the one the album had
-  /// before.
+  /// With an album the [artistId] does not count: the album may have another
+  /// artist than the one given.
   final int? albumId;
   final Set<LibraryFilter> filters;
 

@@ -96,12 +96,12 @@ void _answerTests() {
       });
     }
 
-    // `f`, the one download, has moved to artist 2 before its album 30.
+    // `f`, the one download, is by artist 2, and its album 30 is artist 3's.
     for (final MapEntry(key: name, value: capture) in {
       ..._artistLists,
       ..._albumLists,
     }.entries) {
-      test('$name with a download that has moved before its album', () async {
+      test('$name with a download by another artist than its album', () async {
         await seedPlayableTaps(
           await seedPlayableLibrary(_db, downloaded: {'f'}),
         );
@@ -112,7 +112,7 @@ void _answerTests() {
       });
     }
 
-    test('recent downloaded albums with a download that has moved before its '
+    test('recent downloaded albums with a download by another artist than its '
         'album', () async {
       await seedPlayableTaps(await seedPlayableLibrary(_db, downloaded: {'b'}));
       await (_db.update(_db.trackmetadata)..where((t) => t.uuidId.equals('b')))
