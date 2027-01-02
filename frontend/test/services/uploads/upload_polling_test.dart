@@ -5,7 +5,6 @@
 // offline, with a 401 parked or after another server answered.
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -22,6 +21,7 @@ import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/fake_uploads_api.dart';
+import '../../helpers/query_probes.dart';
 import '../../helpers/upload_manager_harness.dart';
 
 /// A batch list answer: [uuid] with the given non-zero state counts.
@@ -509,13 +509,10 @@ void main() {
     test(
       'the hidden question is one statement read through the run index',
       () async {
-        final plan = await h.db
-            .customSelect(
-              'EXPLAIN QUERY PLAN ${UploadRunStore.hiddenActiveSql}',
-              variables: [Variable<String>(h.token)],
-            )
-            .get();
-        final details = [for (final r in plan) r.read<String>('detail')];
+        final details = await h.db.planTextsOf((
+          sql: UploadRunStore.hiddenActiveSql,
+          args: [h.token],
+        ));
         expect(
           details.any(
             (d) =>
@@ -538,13 +535,10 @@ void main() {
 
     test('the question is one statement read through the run index, with no '
         'scan of the intents', () async {
-      final plan = await h.db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${UploadRunStore.activeSql}',
-            variables: [Variable<String>(h.token)],
-          )
-          .get();
-      final details = [for (final r in plan) r.read<String>('detail')];
+      final details = await h.db.planTextsOf((
+        sql: UploadRunStore.activeSql,
+        args: [h.token],
+      ));
       expect(
         details.any(
           (d) =>

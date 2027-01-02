@@ -109,15 +109,19 @@ void main() {
 }
 
 void _nameTests() {
+  test('the shared list of states names every state of the app and no other, '
+      'but the one for a name that is not known', () {
+    expect(chipOfState.keys.toSet(), {
+      for (final state in UploadItemState.values)
+        if (state != UploadItemState.unknown) state.wireName,
+    });
+  });
+
   test('each stored name is read as its own state, and any other as one that '
       'is not known', () {
     final read = {
       for (final name in chipOfState.keys) name: UploadItemState.of(name),
     };
-    expect(
-      read.values.toSet(),
-      {...UploadItemState.values}..remove(UploadItemState.unknown),
-    );
     for (final MapEntry(key: name, value: state) in read.entries) {
       expect(state.wireName, name);
     }

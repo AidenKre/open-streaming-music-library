@@ -58,9 +58,9 @@ NewUploadIntent _intent(String item, int index, {String batch = 'b-1'}) =>
 
 /// The SELECTs against `upload_intents` that [recorder] has captured since
 /// its last reset, in order.
-List<String> _intentReads(SelectRecorder recorder) => [
+List<RecordedSelect> _intentReads(SelectRecorder recorder) => [
   for (final s in recorder.statements)
-    if (s.sql.contains('upload_intents')) s.sql,
+    if (s.sql.contains('upload_intents')) s,
 ];
 
 void main() {
@@ -601,13 +601,7 @@ void main() {
         },
       });
       expect(intentSql, hasLength(1));
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${intentSql.single}',
-            variables: [Variable<String>(token)],
-          )
-          .get();
-      final details = [for (final r in plan) r.read<String>('detail')];
+      final details = await db.planTextsOf(intentSql.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_run')),
         isTrue,
@@ -727,7 +721,7 @@ void main() {
       await changed.future;
 
       expect(
-        _intentReads(counter).where((sql) => sql.contains('GROUP BY')),
+        _intentReads(counter).where((s) => s.sql.contains('GROUP BY')),
         hasLength(1),
         reason: 'only the change of the intent ran the grouped count',
       );
@@ -779,13 +773,7 @@ void main() {
         UploadItemState.failed: 2,
       });
       expect(intentSql, hasLength(1));
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${intentSql.single}',
-            variables: [Variable<String>(token)],
-          )
-          .get();
-      final details = [for (final r in plan) r.read<String>('detail')];
+      final details = await db.planTextsOf(intentSql.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_state')),
         isTrue,
@@ -923,13 +911,7 @@ void main() {
 
       expect(counts, groupsByState({.expanded: 1}));
       expect(intentSql, hasLength(1));
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${intentSql.single}',
-            variables: [Variable<String>(token)],
-          )
-          .get();
-      final details = [for (final r in plan) r.read<String>('detail')];
+      final details = await db.planTextsOf(intentSql.single);
       expect(
         details.first,
         contains('COVERING INDEX idx_upload_intents_order'),
@@ -1112,13 +1094,7 @@ void main() {
 
       expect([for (final r in rows) r.itemUuid], ['a', 'b']);
       expect(intentSql, hasLength(1));
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${intentSql.single}',
-            variables: [Variable<String>(token), Variable<String>('b-1')],
-          )
-          .get();
-      final details = [for (final r in plan) r.read<String>('detail')];
+      final details = await db.planTextsOf(intentSql.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_batch')),
         isTrue,
@@ -1166,13 +1142,6 @@ void main() {
           ),
         );
 
-    Future<List<String>> planOf(String sql, List<Variable> variables) async {
-      final plan = await db
-          .customSelect('EXPLAIN QUERY PLAN $sql', variables: variables)
-          .get();
-      return [for (final r in plan) r.read<String>('detail')];
-    }
-
     test('the intents of the listed batches of this sign-in, in the display '
         'order, in one statement through the batch index', () async {
       await store.insertAll(token, [
@@ -1189,11 +1158,7 @@ void main() {
 
       expect([for (final r in rows) r.itemUuid], ['a', 'b', 'c']);
       expect(intentSql, hasLength(1));
-      final details = await planOf(intentSql.single, [
-        Variable<String>(token),
-        Variable<String>('b-1'),
-        Variable<String>('b-2'),
-      ]);
+      final details = await db.planTextsOf(intentSql.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_batch')),
         isTrue,
@@ -1239,8 +1204,8 @@ void main() {
 
       expect([for (final r in rows) r.itemUuid], ['first', 'last']);
       expect(intentSql, hasLength(1));
-      expect(intentSql.single, isNot(contains('IN (')));
-      final details = await planOf(intentSql.single, [Variable<String>(token)]);
+      expect(intentSql.single.sql, isNot(contains('IN (')));
+      final details = await db.planTextsOf(intentSql.single);
       expect(
         details.where((d) => d.startsWith('SCAN upload_intents')),
         isEmpty,
@@ -1296,17 +1261,7 @@ void main() {
 
       expect([for (final r in rows) r.itemUuid], ['a', 'c']);
       expect(intentSql, hasLength(1));
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${intentSql.single}',
-            variables: [
-              Variable<String>(token),
-              Variable<String>('allocating'),
-              Variable<String>('cancelling'),
-            ],
-          )
-          .get();
-      final details = [for (final r in plan) r.read<String>('detail')];
+      final details = await db.planTextsOf(intentSql.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_state')),
         isTrue,
@@ -1363,18 +1318,7 @@ void main() {
 
       expect([for (final r in narrowed) r.itemUuid]..sort(), ['a', 'c']);
       expect(intentSql, hasLength(1));
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${intentSql.single}',
-            variables: [
-              Variable<String>(token),
-              Variable<String>('run-1'),
-              Variable<String>('allocating'),
-              Variable<String>('cancelling'),
-            ],
-          )
-          .get();
-      final details = [for (final r in plan) r.read<String>('detail')];
+      final details = await db.planTextsOf(intentSql.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_run')),
         isTrue,
@@ -1445,19 +1389,7 @@ void main() {
       expect(counted, 2);
       expect(intentSql, hasLength(1));
 
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${intentSql.single}',
-            variables: [
-              Variable<String>(token),
-              Variable<String>('allocated'),
-              Variable<String>('transferring'),
-              Variable<String>(token),
-              Variable<String>('needs_folder'),
-            ],
-          )
-          .get();
-      final details = [for (final r in plan) r.read<String>('detail')];
+      final details = await db.planTextsOf(intentSql.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_state')),
         isTrue,
@@ -1492,16 +1424,6 @@ void main() {
           variables: [Variable<String>(prefix), Variable<String>(binding)],
         );
 
-    Future<List<String>> planOf(String statement, List<Object?> args) async {
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN $statement',
-            variables: [for (final a in args) Variable<Object>(a!)],
-          )
-          .get();
-      return [for (final r in plan) r.read<String>('detail')];
-    }
-
     test('a page is the sign-in\'s top-level rows in the list order, one '
         'statement, served by the order index with no sort', () async {
       await insertRows(token, 300);
@@ -1517,7 +1439,7 @@ void main() {
       ];
       expect([for (final r in second) r.itemUuid], top.sublist(100, 200));
       expect(intentSql, hasLength(1));
-      final details = await planOf(intentSql.single, [token]);
+      final details = await db.planTextsOf(intentSql.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_order')),
         isTrue,
@@ -1606,7 +1528,7 @@ void main() {
 
         expect(count, 45000);
         expect(intentSql, hasLength(1));
-        final details = await planOf(intentSql.single, [token]);
+        final details = await db.planTextsOf(intentSql.single);
         expect(
           details.any(
             (d) =>
@@ -1774,21 +1696,8 @@ void main() {
       await store.selfCancelledCounts(token, 'r1');
       final reads = _intentReads(counter);
       expect(reads, hasLength(1));
-      expect(reads.single, contains('GROUP BY'));
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${reads.single}',
-            variables: [
-              Variable<String>(token),
-              Variable<String>('r1'),
-              Variable<String>('failed'),
-              Variable<String>('storage_limit_exceeded'),
-              Variable<String>('upload_too_large'),
-              Variable<String>('permission_refused'),
-            ],
-          )
-          .get();
-      final details = [for (final r in plan) r.read<String>('detail')];
+      expect(reads.single.sql, contains('GROUP BY'));
+      final details = await db.planTextsOf(reads.single);
       expect(
         details.any((d) => d.contains('idx_upload_intents_run')),
         isTrue,
@@ -2133,7 +2042,7 @@ void main() {
       // A read of whole rows is `SELECT *`; the aggregate and the draft read
       // name only what they count.
       expect(
-        _intentReads(counter).where((sql) => sql.contains('SELECT *')),
+        _intentReads(counter).where((s) => s.sql.contains('SELECT *')),
         isEmpty,
       );
     });

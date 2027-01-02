@@ -2,7 +2,7 @@
 // finished row and is counted by it; one met in a folder is only counted.
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value, Variable;
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
@@ -312,17 +312,11 @@ void _countTests() {
 
     await h.store.skippedUnsentCounts(h.token);
 
-    final (:sql, :args) = recorder.statements.singleWhere(
+    final read = recorder.statements.singleWhere(
       (s) => s.sql.contains('upload_intents'),
     );
-    final plan = await h.db
-        .customSelect(
-          'EXPLAIN QUERY PLAN $sql',
-          variables: [for (final a in args) Variable<Object>(a)],
-        )
-        .get();
     expect(
-      [for (final r in plan) r.read<String>('detail')],
+      await h.db.planTextsOf(read),
       contains(
         allOf(contains('idx_upload_intents_state'), contains('last_state=?')),
       ),

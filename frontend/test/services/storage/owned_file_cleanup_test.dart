@@ -6,7 +6,6 @@
 // token.
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -17,6 +16,7 @@ import 'package:path/path.dart' as p;
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
+import '../../helpers/query_probes.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 
@@ -433,14 +433,13 @@ void main() {
 
     test('the lookup of a referencing track is served by an index on each '
         'path column', () async {
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN SELECT * FROM tracks '
+      final plan = await db.planTextsOf((
+        sql:
+            'SELECT * FROM tracks '
             'WHERE file_path = ? OR damaged_file_path = ? LIMIT 1',
-            variables: [Variable.withString('x'), Variable.withString('x')],
-          )
-          .get();
-      final text = plan.map((r) => r.read<String>('detail')).join('\n');
+        args: ['x', 'x'],
+      ));
+      final text = plan.join('\n');
       expect(text, contains('idx_tracks_file_path'));
       expect(text, contains('idx_tracks_damaged_file_path'));
     });

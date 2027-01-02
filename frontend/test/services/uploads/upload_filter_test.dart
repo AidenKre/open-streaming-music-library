@@ -109,16 +109,8 @@ Future<Map<String, Map<String, Object?>>> _stored() async => {
 };
 
 /// The steps SQLite takes for [sql], whose one variable is the sign-in.
-Future<List<String>> _plan(String sql) async => [
-  for (final r
-      in await _db
-          .customSelect(
-            'EXPLAIN QUERY PLAN $sql',
-            variables: [Variable<String>(_token)],
-          )
-          .get())
-    r.read<String>('detail'),
-];
+Future<List<String>> _plan(String sql) =>
+    _db.planTextsOf((sql: sql, args: [_token]));
 
 /// Reads of the uploads, all from an index alone.
 void _expectIndexesAlone(List<String> details) => expect(

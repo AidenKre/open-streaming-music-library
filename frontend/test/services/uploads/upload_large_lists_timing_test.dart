@@ -23,6 +23,7 @@ import 'package:frontend/ui/session_controller.dart';
 
 import '../../helpers/fake_session_service.dart';
 import '../../helpers/osml_app.dart';
+import '../../helpers/query_probes.dart';
 import '../../helpers/seed_intents.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/upload_manager_harness.dart';
@@ -307,16 +308,10 @@ void main() {
             q.sql,
             for (final a in q.args) '${a.runtimeType}:$a',
           ].join('\u0000');
-          final plan = plans[key] ??= [
-            for (final r
-                in await db
-                    .customSelect(
-                      'EXPLAIN QUERY PLAN ${q.sql}',
-                      variables: [for (final a in q.args) Variable<Object>(a)],
-                    )
-                    .get())
-              r.read<String>('detail'),
-          ];
+          final plan = plans[key] ??= await db.planTextsOf((
+            sql: q.sql,
+            args: q.args,
+          ));
           queries.add((sql: q.sql, args: q.args, rows: q.rows, plan: plan));
         }
         return (runs.read<int>('n'), queries);

@@ -27,6 +27,7 @@ import 'package:frontend/repositories/recents_snapshot_pager.dart';
 import 'package:frontend/repositories/suggestion_pools_repository.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/query_probes.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
@@ -63,41 +64,20 @@ class _Recorder extends QueryInterceptor {
   }
 }
 
-typedef _PlanRow = ({int id, int parent, String detail});
-
-Future<List<_PlanRow>> _plan(
-  AppDatabase db,
-  String sql,
-  List<Object?> args,
-) async => [
-  for (final r
-      in await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN $sql',
-            variables: [for (final a in args) Variable(a)],
-          )
-          .get())
-    (
-      id: r.read<int>('id'),
-      parent: r.read<int>('parent'),
-      detail: r.read<String>('detail'),
-    ),
-];
-
 /// Plan lines below a CORRELATED subquery node that read history_events
 /// (by name or through one of its `idx_history_events_*` indexes, which an
 /// alias does not hide) or SCAN any table (an aliased full scan would print
 /// only the alias).
-List<String> _correlatedHistoryReads(List<_PlanRow> plan) {
-  final byId = {for (final r in plan) r.id: r};
+List<String> _correlatedHistoryReads(List<PlanStep> plan) {
   final found = <String>[];
-  for (final r in plan) {
-    if (!r.detail.contains('history_events') && !r.detail.startsWith('SCAN ')) {
+  for (final step in plan) {
+    if (!step.detail.contains('history_events') &&
+        !step.detail.startsWith('SCAN ')) {
       continue;
     }
-    for (var p = byId[r.parent]; p != null; p = byId[p.parent]) {
-      if (p.detail.contains('CORRELATED')) {
-        found.add('${p.detail} > ${r.detail}');
+    for (final outer in step.within.reversed) {
+      if (outer.contains('CORRELATED')) {
+        found.add('$outer > ${step.detail}');
         break;
       }
     }
@@ -105,8 +85,9 @@ List<String> _correlatedHistoryReads(List<_PlanRow> plan) {
   return found;
 }
 
-String _render(List<_PlanRow> plan) =>
-    [for (final r in plan) '${r.id}<-${r.parent} ${r.detail}'].join('\n  ');
+String _render(List<PlanStep> plan) => [
+  for (final step in plan) '${'  ' * step.within.length}${step.detail}',
+].join('\n  ');
 
 void _poolPlanTests() {
   test('no pool statement reads history_events once per candidate '
@@ -128,7 +109,7 @@ void _poolPlanTests() {
           'artist candidates',
     );
     for (final s in pools) {
-      final plan = await _plan(db, s.sql, s.args);
+      final plan = await db.planOf(s);
       expect(
         _correlatedHistoryReads(plan),
         isEmpty,
@@ -136,9 +117,10 @@ void _poolPlanTests() {
       );
     }
     // The check itself: the shipped statement is caught.
-    final legacy = await _plan(db, legacyArtistCandidatesSql, [
-      for (final v in legacyVars(1000, perfNowMs)) v.value,
-    ]);
+    final legacy = await db.planOf((
+      sql: legacyArtistCandidatesSql,
+      args: [for (final v in legacyVars(1000, perfNowMs)) v.value],
+    ));
     expect(_correlatedHistoryReads(legacy), isNotEmpty);
   });
 }
@@ -217,7 +199,7 @@ void _recentsPlanTests() {
       reason: "the read of the artists' plays is checked",
     );
     for (final e in reads.entries) {
-      final plan = await _plan(db, e.key, e.value);
+      final plan = await db.planOf((sql: e.key, args: e.value));
       expect(
         _correlatedHistoryReads(plan),
         isEmpty,
@@ -263,7 +245,7 @@ void _timingTests() {
         print(
           'PERF pools stmt ${recorder.elapsedMs[i]} ms: '
           '${s.sql.substring(0, 80)}\n  '
-          '${_render(await _plan(db, s.sql, s.args))}',
+          '${_render(await db.planOf(s))}',
         );
       }
       final candidates = pools.artists.fold<int>(
@@ -290,13 +272,14 @@ void _timingTests() {
 
       if (_env['OSML_PERF_LEGACY'] == '1') {
         final vars = [for (final v in legacyVars(boundary, perfNowMs)) v.value];
+        final legacy = (sql: legacyArtistCandidatesSql, args: vars);
         final t = Stopwatch()..start();
         await legacyArtistPools(db, boundary, perfNowMs);
         // Reason: the measurements are the evidence this test reports.
         // ignore: avoid_print
         print(
           'PERF legacy artist pools (once, ms) ${t.elapsedMilliseconds}\n  '
-          '${_render(await _plan(db, legacyArtistCandidatesSql, vars))}',
+          '${_render(await db.planOf(legacy))}',
         );
       }
       // A late Recently played keyset page (print only, no budget).

@@ -26,31 +26,10 @@ import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart';
+import '../../helpers/upload_state_chips.dart';
 
 /// Every server item state, every local intent state, and one unknown name.
-const _every = [
-  'allocating',
-  'allocated',
-  'transferring',
-  'receiving',
-  'validating',
-  'review_ready',
-  'committing',
-  'imported',
-  'duplicate',
-  'expanded',
-  'failed',
-  'duplicate_conflict',
-  'expired',
-  'cancelled',
-  'cancelling',
-  'source_changed',
-  'needs_reselect',
-  'rejected',
-  'on_other_device',
-  'review_submitted',
-  'teleporting',
-];
+final _every = [...chipOfState.keys, 'teleporting'];
 
 /// Ended: nothing left to do.
 const _ended = {'imported', 'duplicate', 'cancelled', 'expired'};

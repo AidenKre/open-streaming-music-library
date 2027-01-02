@@ -20,6 +20,7 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart' show overviewOfIntents;
+import '../../helpers/upload_state_chips.dart';
 
 UploadTally _tally({
   int imported = 0,
@@ -51,17 +52,6 @@ UploadBatch _batch(String id, UploadTally? tally) => UploadBatch(
   stateCounts: const {},
   tally: tally,
 );
-
-const _states = [
-  // local
-  'allocating', 'allocated', 'transferring', 'source_changed',
-  'needs_reselect', 'rejected', 'cancelling', 'review_submitted',
-  'on_other_device',
-  // server
-  'receiving', 'validating', 'review_ready', 'committing', 'imported',
-  'duplicate', 'expanded', 'failed', 'duplicate_conflict', 'expired',
-  'cancelled',
-];
 
 const _codes = <String?>[
   null,
@@ -396,7 +386,7 @@ void main() {
   });
 
   test('no state and code ever produce a code, a path or an ID', () {
-    for (final state in [..._states, 'teleporting']) {
+    for (final state in [...chipOfState.keys, 'teleporting']) {
       for (final code in _codes) {
         final status = uploadStatusText(.of(state), errorCode: code);
         final detail = uploadDetailText(.of(state), errorCode: code);

@@ -18,6 +18,7 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 import '../../helpers/fake_uploads_api.dart' show itemJson;
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart' show overviewOfIntents;
+import '../../helpers/upload_state_chips.dart';
 
 UploadItem _item({
   String state = 'review_ready',
@@ -564,30 +565,7 @@ void main() {
 
     test('the review page and the Uploads page show the same status and '
         'detail in every state', () {
-      const states = [
-        'allocating',
-        'allocated',
-        'transferring',
-        'receiving',
-        'validating',
-        'review_ready',
-        'committing',
-        'imported',
-        'duplicate',
-        'expanded',
-        'failed',
-        'duplicate_conflict',
-        'expired',
-        'cancelled',
-        'cancelling',
-        'source_changed',
-        'needs_reselect',
-        'rejected',
-        'on_other_device',
-        'review_submitted',
-        'teleporting',
-      ];
-      for (final state in states) {
+      for (final state in [...chipOfState.keys, 'teleporting']) {
         for (final code in [
           null,
           'upload_source_missing',

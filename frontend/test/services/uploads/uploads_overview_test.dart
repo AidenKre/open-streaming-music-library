@@ -24,6 +24,7 @@ import '../../helpers/upload_groups.dart';
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart'
     show UploadsOverviewWithRows, overviewOfIntents;
+import '../../helpers/upload_state_chips.dart';
 
 const _mb = 1024 * 1024;
 
@@ -92,29 +93,7 @@ UploadRow _row(
   otherDeviceSending: otherDeviceSending,
 ).rows.single;
 
-const _allStates = [
-  'allocating',
-  'allocated',
-  'transferring',
-  'receiving',
-  'validating',
-  'review_ready',
-  'committing',
-  'imported',
-  'duplicate',
-  'expanded',
-  'failed',
-  'duplicate_conflict',
-  'expired',
-  'cancelled',
-  'cancelling',
-  'source_changed',
-  'needs_reselect',
-  'rejected',
-  'on_other_device',
-  'review_submitted',
-  'teleporting',
-];
+final _allStates = [...chipOfState.keys, 'teleporting'];
 
 void main() {
   group('availability', () {
