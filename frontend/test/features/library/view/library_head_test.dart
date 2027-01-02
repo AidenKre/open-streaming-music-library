@@ -151,7 +151,7 @@ void _openingTests() {
     expect(shownIn(tester, _field), isEmpty);
     expect(commands.calls, ['change search text moth']);
     for (final row in threeAlbums) {
-      expect(find.text((row).title), findsOneWidget);
+      expect(find.text(row.title), findsOneWidget);
     }
 
     await tester.tap(_field);
