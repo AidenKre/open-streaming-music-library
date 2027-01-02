@@ -51,7 +51,7 @@ def test_startup_completes_with_a_folder_named_like_a_temp_in_staging(
 ) -> None:
     main = configure_app()
     with TestClient(main.app):
-        staging = main.app.state.admin_library.root.parent / ".staging"
+        staging = main.settings.music_library_dir / ".staging"
     staging.mkdir(parents=True, exist_ok=True)
     folder = staging / TEMP_NAMES[0]
     folder.mkdir()

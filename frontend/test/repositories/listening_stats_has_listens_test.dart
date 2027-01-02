@@ -8,10 +8,18 @@ import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/test_database.dart';
+import '../helpers/utc_stats.dart';
+
+const _all = LocalAllTimeRange();
+
+/// The week of 18 November 2026, from Sunday.
+final _week = LocalWeekRange(
+  DateTime.utc(2026, 11, 18),
+  firstWeekday: DateTime.sunday,
+);
 
 void main() {
   late AppDatabase db;
@@ -20,7 +28,7 @@ void main() {
 
   setUp(() {
     db = testDatabase();
-    repo = ListeningStatsRepository(db, BrowseRepository(db));
+    repo = utcStatsRepository(db);
     n = 0;
   });
 
@@ -85,7 +93,7 @@ void main() {
     expect(await repo.hasListens(id), isTrue);
   });
 
-  group('pendingListens (review r1 F2)', () {
+  group('pendingListens', () {
     final now = DateTime.utc(2026, 11, 18, 12).millisecondsSinceEpoch;
 
     // A future-dated pending listen is "not counted yet" on the page, so
@@ -101,14 +109,14 @@ void main() {
       await insert(seconds: 0, pending: true);
       await insert(seconds: null, pending: true);
       final last = await insert(entityType: 'album', pending: true);
-      expect(await repo.pendingListens(StatsRange.allTime, last, now), 1);
+      expect(await repo.pendingListens(_all, last, now), 1);
     });
 
     test('the boundary bounds the count', () async {
       final first = await insert(pending: true);
       await insert(pending: true);
-      expect(await repo.pendingListens(StatsRange.allTime, first, now), 1);
-      expect(await repo.pendingListens(StatsRange.allTime, 0, now), 0);
+      expect(await repo.pendingListens(_all, first, now), 1);
+      expect(await repo.pendingListens(_all, 0, now), 0);
     });
 
     // "Includes N listens from this device not uploaded yet" speaks of
@@ -122,8 +130,8 @@ void main() {
         atMs: DateTime.utc(2999).millisecondsSinceEpoch,
       );
       final last = await insert(atMs: now - day);
-      expect(await repo.pendingListens(StatsRange.last7Days, last, now), 1);
-      expect(await repo.pendingListens(StatsRange.allTime, last, now), 2);
+      expect(await repo.pendingListens(_week, last, now), 1);
+      expect(await repo.pendingListens(_all, last, now), 2);
     });
   });
 }

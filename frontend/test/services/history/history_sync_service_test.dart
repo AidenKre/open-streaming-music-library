@@ -69,11 +69,8 @@ void main() {
     db = testDatabase();
     token = await seedTestBinding(db);
     repo = HistoryRepository(db);
-    api = FakeHistoryApi(
-      onPost: (batch) async => batch.eventUuids,
-      onChanges: (_, _) async =>
-          const HistoryPage(events: [], nextCursor: null, latestRevision: 0),
-    );
+    api = FakeHistoryApi(onPost: (batch) async => batch.eventUuids);
+    api.onChanges = api.readBack;
     cursors = SyncCursorStore(db);
     offline = false;
     verified = true;
@@ -173,8 +170,8 @@ void main() {
     );
   });
 
-  group('branch audit (5A)', () {
-    test('M1: a blocked pull keeps the upload\'s outcome (transient failure, '
+  group('blocked pulls and unexpected errors', () {
+    test('a blocked pull keeps the upload\'s outcome (transient failure, '
         'more work)', () async {
       api.onChanges = (_, _) async => HistoryPage(
         events: [_server('srv', 5, seconds: 99)],
@@ -202,25 +199,22 @@ void main() {
       );
     });
 
-    test(
-      'M1: a blocked pull with uploads left to do asks for more work',
-      () async {
-        api.onChanges = (_, _) async => HistoryPage(
-          events: [_server('srv', 5, seconds: 99)],
-          nextCursor: null,
-          latestRevision: 5,
-        );
-        await repo.insertLocal(token, _event('srv', seconds: 30.5));
-        for (var i = 0; i < 250; i++) {
-          await repo.insertLocal(token, _event('bulk-$i'));
-        }
-        api.onPost = (batch) async => batch.eventUuids;
-        final out = await service(batches: 1).runPass({'poll'});
-        expect(out, isA<PassMoreWork>());
-      },
-    );
+    test('a blocked pull with uploads left to do asks for more work', () async {
+      api.onChanges = (_, _) async => HistoryPage(
+        events: [_server('srv', 5, seconds: 99)],
+        nextCursor: null,
+        latestRevision: 5,
+      );
+      await repo.insertLocal(token, _event('srv', seconds: 30.5));
+      for (var i = 0; i < 250; i++) {
+        await repo.insertLocal(token, _event('bulk-$i'));
+      }
+      api.onPost = (batch) async => batch.eventUuids;
+      final out = await service(batches: 1).runPass({'poll'});
+      expect(out, isA<PassMoreWork>());
+    });
 
-    test('M3: an unexpected error reaches diagnostics and backs off', () async {
+    test('an unexpected error reaches diagnostics and backs off', () async {
       await repo.insertLocal(token, _event('a'));
       api.onPost = (_) async => throw StateError('disk I/O error');
       final s = service();
@@ -237,7 +231,7 @@ void main() {
     });
   });
 
-  group('live gate: a server that loses the capability (5-T11)', () {
+  group('a server that loses the capability', () {
     test(
       'a pull 404 means the capability is missing, not a transient error',
       () async {
@@ -296,8 +290,7 @@ void main() {
       );
       serverSupports = true; // the server gained support
       api.onPost = (batch) async => batch.eventUuids;
-      api.onChanges = (_, _) async =>
-          const HistoryPage(events: [], nextCursor: null, latestRevision: 0);
+      api.onChanges = api.readBack;
       expect(await s.runPass({'appResume'}), isA<PassDone>());
       expect(s.status.value.waitingForServerSupport, isFalse);
       expect(await pending(), {
@@ -848,8 +841,7 @@ void main() {
         'message': sentence,
         'retryable': false,
       });
-      api.onChanges = (_, _) async =>
-          const HistoryPage(events: [], nextCursor: null, latestRevision: 0);
+      api.onChanges = api.readBack;
       await s.runPass({'timer'});
       expect(s.status.value.syncRefusal, sentence);
 

@@ -1,112 +1,194 @@
-/// Listening statistics: ranges, windows and bucket plans. Pure model: no
+/// Listening statistics: ranges, windows and bucket spans. Pure model: no
 /// I/O, nothing from `ui/`.
 library;
 
+import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 
+/// How many entries each top list of the statistics holds.
+const topListLength = 3;
+
 /// Bucket granularity of a statistics chart.
-enum StatsBucketUnit { day, month }
+enum StatsBucketUnit { hour, day, month, year }
 
 /// A statistics range. Value-equal, so it can key a snapshot token.
-sealed class StatsRange {
+sealed class StatsRange extends ValueEqual {
   const StatsRange();
 
-  static const last7Days = RollingDaysRange(7);
-  static const last30Days = RollingDaysRange(30);
-  static const thisUtcYear = ThisUtcYearRange();
-  static const allTime = AllTimeRange();
-
-  /// A chosen UTC calendar year (the recap's range).
-  const factory StatsRange.year(int year) = UtcYearRange;
-
-  /// The half-open UTC window this range covers at [capturedNowUtcMs].
-  StatsWindow resolve(int capturedNowUtcMs);
+  /// The half-open UTC window this range covers at [capturedNowUtcMs], in the
+  /// zone of [offsetAt].
+  StatsWindow resolve(
+    int capturedNowUtcMs, {
+    ZoneOffsetAt offsetAt = deviceZoneOffset,
+  });
 }
 
-StatsWindow _yearWindow(int year, int now) => StatsWindow(
-  startUtcMs: DateTime.utc(year).millisecondsSinceEpoch,
-  endUtcMs: DateTime.utc(year + 1).millisecondsSinceEpoch,
-  capturedNowUtcMs: now,
-  unit: StatsBucketUnit.month,
-);
+/// The UTC instant of local midnight at the start of [date]'s wall-clock day.
+/// The offset is asked again at the guessed instant, so a day that starts in
+/// the other offset of a daylight-saving change still lands on its midnight.
+/// Where midnight itself is skipped, the guess already reads after it, so it
+/// is the instant that starts the day.
+int _localMidnightUtc(DateTime date, ZoneOffsetAt offsetAt) {
+  final wall = DateTime.utc(
+    date.year,
+    date.month,
+    date.day,
+  ).millisecondsSinceEpoch;
+  final guess = wall - offsetAt(wall).inMilliseconds;
+  final start = wall - offsetAt(guess).inMilliseconds;
+  return start + offsetAt(start).inMilliseconds < wall ? guess : start;
+}
 
-/// `[now − days·24 h, now)`.
-final class RollingDaysRange extends StatsRange {
-  const RollingDaysRange(this.days);
-  final int days;
+/// A calendar period of the listener's wall clock, value-equal. Its dates are
+/// UTC [DateTime]s carrying wall-clock fields; the zone applies only in
+/// [resolve], whose window runs from the local start of [firstDate] to that of
+/// [next]'s. Its chart has every bucket of the period, ahead of now too: hours
+/// elapsed for a day, days for a week or month, months for a year.
+sealed class LocalPeriodRange extends StatsRange {
+  const LocalPeriodRange(this.firstDate);
+
+  final DateTime firstDate;
+  LocalPeriodRange get previous;
+  LocalPeriodRange get next;
+  StatsBucketUnit get _unit;
 
   @override
-  StatsWindow resolve(int capturedNowUtcMs) {
-    if (days <= 0) throw ArgumentError.value(days, 'days', 'must be positive');
-    return StatsWindow(
-      startUtcMs: capturedNowUtcMs - days * 86400000,
-      endUtcMs: capturedNowUtcMs,
-      capturedNowUtcMs: capturedNowUtcMs,
-      unit: StatsBucketUnit.day,
-    );
+  StatsWindow resolve(
+    int capturedNowUtcMs, {
+    ZoneOffsetAt offsetAt = deviceZoneOffset,
+  }) => StatsWindow(
+    startUtcMs: _localMidnightUtc(firstDate, offsetAt),
+    endUtcMs: _localMidnightUtc(next.firstDate, offsetAt),
+    capturedNowUtcMs: capturedNowUtcMs,
+    unit: _unit,
+    offsetAt: offsetAt,
+  );
+
+  @override
+  List<Object?> get fields => [firstDate];
+}
+
+/// The day holding [date]'s year, month and day.
+final class LocalDayRange extends LocalPeriodRange {
+  LocalDayRange(DateTime date)
+    : super(DateTime.utc(date.year, date.month, date.day));
+
+  @override
+  LocalDayRange get previous => LocalDayRange(
+    DateTime.utc(firstDate.year, firstDate.month, firstDate.day - 1),
+  );
+
+  @override
+  LocalDayRange get next => LocalDayRange(
+    DateTime.utc(firstDate.year, firstDate.month, firstDate.day + 1),
+  );
+
+  @override
+  StatsBucketUnit get _unit => StatsBucketUnit.hour;
+}
+
+/// The week holding [date] that starts on [firstWeekday].
+final class LocalWeekRange extends LocalPeriodRange {
+  LocalWeekRange(DateTime date, {required int firstWeekday})
+    : _firstWeekday = firstWeekday,
+      super(_weekStart(date, firstWeekday));
+
+  final int _firstWeekday;
+
+  @override
+  List<Object?> get fields => [...super.fields, _firstWeekday];
+
+  static DateTime _weekStart(DateTime date, int firstWeekday) {
+    final back = (date.weekday - firstWeekday + 7) % 7;
+    return DateTime.utc(date.year, date.month, date.day - back);
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is RollingDaysRange && other.days == days;
-
-  @override
-  int get hashCode => Object.hash(RollingDaysRange, days);
-}
-
-/// The UTC calendar year containing the captured now.
-final class ThisUtcYearRange extends StatsRange {
-  const ThisUtcYearRange();
-
-  @override
-  StatsWindow resolve(int capturedNowUtcMs) => _yearWindow(
-    DateTime.fromMillisecondsSinceEpoch(capturedNowUtcMs, isUtc: true).year,
-    capturedNowUtcMs,
+  LocalWeekRange get previous => LocalWeekRange(
+    DateTime.utc(firstDate.year, firstDate.month, firstDate.day - 7),
+    firstWeekday: _firstWeekday,
   );
 
   @override
-  bool operator ==(Object other) => other is ThisUtcYearRange;
+  LocalWeekRange get next => LocalWeekRange(
+    DateTime.utc(firstDate.year, firstDate.month, firstDate.day + 7),
+    firstWeekday: _firstWeekday,
+  );
 
   @override
-  int get hashCode => (ThisUtcYearRange).hashCode;
+  StatsBucketUnit get _unit => StatsBucketUnit.day;
 }
 
-/// A chosen UTC calendar year.
-final class UtcYearRange extends StatsRange {
-  const UtcYearRange(this.year);
-  final int year;
+/// A calendar month.
+final class LocalMonthRange extends LocalPeriodRange {
+  LocalMonthRange(int year, int month) : super(DateTime.utc(year, month));
 
   @override
-  StatsWindow resolve(int capturedNowUtcMs) =>
-      _yearWindow(year, capturedNowUtcMs);
+  LocalMonthRange get previous =>
+      LocalMonthRange(firstDate.year, firstDate.month - 1);
 
   @override
-  bool operator ==(Object other) => other is UtcYearRange && other.year == year;
+  LocalMonthRange get next =>
+      LocalMonthRange(firstDate.year, firstDate.month + 1);
 
   @override
-  int get hashCode => Object.hash(UtcYearRange, year);
+  StatsBucketUnit get _unit => StatsBucketUnit.day;
 }
 
-/// Everything before the captured now.
-final class AllTimeRange extends StatsRange {
-  const AllTimeRange();
+/// A calendar year.
+final class LocalYearRange extends LocalPeriodRange {
+  LocalYearRange(int year) : super(DateTime.utc(year));
 
   @override
-  StatsWindow resolve(int capturedNowUtcMs) => StatsWindow(
+  LocalYearRange get previous => LocalYearRange(firstDate.year - 1);
+
+  @override
+  LocalYearRange get next => LocalYearRange(firstDate.year + 1);
+
+  @override
+  StatsBucketUnit get _unit => StatsBucketUnit.month;
+}
+
+/// Everything before the captured now, charted by local calendar year from the
+/// earliest listen's to the current one. It has no other period.
+final class LocalAllTimeRange extends StatsRange {
+  const LocalAllTimeRange();
+
+  @override
+  StatsWindow resolve(
+    int capturedNowUtcMs, {
+    ZoneOffsetAt offsetAt = deviceZoneOffset,
+  }) => StatsWindow(
     startUtcMs: null,
     endUtcMs: capturedNowUtcMs,
     capturedNowUtcMs: capturedNowUtcMs,
-    unit: StatsBucketUnit.month,
+    unit: StatsBucketUnit.year,
+    offsetAt: offsetAt,
   );
 
   @override
-  bool operator ==(Object other) => other is AllTimeRange;
-
-  @override
-  int get hashCode => (AllTimeRange).hashCode;
+  List<Object?> get fields => const [];
 }
+
+/// The first date of the calendar bucket holding [d]. Hours have no date of
+/// their own, so theirs is the day's.
+DateTime _bucketStart(DateTime d, StatsBucketUnit unit) => switch (unit) {
+  StatsBucketUnit.month => DateTime.utc(d.year, d.month),
+  StatsBucketUnit.year => DateTime.utc(d.year),
+  StatsBucketUnit.hour ||
+  StatsBucketUnit.day => DateTime.utc(d.year, d.month, d.day),
+};
+
+/// The first date of the bucket after the one starting on [d].
+DateTime _nextBucket(DateTime d, StatsBucketUnit unit) => switch (unit) {
+  StatsBucketUnit.month => DateTime.utc(d.year, d.month + 1),
+  StatsBucketUnit.year => DateTime.utc(d.year + 1),
+  StatsBucketUnit.hour ||
+  StatsBucketUnit.day => DateTime.utc(d.year, d.month, d.day + 1),
+};
 
 /// One resolved range: listens starting in `[startUtcMs, countedEndUtcMs)`
 /// count. [startUtcMs] is null for all time.
@@ -116,7 +198,11 @@ final class StatsWindow {
     required this.endUtcMs,
     required this.capturedNowUtcMs,
     required this.unit,
-  });
+    required ZoneOffsetAt offsetAt,
+  }) : _offsetAt = offsetAt;
+
+  /// The zone whose midnights the buckets follow.
+  final ZoneOffsetAt _offsetAt;
 
   final int? startUtcMs;
 
@@ -130,46 +216,29 @@ final class StatsWindow {
   int get countedEndUtcMs =>
       endUtcMs < capturedNowUtcMs ? endUtcMs : capturedNowUtcMs;
 
-  /// The chart's buckets. [earliestListenUtcMs] (the earliest counted listen,
-  /// null when none) is used only by all time.
-  StatsBucketPlan bucketPlan({int? earliestListenUtcMs}) {
-    final end = countedEndUtcMs;
+  /// The chart's buckets, from the window's nominal start to its nominal end
+  /// (ahead of now too). Hour buckets are elapsed hours; day, month and year
+  /// buckets start at the zone's local midnights. [earliestListenUtcMs] (the
+  /// earliest counted listen, null when none) is used only by all time.
+  List<StatsBucketSpan> bucketSpans({int? earliestListenUtcMs}) {
     final start = startUtcMs ?? earliestListenUtcMs;
-    if (start == null || end <= start) {
-      return StatsBucketPlan(const [], capped: false);
-    }
-    final isDay = unit == StatsBucketUnit.day;
-    DateTime floor(int ms) {
-      final d = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
-      return isDay
-          ? DateTime.utc(d.year, d.month, d.day)
-          : DateTime.utc(d.year, d.month);
-    }
-
-    DateTime next(DateTime d) => isDay
-        ? DateTime.utc(d.year, d.month, d.day + 1)
-        : DateTime.utc(d.year, d.month + 1);
-
-    var first = floor(start);
-    final last = floor(end - 1);
-    var capped = false;
-    if (startUtcMs == null) {
-      final earliestAllowed = DateTime.utc(last.year, last.month - 23);
-      if (first.isBefore(earliestAllowed)) {
-        first = earliestAllowed;
-        capped = true;
+    if (start == null || endUtcMs <= start) return const [];
+    final spans = <StatsBucketSpan>[];
+    if (unit == StatsBucketUnit.hour) {
+      for (var t = start; t < endUtcMs; t += Duration.millisecondsPerHour) {
+        spans.add(StatsBucketSpan(t, t + Duration.millisecondsPerHour));
+      }
+    } else {
+      var date = _bucketStart(localDateOf(start, offsetAt: _offsetAt), unit);
+      var from = _localMidnightUtc(date, _offsetAt);
+      while (from < endUtcMs) {
+        date = _nextBucket(date, unit);
+        final to = _localMidnightUtc(date, _offsetAt);
+        spans.add(StatsBucketSpan(from, to));
+        from = to;
       }
     }
-    final spans = <StatsBucketSpan>[];
-    for (var d = first; !d.isAfter(last); d = next(d)) {
-      spans.add(
-        StatsBucketSpan(
-          d.millisecondsSinceEpoch,
-          next(d).millisecondsSinceEpoch,
-        ),
-      );
-    }
-    return StatsBucketPlan(List.unmodifiable(spans), capped: capped);
+    return List.unmodifiable(spans);
   }
 }
 
@@ -180,14 +249,6 @@ final class StatsBucketSpan {
   final int endUtcMs;
 }
 
-/// The bucket spans of a chart; [capped] when all time's chart was cut to
-/// the latest 24 months while older listens exist.
-final class StatsBucketPlan {
-  const StatsBucketPlan(this.spans, {required this.capped});
-  final List<StatsBucketSpan> spans;
-  final bool capped;
-}
-
 /// Overall totals of a range. Seconds are exact; rounding happens
 /// only at presentation.
 final class ListeningTotals {
@@ -196,22 +257,15 @@ final class ListeningTotals {
     required this.qualifiedPlays,
     required this.uniqueTracks,
     required this.activeDays,
+    required this.firstListenUtcMs,
   });
   final double listeningSeconds;
   final int qualifiedPlays;
   final int uniqueTracks;
   final int activeDays;
-}
 
-/// Time and qualified plays of deleted or unresolved tracks: part of the
-/// overall totals, never of a ranking.
-final class ListeningSubtotal {
-  const ListeningSubtotal({
-    required this.listeningSeconds,
-    required this.qualifiedPlays,
-  });
-  final double listeningSeconds;
-  final int qualifiedPlays;
+  /// When the earliest listen in these totals started; null without one.
+  final int? firstListenUtcMs;
 }
 
 /// One zero-filled chart bucket.
@@ -246,10 +300,7 @@ final class ListeningStats {
     required this.window,
     required this.boundaryLocalId,
     required this.totals,
-    required this.unavailable,
-    required this.futureTimestampCount,
     required List<ListeningBucket> buckets,
-    required this.chartCapped,
     required List<RankedEntry<TrackUI>> topTracks,
     required List<RankedEntry<ArtistUI>> topArtists,
     required List<RankedEntry<AlbumUI>> topAlbums,
@@ -262,16 +313,9 @@ final class ListeningStats {
   final StatsWindow window;
   final int boundaryLocalId;
   final ListeningTotals totals;
-  final ListeningSubtotal unavailable;
-
-  /// Play rows dated at or after the captured now, whatever the range:
-  /// excluded from every total until their time (a diagnostic).
-  final int futureTimestampCount;
 
   final List<ListeningBucket> buckets;
 
-  /// All time only: the chart shows the latest 24 months, totals all time.
-  final bool chartCapped;
   final List<RankedEntry<TrackUI>> topTracks;
   final List<RankedEntry<ArtistUI>> topArtists;
   final List<RankedEntry<AlbumUI>> topAlbums;
@@ -283,7 +327,7 @@ final class ListeningStats {
 /// Keyset position after one ranked entity (a cursor): its exact
 /// listening time in integer microseconds, its qualified plays and its key
 /// (track uuid, artist or album id): the rank order's whole sort tuple.
-final class RankCursor<K> {
+final class RankCursor<K> extends ValueEqual {
   const RankCursor({
     required this.listeningMicros,
     required this.qualifiedPlays,
@@ -294,14 +338,7 @@ final class RankCursor<K> {
   final K key;
 
   @override
-  bool operator ==(Object other) =>
-      other is RankCursor<K> &&
-      other.listeningMicros == listeningMicros &&
-      other.qualifiedPlays == qualifiedPlays &&
-      other.key == key;
-
-  @override
-  int get hashCode => Object.hash(listeningMicros, qualifiedPlays, key);
+  List<Object?> get fields => [listeningMicros, qualifiedPlays, key];
 
   @override
   String toString() => 'RankCursor($listeningMicros µs, $qualifiedPlays, $key)';

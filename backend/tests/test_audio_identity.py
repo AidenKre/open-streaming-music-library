@@ -416,9 +416,6 @@ SC25_IDENTITY_TABLE_COLUMNS = {
     "attempts",
     "next_attempt_at",
     "priority",
-    "stat_size",
-    "stat_mtime_ns",
-    "stat_inode",
     "computed_at",
     "tool_versions",
 }

@@ -33,7 +33,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, SupportsIndex
 
 import pytest
 
@@ -514,13 +514,14 @@ def test_a_writer_leaves_every_starting_row_legal(
 # ── the worker: exact, fingerprint and match steps, checked after every step ──
 
 
-class _Always:
+class _Always(list[Any]):
     """A result queue that never runs dry."""
 
     def __init__(self, value: object) -> None:
+        super().__init__()
         self.value = value
 
-    def pop(self, _index: int = 0) -> object:
+    def pop(self, index: SupportsIndex = -1, /) -> object:
         return self.value
 
     def __bool__(self) -> bool:

@@ -155,7 +155,7 @@ void main() {
     });
 
     test('duration, sample_rate_hz, channels: anything but a positive number '
-        'stays unknown (null), as before (SC-16l)', () {
+        'stays unknown (null), as before', () {
       final m = TrackMetadataDto.fromJson(
         _meta({'duration': '180', 'sample_rate_hz': 0, 'channels': -1}),
       );
