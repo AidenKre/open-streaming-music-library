@@ -396,7 +396,7 @@ def test_a_flac_import_asks_for_three_slots_after_its_claim_and_an_mp3_import_fo
     "case, slots",
     [
         ("a byte copy", 1),
-        ("tags written", WIDE_DECODE_SLOTS),
+        ("tags written", 1),
         ("a staged hash not current", WIDE_DECODE_SLOTS),
     ],
 )

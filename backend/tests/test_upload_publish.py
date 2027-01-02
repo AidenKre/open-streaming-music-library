@@ -125,21 +125,25 @@ def test_the_identity_row_carries_the_digest_and_the_track_the_final_size(
     assert must(track_row(db, commit["track"]))["file_size"] == len(b"audio-A")
 
 
-def test_an_unverified_digest_is_stored_pending_with_the_digest_kept(
+def test_only_an_import_whose_audio_has_no_hash_yet_is_stored_pending(
     db: OwnedTestDatabase, music: Path
 ) -> None:
     exact = FakeExact()
     exact.result = ExactUnavailable("failed", "decode_error")
-
-    commit, outcome = _publish(
-        db, music, edits={"title": "T"}, write_tags=True, worker={"exact": exact}
+    not_hashed = AudioIdentity(
+        exact=ExactUnavailable("failed", "timeout"), tool_versions=None, computed_at=1700
     )
 
-    assert journal(db, commit)["digest_check"] == "unverified"
-    assert outcome == "imported"
-    row = identity_of(db, commit["track"])
-    assert row["exact_state"] == "pending"
-    assert row["exact_digest"] == exact_for(b"audio-A").digest
+    def stored(ready: dict[str, AudioIdentity]) -> tuple[str, str | None]:
+        commit, outcome = _publish(
+            db, music, edits={"title": "T"}, write_tags=True, ready=ready, worker={"exact": exact}
+        )
+        assert outcome == "imported"
+        row = identity_of(db, commit["track"])
+        return row["exact_state"], row["exact_digest"]
+
+    assert stored({}) == ("current", exact_for(b"audio-A").digest)
+    assert stored({"identity": not_hashed}) == ("pending", None)
 
 
 def test_without_a_print_the_fingerprint_is_unavailable_when_no_fingerprinter(

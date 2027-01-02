@@ -3,16 +3,14 @@ write tags using the shared metadata writer, and extracts and registers
 embedded artwork through the existing CoverArtManager
 (`add_album_art_with_status` reports `was_created`), persists the resulting
 cover_art_id plus newly-created/shared ownership in the journal, and references
-it in the final metadata. It re-verifies the exact audio digest of the
-prepared work file against the staged identity: a tag write must not change
-audio. On a mismatch it keeps the new digest, sets the fingerprint to
-recompute and logs an anomaly; this is not a commit failure. Writing tags
-works on a copy of the staged source: the user's original selected file is
-never modified. A staged row with a malformed print never reaches the
+it in the final metadata. The staged source must be the received bytes, and a
+tag write must not change audio, so the exact hash of the check is the prepared
+work file's too; the work file is decoded only when the check has no such hash.
+Writing tags works on a copy of the staged source: the user's original selected
+file is never modified. A staged row with a malformed print never reaches the
 insert."""
 
 import hashlib
-import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn, TypedDict, Unpack
@@ -44,7 +42,7 @@ from tests.upload_commit_fixtures import (
     ready_item,
     reservations,
 )
-from tests.upload_publish_fixtures import RecordingSeam
+from tests.upload_publish_fixtures import RecordingSeam, make_publisher, track_row
 from tests.upload_validation_fixtures import exact_for, item_row, print_of
 
 
@@ -110,7 +108,9 @@ def test_a_reviewed_commit_without_edits_skips_the_decode(
     assert exact.calls == []
 
 
-def test_an_import_that_writes_tags_decodes_once(db: OwnedTestDatabase, music: Path) -> None:
+def test_an_import_with_new_tags_keeps_the_identity_of_the_check_and_decodes_nothing(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged_identity = AudioIdentity(
         exact=exact_for(b"audio-A"),
         tool_versions="ffmpeg 8.1",
@@ -124,13 +124,37 @@ def test_an_import_that_writes_tags_decodes_once(db: OwnedTestDatabase, music: P
         edits={"title": "T"},
     )
     exact = FakeExact()
+    worker = make_commit_worker(db, music, exact=exact, tag_writer=FakeTagWriter(extra=b"+tags"))
 
-    assert make_commit_worker(db, music, exact=exact).process_one() == "prepared"
+    assert worker.process_one() == "prepared"
 
+    assert exact.calls == []
     row = journal(db, commit)
     assert row["digest_check"] == "verified"
     assert _journal_identity(row) == staged_identity
-    assert [(c["path"], c["codec_hint"]) for c in exact.calls] == [(commit["work"], "flac")]
+    assert commit["work"].read_bytes() == b"audio-A+tags"
+
+
+def test_only_a_file_with_the_received_bytes_is_imported_and_neither_is_decoded(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    exact = FakeExact()
+    worker = make_commit_worker(db, music, exact=exact, after_prepared=make_publisher(db, music))
+
+    for edits, content in ((None, b"audio-A"), ({"title": "T"}, b"audio-B")):
+        options = _AcceptOptions(edits=edits, write_tags=edits is not None)
+        changed = accept(db, _ready(db, music, content=content), **options)
+        changed["source"].write_bytes(content + b"!")
+        assert worker.process_one() == "failed", edits
+        assert item_row(db, changed)["error_code"] == "upload_digest_mismatch", edits
+        assert track_row(db, changed["track"]) is None, edits
+        assert not changed["work"].exists(), edits
+
+        intact = accept(db, _ready(db, music, content=content), **options)
+        assert worker.process_one() == "imported", edits
+        assert track_row(db, intact["track"]) is not None, edits
+
+    assert exact.calls == []
 
 
 @pytest.mark.parametrize("state", ["failed", "unsupported"])
@@ -172,48 +196,6 @@ def test_without_a_staged_identity_the_copy_is_decoded(db: OwnedTestDatabase, mu
     assert [c["path"] for c in exact.calls] == [commit["work"]]
 
 
-def test_a_changed_digest_is_kept_and_the_print_recomputed(
-    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    staged_identity = AudioIdentity(
-        exact=exact_for(b"audio-A"),
-        tool_versions="ffmpeg 8.1",
-        computed_at=1700,
-        fingerprint=print_of(),
-    )
-    commit = accept(
-        db,
-        _ready(db, music, content=b"audio-A", identity=staged_identity),
-        write_tags=True,
-        edits={"title": "T"},
-    )
-    caplog.set_level(logging.WARNING)
-
-    assert (
-        make_commit_worker(db, music, tag_writer=FakeTagWriter(extra=b"changed")).process_one()
-        == "prepared"
-    )
-
-    row = journal(db, commit)
-    assert row["digest_check"] == "changed"
-    assert row["exact_digest"] == exact_for(b"audio-Achanged").digest
-    assert all(
-        row[c] is None
-        for c in (
-            "fp_state",
-            "fp_algorithm",
-            "fp_backend",
-            "fp_duration_s",
-            "fp_item_count",
-            "fp_data",
-        )
-    )
-    assert _journal_identity(row).fingerprint is None
-    messages = [r.getMessage() for r in caplog.records]
-    assert any("digest" in m and "changed" in m for m in messages), messages
-    assert not any(str(music) in m for m in messages)
-
-
 def test_a_staged_identity_without_a_digest_takes_the_work_files(
     db: OwnedTestDatabase, music: Path
 ) -> None:
@@ -238,7 +220,7 @@ def test_an_unhashable_work_file_carries_the_staged_identity_unverified(
     db: OwnedTestDatabase, music: Path
 ) -> None:
     staged_identity = AudioIdentity(
-        exact=exact_for(b"audio-A"),
+        exact=ExactUnavailable("failed", "timeout"),
         tool_versions="ffmpeg 8.1",
         computed_at=1700,
         fingerprint=print_of(),
@@ -250,7 +232,7 @@ def test_an_unhashable_work_file_carries_the_staged_identity_unverified(
         edits={"title": "T"},
     )
     exact = FakeExact()
-    exact.result = ExactUnavailable("failed", "timeout")
+    exact.result = ExactUnavailable("failed", "decode_error")
 
     assert make_commit_worker(db, music, exact=exact).process_one() == "prepared"
 

@@ -42,7 +42,7 @@ def art_meta() -> dict:
     return {**detected(), "has_album_art": True}
 
 
-FINAL_METADATA = '{"v":1,"title":"Airbag","artist":"Radiohead"}'
+FINAL_METADATA = '{"title":"Airbag","artist":"Radiohead"}'
 
 
 def frozen_acks(library_tracks: Iterable[str] = (), staged_items: Iterable[str] = ()) -> str:

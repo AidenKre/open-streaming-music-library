@@ -10,6 +10,7 @@ worker stops at ``prepared``: no move, no insert."""
 
 import json
 import os
+import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -18,6 +19,7 @@ import pytest
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.upload_commit_fixtures import (
     FakeProbe,
     accept,
@@ -28,14 +30,16 @@ from tests.upload_commit_fixtures import (
     reservations,
     sha,
 )
+from tests.upload_publish_fixtures import make_publisher, meta_row, track_row
 from tests.upload_validation_fixtures import detected, item_row
 
 FINAL_KEYS = {
-    "v",
     "title",
     "artist",
     "album",
     "album_artist",
+    "artist_id",
+    "album_id",
     "year",
     "date",
     "genre",
@@ -53,6 +57,10 @@ FINAL_KEYS = {
 
 def _ready(db: OwnedTestDatabase, music: Path, **kwargs: object) -> dict:
     return ready_item(db, music / ".uploads", **kwargs)
+
+
+def nfd(text: str) -> str:
+    return unicodedata.normalize("NFD", text)
 
 
 def test_nothing_to_prepare_is_idle(db: OwnedTestDatabase, music: Path) -> None:
@@ -117,7 +125,6 @@ def test_the_final_metadata_is_the_probe_plus_the_reviewed_overlay(
 
     final = json.loads(journal(db, commit)["final_metadata"])
     assert set(final) == FINAL_KEYS
-    assert final["v"] == 1
     # reviewed fields win, an explicit null clears, an untouched one keeps the probe's value
     assert (final["title"], final["album"], final["year"]) == ("New title", None, 1997)
     assert final["artist"] == "Radiohead"
@@ -334,11 +341,6 @@ def test_the_final_metadata_and_path_are_nfc(db: OwnedTestDatabase, music: Path)
     """An NFD tag or edit (macOS tools write them) is
     NFC-normalised before the final path is computed, so the upload lands in
     the same artist folder and row as an NFC spelling."""
-    import unicodedata
-
-    def nfd(s: str) -> str:
-        return unicodedata.normalize("NFD", s)
-
     meta = detected(title=nfd("Café"))
     meta["tags"]["artist"] = nfd("Beyoncé")
     meta["tags"]["album"] = nfd("Ágætis")
@@ -357,3 +359,54 @@ def test_the_final_metadata_and_path_are_nfc(db: OwnedTestDatabase, music: Path)
     )
     parts = Path(row["final_path"]).parts
     assert parts[-3:-1] == ("Beyoncé", "Ágætis")
+
+
+def test_the_song_is_published_with_the_tags_and_the_folder_of_the_journaled_record(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    meta = detected(title="Typed over")
+    meta.update(duration_s=61.25, bitrate_kbps=None, sample_rate_hz=48000, channels=1)
+    meta["tags"] = {
+        "title": "Typed over",
+        "artist": nfd("Zoë"),
+        "album": nfd("Ágætis"),
+        "album_artist": nfd("Beyoncé"),
+        "date": "1999-05-01",
+        "year": 1999,
+        "genre": "Emptied",
+        "track_number": 3,
+        "disc_number": 2,
+    }
+    edits = {"title": nfd("Café"), "genre": None, "track_number": 7}
+    commit = accept(db, _ready(db, music, filename="song.flac", meta=meta), edits=edits)
+    worker = make_commit_worker(
+        db, music, probe=FakeProbe(meta), after_prepared=make_publisher(db, music)
+    )
+
+    assert worker.process_one() == "imported"
+
+    expected = {
+        "title": "Café",
+        "artist": "Zoë",
+        "album": "Ágætis",
+        "album_artist": "Beyoncé",
+        "date": "1999-05-01",
+        "year": 1999,
+        "genre": None,
+        "track_number": 7,
+        "disc_number": 2,
+        "codec": "flac",
+        "duration": 61.25,
+        "bitrate_kbps": None,
+        "sample_rate_hz": 48000,
+        "channels": 1,
+        "has_album_art": False,
+        "cover_art_id": None,
+    }
+    published = meta_row(db, commit["track"])
+    assert {name: published[name] for name in expected} == expected
+    folder = library_root(db, music, commit["owner_id"]) / "Beyoncé" / "Ágætis"
+    path = str(folder / f"song-{commit['track']}.flac")
+    assert must(track_row(db, commit["track"]))["file_path"] == path
+    record = json.loads(journal(db, commit)["final_metadata"])
+    assert record == {**expected, "artist_id": None, "album_id": None}

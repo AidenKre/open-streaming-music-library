@@ -192,7 +192,7 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(
                     str(work),
                     str(final),
                     (
-                        '{"v":1,"title":"Airbag","artist":"Radiohead","album":"OK '
+                        '{"title":"Airbag","artist":"Radiohead","album":"OK '
                         'Computer","codec":"flac"}'
                     ),
                 ),

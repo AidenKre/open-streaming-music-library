@@ -35,7 +35,7 @@ from tests.upload_validation_fixtures import (
     stage_item,
 )
 
-FINAL = {"v": 1, "title": "Airbag", "artist": "Radiohead", "album": "OK Computer"}
+FINAL = {"title": "Airbag", "artist": "Radiohead", "album": "OK Computer"}
 
 
 def _commit(db: OwnedTestDatabase, music: Path, *, decided_by: str) -> dict:

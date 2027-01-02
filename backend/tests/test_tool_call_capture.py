@@ -674,8 +674,6 @@ def test_upload_validation_and_commit(tmp_path: Path, monkeypatch: pytest.Monkey
             c_job,
             True,
         ),
-        _probe(work, forced=WHITELIST_FLAC, registry="C", job_id=c_job, low_priority=True),
-        _hash(work, forced=WHITELIST_FLAC, registry="C", job_id=c_job, low_priority=True),
     ]
 
 

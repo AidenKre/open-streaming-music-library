@@ -3,13 +3,8 @@ write tags using the shared metadata writer, and extracts and registers
 embedded artwork through the existing CoverArtManager
 (`add_album_art_with_status` reports `was_created`), persists the resulting
 cover_art_id plus newly-created/shared ownership in the journal, and references
-it in the final metadata. It re-verifies the exact audio digest of the
-prepared work file against the staged identity: a tag write must not change
-audio. On a mismatch it keeps the new digest, sets the fingerprint to
-recompute and logs an anomaly; this is not a commit failure. Writing tags
-works on a copy of the staged source: the user's original selected file is
-never modified. A staged row with a malformed print never reaches the
-insert."""
+it in the final metadata. Writing tags works on a copy of the staged source:
+the user's original selected file is never modified."""
 
 import json
 from pathlib import Path
@@ -112,16 +107,16 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
     original.parent.mkdir()
     content = b'{"audio": "tone", "tags": {"title": "Orig", "album": "Orig album"}}'
     original.write_bytes(content)
-    exact_by_audio = {"tone": ExactAudioHash("pcm_sha256", "a" * 64, 44100, 2, 16)}
+    tone = ExactAudioHash("pcm_sha256", "a" * 64, 44100, 2, 16)
     meta = detected(codec="flac", duration_s=1.0, title="Orig")
-    identity = AudioIdentity(exact=exact_by_audio["tone"], tool_versions="ffmpeg", computed_at=1)
+    identity = AudioIdentity(exact=tone, tool_versions="ffmpeg", computed_at=1)
     staged = _ready(db, music, content=content, meta=meta, identity=identity)
     commit = accept(db, staged, write_tags=True, edits={"title": "Tagged", "album": None})
 
     def read_master(path: Path) -> dict:
         return json.loads(path.read_bytes())
 
-    commands, readbacks, exact_calls = [], [], []
+    commands, readbacks, exact = [], [], FakeExact()
 
     @bound_to(metadata.run_ffmpeg)
     def run_ffmpeg(
@@ -148,13 +143,6 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
             "format": {"format_name": "flac", "duration": "1.0", "tags": read_master(path)["tags"]},
         }
 
-    @bound_to(audio_identity.compute_exact)
-    def compute_exact(
-        path: Path, codec_hint: str | None, *, options: ToolOptions
-    ) -> ExactAudioHash:
-        exact_calls.append(path)
-        return exact_by_audio[read_master(path)["audio"]]
-
     monkeypatch.setattr(metadata, "run_ffmpeg", run_ffmpeg)
     monkeypatch.setattr(metadata, "ffprobe_for_metadata", ffprobe_readback)
     monkeypatch.setattr(
@@ -164,7 +152,7 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
         db,
         music,
         probe=FakeProbe(meta),
-        exact=compute_exact,
+        exact=exact,
         tag_writer=metadata.write_metadata_tags,
     )
     assert worker.process_one() == "prepared"
@@ -178,7 +166,7 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
         "album=",
     ]
     assert readbacks == [commit["work"]]
-    assert exact_calls == [commit["work"]]
+    assert exact.calls == []
     work_tags = read_master(commit["work"])["tags"]
     assert work_tags.get("title") == "Tagged"
     assert "album" not in work_tags
@@ -373,7 +361,12 @@ def test_a_rerun_never_gives_back_art_its_operation_did_not_create(
 
 def test_the_art_is_journaled_before_the_digest_check(db: OwnedTestDatabase, music: Path) -> None:
     """A crash after registration must find the art in the journal."""
-    commit = accept(db, _ready(db, music), write_tags=True, edits={"title": "T"})
+    not_hashed = AudioIdentity(
+        exact=ExactUnavailable("failed", "timeout"), tool_versions=None, computed_at=1700
+    )
+    commit = accept(
+        db, _ready(db, music, identity=not_hashed), write_tags=True, edits={"title": "T"}
+    )
     seen = []
     exact = FakeExact()
 
