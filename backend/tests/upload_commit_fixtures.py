@@ -50,14 +50,12 @@ NO_ACKS = '{"library_tracks":[],"staged_items":[]}'
 
 
 class FreeSpace:
-    """A fake disk: ``free`` bytes, ``free()`` read at each admission, or an error."""
+    """A fake disk: ``free`` bytes, or ``free()`` read at each admission."""
 
-    def __init__(self, free: int | Callable[[], int] | BaseException = 10**12) -> None:
+    def __init__(self, free: int | Callable[[], int] = 10**12) -> None:
         self.free = free
 
     def __call__(self, path: Path) -> object:
-        if isinstance(self.free, BaseException):
-            raise self.free
         return SimpleNamespace(free=self.free() if callable(self.free) else self.free)
 
 
@@ -65,7 +63,7 @@ def make_ledger(
     db: Database,
     music: Path,
     *,
-    free: int | Callable[[], int] | BaseException = 10**12,
+    free: int | Callable[[], int] = 10**12,
     boot_id: str = BOOT,
 ) -> StorageLedger:
     """A real StorageLedger with no floor and no limit on a ``FreeSpace`` disk."""
