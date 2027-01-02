@@ -19,6 +19,7 @@ from app.services import ingestion
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
 from tests.conftest import MakeScanWatcher
+from tests.import_stand_ins import plain_unpacker
 
 pytestmark = pytest.mark.usefixtures("virtual_stability")
 
@@ -143,6 +144,7 @@ def _ingestor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, organized: list[s
             workspace_dir=workspace,
             # the file name (each member is unpacked into a folder of its own)
             organize_function=lambda p: organized.append(p.name) or ImportOutcome.IMPORTED,
+            archives=plain_unpacker(),
         )
     )
 

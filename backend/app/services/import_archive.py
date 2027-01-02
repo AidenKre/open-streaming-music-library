@@ -585,11 +585,7 @@ class ArchiveUnpacker:
         *,
         should_stop: Callable[[], bool],
         expected: FileIdentity | None = None,
-        after_inspection: Callable[[ArchivePlan], object] | None = None,
     ) -> Iterator[Unpacked]:
-        """``after_inspection(plan)``, when given, is called once after the
-        inspection passed and before the reservation is asked for; what it
-        raises ends the unpack with nothing reserved and nothing unpacked."""
         limits = self._limits()
         identity = file_identity(archive)
         code = self._known(archive, identity, limits)
@@ -603,7 +599,6 @@ class ArchiveUnpacker:
             workspace_dir,
             should_stop,
             expected if expected is not None else identity,
-            after_inspection,
         )
         try:
             self._refused.pop(archive, None)
@@ -619,7 +614,6 @@ class ArchiveUnpacker:
         workspace_dir: Path,
         should_stop: Callable[[], bool],
         expected: FileIdentity | None,
-        after_inspection: Callable[[ArchivePlan], object] | None = None,
     ) -> tuple[Path, tuple[Path, ...], int]:
         """Inspect, reserve, copy: ``(folder, files, other_audio)``. The
         reservation covers the copy only and is released when it ends: once
@@ -655,8 +649,6 @@ class ArchiveUnpacker:
                 if exc.error.retryable:  # environmental, never remembered
                     raise ArchiveWriteFailed("read_failed") from None
                 raise self._refuse(archive, identity, limits, _code(exc)) from None
-            if after_inspection is not None:
-                after_inspection(plan)
             reservation = folder = None
             nbytes = 0  # before the estimate: only the floor is asked about later
             try:

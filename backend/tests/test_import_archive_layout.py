@@ -127,13 +127,13 @@ def test_an_archive_imports_by_tags_and_file_names_only(tmp_path: Path) -> None:
 
     seen = []
     with _tags_by_name(disc_tags):
-        real = ingestor._ingest_member
+        real = ingestor._ingest_song
 
         def member(path: Path, *, in_archive: bool = False) -> ImportOutcome:
             seen.append(path.name)
             return real(path, in_archive=in_archive)
 
-        with patch.object(ingestor, "_ingest_member", side_effect=member):
+        with patch.object(ingestor, "_ingest_song", side_effect=member):
             outcome = ingestor.ingest(archive, imported_dir=folder / ".imported")
 
     assert outcome is ImportOutcome.IMPORTED

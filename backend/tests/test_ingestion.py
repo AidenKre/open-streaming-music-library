@@ -34,6 +34,7 @@ from tests.archive_builders import rar5 as _rar5
 from tests.archive_builders import rar_vint as _rar_vint
 from tests.conftest import acquire_on_own_thread
 from tests.database_fixtures import OwnedTestDatabase
+from tests.import_stand_ins import plain_unpacker
 from tests.rows import must, stored_tracks
 from tests.sqlite_helpers import sqlite_error
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
@@ -236,9 +237,11 @@ class TestIngestionServiceIngestFile:
         music_path = tmp_path / "song.mp3"
         music_path.write_bytes(b"fake")
 
-        organize_function = MagicMock()
+        organize_function = MagicMock(return_value=ImportOutcome.IMPORTED)
         ctx = ingestion.IngestorContext(
-            workspace_dir=tmp_path / "workspace", organize_function=organize_function
+            workspace_dir=tmp_path / "workspace",
+            organize_function=organize_function,
+            archives=plain_unpacker(),
         )
         svc = ingestion.Ingestor(ctx)
 
@@ -260,6 +263,7 @@ class TestIngestionServiceIngestFile:
             ingestion.IngestorContext(
                 workspace_dir=tmp_path / "workspace",
                 organize_function=MagicMock(side_effect=RuntimeError("boom")),
+                archives=plain_unpacker(),
             )
         )
 
@@ -289,7 +293,9 @@ class TestIngestionServiceIngestFile:
         music_path.write_bytes(b"fake")
         svc = ingestion.Ingestor(
             ingestion.IngestorContext(
-                workspace_dir=tmp_path / "workspace", organize_function=MagicMock(side_effect=error)
+                workspace_dir=tmp_path / "workspace",
+                organize_function=MagicMock(side_effect=error),
+                archives=plain_unpacker(),
             )
         )
         note = AttemptNote()
@@ -322,6 +328,7 @@ class TestIngestionServiceIngestFile:
             ingestion.IngestorContext(
                 workspace_dir=tmp_path / "workspace",
                 organize_function=MagicMock(side_effect=KeyError("x")),
+                archives=plain_unpacker(),
             )
         )
 
@@ -358,7 +365,9 @@ class TestIngestionServiceIngestFile:
         music_path.write_bytes(b"fake")
         svc = ingestion.Ingestor(
             ingestion.IngestorContext(
-                workspace_dir=tmp_path / "workspace", organize_function=MagicMock(side_effect=error)
+                workspace_dir=tmp_path / "workspace",
+                organize_function=MagicMock(side_effect=error),
+                archives=plain_unpacker(),
             )
         )
 
@@ -406,9 +415,11 @@ class TestIngestionServiceIngestFile:
         path = tmp_path / "note.txt"
         path.write_text("hello")
 
-        organize_function = MagicMock()
+        organize_function = MagicMock(return_value=ImportOutcome.IMPORTED)
         ctx = ingestion.IngestorContext(
-            workspace_dir=tmp_path / "workspace", organize_function=organize_function
+            workspace_dir=tmp_path / "workspace",
+            organize_function=organize_function,
+            archives=plain_unpacker(),
         )
         svc = ingestion.Ingestor(ctx)
 
@@ -428,9 +439,11 @@ class TestIngestionServiceIngestFile:
         music_path = tmp_path / "song.mp3"
         music_path.write_bytes(b"fake")
 
-        organize_function = MagicMock()
+        organize_function = MagicMock(return_value=ImportOutcome.IMPORTED)
         ctx = ingestion.IngestorContext(
-            workspace_dir=tmp_path / "workspace", organize_function=organize_function
+            workspace_dir=tmp_path / "workspace",
+            organize_function=organize_function,
+            archives=plain_unpacker(),
         )
         svc = ingestion.Ingestor(ctx)
 
@@ -447,9 +460,11 @@ class TestIngestionServiceIngestFile:
         archive_path = tmp_path / "bad.zip"
         archive_path.write_bytes(b"not a zip")
 
-        organize_function = MagicMock()
+        organize_function = MagicMock(return_value=ImportOutcome.IMPORTED)
         ctx = ingestion.IngestorContext(
-            workspace_dir=tmp_path / "workspace", organize_function=organize_function
+            workspace_dir=tmp_path / "workspace",
+            organize_function=organize_function,
+            archives=plain_unpacker(),
         )
         svc = ingestion.Ingestor(ctx)
 
@@ -471,9 +486,11 @@ class TestIngestionServiceIngestFile:
             z.writestr("dir1/dir2/valid_music.mp3", "foo")
             z.writestr("not_music.txt", "nope")
 
-        organize_function = MagicMock()
+        organize_function = MagicMock(return_value=ImportOutcome.IMPORTED)
         ctx = ingestion.IngestorContext(
-            workspace_dir=workspace_dir, organize_function=organize_function
+            workspace_dir=workspace_dir,
+            organize_function=organize_function,
+            archives=plain_unpacker(),
         )
         svc = ingestion.Ingestor(ctx)
 
@@ -501,9 +518,11 @@ class TestIngestionServiceIngestFile:
         with zipfile.ZipFile(archive_path, "w") as z:
             z.writestr("song.mp3", "hello")
 
-        organize_function = MagicMock()
+        organize_function = MagicMock(return_value=ImportOutcome.IMPORTED)
         ctx = ingestion.IngestorContext(
-            workspace_dir=workspace_dir, organize_function=organize_function
+            workspace_dir=workspace_dir,
+            organize_function=organize_function,
+            archives=plain_unpacker(),
         )
         svc = ingestion.Ingestor(ctx)
 
@@ -528,9 +547,11 @@ class TestIngestionServiceIngestFile:
             z.writestr("good.mp3", "good")
             z.writestr("bad.mp3", "bad")
 
-        organize_function = MagicMock()
+        organize_function = MagicMock(return_value=ImportOutcome.IMPORTED)
         ctx = ingestion.IngestorContext(
-            workspace_dir=workspace_dir, organize_function=organize_function
+            workspace_dir=workspace_dir,
+            organize_function=organize_function,
+            archives=plain_unpacker(),
         )
         svc = ingestion.Ingestor(ctx)
 
@@ -558,9 +579,11 @@ class TestIngestionServiceIngestFile:
         with zipfile.ZipFile(archive_path, "w") as z:
             z.writestr("readme.txt", "no songs here")
 
-        organize_function = MagicMock()
+        organize_function = MagicMock(return_value=ImportOutcome.IMPORTED)
         ctx = ingestion.IngestorContext(
-            workspace_dir=workspace_dir, organize_function=organize_function
+            workspace_dir=workspace_dir,
+            organize_function=organize_function,
+            archives=plain_unpacker(),
         )
         svc = ingestion.Ingestor(ctx)
 
@@ -594,7 +617,9 @@ class TestTheImportFolderIsAlwaysNamed:
         organize = MagicMock(return_value=ImportOutcome.IMPORTED)
         svc = ingestion.Ingestor(
             ingestion.IngestorContext(
-                workspace_dir=tmp_path / "workspace", organize_function=organize
+                workspace_dir=tmp_path / "workspace",
+                organize_function=organize,
+                archives=plain_unpacker(),
             )
         )
 
@@ -626,11 +651,13 @@ class TestHandledArchiveIsSetAside:
 
     @staticmethod
     def _ingestor(
-        workspace: Path, organize: Callable[[Path], ImportOutcome | bool] | None = None
+        workspace: Path, organize: Callable[[Path], ImportOutcome] | None = None
     ) -> ingestion.Ingestor:
         return ingestion.Ingestor(
             ingestion.IngestorContext(
-                workspace_dir=workspace, organize_function=organize or MagicMock()
+                workspace_dir=workspace,
+                organize_function=organize or MagicMock(return_value=ImportOutcome.IMPORTED),
+                archives=plain_unpacker(),
             )
         )
 
@@ -1956,14 +1983,14 @@ class TestTheCompletenessCheckIsBounded:
 
     @staticmethod
     def _ingestor(
-        workspace: Path, organize: Callable[[Path], ImportOutcome | bool] | None = None
+        workspace: Path, organize: Callable[[Path], ImportOutcome] | None = None
     ) -> Ingestor:
         from app.services.import_archive import ArchiveUnpacker
 
         return ingestion.Ingestor(
             ingestion.IngestorContext(
                 workspace_dir=workspace,
-                organize_function=organize or MagicMock(),
+                organize_function=organize or MagicMock(return_value=ImportOutcome.IMPORTED),
                 archives=ArchiveUnpacker(owner_id=1, ledger=None, limits=tiny_limits),
             )
         )
@@ -2196,7 +2223,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         db: OwnedTestDatabase,
         tmp_path: Path,
         pool: WorkPool | None,
-        organize: Callable[[Path], ImportOutcome | bool],
+        organize: Callable[[Path], ImportOutcome],
         should_stop: Callable[[], bool] = lambda: False,
     ) -> Ingestor:
         from tests.owned_database import add_test_user
@@ -2240,24 +2267,6 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         assert not self.workspace.exists() or list(self.workspace.iterdir()) == []
         assert self.ledger.reserves == [] and self._reservations() == []
         assert self.unpack_slots.held == 0
-
-    def _reweighs(self) -> list[int]:
-        asked = []
-        real = Slot.reweigh
-
-        def reweigh(
-            slot: Slot,
-            slots: int,
-            *,
-            should_stop: Callable[[], bool],
-            between: Callable[[Callable[[], bool]], bool] | None = None,
-            level: WorkLevel | None = None,
-        ) -> bool:
-            asked.append(slots)
-            return real(slot, slots, should_stop=should_stop, between=between, level=level)
-
-        self.monkeypatch.setattr(Slot, "reweigh", reweigh)
-        return asked
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_the_unpack_slot_comes_first_and_the_pool_slot_lasts_to_the_last_member(
@@ -2327,7 +2336,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
     def test_a_stop_while_waiting_for_the_pool_slot_leaves_the_archive_with_nothing_reserved(
         self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
     ) -> None:
-        from app.services.work_pool import WorkLevel, WorkPool
+        from app.services.work_pool import WorkPool
 
         # A budget of one, so the other job's slot leaves none, at either hard maximum.
         pool = WorkPool(hard_maximum=hard_max, base_budget=1, clock=_PoolClock(), stop_poll_s=0.01)
@@ -2353,32 +2362,6 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         assert pool.running == 1  # the other job's slot only
         self._left_untouched(archive, before, organize)
         other.release(finished=True)
-
-    @pytest.mark.parametrize("hard_max", POOL_SIZES)
-    @pytest.mark.parametrize("wide", ["b.flac", "b.m4a"])
-    def test_a_wide_member_reweighs_the_slot_once_to_three(
-        self, db: OwnedTestDatabase, tmp_path: Path, wide: str, hard_max: int
-    ) -> None:
-        from app.services.work_pool import WIDE_DECODE_SLOTS, WorkPool
-
-        asked = self._reweighs()
-        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
-        held = {}
-        organize = MagicMock(
-            side_effect=lambda path: (
-                held.setdefault(Path(path).name, pool.running) and ImportOutcome.IMPORTED
-            )
-        )
-        archive = self._archive(tmp_path, "a.mp3", wide, "c.flac", "d.mp3")
-
-        outcome = self._ingestor(db, tmp_path, pool, organize).ingest(
-            archive, imported_dir=archive.parent / ".imported"
-        )
-
-        assert outcome is ImportOutcome.IMPORTED
-        assert asked == [WIDE_DECODE_SLOTS]
-        assert held == {"a.mp3": 3, wide: 3, "c.flac": 3, "d.mp3": 3}
-        assert pool.running == 0
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_a_stop_between_members_leaves_the_archive_and_the_next_attempt_unpacks_it_again(
@@ -2427,7 +2410,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
     ) -> None:
         from app.services import metadata
-        from app.services.work_pool import WorkLevel, WorkPool
+        from app.services.work_pool import WorkPool
 
         pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
         seen = []
@@ -2495,87 +2478,6 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         organize.assert_called_once()
         assert not archive.exists()
         assert pool.running == 0
-
-    @pytest.mark.parametrize("hard_max", POOL_SIZES)
-    @pytest.mark.parametrize("wide", ["b.flac", "b.m4a"])
-    def test_a_wide_member_reweighs_once_after_the_inspection_and_before_the_reservation(
-        self, db: OwnedTestDatabase, tmp_path: Path, wide: str, hard_max: int
-    ) -> None:
-        from app.services import work_pool
-        from app.services.work_pool import WIDE_DECODE_SLOTS, WorkPool
-
-        pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
-        seen = []
-        real_inspect = import_archive.inspect
-        real_reweigh: Callable[..., bool] = work_pool.Slot.reweigh
-        self.monkeypatch.setattr(
-            import_archive,
-            "inspect",
-            lambda *a, **k: seen.append("inspect") or real_inspect(*a, **k),
-        )
-
-        def reweigh(slot: Slot, slots: int, **kwargs: object) -> bool:
-            seen.append(("reweigh", slots, len(self.ledger.reserves)))
-            return real_reweigh(slot, slots, **kwargs)
-
-        self.monkeypatch.setattr(work_pool.Slot, "reweigh", reweigh)
-        organize = MagicMock(
-            side_effect=lambda path: (
-                seen.append((Path(path).name, pool.running)) or ImportOutcome.IMPORTED
-            )
-        )
-        archive = self._archive(tmp_path, "a.mp3", wide, "c.flac")
-
-        outcome = self._ingestor(db, tmp_path, pool, organize).ingest(
-            archive, imported_dir=archive.parent / ".imported"
-        )
-
-        assert outcome is ImportOutcome.IMPORTED
-        # (what, slots asked or held, reservations made so far)
-        assert seen == [
-            "inspect",
-            ("reweigh", WIDE_DECODE_SLOTS, 0),
-            ("a.mp3", WIDE_DECODE_SLOTS),
-            (wide, WIDE_DECODE_SLOTS),
-            ("c.flac", WIDE_DECODE_SLOTS),
-        ]
-        assert len(self.ledger.reserves) == 1
-        assert pool.running == 0
-
-    @pytest.mark.parametrize("hard_max", [4, 12])
-    def test_a_stopped_reweigh_leaves_no_slot_of_the_archive_and_counts_no_finished_job(
-        self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
-    ) -> None:
-        from app.services import work_pool
-        from app.services.work_pool import WorkLevel, WorkPool
-
-        # A budget of four: the other job's two slots leave too few for three, at either size.
-        pool = WorkPool(hard_maximum=hard_max, base_budget=4, clock=_PoolClock(), stop_poll_s=0.01)
-        other = acquire_on_own_thread(
-            pool, WorkLevel.BULK, source="upload_check", slots=2, should_stop=lambda: False
-        )
-        waiting = []
-        real_reweigh: Callable[..., bool] = work_pool.Slot.reweigh
-
-        def reweigh(slot: Slot, slots: int, **kwargs: object) -> bool:
-            waiting.append(slots)  # three cannot be granted beside the other job's two: it waits
-            return real_reweigh(slot, slots, **kwargs)
-
-        self.monkeypatch.setattr(work_pool.Slot, "reweigh", reweigh)
-        organize = MagicMock(return_value=ImportOutcome.IMPORTED)
-        archive = self._archive(tmp_path, "a.mp3", "b.flac")
-        before = archive.read_bytes()
-
-        outcome = self._ingestor(
-            db, tmp_path, pool, organize, should_stop=lambda: bool(waiting)
-        ).ingest(archive, imported_dir=archive.parent / ".imported")
-
-        assert outcome is ImportOutcome.STOPPED
-        assert archive.read_bytes() == before
-        assert pool.running == 2  # the other job's slots only
-        other.release()
-        assert pool.running == 0
-        assert pool.snapshot().finished["import_folder"] == 0
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_a_stopped_archive_counts_no_finished_job_and_an_imported_one_counts_one(
@@ -2668,7 +2570,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
 
     @classmethod
     def _ingestor(
-        cls, tmp_path: Path, organize: Callable[[Path], ImportOutcome | bool]
+        cls, tmp_path: Path, organize: Callable[[Path], ImportOutcome]
     ) -> ingestion.Ingestor:
         return ingestion.Ingestor(
             ingestion.IngestorContext(
@@ -3389,7 +3291,7 @@ class TestARefusedLooseFileIsSetAside:
 
     @classmethod
     def _ingestor(
-        cls, tmp_path: Path, organize: Callable[[Path], ImportOutcome | bool]
+        cls, tmp_path: Path, organize: Callable[[Path], ImportOutcome]
     ) -> ingestion.Ingestor:
         return ingestion.Ingestor(
             ingestion.IngestorContext(
@@ -3451,7 +3353,7 @@ class TestARefusedLooseFileIsSetAside:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         folder, song = self._song(tmp_path)
-        organize = MagicMock()
+        organize = MagicMock(return_value=ImportOutcome.IMPORTED)
         svc = self._ingestor(tmp_path, organize)
 
         def move_the_folder_away(path: Path) -> bool:

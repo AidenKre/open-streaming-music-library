@@ -41,6 +41,7 @@ from app.services.import_outcome import (
 )
 from app.services.waiting_work import LOOK_INTERVAL_S, RoomNeeded, WaitingWork
 from tests.conftest import VirtualWait
+from tests.import_stand_ins import plain_unpacker
 from tests.manual_clock import ManualClock
 from tests.rows import must
 from tests.test_file_watcher import _FakeClock  # moves only when the code under test waits
@@ -1139,7 +1140,11 @@ def test_a_file_waiting_for_its_tool_is_logged_once_per_version(
         MagicMock(side_effect=ingestion.ProbeUnavailable("ffprobe timed out")),
     )
     ingestor = ingestion.Ingestor(
-        ingestion.IngestorContext(workspace_dir=workspace, organize_function=MagicMock())
+        ingestion.IngestorContext(
+            workspace_dir=workspace,
+            organize_function=MagicMock(return_value=ImportOutcome.IMPORTED),
+            archives=plain_unpacker(),
+        )
     )
     calls = []
 

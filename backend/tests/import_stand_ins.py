@@ -34,6 +34,7 @@ import pytest
 from app.services import audio_identity, ingestion, metadata
 from app.services.audio_identity import ExactAudioHash
 from app.services.ffmpeg_runner import NO_OPTIONS, CaptureResult, ToolOptions, run_capture
+from app.services.import_archive import ArchiveUnpacker, default_limits
 from tests.tool_call_capture import tool_call
 
 MARKER = b"ID3 test:"
@@ -60,6 +61,11 @@ def write_import_mp3(path: Path | str, title: str | None = None) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(MARKER + (path.stem if title is None else title).encode("utf-8"))
     return path
+
+
+def plain_unpacker() -> ArchiveUnpacker:
+    """An unpacker of no owner that reserves no storage, with the default limits."""
+    return ArchiveUnpacker(owner_id=None, ledger=None, limits=default_limits)
 
 
 def _read(path: Path | str) -> bytes | None:

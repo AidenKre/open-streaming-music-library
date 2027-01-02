@@ -29,7 +29,7 @@ from app.services.import_outcome import ImportOutcome
 from app.services.pipeline import make_pipeline
 from tests.conftest import ConfigureApp
 from tests.database_fixtures import OwnedTestDatabase
-from tests.import_stand_ins import ImportProbes, write_import_mp3
+from tests.import_stand_ins import ImportProbes, plain_unpacker, write_import_mp3
 from tests.import_startup_fixtures import WATCH
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
@@ -202,7 +202,10 @@ def test_a_loose_file_is_not_organized_once_stopping(tmp_path: Path) -> None:
     organize = MagicMock(return_value=ImportOutcome.IMPORTED)
     ingestor = Ingestor(
         IngestorContext(
-            workspace_dir=tmp_path / "ws", organize_function=organize, should_stop=lambda: True
+            workspace_dir=tmp_path / "ws",
+            organize_function=organize,
+            should_stop=lambda: True,
+            archives=plain_unpacker(),
         )
     )
 

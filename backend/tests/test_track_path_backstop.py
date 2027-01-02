@@ -71,7 +71,7 @@ def _import(
         patch("app.services.organizer.get_track_metadata", return_value=META),
         patch("app.services.organizer.extract_cover_art_bytes", return_value=None),
     ):
-        return rig.ingestor._ingest_member(source)
+        return rig.ingestor._ingest_song(source)
 
 
 @pytest.mark.parametrize("how", ["a loose file", "an archive's member"])

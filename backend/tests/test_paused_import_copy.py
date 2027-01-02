@@ -14,6 +14,7 @@ from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
 from app.services.waiting_work import LOOK_INTERVAL_S
 from tests.archive_builders import write_tar
+from tests.import_stand_ins import plain_unpacker
 from tests.import_startup_fixtures import _MARKER, _marker_title
 from tests.manual_clock import ManualClock
 from tests.name_clash_rig import Rig
@@ -35,7 +36,10 @@ def _ingestor(
 ) -> Ingestor:
     return Ingestor(
         IngestorContext(
-            workspace_dir=tmp_path / "workspace", organize_function=organize, wall_clock=clock
+            workspace_dir=tmp_path / "workspace",
+            organize_function=organize,
+            wall_clock=clock,
+            archives=plain_unpacker(),
         )
     )
 

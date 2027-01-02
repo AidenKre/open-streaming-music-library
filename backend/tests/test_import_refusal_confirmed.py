@@ -14,7 +14,7 @@ from app.services.ffmpeg_runner import CaptureResult
 from app.services.file_ops import OpenedSource
 from app.services.import_outcome import ImportOutcome
 from app.services.organizer import Organizer, OrganizerContext
-from tests.import_stand_ins import BROKEN, ImportProbes, write_import_mp3
+from tests.import_stand_ins import BROKEN, ImportProbes, plain_unpacker, write_import_mp3
 
 pytestmark = pytest.mark.usefixtures("mp3_import_exact")
 
@@ -53,7 +53,9 @@ def _import(tmp_path: Path, song: Path) -> ImportOutcome:
     (tmp_path / "library").mkdir(exist_ok=True)
     ingestor = ingestion.Ingestor(
         ingestion.IngestorContext(
-            workspace_dir=tmp_path / "ws", organize_function=organizer.organize
+            workspace_dir=tmp_path / "ws",
+            organize_function=organizer.organize,
+            archives=plain_unpacker(),
         )
     )
     return ingestor.ingest(song, imported_dir=song.parent / ".imported")

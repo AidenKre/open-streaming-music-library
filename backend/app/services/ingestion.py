@@ -36,19 +36,16 @@ from app.services.import_archive import (
     ArchiveUnpacker,
     ArchiveWriteFailed,
     Unpacked,
-    default_limits,
     unpack_slot,
 )
 from app.services.import_outcome import (
     EntryMemory,
     FileIdentity,
-    FileSignature,
     ImportOutcome,
     attempt_note,
     entry_key,
     expected_special_entry,
     file_identity,
-    file_signature,
     importing_archive_members,
     open_regular_file,
     outcome_of_refused_song,
@@ -64,14 +61,12 @@ from app.services.metadata import (
 )
 from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent, cut_to_bytes, utf8_len
 from app.services.rar_complete import rar_is_complete
-from app.services.upload_zip import ArchivePlan
 from app.services.waiting_work import LOOK_INTERVAL_S
-from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, WorkPool, WorkSource, acquire_for
+from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
 
 logger = logging.getLogger(__name__)
 
 _Identity = FileIdentity | None
-_Sig = FileSignature | None
 _Stop = Callable[[], bool] | None
 
 IMPORTED_DIR_NAME = ".imported"
@@ -137,11 +132,9 @@ def _identity_in_own_folder(file_path: Path, import_folder: Path) -> FileIdentit
 @dataclass(frozen=True)
 class IngestorContext:
     workspace_dir: Path
-    organize_function: Callable[[Path], ImportOutcome | bool]
+    organize_function: Callable[[Path], ImportOutcome]
+    archives: ArchiveUnpacker  # the owner's
     should_stop: Callable[[], bool] = _never_stop
-    # The owner's unpacker (the pipeline builds it); None: one without a
-    # reservation, with the import-archive defaults.
-    archives: ArchiveUnpacker | None = None
     # The quick check runs registered here, so closing it at shutdown ends it.
     probe_registry: FfmpegProcessRegistry | None = None
     # An archive's job runs under one bulk slot of this pool; None: no slot.
@@ -161,12 +154,10 @@ class Ingestor:
     def __init__(self, ctx: IngestorContext) -> None:
         self.ctx = ctx
         self.organize_function = ctx.organize_function
-        self._archives = ctx.archives or ArchiveUnpacker(
-            owner_id=None, ledger=None, limits=default_limits
-        )
+        self._archives = ctx.archives
         # Entries that are no regular file, named once (by their entry_key).
         self._skipped = EntryMemory()
-        # archive path -> (identity, imported, other_audio, planned): its members are in, only its
+        # archive path -> (identity, imported, other_audio, planned): its songs are in, only its
         # set-aside failed, for a reason that may pass.
         self._set_aside_due: dict = {}
         # A kept archive's songs that have a final answer (by their place): not offered again.
@@ -260,7 +251,7 @@ class Ingestor:
             identity = file_identity(file_path.name, dir_fd=folder)
             if identity is None:
                 return ImportOutcome.CHANGED
-            return self._ingest_member(
+            return self._ingest_song(
                 file_path, source=OpenedSource(file_path, folder, file_path.name, identity)
             )
         finally:
@@ -290,18 +281,17 @@ class Ingestor:
             return shortcut
         if self._archives.remembered(file_path):  # refused before, unchanged: not even read
             raise _AlreadyRefused()
-        before = file_signature(file_path)
         try:
-            identity = _identity_in_own_folder(
-                file_path, imported_dir.parent
-            )  # None for a symlink: never deleted
+            identity = _identity_in_own_folder(file_path, imported_dir.parent)
         except OSError as e:
             return _outcome_for_unopenable_folder(e)
+        if identity is None:  # gone, or no regular file any more
+            return ImportOutcome.CHANGED
         if not os.access(file_path.parent, os.W_OK):  # it could not leave the folder afterwards
             return ImportOutcome.MOVE_FAILED
         tally = ArchiveTally()
         try:
-            early = self._copy_and_import(file_path, before, identity, tally)
+            early = self._copy_and_import(file_path, identity, tally)
         except (
             ArchiveRefused,
             ArchiveNoSpace,
@@ -314,11 +304,9 @@ class Ingestor:
             self._archives.discard_walk(file_path)  # the unpack took it, or it was never reached
         if early is not None:
             return early
-        return self._finish_archive(file_path, imported_dir, before, identity, tally)
+        return self._finish_archive(file_path, imported_dir, identity, tally)
 
     def _set_aside_if_due(self, file_path: Path, imported_dir: Path) -> ImportOutcome | None:
-        if attempt_note.get() is None:
-            return None
         due = self._set_aside_due.pop(file_path, None)
         if due is not None and file_identity(file_path) == due[0]:
             # The watcher feeds it again only when its wait is over: the set-aside
@@ -327,12 +315,12 @@ class Ingestor:
         return None
 
     def _copy_and_import(
-        self, file_path: Path, before: _Sig, identity: _Identity, tally: ArchiveTally
+        self, file_path: Path, identity: FileIdentity, tally: ArchiveTally
     ) -> ImportOutcome | None:
         """Copies the archive's audio files out under an unpack slot, then imports
         them into ``tally`` under the job's pool slot; an outcome when it ends early."""
         # Bounded by the ratio: past it, the inspection refuses the archive.
-        max_bytes = self._archives.byte_budget(before[0] if before else 0)
+        max_bytes = self._archives.byte_budget(identity.size)
         slot = None  # the job's pool slot: from the inspection to the last member
         stopped = False  # a stopped job did not do its work: not counted finished
         # The unpack slot first, with no pool slot held (so no cycle can
@@ -360,11 +348,10 @@ class Ingestor:
                     self.ctx.workspace_dir,
                     should_stop=self.ctx.should_stop,
                     expected=identity,
-                    after_inspection=lambda plan: self._wide_enough(slot, plan),
                 ) as unpacked:
                     copying.close()  # the copy has ended: the unpack slot is free again
                     tally.planned, tally.other_audio = len(unpacked.files), unpacked.other_audio
-                    if file_signature(file_path) != before:
+                    if file_identity(file_path) != identity:
                         return ImportOutcome.CHANGED
                     if self._import_members(unpacked, identity, slot, tally):
                         stopped = True
@@ -380,13 +367,13 @@ class Ingestor:
         return None
 
     def _import_members(
-        self, unpacked: Unpacked, identity: _Identity, slot: Slot | None, tally: ArchiveTally
+        self, unpacked: Unpacked, identity: FileIdentity, slot: Slot | None, tally: ArchiveTally
     ) -> bool:
         """Imports each copied audio file, counted in ``tally``; True when a stop ended it."""
-        answered = self._answered.setdefault(identity, {}) if identity is not None else {}
+        answered = self._answered.setdefault(identity, {})
         with ExitStack() as members:
             if slot is not None:
-                # The members' probes and hashes run under the job's slot.
+                # The songs' probes and hashes run under the job's slot.
                 members.enter_context(tool_options(ToolOptions(held=slot, low_priority=True)))
             members.callback(importing_archive_members.reset, importing_archive_members.set(True))
             for member in unpacked.files:
@@ -397,7 +384,9 @@ class Ingestor:
                 if outcome is None:
                     outcome = ImportOutcome.CHANGED  # when it is missing from the unpack
                     if member.is_file():
-                        outcome = self._ingest_member(member, in_archive=True)
+                        outcome = self._ingest_song(member, in_archive=True)
+                if outcome is ImportOutcome.STOPPED:  # the song's own wait was ended
+                    return True
                 tally.count(outcome)
                 if outcome.is_final:
                     answered[place] = outcome
@@ -437,8 +426,7 @@ class Ingestor:
         self,
         file_path: Path,
         imported_dir: Path,
-        before: _Sig,
-        identity: _Identity,
+        identity: FileIdentity,
         tally: ArchiveTally,
     ) -> ImportOutcome:
         if tally.kept is not None:
@@ -449,21 +437,12 @@ class Ingestor:
             )
             return tally.kept
         self._answered.pop(identity, None)
-        if file_signature(file_path) != before:
+        if file_identity(file_path) != identity:
             return ImportOutcome.CHANGED
         # Delete when every audio file is in the library; otherwise set aside.
         in_library = tally.in_library
-        if (
-            in_library > 0
-            and in_library == tally.planned
-            and tally.other_audio == 0
-            and identity is not None
-        ):
+        if in_library > 0 and in_library == tally.planned and tally.other_audio == 0:
             return self._delete_archive(file_path, imported_dir.parent, identity, in_library)
-        # Only the file that was looked at first is moved: checked here (nothing is made
-        # in .imported for a changed file) and again in the opened folder.
-        if identity is None or file_identity(file_path) != identity:
-            return ImportOutcome.CHANGED
         return self._set_aside(
             file_path, imported_dir, identity, in_library, tally.other_audio, tally.planned
         )
@@ -483,29 +462,28 @@ class Ingestor:
         except SetAsideChanged:
             return ImportOutcome.CHANGED
         except SetAsideRefused as e:
-            line = (
-                "An archive in an import folder of user %s could not be set aside in .imported"
-                " (%s);"
-                " it stays in the folder and is tried again when it changes or when the server"
-                " restarts."
-            )
             note = attempt_note.get()
             if e.reason in _SET_ASIDE_NEEDS_THE_OPERATOR:
-                operator_logger.warning(line, owner, e.reason)
+                operator_logger.warning(
+                    "An archive in an import folder of user %s could not be set aside in"
+                    " .imported (%s); it stays in the folder and is tried again when it changes"
+                    " or when the server restarts.",
+                    owner,
+                    e.reason,
+                )
                 if note is not None:
                     note.retry = False
-            else:
-                if note is not None:  # the watcher's list tries the move again by itself
-                    note.promise(
-                        f"An archive in an import folder of user {owner} could not be set aside"
-                        f" in .imported ({e.reason});"
-                        " moving it aside is tried again later."
-                    )
-                else:
-                    operator_logger.warning(line, owner, e.reason)
+                # Not unpacked again in this run while it is unchanged.
+                self._archives.remember_kept(file_path, identity, "set_aside_failed")
+            else:  # the watcher's list tries the move again by itself
+                tell_operator(
+                    "An archive in an import folder of user %s could not be set aside in"
+                    " .imported (%s); moving it aside is tried again later.",
+                    owner,
+                    e.reason,
+                    promise=True,
+                )
                 self._set_aside_due[file_path] = (identity, in_library, other_audio, planned)
-            # Not unpacked again in this run while it is unchanged.
-            self._archives.remember_kept(file_path, identity, "set_aside_failed")
             return ImportOutcome.MOVE_FAILED
         folder = imported_dir.parent
         if other_audio > 0:
@@ -541,18 +519,6 @@ class Ingestor:
                 planned - in_library,
             )
         return ImportOutcome.IMPORTED
-
-    def _wide_enough(self, slot: Slot | None, plan: ArchivePlan) -> None:
-        """After the inspection and before the reservation: when a planned
-        member is a ``.flac`` or ``.m4a``, the job's slot asks for
-        ``WIDE_DECODE_SLOTS`` once and keeps them for the rest of the job.
-        A stop while waiting raises ``ArchiveStopped`` (nothing is then held)."""
-        if slot is None or slot.count >= WIDE_DECODE_SLOTS:
-            return
-        if not any(m.name.lower().endswith((".flac", ".m4a")) for m in plan.members):
-            return
-        if not slot.reweigh(WIDE_DECODE_SLOTS, should_stop=self.ctx.should_stop):
-            raise ArchiveStopped()
 
     def _delete_archive(
         self, file_path: Path, import_folder: Path, identity: FileIdentity, imported: int
@@ -596,14 +562,14 @@ class Ingestor:
             return ImportOutcome.FAILS_CHECK
         return outcome_of_refused_song(path, self.ctx.wall_clock())
 
-    def _ingest_member(
+    def _ingest_song(
         self, path: Path, *, in_archive: bool = False, source: OpenedSource | None = None
     ) -> ImportOutcome:
         try:
             with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
                 passed = confirmed_probe(lambda: does_music_pass_quick_check(path), path, source)
         except ProbeUnavailable:
-            # This member's environmental outcome: an archive's later members are still tried.
+            # This song's environmental outcome: an archive's later songs are still tried.
             return ImportOutcome.TOOL_UNAVAILABLE
         if not passed:
             # A file that left its path during the check is tried again, not refused.
@@ -614,7 +580,7 @@ class Ingestor:
             return ImportOutcome.STOPPED
         opened = opened_source.set(source)
         try:
-            outcome = as_outcome(self.organize_function(path))
+            outcome = self.organize_function(path)
             # Only an archive counts a byte-identical copy as in; a loose file is a duplicate.
             if outcome is ImportOutcome.ALREADY_IN and not in_archive:
                 return ImportOutcome.DUPLICATE
@@ -622,10 +588,10 @@ class Ingestor:
                 return self._refused_song(path, in_archive)
             return outcome
         except Exception as exc:
-            # One member's error is its own outcome: an archive's later members
+            # One song's error is its own outcome: an archive's later songs
             # are still tried. The traceback, whose text may hold full paths,
             # only at DEBUG. The type is at WARNING for a loose file as well as
-            # an archive member; a loose file's attempt also gets its line from ``ingest``.
+            # a song of an archive; a loose file's attempt also gets its line from ``ingest``.
             tell_operator("import of a file raised %s", type(exc).__name__, own_logger=logger)
             logger.debug("import of a file raised %s", type(exc).__name__, exc_info=True)
             if isinstance(exc, DatabaseError):
@@ -744,20 +710,13 @@ def _songs(n: int) -> str:
     return "1 song" if n == 1 else f"{n} songs"
 
 
-def as_outcome(result: ImportOutcome | bool) -> ImportOutcome:
-    """Older callables and test doubles return a bool."""
-    if isinstance(result, ImportOutcome):
-        return result
-    return ImportOutcome.IMPORTED if result else ImportOutcome.FAILS_CHECK
-
-
 # One probe-and-move at a time: the POSIX rename replaces an existing file, so
-# two same-named archives set aside at once could destroy one.
+# two same-named files set aside at once could destroy one.
 _imported_lock = threading.Lock()
 
 
 class SetAsideRefused(Exception):
-    """The archive cannot be set aside in ``.imported``: the folder is a symbolic
+    """The file cannot be set aside in ``.imported``: the folder is a symbolic
     link, something else has its name, it is on another filesystem, or the
     system refused (no permission, read-only, no space). Nothing was moved.
     ``reason`` is short: an errno name."""
@@ -768,7 +727,7 @@ class SetAsideRefused(Exception):
 
 
 class SetAsideChanged(Exception):
-    """The archive is no longer the file that was looked at first (its folder
+    """It is no longer the file that was looked at first (its folder
     cannot be opened, another file is at its name, or it is gone): nothing was
     moved, and nothing is kept for a reason of its own."""
 
@@ -777,23 +736,23 @@ def _errno_name(e: OSError) -> str:
     return (None if e.errno is None else errno.errorcode.get(e.errno)) or type(e).__name__
 
 
-def move_to_imported(archive_path: Path, imported_dir: Path, expected: _Identity) -> Path:
-    """Move a handled archive into imported_dir without overwriting anything,
+def move_to_imported(file_path: Path, imported_dir: Path, expected: _Identity) -> Path:
+    """Move a handled file into imported_dir without overwriting anything,
     only if it is still the file of identity ``expected``."""
     with _imported_lock:
-        return _move_to_imported(archive_path, imported_dir, expected)
+        return _move_to_imported(file_path, imported_dir, expected)
 
 
-def _move_to_imported(archive_path: Path, imported_dir: Path, expected: _Identity) -> Path:
-    # The archive is taken from its folder opened once (a link there is
+def _move_to_imported(file_path: Path, imported_dir: Path, expected: _Identity) -> Path:
+    # The file is taken from its folder opened once (a link there is
     # followed: the identity proves the entry), so a folder on the way swapped
     # for a link later cannot hand over another file of the same name.
     try:
-        source = os.open(archive_path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        source = os.open(file_path.parent, os.O_RDONLY | os.O_DIRECTORY)
     except OSError:
         raise SetAsideChanged() from None
     try:
-        return _move_from_folder(source, archive_path.name, imported_dir, expected)
+        return _move_from_folder(source, file_path.name, imported_dir, expected)
     finally:
         os.close(source)
 
@@ -811,7 +770,7 @@ def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Ide
     ext = next((e for e in (*ARCHIVE_EXTENSIONS, *AUDIO_EXTENSIONS) if lower.endswith(e)), "")
     stem = name[: len(name) - len(ext)] if ext else name
     suffix = name[len(stem) :]
-    # The folder is opened once, never through a link, and the archive is moved
+    # The folder is opened once, never through a link, and the file is moved
     # into that very folder, so a link put at its name after the look changes
     # nothing; no name found in the folder is replaced.
     try:
@@ -828,7 +787,7 @@ def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Ide
             n += 1
         if file_identity(name, dir_fd=source) != expected:
             raise SetAsideChanged()
-        # EXDEV (another filesystem) included: the archive is never copied by its name.
+        # EXDEV (another filesystem) included: the file is never copied by its name.
         rename_into(name, candidate, from_folder=source, folder=folder)
     except OSError as e:
         if e.errno == errno.ENOENT:  # removed or moved away since the look

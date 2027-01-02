@@ -175,7 +175,7 @@
   "reportOperatorIssue": 1
  },
  "backend/tests/test_file_watcher.py": {
-  "reportArgumentType": 8,
+  "reportArgumentType": 7,
   "reportAttributeAccessIssue": 36,
   "reportCallIssue": 1,
   "reportFunctionMemberAccess": 7

@@ -12,6 +12,7 @@ import pytest
 from app.services import ingestion
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
+from tests.import_stand_ins import plain_unpacker
 from tests.import_startup_fixtures import _MARKER
 from tests.name_clash_rig import Rig
 from tests.rows import stored_tracks
@@ -52,7 +53,11 @@ def _zip(folder: Path, songs: dict[str, bytes]) -> Path:
 
 def _ingestor(tmp_path: Path, organize: _Organizer) -> Ingestor:
     return Ingestor(
-        IngestorContext(workspace_dir=tmp_path / "workspace", organize_function=organize)
+        IngestorContext(
+            workspace_dir=tmp_path / "workspace",
+            organize_function=organize,
+            archives=plain_unpacker(),
+        )
     )
 
 

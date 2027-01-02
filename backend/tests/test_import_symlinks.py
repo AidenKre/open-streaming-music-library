@@ -27,7 +27,7 @@ from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.file_watcher import FileWatcher
 from app.services.import_archive import ArchiveUnpacker
 from app.services.import_folders import ImportDispatcher
-from app.services.import_outcome import FileSignature, ImportOutcome
+from app.services.import_outcome import FileIdentity, ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
 from app.services.pipeline import make_pipeline
 from tests.import_stand_ins import ImportProbes, write_import_mp3
@@ -167,7 +167,7 @@ def test_a_linked_archive_in_an_import_folder_is_never_unpacked(server: Server) 
 # --- the refusal comes before anything reads the link ---------------------------------------------
 
 
-def _ingestor(tmp_path: Path, organize: Callable[[Path], ImportOutcome | bool]) -> Ingestor:
+def _ingestor(tmp_path: Path, organize: Callable[[Path], ImportOutcome]) -> Ingestor:
     return Ingestor(
         IngestorContext(
             workspace_dir=tmp_path / "workspace" / "u7",
@@ -606,20 +606,22 @@ def test_an_archive_that_is_no_longer_the_file_that_was_read_is_not_set_aside(
     os.utime(theirs, ns=(st.st_atime_ns, st.st_mtime_ns))
     assert (os.stat(theirs).st_size, os.stat(theirs).st_mtime_ns) == (st.st_size, st.st_mtime_ns)
     before = (os.lstat(theirs), theirs.read_bytes())
-    real_signature = ingestion.file_signature
+    real_identity = ingestion.file_identity
     looks = []
 
-    def signature_and_the_folder_is_swapped_after_the_unpack(path: Path) -> FileSignature | None:
-        # The import reads the signature before the unpack, right after it and
+    def identity_and_the_folder_is_swapped_after_the_unpack(
+        path: str | Path, *, dir_fd: int | None = None
+    ) -> FileIdentity | None:
+        # The import reads the identity before the unpack, right after it and
         # once more before the archive leaves its folder: swap before that last one.
         looks.append(path)
         if len(looks) == 3:
             os.rename(sub, sams / "albums-moved-away")
             os.symlink(alices, sub, target_is_directory=True)
-        return real_signature(path)
+        return real_identity(path, dir_fd=dir_fd)
 
     monkeypatch.setattr(
-        ingestion, "file_signature", signature_and_the_folder_is_swapped_after_the_unpack
+        ingestion, "file_identity", identity_and_the_folder_is_swapped_after_the_unpack
     )
 
     outcome = _ingestor(tmp_path, MagicMock(return_value=ImportOutcome.IMPORTED)).ingest(

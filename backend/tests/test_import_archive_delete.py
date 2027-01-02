@@ -40,9 +40,7 @@ DELETED = (
 )
 
 
-def _ingestor(
-    tmp_path: Path, organize: Callable[[Path], ImportOutcome | bool] | None = None
-) -> Ingestor:
+def _ingestor(tmp_path: Path, organize: Callable[[Path], ImportOutcome] | None = None) -> Ingestor:
     return Ingestor(
         IngestorContext(
             workspace_dir=tmp_path / "workspace" / f"u{OWNER}",
@@ -95,7 +93,7 @@ def _ingest(
     tmp_path: Path,
     archive: Path,
     caplog: pytest.LogCaptureFixture,
-    organize: Callable[[Path], ImportOutcome | bool] | None = None,
+    organize: Callable[[Path], ImportOutcome] | None = None,
 ) -> ImportOutcome:
     with caplog.at_level(logging.INFO):
         return _ingestor(tmp_path, organize).ingest(
@@ -524,17 +522,17 @@ def _retried_line(reason: str) -> str:
 
 def _set_aside_twice(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> tuple[Path, Path, Ingestor, MagicMock, tuple[ImportOutcome, ImportOutcome]]:
-    """An archive the server sets aside (one track is already in the library),
-    offered twice; how often its members were handed to the organizer."""
+) -> tuple[Path, Path, Ingestor, MagicMock, tuple[ImportOutcome, ImportOutcome], AttemptNote]:
+    """An archive the server sets aside (one track is already in the library), offered
+    twice as the watcher does; the note is the first attempt's."""
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
     organize = _by_name({"b.flac": ImportOutcome.DUPLICATE})
     ingestor = _ingestor(tmp_path, organize)
     with caplog.at_level(logging.INFO):
-        first = ingestor.ingest(archive, imported_dir=folder / ".imported")
-        again = ingestor.ingest(archive, imported_dir=folder / ".imported")
-    return folder, archive, ingestor, organize, (first, again)
+        first, note = _under_the_watcher(ingestor, archive, folder)
+        again, _ = _under_the_watcher(ingestor, archive, folder)
+    return folder, archive, ingestor, organize, (first, again), note
 
 
 @pytest.mark.parametrize(
@@ -550,13 +548,17 @@ def test_a_refused_set_aside_keeps_the_archive_with_one_line_and_is_not_unpacked
 
     monkeypatch.setattr(ingestion.os, "rename", refuse)
 
-    folder, archive, _, organize, outcomes = _set_aside_twice(tmp_path, caplog)
+    folder, archive, _, organize, outcomes, note = _set_aside_twice(tmp_path, caplog)
 
-    assert outcomes == (ImportOutcome.MOVE_FAILED, ImportOutcome.REFUSED)
+    # Only the operator can clear another filesystem; the rest is tried again by itself.
+    operator, code = err == errno.EXDEV, errno.errorcode[err]
+    again = ImportOutcome.REFUSED if operator else ImportOutcome.MOVE_FAILED
+    assert outcomes == (ImportOutcome.MOVE_FAILED, again)
     assert organize.call_count == 2  # the two audio files of one unpack, not of a second
     assert archive.exists() and list((folder / ".imported").iterdir()) == []
-    assert _lines(caplog) == [_kept_line(errno.errorcode[err])]
-    assert str(tmp_path) not in _lines(caplog)[0]
+    assert (note.retry, note.lines) == (not operator, [] if operator else [_retried_line(code)])
+    assert _lines(caplog) == ([_kept_line(code)] if operator else [])
+    assert all(str(tmp_path) not in line for line in [*note.lines, *_lines(caplog)])
 
 
 def test_an_imported_folder_that_cannot_be_made_keeps_the_archive_the_same_way(
@@ -571,12 +573,12 @@ def test_an_imported_folder_that_cannot_be_made_keeps_the_archive_the_same_way(
 
     monkeypatch.setattr(Path, "mkdir", no_permission)
 
-    folder, archive, _, organize, outcomes = _set_aside_twice(tmp_path, caplog)
+    folder, archive, _, organize, outcomes, note = _set_aside_twice(tmp_path, caplog)
 
-    assert outcomes == (ImportOutcome.MOVE_FAILED, ImportOutcome.REFUSED)
+    assert outcomes == (ImportOutcome.MOVE_FAILED, ImportOutcome.MOVE_FAILED)
     assert organize.call_count == 2
     assert archive.exists() and not (folder / ".imported").exists()
-    assert _lines(caplog) == [_kept_line("EACCES")]
+    assert note.lines == [_retried_line("EACCES")]
 
 
 def test_an_archive_kept_after_a_refused_set_aside_is_tried_again_once_it_changes(
@@ -586,7 +588,7 @@ def test_an_archive_kept_after_a_refused_set_aside_is_tried_again_once_it_change
         raise OSError(errno.EACCES, os.strerror(errno.EACCES))
 
     monkeypatch.setattr(ingestion.os, "rename", refuse)
-    folder, archive, ingestor, organize, _ = _set_aside_twice(tmp_path, caplog)
+    folder, archive, ingestor, organize, _, _ = _set_aside_twice(tmp_path, caplog)
     st = archive.stat()
     os.utime(archive, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
 

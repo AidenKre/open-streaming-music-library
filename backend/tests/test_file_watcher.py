@@ -21,6 +21,7 @@ from app.services.file_watcher import FileWatcher, LookSignature
 from app.services.import_outcome import EntryKey, FileSignature, ImportOutcome
 from app.services.work_pool import WorkPool
 from tests.conftest import ConfigureApp, VirtualWait, on_own_thread
+from tests.import_stand_ins import plain_unpacker
 from tests.import_startup_fixtures import admin_pipeline, import_dispatcher
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
@@ -748,6 +749,7 @@ class TestHandleNewFileReturnsTheOutcome:
             IngestorContext(
                 workspace_dir=tmp_path / "workspace",
                 organize_function=lambda p: ImportOutcome.DUPLICATE,
+                archives=plain_unpacker(),
             )
         )
         watcher = FileWatcher(
@@ -1727,7 +1729,6 @@ class TestTheStartupScanUsesTheNameRuleOfNewFiles:
         import zipfile
 
         from app.services import ingestion
-        from app.services.import_outcome import ImportOutcome
         from app.services.ingestion import Ingestor, IngestorContext
 
         monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
@@ -1738,6 +1739,7 @@ class TestTheStartupScanUsesTheNameRuleOfNewFiles:
             IngestorContext(
                 workspace_dir=workspace,
                 organize_function=lambda p: organized.append(p.name) or ImportOutcome.IMPORTED,
+                archives=plain_unpacker(),
             )
         )
         root = tmp_path / "import"
