@@ -399,23 +399,26 @@ void _widthTests() {
   }
 }
 
-/// Each look with the margin that the tabs have where they fit with the usual
-/// room between their words, with the tight one, and how much narrower the
-/// five time frames are with the tight one. The page is a compact one.
-const _fits = [
-  (TabStripLook.plain, 14.0, 17.0, 24.0),
-  (TabStripLook.small, 14.0, 14.0, 0.0),
-  (TabStripLook.framed, 14.0, 14.0, 8.0),
-];
-
 void _ownWidthTests() {
-  for (final (look, margin, tightMargin, saved) in _fits) {
+  for (final look in TabStripLook.values) {
+    // The margin of the tabs where they fit with the usual room between their
+    // words and with the tight one, and how much narrower the five time frames
+    // are with the tight one. The page is a compact one.
+    final (margin, tightMargin, saved) = switch (look) {
+      .plain => (14.0, 17.0, 24.0),
+      .small => (14.0, 14.0, 0.0),
+      .framed => (14.0, 14.0, 8.0),
+    };
     testWidgets('a ${look.name} strip whose tabs fit is as wide as its tabs, '
         'and one whose tabs do not fit takes the room', (tester) async {
-      Future<double> widthIn(double room, {List<String> tabs = _frames}) async {
+      Future<double> widthIn(
+        double room, {
+        List<String> tabs = _frames,
+        String chosen = 'Day',
+      }) async {
         await pumpPiece(
           tester,
-          _timeFrames(look, labels: tabs, chosen: 'Day'),
+          _timeFrames(look, labels: tabs, chosen: chosen),
           width: room,
         );
         await tester.pumpAndSettle();
@@ -438,6 +441,16 @@ void _ownWidthTests() {
       );
 
       expect(await widthIn(200), 200);
+
+      // A chosen tab that was in view stays there in a narrower room.
+      for (final room in const [200.0, 160.0]) {
+        await widthIn(room, chosen: 'All time');
+        expect(
+          _sidesOf(tester, 'All time').right,
+          closeTo(room - tightMargin, 0.5),
+        );
+      }
+
       expect(await widthIn(700, tabs: const []), 0);
     });
   }
