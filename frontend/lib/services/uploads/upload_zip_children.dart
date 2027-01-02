@@ -1,19 +1,21 @@
-// The files of an unpacked ZIP, with valid/failed/skipped counts. A read-only
-// projection over the server's item pages (the upload manager keeps no
-// intents for ZIP children); the API call waits for a server check in flight
-// only within the binding gate's bound, never without a limit. Model code:
-// nothing from ui/.
+// The files of an unpacked ZIP: a read-only projection over the server's item
+// pages. The API call waits for a server check in flight only within the
+// binding gate's bound, never without a limit. Model code: nothing from ui/.
 import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
-import 'package:frontend/models/dto/upload_dtos.dart' show UploadItemPage;
+import 'package:frontend/models/dto/upload_dtos.dart'
+    show UploadItemPage, UploadTally;
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/upload_item_state.dart';
+import 'package:frontend/services/uploads/upload_folder_walk.dart'
+    show otherFilesIgnoredText;
 import 'package:frontend/services/uploads/upload_item_pages.dart'
     show uploadItemPageSize;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
-    show isServerRefusedReview, needsUserAttention, offersReview;
+    show needsUserAttention, offersReview;
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -52,11 +54,17 @@ class ZipChildren {
 
   /// The line the Uploads page has over an upload, over these files, then the
   /// ignored ones; an unknown ignored count is left out.
-  String get countsText => throw UnimplementedError();
+  String get countsText => joinKnownFacts([
+    tallyText(
+      total: children.length,
+      tally: UploadTally.of([for (final file in children) file.state]),
+    ),
+    if (skipped case final ignored?) otherFilesIgnoredText(ignored),
+  ])!;
 }
 
-/// [UploadZipChildren.open] was overtaken by a newer open, or closed, before
-/// its first page answered: the reader does not hold its list.
+/// [UploadZipChildren.read] was overtaken by a newer read, or closed, before
+/// it ended: the reader does not hold what it read.
 class ListSuperseded implements Exception {
   const ListSuperseded();
 }
@@ -74,16 +82,12 @@ class _PageRead {
   bool ended = false;
   bool inBlockAtEnd = false;
   final rows = <UploadChildRow>[];
-  int valid = 0, failed = 0, checking = 0, cancelled = 0;
-  // Files being imported: counted as valid, but this page is still read
-  // again until the server says they are imported.
-  int importing = 0;
   // The archive item itself was listed on this page.
   bool holdsArchive = false;
   int? skipped;
 }
 
-/// What has been read of one list: its rows, counts and where to go on.
+/// What has been read of one list: its rows and where to go on.
 class _ReadSoFar {
   _ReadSoFar({this.more = true});
   String? cursor;
@@ -91,8 +95,6 @@ class _ReadSoFar {
   // Pages already read, so a repeated cursor cannot loop forever.
   final seenCursors = <String>{};
   final children = <UploadChildRow>[];
-  int valid = 0, failed = 0, checking = 0, cancelled = 0;
-  int importing = 0;
   int? skipped;
   // The archive row or one of its files has been seen: the archive's block
   // of the server's list has begun.
@@ -104,11 +106,6 @@ class _ReadSoFar {
   void add(_PageRead page) {
     pageReads.add(page);
     children.addAll(page.rows);
-    valid += page.valid;
-    failed += page.failed;
-    checking += page.checking;
-    importing += page.importing;
-    cancelled += page.cancelled;
     if (page.holdsArchive) skipped = page.skipped;
     inBlock = page.inBlockAtEnd;
     if (page.ended) {
@@ -121,13 +118,16 @@ class _ReadSoFar {
   }
 }
 
-/// Reads one archive's files a server page at a time. [open] reads the first
-/// page; [loadMore] reads the next when the list nears its end, and nothing
-/// reads a page nobody scrolled to. The instance holds the list opened last
-/// (the page shows one archive's files at a time). While any file read so far
-/// is still being checked or imported, a list opened with `onRefreshed` is
-/// read again, only the pages holding such a file, at least [_refreshGap]
-/// after the previous read ended, until [close].
+/// Whether the server still checks or imports one of [files].
+bool _isUnsettled(List<UploadChildRow> files) =>
+    files.any((file) => UploadStateGroup.serverDriven.contains(file.state));
+
+/// Reads one archive's files a server page at a time. [read] reads the list
+/// from its start; [loadMore] reads the next page when the list nears its end,
+/// and nothing reads a page nobody scrolled to. While any file read so far is
+/// still being checked or imported, a reader with `onRefreshed` reads again,
+/// only the pages holding such a file, at least [_refreshGap] after the
+/// previous read ended, until [close].
 class UploadZipChildren {
   UploadZipChildren(
     this._api, {
@@ -145,24 +145,55 @@ class UploadZipChildren {
   static const _refreshGap = Duration(seconds: 5);
 
   var _list = _ReadSoFar(more: false);
-  // Bumped by [open], [refresh] and [close]: a page that answers for an older
-  // list is dropped.
+  // Bumped by [read] and [close]: a page that answers for an older list is
+  // dropped.
   var _generation = 0;
   Future<void>? _loading;
   void Function(ZipChildren snapshot)? _onRefreshed;
   Timer? _refreshTimer;
 
-  /// Another server page of the opened list is there to read.
+  /// Another server page of the list is there to read.
   bool get hasMore => _list.more;
 
-  /// What has been read of the opened list so far. The counts cover only the
-  /// files read so far while [hasMore].
+  /// What has been read of the list so far. Its counts cover only the files
+  /// read so far while [hasMore].
   ZipChildren get snapshot =>
       ZipChildren(children: _list.children, skipped: _list.skipped);
 
-  Future<ZipChildren> read() => throw UnimplementedError();
+  /// Reads the list from its start, as many server pages as were read of it
+  /// and at least until it has a file, and shows the new list once every page
+  /// answered: the rows a person paged to stay, and the list shown does not
+  /// change until then. A [loadMore] asked meanwhile joins this read. Errors
+  /// reach the caller and keep the list as it was. Throws [ListSuperseded]
+  /// when a newer [read] or [close] came before this one ended.
+  Future<ZipChildren> read() async {
+    final generation = ++_generation;
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+    final pages = _list.pages;
+    Future<void> readAll() async {
+      final fresh = _ReadSoFar();
+      try {
+        while (fresh.more && (fresh.pages < pages || fresh.children.isEmpty)) {
+          if (!await _readOne(generation, fresh)) return;
+        }
+        _list = fresh;
+      } finally {
+        if (generation == _generation) _loading = null;
+        // A failed reload keeps the list as it was, and the list is still
+        // read again at the next tick.
+        _scheduleRefresh(generation);
+      }
+    }
 
-  /// Reads the next server page of the opened list, if there is one. Errors
+    final future = readAll();
+    _loading = future;
+    await future;
+    if (generation != _generation) throw const ListSuperseded();
+    return snapshot;
+  }
+
+  /// Reads the next server page of the list, if there is one. Errors
   /// reach the caller; the list stays as it was and [hasMore] stays true.
   Future<void> loadMore() {
     final running = _loading;
@@ -190,7 +221,7 @@ class UploadZipChildren {
   void _scheduleRefresh(int generation) {
     if (generation != _generation ||
         _onRefreshed == null ||
-        (_list.checking == 0 && _list.importing == 0) ||
+        !_isUnsettled(_list.children) ||
         _refreshTimer != null) {
       return;
     }
@@ -220,7 +251,7 @@ class UploadZipChildren {
       var moved = false;
       for (var i = 0; i < old.pageReads.length && !moved; i++) {
         final was = old.pageReads[i];
-        if (was.checking == 0 && was.importing == 0) continue;
+        if (!_isUnsettled(was.rows)) continue;
         final page = await _fetch(was.start);
         if (generation != _generation) return;
         final now = _parse(page, was.start, inBlock: was.inBlockAtStart);
@@ -251,7 +282,7 @@ class UploadZipChildren {
     _onRefreshed?.call(snapshot);
   }
 
-  /// One server page of the opened list, at least until it adds a child or
+  /// One server page of the list, at least until it adds a child or
   /// the pages end (a page of other items must not stall the list).
   Future<void> _readPage(int generation) async {
     final list = _list;
@@ -271,7 +302,7 @@ class UploadZipChildren {
     return true;
   }
 
-  /// The server page after [after] of the opened list's batch.
+  /// The server page after [after] of the batch.
   Future<UploadItemPage> _fetch(String? after) {
     // A page a person is looking at: like the person's own action, it waits
     // for a server check only within the gate's bound, and fails at once on
@@ -285,7 +316,7 @@ class UploadZipChildren {
     );
   }
 
-  /// What [page], read from [start], adds to the opened list; [inBlock]: the
+  /// What [page], read from [start], adds to the list; [inBlock]: the
   /// archive's block had begun before it.
   _PageRead _parse(
     UploadItemPage page,
@@ -335,19 +366,6 @@ class UploadZipChildren {
           offersReviewTags: offersReview(state, code),
         ),
       );
-      if (isServerRefusedReview(state, code)) {
-        into.failed++;
-      } else if (UploadStateGroup.archiveChildValid.contains(state)) {
-        into.valid++;
-        if (state == UploadItemState.committing) into.importing++;
-      } else if (state == UploadItemState.failed) {
-        into.failed++;
-      } else if (state == UploadItemState.cancelled ||
-          state == UploadItemState.expired) {
-        into.cancelled++;
-      } else {
-        into.checking++;
-      }
     }
     return into;
   }

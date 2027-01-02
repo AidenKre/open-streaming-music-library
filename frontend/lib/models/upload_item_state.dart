@@ -63,7 +63,7 @@ enum UploadItemState {
   reviewReady(
     'review_ready',
     chip: .toReview,
-    groups: {.reviewable, .pastTheirBytes, .cancellable, .archiveChildValid},
+    groups: {.reviewable, .pastTheirBytes, .cancellable},
   ),
 
   /// The review's answer waits for the server.
@@ -80,33 +80,18 @@ enum UploadItemState {
       .serverDriven,
       .reviewAccepted,
       .inProgress,
-      .archiveChildValid,
       .reviewInFlight,
     },
   ),
   imported(
     'imported',
     chip: .done,
-    groups: {
-      .ended,
-      .pastTheirBytes,
-      .reviewAccepted,
-      .done,
-      .archiveChildValid,
-      .reviewResolved,
-    },
+    groups: {.ended, .pastTheirBytes, .reviewAccepted, .done, .reviewResolved},
   ),
   duplicate(
     'duplicate',
     chip: .done,
-    groups: {
-      .ended,
-      .pastTheirBytes,
-      .reviewAccepted,
-      .done,
-      .archiveChildValid,
-      .reviewResolved,
-    },
+    groups: {.ended, .pastTheirBytes, .reviewAccepted, .done, .reviewResolved},
   ),
 
   /// An unpacked ZIP.
@@ -124,7 +109,6 @@ enum UploadItemState {
       .pastTheirBytes,
       .reviewAccepted,
       .cancellable,
-      .archiveChildValid,
       .attention,
     },
   ),
@@ -241,7 +225,7 @@ enum UploadStateGroup {
   failedForGood,
 
   /// A commit was acted on (a resolve-duplicate is acted on only by
-  /// `duplicate`). Unlike [archiveChildValid], without `review_ready`.
+  /// `duplicate`).
   reviewAccepted,
 
   /// The Uploads page counts the item as in progress. A file the user
@@ -254,10 +238,6 @@ enum UploadStateGroup {
 
   /// An Uploads row offers Cancel.
   cancellable,
-
-  /// A file of an unpacked ZIP counts as valid. Unlike [reviewAccepted], with
-  /// `review_ready`.
-  archiveChildValid,
 
   /// A review item whose answer is on its way.
   reviewInFlight,

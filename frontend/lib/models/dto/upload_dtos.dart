@@ -190,7 +190,20 @@ class UploadTally {
   /// One file per state of [states], in the group the server's tally has for
   /// it; a state in none of them is not counted.
   factory UploadTally.of(Iterable<UploadItemState> states) {
-    throw UnimplementedError();
+    int count(Set<UploadItemState> group) =>
+        states.where(group.contains).length;
+    return UploadTally(
+      imported: count(const {.imported}),
+      skipped: count(const {.duplicate}),
+      needReview: count(const {.reviewReady, .duplicateConflict}),
+      failed: count(const {.failed}),
+      waitingToCheck: count(const {.validating}),
+      queued: count(const {.allocated}),
+      uploading: count(const {.transferring, .receiving}),
+      importing: count(const {.committing}),
+      cancelled: count(const {.cancelled}),
+      expired: count(const {.expired}),
+    );
   }
 
   /// Null for an absent or non-object value and for a key that is missing
