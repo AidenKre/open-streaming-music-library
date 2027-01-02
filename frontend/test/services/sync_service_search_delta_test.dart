@@ -1188,40 +1188,47 @@ void _singleSyncTests() {
 
 void _emptiedParentTests() {
   group('parents left with no track', () {
-    test('an artist and an album left with no tracks leave their tables and '
-        'the search', () async {
+    test('an artist and an album left with no tracks, by a move or a deletion, '
+        'leave their tables and the search', () async {
       final h = _Harness.recorded();
       await h.init();
       addTearDown(h.db.close);
       await _syncLibrary(h);
-      await h.sync([
-        [
-          _Up(
-            const _T(
-              't1',
-              title: 'Blue Moon',
-              artist: 'Sarah Vaughan',
-              album: 'Sassy',
-              artistId: 5,
-              albumId: 50,
-            ),
-          ),
-          _Del('t3'),
-        ],
-      ]);
-      await _expectMatchesRebuild(
-        h.db,
-        when: 'after Ella lost her tracks',
-        probes: _probes,
+      Future<(Set<int>, Set<int>)> parents() async => (
+        {for (final a in await h.db.select(h.db.artists).get()) a.id},
+        {for (final a in await h.db.select(h.db.albums).get()) a.id},
       );
-      final artists = await h.db.select(h.db.artists).get();
-      final albums = await h.db.select(h.db.albums).get();
-      expect({for (final a in artists) a.id}, {2, 3, 4, 5});
-      expect({for (final a in albums) a.id}, {20, 31, 40, 50});
+      _T moved(String uuid) => _T(
+        uuid,
+        title: 'Blue Moon',
+        artist: 'Sarah Vaughan',
+        album: 'Sassy',
+        artistId: 5,
+        albumId: 50,
+      );
+
+      await h.sync([
+        [_Up(moved('t1')), _Up(moved('t3'))],
+      ]);
+      var (artists, albums) = await parents();
+      expect(artists, {2, 3, 4, 5});
+      expect(albums, {20, 31, 40, 50});
       expect(await _artistHits(h.db, 'ella'), isEmpty);
       expect(await _albumHits(h.db, 'songbook'), isEmpty);
       expect(await _artistHits(h.db, 'sarah'), [5]);
-      expect(await _trackHits(h.db, 'blue'), ['t1']);
+
+      await h.sync([
+        [const _Del('t6')],
+      ]);
+      (artists, albums) = await parents();
+      expect(artists, {2, 3, 5});
+      expect(albums, {20, 31, 50});
+      expect(await _artistHits(h.db, 'nina'), isEmpty);
+      await _expectMatchesRebuild(
+        h.db,
+        when: 'after the parents emptied',
+        probes: _probes,
+      );
     });
   });
 }
