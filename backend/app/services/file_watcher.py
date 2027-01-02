@@ -499,15 +499,14 @@ class FileWatcher(FileSystemEventHandler):
         left there, never waited on, opened or imported (a FIFO would hold this worker)."""
         self._record_taken_up(path)
         if not self._skipped.knows(path, key):
+            self._skipped.remember(path, key)
             operator_logger.warning(
                 "An entry in an import folder is skipped: %s is %s, not a file.",
                 _in_folder(path, self.import_dir),
                 key.kind_in_words,
             )
         self._give_up(path)
-        if entry_key(path) == key:
-            self._skipped.remember(path, key)
-        elif not self._stopping.is_set():
+        if entry_key(path) != key and not self._stopping.is_set():
             self._submit_new(path)  # another entry now (a new file): the normal path, with its wait
         return True
 
