@@ -104,8 +104,11 @@ class UploadsFeature {
   final UploadLimits limits;
 
   /// The file extensions the server takes as audio (lower case, no leading
-  /// dot); null when the block did not list them.
+  /// dot); null when the block did not list them, and then no folder is read.
   final List<String>? audioExtensions;
+
+  /// [limits] for an upload of a folder; null while no folder can be read.
+  UploadLimits? get folderLimits => audioExtensions == null ? null : limits;
 
   static UploadsFeature? fromJson(Object? block) {
     final v = _version(block);

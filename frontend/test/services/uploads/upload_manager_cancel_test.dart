@@ -11,7 +11,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -33,10 +32,7 @@ void main() {
 
   setUp(() async {
     h = await UploadHarness.create();
-    h.feature = const AdvertisedFeature(
-      UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
-      fromCache: false,
-    );
+    h.feature = listedFeature(const UploadLimits(receivesPerDevice: 1));
   });
   tearDown(() => h.dispose());
 
@@ -263,12 +259,8 @@ void main() {
     late List<String> batchUuids;
 
     setUp(() async {
-      h.feature = const AdvertisedFeature(
-        UploadsFeature(
-          version: 1,
-          limits: UploadLimits(maxFilesPerBatch: 2, receivesPerDevice: 1),
-        ),
-        fromCache: false,
+      h.feature = listedFeature(
+        const UploadLimits(maxFilesPerBatch: 2, receivesPerDevice: 1),
       );
       // The server is at the storage limit for the first batch only.
       final accept = h.api.onAllocate;
@@ -358,12 +350,8 @@ void main() {
     late String runId;
 
     setUp(() async {
-      h.feature = const AdvertisedFeature(
-        UploadsFeature(
-          version: 1,
-          limits: UploadLimits(maxFilesPerBatch: 2, receivesPerDevice: 1),
-        ),
-        fromCache: false,
+      h.feature = listedFeature(
+        const UploadLimits(maxFilesPerBatch: 2, receivesPerDevice: 1),
       );
       await h.verify();
       h.offline = true;
@@ -666,10 +654,7 @@ void main() {
       );
       addTearDown(k.dispose);
       k.offline = true; // no pass writes while Cancel is written
-      k.feature = const AdvertisedFeature(
-        UploadsFeature(version: 1, limits: UploadLimits(maxFilesPerBatch: 1)),
-        fromCache: false,
-      );
+      k.feature = listedFeature(const UploadLimits(maxFilesPerBatch: 1));
       final root = Directory('${k.dir.path}/Music')..createSync();
       File('${root.path}/a.flac').writeAsStringSync('abc');
       final b = File('${root.path}/b.flac')..writeAsStringSync('abcd');

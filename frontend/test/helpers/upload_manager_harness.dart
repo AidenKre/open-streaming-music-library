@@ -38,6 +38,17 @@ const noSendingUploads = AdvertisedFeature(
   fromCache: false,
 );
 
+/// A server's live block with [limits] that lists its audio kinds.
+AdvertisedFeature<UploadsFeature> listedFeature(UploadLimits limits) =>
+    AdvertisedFeature(
+      UploadsFeature(
+        version: 1,
+        limits: limits,
+        audioExtensions: const ['flac', 'm4a', 'mp3', 'wav'],
+      ),
+      fromCache: false,
+    );
+
 /// An overview with the rows of a test's list beside it: the product's
 /// overview holds no row (the page reads its rows a page at a time).
 class UploadsOverviewWithRows extends UploadsOverview {
@@ -343,13 +354,8 @@ class UploadHarness {
   /// The manager's `/app/info` re-read (null: none).
   Future<void> Function()? refreshCapabilities;
   int _n = 0;
-  AdvertisedFeature<UploadsFeature>? feature = const AdvertisedFeature(
-    UploadsFeature(
-      version: 1,
-      limits: UploadLimits(receivesPerDevice: 2),
-      audioExtensions: ['flac', 'm4a', 'mp3', 'wav'],
-    ),
-    fromCache: false,
+  AdvertisedFeature<UploadsFeature>? feature = listedFeature(
+    const UploadLimits(receivesPerDevice: 2),
   );
 
   /// A second manager over the same database (a relaunch).

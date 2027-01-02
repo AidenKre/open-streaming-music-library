@@ -463,10 +463,7 @@ void main() {
 
   group('a preparation that broke off', () {
     setUp(() async {
-      feature = const AdvertisedFeature(
-        UploadsFeature(version: 1, limits: UploadLimits(maxFilesPerBatch: 2)),
-        fromCache: false,
-      );
+      feature = listedFeature(const UploadLimits(maxFilesPerBatch: 2));
       await manager.quiesce();
       // The second batch's write fails, as on a full disk.
       manager = build(

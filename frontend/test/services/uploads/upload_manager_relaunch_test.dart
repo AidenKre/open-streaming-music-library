@@ -14,7 +14,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/upload_item_state.dart';
-import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -50,10 +49,7 @@ void main() {
 
   setUp(() async {
     h = await UploadHarness.create();
-    h.feature = const AdvertisedFeature(
-      UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
-      fromCache: false,
-    );
+    h.feature = listedFeature(const UploadLimits(receivesPerDevice: 1));
   });
   tearDown(() => h.dispose());
 
@@ -177,12 +173,8 @@ void main() {
 
     test('walks its folder again, reads only the files not hashed yet and '
         'queues no file twice', () async {
-      h.feature = const AdvertisedFeature(
-        UploadsFeature(
-          version: 1,
-          limits: UploadLimits(receivesPerDevice: 1, maxFilesPerBatch: 2),
-        ),
-        fromCache: false,
+      h.feature = listedFeature(
+        const UploadLimits(receivesPerDevice: 1, maxFilesPerBatch: 2),
       );
       h.known = ApiServerKnownFiles(api: h.api);
       h.shortcut = IntentPreparationShortcut(
@@ -295,12 +287,8 @@ void main() {
     test(
       'a limit stop during a resume counts only files never prepared',
       () async {
-        h.feature = const AdvertisedFeature(
-          UploadsFeature(
-            version: 1,
-            limits: UploadLimits(receivesPerDevice: 1, maxFilesPerBatch: 2),
-          ),
-          fromCache: false,
+        h.feature = listedFeature(
+          const UploadLimits(receivesPerDevice: 1, maxFilesPerBatch: 2),
         );
         final root = Directory('${h.dir.path}/Music')..createSync();
         final middle = Directory('${root.path}/s1')..createSync();
@@ -378,12 +366,8 @@ void main() {
 
     test('a limit stop while the folder is walked again ends the walk; the '
         'pass goes on to its other work at once', () async {
-      h.feature = const AdvertisedFeature(
-        UploadsFeature(
-          version: 1,
-          limits: UploadLimits(receivesPerDevice: 1, maxFilesPerBatch: 2),
-        ),
-        fromCache: false,
+      h.feature = listedFeature(
+        const UploadLimits(receivesPerDevice: 1, maxFilesPerBatch: 2),
       );
       final root = Directory('${h.dir.path}/Music')..createSync();
       File write(String name, String content) =>
@@ -561,13 +545,7 @@ void main() {
         final writes = _RunStateWrites();
         await h.dispose();
         h = await UploadHarness.create(interceptor: writes);
-        h.feature = const AdvertisedFeature(
-          UploadsFeature(
-            version: 1,
-            limits: UploadLimits(receivesPerDevice: 1),
-          ),
-          fromCache: false,
-        );
+        h.feature = listedFeature(const UploadLimits(receivesPerDevice: 1));
         h.capabilities = linuxDevice;
         final root = Directory('${h.dir.path}/Music')..createSync();
         final a = File('${root.path}/a.flac')..writeAsStringSync('aaa');
@@ -609,12 +587,8 @@ void main() {
     Future<({String runId, List<String> batches, Directory root})> folderRun(
       Map<String, String> files,
     ) async {
-      h.feature = const AdvertisedFeature(
-        UploadsFeature(
-          version: 1,
-          limits: UploadLimits(receivesPerDevice: 2, maxFilesPerBatch: 1),
-        ),
-        fromCache: false,
+      h.feature = listedFeature(
+        const UploadLimits(receivesPerDevice: 2, maxFilesPerBatch: 1),
       );
       final root = Directory('${h.dir.path}/Music')..createSync();
       final walked = [

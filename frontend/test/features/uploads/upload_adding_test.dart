@@ -210,7 +210,7 @@ void _questionTests() {
   test('a folder without audio files, or that cannot be read, is told and not '
       'asked about', () async {
     final h = await _open(
-      folders: ['/music/Papers', '/music/Locked'],
+      folders: ['/music/Papers', '/music/Locked', '/music/Locked'],
       walk: _emptyWalk,
     );
     final asked = <FolderQuestion>[];
@@ -510,7 +510,8 @@ void _unusableFolderTests() {
     for (final press in presses) {
       press();
       final notice = await h.showsNotice(
-        'No audio files in Jazz. 2 archives are not included.',
+        'No audio files in Jazz. 1 ZIP file is not included. You can add it '
+        'with Add files. 2 archives are not included.',
       );
       expect(notice!.lines, isEmpty);
       await _ended(h);

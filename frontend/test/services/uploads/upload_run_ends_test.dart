@@ -7,7 +7,6 @@ import 'package:drift/drift.dart'
     show QueryExecutor, QueryInterceptor, TransactionExecutor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
@@ -89,15 +88,8 @@ Future<UploadHarness> _harness({
     h.openWalked = openWalked;
     h.manager = h.build();
   }
-  h.feature = AdvertisedFeature(
-    UploadsFeature(
-      version: 1,
-      limits: UploadLimits(
-        maxFilesPerBatch: maxFilesPerBatch,
-        receivesPerDevice: 2,
-      ),
-    ),
-    fromCache: false,
+  h.feature = listedFeature(
+    UploadLimits(maxFilesPerBatch: maxFilesPerBatch, receivesPerDevice: 2),
   );
   await h.verify();
   return h;

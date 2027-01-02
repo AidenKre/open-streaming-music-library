@@ -54,10 +54,7 @@ void _leftOutTests() {
     expect(result.unreadablePaths, [gone.path]);
     expect(result.withUnreadable(const []).zipFilesSkipped, 12);
     expect(
-      [
-        for (final kind in FolderLeftOut.values)
-          if (kind.textOf(result) case final text?) text,
-      ],
+      [for (final kind in FolderLeftOut.values) ?kind.textOf(result)],
       [
         "1 audio file couldn't be read and is not included.",
         '12 ZIP files are not included. You can add them with Add files.',
@@ -199,7 +196,7 @@ void main() {
 
     expect(names(result), ['a.mp3']);
     expect(result.otherFiles, 0);
-    expect(result.archivesSkipped, 5);
+    expect((result.zipFilesSkipped, result.archivesSkipped), (1, 4));
   });
 
   test(

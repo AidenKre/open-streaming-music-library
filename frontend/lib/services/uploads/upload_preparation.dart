@@ -13,7 +13,6 @@ import 'dart:developer' as developer;
 import 'dart:math';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:frontend/api/api_client.dart' show ApiException;
 import 'package:frontend/api/authenticated_client.dart'
     show TokenWithheldException;
 import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
@@ -169,9 +168,7 @@ class IntentReattachLookup implements ReattachLookup {
 }
 
 /// Step 5 over the server's `known-files` route: one call of
-/// `UploadsApi.knownFiles` per call of [lookup]. A 404 (a server without the
-/// route) answers an empty map: every file of the call is unknown and the
-/// call is not repeated. Every other failure is rethrown unchanged: the
+/// `UploadsApi.knownFiles` per call of [lookup]. A failure is thrown on: the
 /// server could not be asked, which is not "all unknown".
 class ApiServerKnownFiles implements ServerKnownFiles {
   ApiServerKnownFiles({required UploadsApi api}) : _api = api;
@@ -182,15 +179,9 @@ class ApiServerKnownFiles implements ServerKnownFiles {
   Future<Map<({String sha256, int length}), KnownFileStatus>> lookup(
     List<({String sha256, int length})> files,
   ) async {
-    final List<KnownFile> known;
-    try {
-      known = await _api.knownFiles([
-        for (final f in files) KnownFileQuery(f.sha256, f.length),
-      ]);
-    } on ApiException catch (e) {
-      if (e.statusCode == 404) return const {};
-      rethrow;
-    }
+    final known = await _api.knownFiles([
+      for (final f in files) KnownFileQuery(f.sha256, f.length),
+    ]);
     return {
       for (final k in known) (sha256: k.sha256, length: k.byteLength): k.status,
     };

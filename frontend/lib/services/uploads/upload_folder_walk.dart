@@ -16,7 +16,10 @@ String archivesNotIncludedText(int n) => n == 1
 
 /// The line saying how many ZIP files a folder walk left out, and where they
 /// can be added.
-String zipFilesNotIncludedText(int n) => throw UnimplementedError();
+String zipFilesNotIncludedText(int n) => n == 1
+    ? '1 ZIP file is not included. You can add it with Add files.'
+    : '${formatCount(n)} ZIP files are not included. '
+          'You can add them with Add files.';
 
 /// How many files that are no audio files were left alone.
 String otherFilesIgnoredText(int n) =>
@@ -48,6 +51,7 @@ enum FolderLeftOut {
   unreadableFolders,
   unreadableAudioFiles,
   links,
+  zipFiles,
   archives,
   otherFiles;
 
@@ -55,7 +59,7 @@ enum FolderLeftOut {
   /// left out on purpose.
   bool get isProblem => switch (this) {
     unreadableFolders || unreadableAudioFiles => true,
-    links || archives || otherFiles => false,
+    links || zipFiles || archives || otherFiles => false,
   };
 
   /// The line for those of [walk]; null when there are none.
@@ -64,6 +68,7 @@ enum FolderLeftOut {
       unreadableFolders => walk.unreadableFolders,
       unreadableAudioFiles => walk.unreadableAudioFiles,
       links => walk.linksSkipped,
+      zipFiles => walk.zipFilesSkipped,
       archives => walk.archivesSkipped,
       otherFiles => walk.otherFiles,
     };
@@ -84,19 +89,16 @@ enum FolderLeftOut {
         n == 1
             ? '1 linked folder or file is not included.'
             : '$count linked folders or files are not included.',
+      zipFiles => zipFilesNotIncludedText(n),
       archives => archivesNotIncludedText(n),
       otherFiles => otherFilesIgnoredText(n),
     };
   }
 }
 
-/// The server's audio kinds, lower case, no dot; used when the server did not
-/// advertise a list (`uploads.audio_extensions`).
-const defaultAudioExtensions = ['flac', 'm4a', 'mp3', 'wav'];
-
-/// Names ending in one of these (compared in lower case) are archives:
-/// ignored, and counted in [FolderWalkResult.archivesSkipped].
-const archiveExtensions = ['.zip', '.tar', '.tar.gz', '.tgz', '.rar'];
+/// Names ending in one of these, in lower case, are archives that no upload
+/// takes. A ZIP file is one that Add files takes.
+const _otherArchiveExtensions = ['.tar', '.tar.gz', '.tgz', '.rar'];
 
 /// An audio file's size and modification time (UTC milliseconds), read by
 /// the one stat of the walk.
@@ -104,10 +106,10 @@ typedef WalkedFileStat = ({int size, int mtimeMs});
 
 /// What one walk found: the audio files, their total size, and how many other
 /// (not hidden, not archive) files there were, for the sheet's line only. The
-/// last four count what the walk skipped, so the sheet can say so: a
+/// other fields count what the walk skipped, so the sheet can say so: a
 /// non-root subfolder whose listing failed in whole or in part, an
-/// audio-named file whose size could not be read or that could not be
-/// opened, every link (never followed), and every archive (not read).
+/// audio-named file that is gone or could not be opened, every link (never
+/// followed), and every ZIP file and other archive (not read).
 class FolderWalkResult {
   const FolderWalkResult({
     required this.audioFiles,
@@ -166,6 +168,7 @@ class FolderWalkResult {
     unreadablePaths: paths,
     linksSkipped: linksSkipped,
     archivesSkipped: archivesSkipped,
+    zipFilesSkipped: zipFilesSkipped,
   );
 
   /// The source of each audio file, in the walk's order, and the paths of
@@ -222,12 +225,9 @@ bool isSameFolder(String picked, String root) {
 /// Walks a folder and its subfolders without following links.
 class FolderWalk {
   FolderWalk({
-    required List<String>? audioExtensions,
+    required List<String> audioExtensions,
     Stream<FileSystemEntity> Function(Directory dir)? lister,
-  }) : _extensions = {
-         for (final e in audioExtensions ?? defaultAudioExtensions)
-           e.toLowerCase(),
-       },
+  }) : _extensions = {for (final e in audioExtensions) e.toLowerCase()},
        _list = lister ?? ((dir) => dir.list(followLinks: false));
 
   final Set<String> _extensions;
@@ -257,6 +257,7 @@ class FolderWalk {
     final unreadable = <String>[];
     var linksSkipped = 0;
     var archivesSkipped = 0;
+    var zipFilesSkipped = 0;
     FolderWalkResult result() => FolderWalkResult(
       audioFiles: audio,
       audioFileStats: stats,
@@ -266,6 +267,7 @@ class FolderWalk {
       unreadablePaths: unreadable,
       linksSkipped: linksSkipped,
       archivesSkipped: archivesSkipped,
+      zipFilesSkipped: zipFilesSkipped,
     );
     final pending = <Directory>[root];
     var isRoot = true;
@@ -303,22 +305,19 @@ class FolderWalk {
         }
         if (entity is! File) continue;
         final lower = name.toLowerCase();
-        if (archiveExtensions.any(lower.endsWith)) {
+        if (lower.endsWith('.zip')) {
+          zipFilesSkipped++;
+          continue;
+        }
+        if (_otherArchiveExtensions.any(lower.endsWith)) {
           archivesSkipped++;
           continue;
         }
         final dot = lower.lastIndexOf('.');
         final extension = dot < 0 ? '' : lower.substring(dot + 1);
         if (_extensions.contains(extension)) {
-          final FileStat stat;
-          try {
-            stat = await entity.stat();
-          } on FileSystemException {
-            unreadable.add(entity.path);
-            continue;
-          }
-          // A file that is gone, or no longer a file, is skipped as one
-          // whose size could not be read.
+          final stat = await entity.stat();
+          // A stat does not throw: a file that is gone has no file type.
           if (stat.type != FileSystemEntityType.file) {
             unreadable.add(entity.path);
             continue;

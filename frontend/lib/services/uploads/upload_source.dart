@@ -59,20 +59,16 @@ class FileUploadSource implements UploadSource {
     String path, {
     String? displayName,
   }) async {
-    try {
-      final stat = await File(path).stat();
-      if (stat.type != FileSystemEntityType.file) {
-        throw const UploadSourceUnavailable();
-      }
-      return FileUploadSource(
-        path: path,
-        displayName: displayName ?? p.basename(path),
-        length: stat.size,
-        mtimeMs: stat.modified.millisecondsSinceEpoch,
-      );
-    } on FileSystemException {
+    final stat = await File(path).stat();
+    if (stat.type != FileSystemEntityType.file) {
       throw const UploadSourceUnavailable();
     }
+    return FileUploadSource(
+      path: path,
+      displayName: displayName ?? p.basename(path),
+      length: stat.size,
+      mtimeMs: stat.modified.millisecondsSinceEpoch,
+    );
   }
 
   /// Local only: never sent to the server and never logged.
@@ -102,16 +98,11 @@ class FileUploadSource implements UploadSource {
   );
 
   /// Whether the file's length and modification time (ms) are still those it
-  /// was selected with. False when it can no longer be statted or is no
-  /// longer a file. A source whose [mtimeMs] is unknown compares the length
-  /// only. A test's source that holds its bytes elsewhere overrides it.
+  /// was selected with. False when it is gone or is no longer a file. A
+  /// source whose [mtimeMs] is unknown compares the length only. A test's
+  /// source that holds its bytes elsewhere overrides it.
   Future<bool> unchangedSinceSelected() async {
-    final FileStat stat;
-    try {
-      stat = await File(path).stat();
-    } on FileSystemException {
-      return false;
-    }
+    final stat = await File(path).stat();
     if (stat.type != FileSystemEntityType.file) return false;
     if (stat.size != length) return false;
     final mtime = mtimeMs;

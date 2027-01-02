@@ -181,8 +181,7 @@ class UploadsApi {
   /// It never waits at the gate ([BindingWait.failFast]): the preparation
   /// awaits it between two files, and a wait would stop the hashing. Not
   /// verified now, offline, or the token withheld at the send throws
-  /// [BindingNotVerified] before anything is sent. A server without the
-  /// route throws [ApiException] with `statusCode` 404.
+  /// [BindingNotVerified] before anything is sent.
   Future<List<KnownFile>> knownFiles(
     List<KnownFileQuery> files, {
     Future<void>? abortTrigger,

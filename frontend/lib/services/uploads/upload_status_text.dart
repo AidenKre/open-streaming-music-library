@@ -24,7 +24,7 @@ import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart'
     show valuesRefusedCode;
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
-    show archivesNotIncludedText;
+    show archivesNotIncludedText, zipFilesNotIncludedText;
 import 'package:frontend/services/uploads/upload_intent_store.dart'
     show archiveChildrenHeldCode;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
@@ -426,9 +426,15 @@ String leftOutReasonText(LeftOutReason reason) => switch (reason) {
 const waitingForFolderText = 'Waiting for the folder';
 
 /// The notice when a folder holds no audio file.
-String noAudioFilesText(String folderName, {int archives = 0}) => archives == 0
-    ? 'No audio files in $folderName.'
-    : 'No audio files in $folderName. ${archivesNotIncludedText(archives)}';
+String noAudioFilesText(
+  String folderName, {
+  int zipFiles = 0,
+  int archives = 0,
+}) => [
+  'No audio files in $folderName.',
+  if (zipFiles > 0) zipFilesNotIncludedText(zipFiles),
+  if (archives > 0) archivesNotIncludedText(archives),
+].join(' ');
 
 /// The notice when a folder could not be read.
 String folderUnreadableText(String folderName) =>
