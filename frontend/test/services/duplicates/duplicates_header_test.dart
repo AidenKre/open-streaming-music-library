@@ -79,6 +79,12 @@ DuplicateSummaryDto summary({
 }
 
 void main() {
+  _withTool();
+  _withoutTool();
+  _unknownCounts();
+}
+
+void _withTool() {
   group('with the fingerprint tool', () {
     test(
       'everything checked and nothing open: No duplicates, and no progress',
@@ -152,7 +158,9 @@ void main() {
       ]);
     });
   });
+}
 
+void _withoutTool() {
   group('without the fingerprint tool', () {
     test('says so, and never claims No duplicates', () {
       final h = duplicatesHeader(
@@ -190,7 +198,9 @@ void main() {
       );
     });
   });
+}
 
+void _unknownCounts() {
   group('unknown counts', () {
     for (final (name, s) in [
       ('exact pending', summary(exactPending: null)),
