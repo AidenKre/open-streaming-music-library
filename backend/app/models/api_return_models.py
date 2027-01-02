@@ -31,8 +31,8 @@ class ChangeEntry(BaseModel):
 
 class GetChangesResponse(ChangeStreamAnswer):
     changes: list[ChangeEntry]
-    # Stream revision to request next when the raw page filled and the client should
-    # probe again; ``None`` once the client has caught up.
+    # The last entry's revision when the page is full: the client asks again from
+    # there. ``None`` on a short page, once the client has caught up.
     nextCursor: int | None = None
     # Highest stream revision of the owner at query time — informational. The client should
     # persist the last *applied* entry's revision, not this.
