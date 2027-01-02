@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
 
@@ -14,7 +15,7 @@ class FakeLibrarySearchControls extends ChangeNotifier
   });
 
   @override
-  final Set<SearchType> types;
+  final Set<ItemKind> types;
   @override
   final int limitPerType;
 
@@ -60,12 +61,12 @@ class FakeLibrarySearchControls extends ChangeNotifier
       _results.tracks.isNotEmpty;
 
   @override
-  bool cappedFor(SearchType type) =>
+  bool cappedFor(ItemKind type) =>
       types.contains(type) &&
       switch (type) {
-        SearchType.artists => _results.moreArtists,
-        SearchType.albums => _results.moreAlbums,
-        SearchType.tracks => _results.moreTracks,
+        ItemKind.artist => _results.moreArtists,
+        ItemKind.album => _results.moreAlbums,
+        ItemKind.track => _results.moreTracks,
       };
 
   @override

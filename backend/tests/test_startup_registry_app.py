@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
 from app.database import DatabaseContext
 from app.database.database import Database
+from app.database.track_writes import JournalRow
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from tests.conftest import ConfigureApp
 from tests.identity_worker_fixtures import add_track
@@ -59,8 +60,7 @@ def spied(
     return main, calls
 
 
-# Reason: the test name alone is over the line limit
-def test_the_reconciles_run_in_order_after_the_art_manager_and_caches_and_before_backfill_and_workers(  # noqa: E501
+def test_reconciles_run_in_order_after_the_art_manager_and_caches_and_before_backfill_and_workers(
     spied: tuple[ModuleType, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     main, calls = spied
@@ -183,8 +183,9 @@ def test_every_recovery_step_runs_twice_with_the_same_result(
     converted_uuid = add_track(database, master, owner_id=owner)
     converted_temp = staging / f"{converted_uuid}.7.tagged.flac"
     converted_temp.write_bytes(b"converted bytes")
-    database.insert_journal_entry(
-        "convert", converted_uuid, str(master), None, str(converted_temp), owner_id=owner
+    database.insert_journal_entries(
+        [JournalRow("convert", converted_uuid, str(master), None, str(converted_temp))],
+        owner_id=owner,
     )
     # A conversion job a dead worker left running.
     conn = sqlite3.connect(db_path)

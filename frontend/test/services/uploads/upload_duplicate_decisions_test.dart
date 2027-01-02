@@ -8,7 +8,7 @@
 // track is gone (`available: false`) is still an exact match of the report
 // (never counted as absent), so it is acknowledged too.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 
 import '../../helpers/duplicate_check_fixtures.dart';
@@ -117,10 +117,7 @@ void main() {
     decisions.choose(unchecked, DuplicateGroup.library);
     expect(decisions.acknowledgementsFor(unchecked).isEmpty, isTrue);
 
-    final unreadable = UploadItem.fromJson({
-      ...reviewItem('i-2').toJson(),
-      'duplicate_check': {'matches': 'not a list'},
-    });
+    final unreadable = reviewItem('i-2', check: {'matches': 'not a list'});
     decisions.choose(unreadable, DuplicateGroup.library);
     expect(decisions.acknowledgementsFor(unreadable).isEmpty, isTrue);
   });

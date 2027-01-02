@@ -5,7 +5,6 @@ registers and journals its own art, so a crash at any point of that step leaves
 no image named by nothing. Art the journal recorded as shared (not created) is
 never released."""
 
-import sqlite3
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
@@ -18,6 +17,7 @@ from app.services.upload_publish import SimulatedCrash
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import NOW, FakeArt, journal, make_commit_worker
 from tests.upload_recovery_fixtures import WITH_ART, World, art_ids
 from tests.upload_validation_fixtures import FakeProbe, item_row
@@ -199,7 +199,7 @@ class _ArtJournalFails(Database):
         if kwargs["cover_art_id"] is None:
             return super().record_upload_commit_art(**kwargs)
         if self._how == "raises":
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return False
 
 

@@ -262,6 +262,20 @@ def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(
 # ── a placement that took effect but reported an error ──────────────────────
 
 
+def _hide_once(monkeypatch: pytest.MonkeyPatch, hidden: Path) -> None:
+    """The first look at ``hidden`` right after a rename fails: the drive is away."""
+    real: Callable[..., stat_result] = os.stat
+    looked = []
+
+    def stat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> stat_result:
+        if not looked and kwargs.get("follow_symlinks") is False and Path(path) == hidden:
+            looked.append(True)
+            raise OSError(errno.ESTALE, "Stale file handle")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", stat)
+
+
 def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failure(
     db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -275,6 +289,7 @@ def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failur
         raise FileNotFoundError(errno.ENOENT, "reply lost")  # an NFS retransmit
 
     monkeypatch.setattr(organizer.os, "rename", rename)
+    _hide_once(monkeypatch, final)
 
     assert make_publisher(db, music)(journal(db, commit)) == "failed"
 
@@ -283,6 +298,25 @@ def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failur
     assert not final.exists()  # removed with the failure, never orphaned
     assert _clean(db, music, commit)
     assert not _record(commit).exists()
+
+
+def test_a_rename_whose_answer_was_lost_publishes_the_upload(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit, _work, _root, final = _prepared_in_library(db, music)
+    _refuse(monkeypatch, errno.ENOTSUP)
+
+    def rename(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> NoReturn:
+        _real_rename(src, dst, *args, **kwargs)
+        raise FileNotFoundError(errno.ENOENT, "reply lost")  # an NFS retransmit
+
+    monkeypatch.setattr(organizer.os, "rename", rename)
+
+    assert make_publisher(db, music)(journal(db, commit)) == "imported"
+
+    assert final.read_bytes() == b"audio-A"
 
 
 @pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EXDEV], ids=["ENOTSUP", "EXDEV"])
