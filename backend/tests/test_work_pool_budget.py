@@ -23,14 +23,12 @@ from tests.test_streaming_quality import _add_track_with_file, _install_fake_coo
 
 
 class _SetProbe(LoadProbe):
-    """A load probe whose reading the test sets."""
+    """A load probe whose reading the test sets; None is a load that cannot be read."""
 
-    works = True
-
-    def __init__(self, load: float = 0.0) -> None:
+    def __init__(self, load: float | None = 0.0) -> None:
         self.load = load
 
-    def other_load(self, own: float, hard_max: int) -> float:
+    def other_load(self, own: float, hard_max: int) -> float | None:
         return self.load
 
 
@@ -47,8 +45,6 @@ def _wait_until(predicate: Callable[[], bool], timeout_s: float = 5.0) -> None:
 
 class _Probe(LoadProbe):
     """A load probe that reads no other load."""
-
-    works = True
 
     def other_load(self, own: float, hard_max: int) -> float:
         return 0.0
@@ -135,16 +131,8 @@ def test_budget_from_is_the_base_less_playback_and_the_rounded_load(
     assert budget_from(base, playback, other_load, hard_max) == expected
 
 
-def _adaptive_pool(hard_maximum: int, base: int, probe: "_SetProbe | _FailingProbe") -> WorkPool:
+def _adaptive_pool(hard_maximum: int, base: int, probe: _SetProbe) -> WorkPool:
     return WorkPool(hard_maximum=hard_maximum, base_budget=base, load_probe=probe, adaptive=True)
-
-
-class _FailingProbe(LoadProbe):
-    """A load probe that cannot read the load: it answers 0.0 and says it does not work."""
-
-    def other_load(self, own: float, hard_max: int) -> float:
-        self.works = False
-        return 0.0
 
 
 def test_the_snapshot_reports_the_other_load_unknown_until_a_probe_has_read_it() -> None:
@@ -162,7 +150,7 @@ def test_the_snapshot_reports_the_other_load_unknown_until_a_probe_has_read_it()
 
 
 def test_the_snapshot_reports_the_other_load_unknown_when_the_probe_cannot_read_it() -> None:
-    pool = _adaptive_pool(4, 3, _FailingProbe())
+    pool = _adaptive_pool(4, 3, _SetProbe(None))
     try:
         pool.tick()
         assert pool.snapshot().other_load is None
@@ -177,8 +165,7 @@ def test_the_snapshot_reports_unknown_again_when_a_working_probe_starts_failing(
         pool.tick()
         assert pool.snapshot().other_load == 1.5
 
-        probe.works = False
-        probe.load = 0.0
+        probe.load = None
         pool.tick()
         assert pool.snapshot().other_load is None
     finally:
@@ -201,6 +188,39 @@ def test_a_fixed_pool_reports_no_other_load() -> None:
         assert pool.snapshot().other_load is None
     finally:
         pool.close()
+
+
+def test_a_load_that_cannot_be_read_lowers_the_budget_by_nothing() -> None:
+    probe = _SetProbe(2.0)
+    pool = _adaptive_pool(4, 3, probe)
+    try:
+        pool.tick()
+        assert (pool.budget, pool.snapshot().other_load) == (1, 2.0)
+
+        probe.load = None
+        pool.tick()
+        assert (pool.budget, pool.snapshot().other_load) == (1, None)  # a rise waits
+        pool.tick()
+        assert pool.budget == 3
+
+        pool.playback_started()
+        assert pool.budget == 2
+    finally:
+        pool.close()
+
+
+def test_the_snapshot_follows_every_read_through_failures_and_recoveries() -> None:
+    probe = _SetProbe(None)
+    pool = _adaptive_pool(4, 3, probe)
+    shown = []
+    try:
+        for reading in [None, 2.0, None, None, 0.0, None, 1.5]:
+            probe.load = reading
+            pool.tick()
+            shown.append(pool.snapshot().other_load)
+    finally:
+        pool.close()
+    assert shown == [None, 2.0, None, None, 0.0, None, 1.5]
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
@@ -458,7 +478,7 @@ def test_a_server_with_a_working_probe_logs_that_it_adapts_to_playback_and_load(
     with caplog.at_level(logging.INFO), open_app_client(env={"WORK_POOL_MAX_SLOTS": "1"}) as client:
         main = client.app.state
         assert main.work_pool.snapshot().base_budget == 1
-        if not main.work_pool._load_probe.works:
+        if not main.work_pool._load_probe.check():
             pytest.skip("this system has no load average")
     assert _work_pool_lines(caplog) == [
         "Work pool: 1 slots at most, 1 by default; adapts to playback and load"
@@ -498,7 +518,7 @@ def test_a_failing_probe_at_start_logs_the_one_info_line_and_the_next_failing_re
         messages = [r.getMessage() for r in caplog.records]
         assert len(_work_pool_lines(caplog)) == 1
         assert text not in messages
-        assert probes[0].other_load(0.0, 1) == 0.0
+        assert probes[0].other_load(0.0, 1) is None
         messages = [r.getMessage() for r in caplog.records]
         assert messages.count(text) == 1
 

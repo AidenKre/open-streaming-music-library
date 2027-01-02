@@ -884,8 +884,6 @@ def _flac_track(db: OwnedTestDatabase, tmp_path: Path, name: str = "song") -> Tr
 class _NoOtherLoad(LoadProbe):
     """A load probe that reads no other load on the machine."""
 
-    works = True
-
     def other_load(self, own: float, hard_max: int) -> float:
         return 0.0
 

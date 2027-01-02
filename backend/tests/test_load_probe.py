@@ -27,12 +27,8 @@ class _Recorder:
         self._probe = probe
         self.readings: list[float] = []
 
-    @property
-    def works(self) -> bool:
-        return self._probe.works
-
     def other_load(self, own: float, hard_max: int) -> float:
-        value = self._probe.other_load(own, hard_max)
+        value = must(self._probe.other_load(own, hard_max))
         self.readings.append(value)
         return value
 
@@ -125,7 +121,7 @@ def test_an_unknown_core_count_leaves_no_spare_cores() -> None:
     assert probe.other_load(0.0, 1) == 2.0
 
 
-def test_a_failing_load_average_reads_zero_and_warns_once_an_hour(
+def test_a_failing_load_average_gives_no_figure_and_warns_once_an_hour(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     now = {"t": 1000.0}
@@ -139,21 +135,19 @@ def test_a_failing_load_average_reads_zero_and_warns_once_an_hour(
     probe = LoadProbe(loadavg=loadavg, cpu_count=lambda: 4, clock=lambda: now["t"])
     text = "the load probe failed; the work pool follows playback only"
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-        assert probe.other_load(0.0, 4) == 0.0
-        assert probe.works is False
+        assert probe.other_load(0.0, 4) is None
         now["t"] += 60
-        assert probe.other_load(0.0, 4) == 0.0
+        assert probe.other_load(0.0, 4) is None
         now["t"] += 3000
-        assert probe.other_load(0.0, 4) == 0.0
+        assert probe.other_load(0.0, 4) is None
         assert [r.getMessage() for r in caplog.records].count(text) == 1
 
         now["t"] += 600  # an hour since the first warning
-        assert probe.other_load(0.0, 4) == 0.0
+        assert probe.other_load(0.0, 4) is None
         assert [r.getMessage() for r in caplog.records].count(text) == 2
 
     calls["fail"] = False
     assert probe.other_load(0.0, 4) == 7.0  # tried again, and it works
-    assert probe.works is True
 
 
 def test_a_failing_read_warns_again_after_the_clock_stepped_back(
@@ -167,24 +161,24 @@ def test_a_failing_read_warns_again_after_the_clock_stepped_back(
     probe = LoadProbe(loadavg=loadavg, cpu_count=lambda: 4, clock=lambda: now["t"])
     text = "the load probe failed; the work pool follows playback only"
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-        assert probe.other_load(0.0, 4) == 0.0
+        assert probe.other_load(0.0, 4) is None
         assert [r.getMessage() for r in caplog.records].count(text) == 1
 
         now["t"] = 500.0  # the clock stepped back
-        assert probe.other_load(0.0, 4) == 0.0
+        assert probe.other_load(0.0, 4) is None
         assert [r.getMessage() for r in caplog.records].count(text) == 2
 
 
-def test_a_missing_load_average_reads_zero() -> None:
+def test_a_missing_load_average_gives_no_figure() -> None:
     def loadavg() -> NoReturn:
         raise OSError("no load average on this system")
 
     probe = LoadProbe(loadavg=loadavg, cpu_count=lambda: 4)
-    assert probe.other_load(0.0, 4) == 0.0
-    assert probe.works is False
+    assert probe.other_load(0.0, 4) is None
+    assert probe.check() is False
 
 
-def test_a_system_without_a_load_average_still_imports_and_reads_zero_with_one_warning(
+def test_a_system_without_a_load_average_still_imports_and_gives_no_figure_with_one_warning(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     import importlib.util
@@ -202,10 +196,10 @@ def test_a_system_without_a_load_average_still_imports_and_reads_zero_with_one_w
     probe = module.LoadProbe(cpu_count=lambda: 4)
     text = "the load probe failed; the work pool follows playback only"
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-        assert probe.other_load(0.0, 4) == 0.0
-        assert probe.other_load(0.0, 4) == 0.0
+        assert probe.other_load(0.0, 4) is None
+        assert probe.other_load(0.0, 4) is None
     assert [r.getMessage() for r in caplog.records].count(text) == 1
-    assert probe.works is False
+    assert probe.check() is False
 
 
 def test_nothing_in_the_server_reads_the_kernels_pressure_files() -> None:

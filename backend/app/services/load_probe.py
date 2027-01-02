@@ -43,7 +43,7 @@ class LoadProbe:
         self._last_warning: float | None = None
         self.works = True  # the last read succeeded
 
-    def other_load(self, own: float, hard_max: int) -> float:
+    def other_load(self, own: float, hard_max: int) -> float | None:
         """Cores' worth of work by the rest of the machine: the one-minute load
         less the pool's own load and the cores the pool never uses, never below 0."""
         load = self._read()
