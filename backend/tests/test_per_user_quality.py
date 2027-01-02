@@ -9,13 +9,15 @@ A friend's ``PUT /settings/quality`` writes only the friend's own
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.library import Library
 from app.models import Track, TrackMetaData
+from app.routers.qualities import requested_quality
 from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
 from app.services.encoder_coordinator import EncoderCoordinator
-from tests.conftest import AppClient, ConfigureApp, bearer
+from tests.conftest import AppClient, ConfigureApp, OpenAppClient, bearer
 from tests.owned_database import add_test_user
 from tests.quality_fixtures import _store_quality
 from tests.test_default_quality import (
@@ -63,7 +65,8 @@ class TestPerCallerQuality:
 
         assert _stored_quality(client, user_id=sam_id) == "128"
         assert client.get("/settings/quality", headers=sam).json()["quality"] == "128"
-        # The admin still reads its own value (env fallback: original).
+        # The admin has chosen none and still reads the server's default.
+        assert _stored_quality(client) is None
         assert client.get("/settings/quality").json()["quality"] == "original"
 
     def test_a_friends_put_touches_neither_cache_tier(
@@ -85,18 +88,22 @@ class TestPerCallerQuality:
         assert _cache_files(client.app.state.default_cache) == default_before
         assert _cache_files(client.app.state.encoded_cache) == stream_before
 
-    def test_a_friends_put_of_the_admins_quality_is_still_only_the_friends(
+    def test_a_friends_quality_stays_when_the_admin_changes_the_one_both_chose(
         self, client: AppClient
     ) -> None:
         coordinator = _install_fake_coordinator(client)
         sam_id, sam = _register(client, "sam")
-
+        assert _stored_quality(client) is None
+        assert client.put("/settings/quality", json={"quality": "256"}).status_code == 200
         response = client.put("/settings/quality", json={"quality": "256"}, headers=sam)
-
         assert response.json() == {"quality": "256", "warming": False}
-        assert coordinator.default_quality == "original"
-        assert _stored_quality(client) == "original"  # the bootstrap seed
+
+        assert client.put("/settings/quality", json={"quality": "320"}).status_code == 200
+
+        assert coordinator.default_quality == "320"
+        assert _stored_quality(client) == "320"
         assert _stored_quality(client, user_id=sam_id) == "256"
+        assert client.get("/settings/quality", headers=sam).json() == {"quality": "256"}
 
     def test_a_friends_invalid_put_is_rejected_and_stores_nothing(self, client: AppClient) -> None:
         sam_id, sam = _register(client, "sam")
@@ -142,6 +149,58 @@ class TestPerCallerQuality:
         assert _stored_quality(client) == "128"
         assert coordinator.default_quality == "128"
         assert client.get("/settings/quality").json()["quality"] == "128"
+
+
+# ── the server's default, for whoever has chosen none ────────────────────────
+
+
+def _default(quality: str) -> dict[str, str]:
+    return {"DEFAULT_STREAMING_QUALITY": quality}
+
+
+def test_everyone_without_a_choice_gets_a_changed_server_default(
+    open_app_client: OpenAppClient,
+) -> None:
+    with open_app_client(env=_default("320")) as client:
+        _, sam = _register(client, "sam")
+        assert client.get("/settings/quality").json() == {"quality": "320"}
+
+    with open_app_client(env=_default("128")) as client:
+        assert client.get("/settings/quality").json() == {"quality": "128"}
+        assert client.get("/settings/quality", headers=sam).json() == {"quality": "128"}
+        assert client.app.state.encoder_coordinator.default_quality == "128"
+
+
+def test_a_choice_of_the_current_default_stays_when_the_default_changes(
+    open_app_client: OpenAppClient,
+) -> None:
+    with open_app_client(env=_default("320")) as client:
+        assert _stored_quality(client) is None
+        assert client.put("/settings/quality", json={"quality": "320"}).status_code == 200
+
+    with open_app_client(env=_default("128")) as client:
+        assert client.get("/settings/quality").json() == {"quality": "320"}
+        assert client.app.state.encoder_coordinator.default_quality == "320"
+
+
+def test_an_unknown_quality_gets_one_answer_from_every_route(client: AppClient) -> None:
+    with pytest.raises(HTTPException) as refused:
+        requested_quality("999")
+    assert (refused.value.status_code, refused.value.detail) == (
+        422,
+        "Unsupported quality preset: 999",
+    )
+    assert requested_quality(None) == "original"
+
+    answers = [
+        client.post("/tracks/warm", json={"track_uuids": [], "quality": "999"}),
+        client.put("/settings/quality", json={"quality": "999"}),
+        client.get("/tracks/00000000-0000-0000-0000-000000000000/stream?quality=999"),
+    ]
+
+    for answer in answers:
+        assert answer.status_code == 422
+        assert answer.json() == {"detail": "Unsupported quality preset: 999"}
 
 
 # ── cache contents: default_cache holds only the admin's tracks ──────────────

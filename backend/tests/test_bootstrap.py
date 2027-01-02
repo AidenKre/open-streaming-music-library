@@ -447,44 +447,14 @@ def test_a_weak_parameter_hash_is_rehashed_without_revoking_sessions(
     assert _sessions(db) == {"live": None}
 
 
-# ── quality seed ────────────────────────────────────────────────────────────
+# ── streaming quality ───────────────────────────────────────────────────────
 
 
-def _admin_quality(db: Database, admin_id: int) -> list[tuple[str]]:
-    conn = sqlite3.connect(db.context.database_path)
-    try:
-        return conn.execute(
-            "SELECT value FROM user_settings WHERE user_id = ? "
-            "AND key = 'default_streaming_quality'",
-            (admin_id,),
-        ).fetchall()
-    finally:
-        conn.close()
-
-
-def test_first_boot_seeds_the_admins_quality_from_the_env(db: Database, tmp_path: Path) -> None:
+def test_no_start_stores_a_quality_for_the_admin(db: Database, tmp_path: Path) -> None:
     admin_id = _boot(db, _settings(default_streaming_quality="320"), tmp_path)
-    assert _admin_quality(db, admin_id) == [("320",)]
-
-
-def test_a_stored_quality_is_never_overwritten(db: Database, tmp_path: Path) -> None:
-    admin_id = _boot(db, _settings(default_streaming_quality="320"), tmp_path)
-
-    _boot(db, _settings(default_streaming_quality="original"), tmp_path)
-
-    assert _admin_quality(db, admin_id) == [("320",)]
-
-
-def test_a_missing_quality_is_seeded_on_a_later_boot(db: Database, tmp_path: Path) -> None:
-    admin_id = _boot(db, _settings(default_streaming_quality="320"), tmp_path)
-    conn = sqlite3.connect(db.context.database_path)
-    conn.execute("DELETE FROM user_settings")
-    conn.commit()
-    conn.close()
-
     _boot(db, _settings(default_streaming_quality="128"), tmp_path)
 
-    assert _admin_quality(db, admin_id) == [("128",)]
+    assert db.get_user_setting("default_streaming_quality", owner_id=admin_id) is None
 
 
 def test_an_empty_password_file_variable_counts_as_unset(
