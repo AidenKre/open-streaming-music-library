@@ -57,7 +57,7 @@ class StampedServer {
   int changesStatus = 200;
 
   /// GET /tracks/{uuid} (single-track refetch). Default: 404.
-  (int, Object?) Function(String uuid) onGetTrack = (_) =>
+  FutureOr<(int, Object?)> Function(String uuid) onGetTrack = (_) =>
       (404, {'detail': 'gone'});
 
   /// POST /history (a listen batch; the answer is its acknowledgement).
@@ -99,7 +99,7 @@ class StampedServer {
         return _answer(status, body);
       }
       if (req.method == 'GET' && segs.length == 2 && segs[0] == 'tracks') {
-        final (status, body) = onGetTrack(segs[1]);
+        final (status, body) = await onGetTrack(segs[1]);
         return _answer(status, body);
       }
       if (req.method == 'GET' && segs.length == 1 && segs[0] == 'changes') {

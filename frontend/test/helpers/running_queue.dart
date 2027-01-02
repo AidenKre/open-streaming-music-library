@@ -3,6 +3,7 @@ import 'dart:math' show Random;
 
 import 'package:drift/drift.dart' show QueryInterceptor, Value;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
@@ -17,10 +18,12 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/queue_window.dart';
+import 'package:frontend/playback/source_failure_classifier.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
@@ -53,6 +56,7 @@ class _QueueStore extends QueueRepository {
   int _failedMetadataReads = 0;
   int? failTrackReadExceptOf;
   bool failOrderWrite = false;
+  bool failPlaceWrites = false;
   bool failRepeatWrite = false;
   void Function()? asNextWriteBegins;
   void Function()? asNextEntryIsRead;
@@ -156,6 +160,20 @@ class _QueueStore extends QueueRepository {
     _editWritten();
     _failedMetadataReads = failMetadataReadAfterRemoval ? 1 : 0;
     failMetadataReadAfterRemoval = false;
+  }
+
+  @override
+  Future<void> updatePlaybackCursor({
+    required int sessionId,
+    required int currentItemId,
+    required int positionMs,
+  }) async {
+    if (failPlaceWrites) throw StateError('disk is full');
+    await super.updatePlaybackCursor(
+      sessionId: sessionId,
+      currentItemId: currentItemId,
+      positionMs: positionMs,
+    );
   }
 
   @override
@@ -332,6 +350,7 @@ class RunningQueue {
   /// give an order that can be worked out by hand: c d e becomes d e c.
   final Random _random;
   final _downloaded = <String>{};
+  final _downloadVersions = StreamController<int>();
 
   /// What the play and queue actions that failed left in the log.
   final failures = LoggedFailures();
@@ -343,7 +362,8 @@ class RunningQueue {
   late final ProviderContainer container;
 
   /// The app is started with [saved] as the queue of the last run and with the
-  /// tracks [downloaded] on the device.
+  /// tracks [downloaded] on the device. With a [readiness] that is not marked
+  /// yet, the start waits for [becomeReady].
   static Future<RunningQueue> create(
     List<String> library, {
     QueryInterceptor? interceptor,
@@ -351,7 +371,9 @@ class RunningQueue {
     List<String> downloaded = const [],
     bool offline = false,
     Random? random,
+    ApiClient? api,
     PlaybackEngine? playedBy,
+    SessionReadiness? readiness,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final db = testDatabase(interceptor: interceptor);
@@ -367,26 +389,41 @@ class RunningQueue {
       await queue.download(uuid);
     }
     if (saved != null) await saved._store(db);
-    queue._open();
-    await queue._startedUp.future;
-    await queue.settled();
+    queue._open(api ?? noServerApi(), readiness);
+    if (readiness == null) await queue._started();
     return queue;
   }
 
-  void _open() {
+  Future<void> _started() async {
+    await _startedUp.future;
+    await settled();
+  }
+
+  /// The session is ready now; waits for what the start then does.
+  Future<void> becomeReady() {
+    container.read(sessionReadinessProvider).markReady();
+    return _started();
+  }
+
+  /// From now on the place in the queue cannot be written, as on a full disk.
+  void failPlaceWrites() => _store.failPlaceWrites = true;
+
+  void _open(ApiClient api, SessionReadiness? readiness) {
     final session = FakeAudioSessionPort();
     addTearDown(session.controller.close);
     addTearDown(gate.dispose);
+    addTearDown(_downloadVersions.close);
+    _downloadVersions.add(_downloaded.length);
     container = testContainer(
       db: db,
-      api: noServerApi(),
+      api: api,
       clock: clock,
       gate: gate.gate,
       settings: const AppSettings(),
       overrides: [
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
         sessionReadinessProvider.overrideWithValue(
-          SessionReadiness()..markReady(),
+          readiness ?? (SessionReadiness()..markReady()),
         ),
         offlineModeProvider.overrideWith(() => _offline),
         playbackEngineProvider.overrideWithValue(_playedBy ?? engine),
@@ -398,9 +435,18 @@ class RunningQueue {
         queueRandomProvider.overrideWithValue(_random),
         queueRepositoryProvider.overrideWithValue(repo),
         playbackTargetResolverProvider.overrideWithValue(
-          PlaybackTargetResolver(
-            repo,
-            fileExists: (path) async => _downloaded.contains(path),
+          PlaybackTargetResolver(repo, fileExists: _isOnDevice),
+        ),
+        downloadStatusVersionProvider.overrideWith(
+          (ref) => _downloadVersions.stream,
+        ),
+        sourceFailureClassifierProvider.overrideWith(
+          (ref) => SourceFailureClassifier(
+            fileExists: _isOnDevice,
+            trackKnownLocally: (uuid) async =>
+                (await db.getTrackByUuid(uuid)).isNotEmpty,
+            askTrack: (uuid) => askTrackVia(server, uuid),
+            isOffline: () => ref.read(offlineModeProvider),
           ),
         ),
         queuePlayerProvider.overrideWith(
@@ -454,6 +500,19 @@ class RunningQueue {
     await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
       TracksCompanion(filePath: Value(path), downloadedCodec: Value(codec)),
     );
+  }
+
+  Future<bool> _isOnDevice(String path) async => _downloaded.contains(path);
+
+  /// The file of the download of [uuid] is gone; its record is not.
+  void loseFile(String uuid) => _downloaded.remove('/downloads/$uuid');
+
+  /// The download of [uuid] ends, and the player has heard of it.
+  Future<void> downloadLands(String uuid) async {
+    await download(uuid);
+    final heard = nextTask('download refresh');
+    _downloadVersions.add(_downloaded.length);
+    await (await heard).settled;
   }
 
   void goOffline() {

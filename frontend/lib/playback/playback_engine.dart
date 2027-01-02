@@ -171,16 +171,10 @@ class EngineLoadFailure {
 /// A raw plugin failure for one source (no HTTP status: classification is
 /// the core's job). [source] is the failing source's identity, mapped through
 /// what the plugin has applied; while a transition is pending the plugin's
-/// index may name the old playlist, so the failure is [uncertain] with no
-/// source.
+/// index may name the old playlist, so there is no source.
 class EngineSourceFailure {
-  const EngineSourceFailure({
-    required this.source,
-    required this.uncertain,
-    this.errorCode,
-  });
+  const EngineSourceFailure({required this.source, this.errorCode});
   final EngineSourceIdentity? source;
-  final bool uncertain;
   final int? errorCode;
 }
 
@@ -307,15 +301,21 @@ abstract interface class PlaybackEngine {
   void replaceLoadedEntriesMetadata(List<QueuePlaybackEntry> updatedEntries);
 
   /// Rebuilds sources whose local-file vs. stream availability changed, and
-  /// streams of a file the server has replaced, except the current one.
+  /// streams of a file the server has replaced. A current stream that works is
+  /// left as it is.
   Future<void> refreshLoadedSourcesForAvailabilityChanges(
     List<QueuePlaybackEntry> updatedEntries,
   );
 
   /// Stream quality applied to sources built from now on.
   void setStreamQuality(String quality);
-  Future<void> rebuildCurrentSource(String quality, Duration seekTo);
-  Future<void> rebuildAllSources(String quality, Duration seekTo);
+
+  /// Builds the current source anew at the present stream quality and goes on
+  /// where the current track stands.
+  Future<void> rebuildCurrentSource();
+
+  /// The same for every loaded source.
+  Future<void> rebuildAllSources();
 
   Future<void> seekToItem(
     int itemId, {
@@ -340,6 +340,9 @@ abstract interface class PlaybackEngine {
   /// Whether the loaded source of [stored] streams a file that the server has
   /// replaced since, by what [stored] says.
   bool streamsOldFileOf(QueuePlaybackEntry stored);
+
+  /// After a failure the audio player starts nothing until it is seeded again.
+  bool get needsSeed;
 
   /// Bumped by every structural playlist change the engine issues.
   int get playlistRevision;

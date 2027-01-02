@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import logging
 import os
 import stat
@@ -58,9 +59,9 @@ from app.services.metadata import (
     confirmed_probe,
     extract_cover_art_bytes,
     get_track_metadata,
+    log_cover_unread,
     nfc_text,
     probe_registration,
-    probe_unavailable_raises,
     tool_options,
 )
 from app.services.path_sanitize import (
@@ -73,6 +74,8 @@ from app.services.path_sanitize import (
 from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, needs_wide_decode
 
 logger = logging.getLogger(__name__)
+# For why an import ends: a file that is tried again repeats no line written with it.
+_tell_reason = functools.partial(tell_operator, own_logger=logger)
 
 type _Exact = ExactAudioHash | ExactUnavailable | None
 type _Source = OpenedSource | None
@@ -259,22 +262,16 @@ class Organizer:
             other_device = False
         if other_device:
             if importing_archive_members.get():
-                logger.warning(
-                    "could not move a file: MUSIC_LIBRARY_DIR/.import-unpack, "
-                    "where archives are unpacked,"
-                    " and the user's music folder are on different filesystems"
+                places = (
+                    "MUSIC_LIBRARY_DIR/.import-unpack, where archives are unpacked,"
+                    " and the user's music folder"
                 )
             else:
-                logger.warning(
-                    "could not move a file: the import folder and the music library are on "
-                    "different filesystems"
-                )
+                places = "the import folder and the music library"
+            _tell_reason("could not move a file: %s are on different filesystems", places)
             return ImportOutcome.MOVE_FAILED
         try:
-            with (
-                probe_unavailable_raises(),
-                tool_options(ToolOptions(registry=self.ctx.probe_registry)),
-            ):
+            with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
                 trackmetadata = confirmed_probe(
                     lambda: get_track_metadata(file_path=file_path), file_path, source
                 )
@@ -408,9 +405,7 @@ class Organizer:
 
     @staticmethod
     def _tracks_not_read(e: DatabaseError) -> ImportOutcome:
-        logger.warning(
-            "import failed: the library's tracks could not be read: %s", type(e).__name__
-        )
+        _tell_reason("import failed: the library's tracks could not be read: %s", type(e).__name__)
         return ImportOutcome.DATABASE_ERROR
 
     def _move_and_add(
@@ -444,7 +439,7 @@ class Organizer:
             try:
                 forget = self.ctx.note_move(track)
             except DatabaseError as e:
-                logger.warning("import failed: the move was not noted: %s", type(e).__name__)
+                _tell_reason("import failed: the move was not noted: %s", type(e).__name__)
                 return ImportOutcome.DATABASE_ERROR
         moved = (
             move_file(file_path=file_path, destination_path=destination_path)
@@ -493,7 +488,7 @@ class Organizer:
         except OSError as e:
             if left_its_path(file_path, source):
                 return ImportOutcome.CHANGED
-            logger.warning("could not write a file through to the disk: %s", type(e).__name__)
+            _tell_reason("could not write a file through to the disk: %s", type(e).__name__)
             return ImportOutcome.MOVE_FAILED
         return None
 
@@ -540,13 +535,15 @@ class Organizer:
                 with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
                     art.image = extract_cover_art_bytes(file_path)
             except CoverArtTooLarge:
-                art.image = None
+                art.image = b""
+            if art.image is None:
+                log_cover_unread(f'"{escape_unprintable(file_path.name)}"', self.ctx.owner_id)
             if art.image:
                 try:
                     art.result = self.ctx.add_cover_art(art.image, self.ctx.owner_id)
                     metadata = metadata.model_copy(update={"cover_art_id": art.result.cover_art_id})
                 except ValueError as e:
-                    operator_logger.warning(
+                    tell_operator(
                         'Art of "%s" of user %s %s; the track is imported without it and '
                         "its art is read again at the next start",
                         escape_unprintable(file_path.name),
@@ -554,14 +551,16 @@ class Organizer:
                         "is too large"
                         if isinstance(e, CoverArtTooManyPixels)
                         else "is not an image this server can read",
+                        own_logger=operator_logger,
                     )
                 except DatabaseError as e:
-                    operator_logger.warning(
+                    tell_operator(
                         'Cover art of "%s" of user %s was not stored (%s); the track is '
                         "imported without it and its art is read again at the next start",
                         escape_unprintable(file_path.name),
                         self.ctx.owner_id,
                         type(e).__name__,
+                        own_logger=operator_logger,
                     )
         return metadata, art
 
@@ -715,10 +714,7 @@ class Organizer:
         except OSError as e:  # Python 3.12 raises the others (EACCES, EIO ...)
             raise self._not_now() from e
         try:
-            with (
-                probe_unavailable_raises(),
-                tool_options(ToolOptions(registry=self.ctx.probe_registry)),
-            ):
+            with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
                 meta = get_track_metadata(file_path=path)
         except ProbeUnavailable as e:
             raise self._not_now() from e
@@ -788,9 +784,10 @@ def _safe_component(value: str | None) -> str | None:
     """Sanitize a folder-name component, collapsing an unusable value (empty,
     ``.``/``..``, all-illegal) to ``None`` so the track simply isn't foldered
     under it rather than raising mid-relocation."""
-    if value is None or not value.strip():
+    name = (value or "").strip()
+    if not name:
         return None
     try:
-        return sanitize_path_component(value)
+        return sanitize_path_component(name)
     except UnsafePathComponent:
         return None

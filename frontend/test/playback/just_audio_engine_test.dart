@@ -456,8 +456,8 @@ void main() {
         await engine.refreshLoadedSourcesForAvailabilityChanges(seed);
         await pumpEventQueue();
         expect(calls, [
+          'insert@1',
           'remove@0',
-          'insert@0',
         ], reason: 'the same entry, now a stream');
         await engine.refreshLoadedSourcesForAvailabilityChanges(seed);
         await pumpEventQueue();
@@ -620,7 +620,7 @@ void main() {
         first,
         reason: 'a metadata update keeps the created source',
       );
-      await controller!.rebuildCurrentSource('low', Duration.zero);
+      await controller!.rebuildCurrentSource();
       await pumpEventQueue();
       final rebuilt = seen.last;
       expect(rebuilt.transitionCause, PlaybackTransitionCause.qualityRebuild);
@@ -802,22 +802,22 @@ void main() {
         calls.add('insert@${i.positionalArguments[0]}');
       });
       final downloaded = [
-        _entry(itemId: 1, playPosition: 0, filePath: '/a'),
-        _entry(itemId: 2, playPosition: 1),
+        _entry(itemId: 1, playPosition: 0),
+        _entry(itemId: 2, playPosition: 1, filePath: '/b'),
       ];
       await controller!.refreshLoadedSourcesForAvailabilityChanges(downloaded);
       await pumpEventQueue();
-      expect(calls, ['remove@0', 'insert@0']);
+      expect(calls, ['remove@1', 'insert@1']);
       calls.clear();
       await controller!.refreshLoadedSourcesForAvailabilityChanges(downloaded);
       await pumpEventQueue();
       expect(calls, isEmpty, reason: 'nothing changed the second time');
       clearInteractions(player);
-      await controller!.rebuildCurrentSource('low', Duration.zero);
+      await controller!.rebuildCurrentSource();
       await pumpEventQueue();
       expect(calls, [
+        'insert@1',
         'remove@0',
-        'insert@0',
       ], reason: 'the current source is found and rebuilt');
     });
 
@@ -1015,7 +1015,6 @@ void main() {
       expect(failures.single.source?.itemId, 2);
       expect(failures.single.source?.trackUuid, 'u2');
       expect(failures.single.source?.sessionId, 4);
-      expect(failures.single.uncertain, isFalse);
       expect(failures.single.errorCode, 404);
       // While an edit is being applied the index may name the old playlist.
       final insert = Completer<void>();
@@ -1025,7 +1024,6 @@ void main() {
       await controller!.addEntries([_entry(itemId: 0, playPosition: -1)]);
       errorController.add(ja.PlayerException(404, 'not found', 1));
       await pumpEventQueue();
-      expect(failures.last.uncertain, isTrue);
       expect(failures.last.source, isNull);
       insert.complete();
       await sub.cancel();
@@ -1056,7 +1054,7 @@ void main() {
         ]);
         errorController.add(ja.PlayerException(404, 'not found', 0));
         await pumpEventQueue();
-        expect(failures.single.uncertain, isTrue);
+        expect(failures.single.source, isNull);
         when(() => player.processingState).thenReturn(
           stopped ? ja.ProcessingState.idle : ja.ProcessingState.ready,
         );
@@ -1064,7 +1062,7 @@ void main() {
         await pumpEventQueue();
         if (stopped) {
           expect(failures, hasLength(2), reason: 'settled: re-reported');
-          expect(failures.last.uncertain, isFalse);
+          expect(failures.last.source, isNotNull);
           expect(
             failures.last.source?.itemId,
             1,
@@ -1180,7 +1178,7 @@ void main() {
         await controller!.addEntries([_entry(itemId: 3, playPosition: 2)]);
         errorController.add(ja.PlayerException(404, 'not found', 0));
         await pumpEventQueue();
-        expect(failures.single.uncertain, isTrue);
+        expect(failures.single.source, isNull);
         await controller!.seekToItem(2); // the core moves on to item 2
         when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
         insert.complete();
@@ -1240,7 +1238,7 @@ void main() {
           await pumpEventQueue();
           expect(loads, hasLength(1));
           expect(
-            failures.where((f) => !f.uncertain),
+            failures.where((f) => f.source != null),
             isEmpty,
             reason: 'no second, certain report of the same failure',
           );
@@ -2191,7 +2189,7 @@ void main() {
       await controller!.addEntries([_entry(itemId: 4, playPosition: 8)]);
       errorController.add(ja.PlayerException(404, 'gone', 1));
       await pumpEventQueue();
-      expect(sourceFailures.single.uncertain, isTrue);
+      expect(sourceFailures.single.source, isNull);
       when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
       insert.completeError(StateError('refused'));
       await pumpEventQueue();
@@ -2220,11 +2218,10 @@ void main() {
       await pumpEventQueue();
       expect(sourceFailures, hasLength(1));
       expect(
-        sourceFailures.single.uncertain,
-        isTrue,
+        sourceFailures.single.source,
+        isNull,
         reason: 'the plugin\'s index is not proof while diverged',
       );
-      expect(sourceFailures.single.source, isNull);
 
       // The queue player's rebuild: a new seed around the current item.
       await controller!.setSeed(
@@ -3006,37 +3003,32 @@ void main() {
         },
       );
 
-      test('a quality rebuild of the playing source (removed, re-inserted, '
-          'seeked), reported late: nothing committed, no failure', () async {
+      test('a quality rebuild of the playing source (inserted, seeked, the '
+          'old one removed), reported late: nothing committed', () async {
         when(
           () => player.seek(any(), index: any(named: 'index')),
         ).thenAnswer((_) async {});
         await seeded(); // b at 1
-        await controller!.rebuildCurrentSource(
-          '320',
-          const Duration(seconds: 30),
-        );
+        await controller!.rebuildCurrentSource();
         await pumpEventQueue();
-        // The plugin plays c at 1 once b is removed; b' inserted at 1 pushes
-        // c to 2; the seek brings it back to b' at 1.
+        // The seek goes to b' at 2, behind b; without b it is at 1. The c that
+        // was at 2 is not what plays.
         await reportAll([2, 1]);
         expectNothingMoved(current: 2);
         expect(seen.last.uncertain, isFalse);
         expect(seen.last.source?.itemId, 2);
       });
 
-      test('a download landing for the playing track (its source '
-          'refreshed), reported late: nothing committed, no failure', () async {
-        when(
-          () => player.seek(any(), index: any(named: 'index')),
-        ).thenAnswer((_) async {});
+      test('a download landing for the playing track leaves its source '
+          'alone: the next index is the next song', () async {
         await seeded(); // b at 1, streamed
         await controller!.refreshLoadedSourcesForAvailabilityChanges([
           _entry(itemId: 2, playPosition: 1, uuidId: 'b', filePath: '/dl/b'),
         ]);
         await pumpEventQueue();
-        await reportAll([2, 1]);
-        expectNothingMoved(current: 2);
+        await reportAll([2]);
+        expect(items, [3]);
+        expect(failures, isEmpty);
       });
 
       test('offline, an unavailable advance then the core\'s onward seek '
@@ -3111,15 +3103,12 @@ void main() {
         }
       }
 
-      test('a quality rebuild of the last source, reported late (the '
-          'plugin falls back to the item before it, then the seek)', () async {
+      test('a quality rebuild of the last source, reported late (behind '
+          'the old one, then in its place)', () async {
         await seeded(current: 4); // d at 3, last
-        await controller!.rebuildCurrentSource(
-          '320',
-          const Duration(seconds: 30),
-        );
+        await controller!.rebuildCurrentSource();
         await pumpEventQueue();
-        await reportAll([2, 3]);
+        await reportAll([4, 3]);
         expect(
           failures,
           isEmpty,
@@ -3134,10 +3123,7 @@ void main() {
       test('a quality rebuild of the last source with only the final '
           'report: certain on the playing item', () async {
         await seeded(current: 4);
-        await controller!.rebuildCurrentSource(
-          '320',
-          const Duration(seconds: 30),
-        );
+        await controller!.rebuildCurrentSource();
         await pumpEventQueue();
         await reportAll([3]);
         expect(failures, isEmpty);
@@ -3151,7 +3137,7 @@ void main() {
         await seeded(current: 4);
         when(() => player.removeAudioSourceAt(any())).thenAnswer((inv) async {
           final index = inv.positionalArguments[0] as int;
-          if (index == currentIndex && index > 0) report(index - 1);
+          if (index < currentIndex) report(currentIndex - 1);
         });
         when(() => player.seek(any(), index: any(named: 'index'))).thenAnswer((
           inv,
@@ -3159,10 +3145,7 @@ void main() {
           final index = inv.namedArguments[#index] as int?;
           if (index != null) report(index);
         });
-        await controller!.rebuildCurrentSource(
-          '320',
-          const Duration(seconds: 30),
-        );
+        await controller!.rebuildCurrentSource();
         await pumpEventQueue();
         expect(failures, isEmpty);
         expect(items, isEmpty);
@@ -3180,10 +3163,7 @@ void main() {
           );
           await pumpEventQueue();
           seen.clear();
-          await controller!.rebuildAllSources(
-            '320',
-            const Duration(seconds: 30),
-          );
+          await controller!.rebuildAllSources();
           await pumpEventQueue();
           await reportAll([0]);
           expect(failures, isEmpty);
@@ -3194,11 +3174,11 @@ void main() {
       );
 
       test('a quality rebuild of every source while the first item '
-          'plays, reported once: confirmed, ticks certain again', () async {
+          'plays, reported late: confirmed, ticks certain again', () async {
         await seeded(current: 1); // a at 0
-        await controller!.rebuildAllSources('320', const Duration(seconds: 30));
+        await controller!.rebuildAllSources();
         await pumpEventQueue();
-        await reportAll([0]);
+        await reportAll([1, 0]);
         expect(failures, isEmpty);
         expect(items, isEmpty);
         expect(seen.last.uncertain, isFalse);
@@ -3213,24 +3193,18 @@ void main() {
         expect(seen.last.source?.itemId, 1);
       });
 
-      test(
-        'the playing source replaced with only the final report (a '
-        'platform that coalesces): nothing committed, no failure; the '
-        'report is ambiguous (c sat at that index too), so uncertain',
-        () async {
-          await seeded(); // b at 1
-          await controller!.rebuildCurrentSource(
-            '320',
-            const Duration(seconds: 30),
-          );
-          await pumpEventQueue();
-          await reportAll([1]);
-          expect(failures, isEmpty);
-          expect(items, isEmpty);
-          expect(controller!.currentItemId, 2);
-          expect(seen.last.uncertain, isTrue);
-        },
-      );
+      test('the playing source replaced with only the final report (a '
+          'platform that coalesces): nothing committed, no failure, and '
+          'certain, as every step was on the playing item', () async {
+        await seeded(); // b at 1
+        await controller!.rebuildCurrentSource();
+        await pumpEventQueue();
+        await reportAll([1]);
+        expect(failures, isEmpty);
+        expect(items, isEmpty);
+        expect(controller!.currentItemId, 2);
+        expect(seen.last.uncertain, isFalse);
+      });
     });
 
     group('after an item seek', () {
@@ -3322,7 +3296,7 @@ void main() {
         await pumpEventQueue();
         errorController.add(ja.PlayerException(404, 'gone', null));
         await pumpEventQueue();
-        expect(sourceFailures.single.uncertain, isTrue);
+        expect(sourceFailures.single.source, isNull);
 
         when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
         pluginStates.add(ja.PlayerState(false, ja.ProcessingState.idle));
@@ -3332,7 +3306,7 @@ void main() {
           hasLength(2),
           reason: 'released when the plugin stops, not held for ever',
         );
-        expect(sourceFailures.last.uncertain, isFalse);
+        expect(sourceFailures.last.source, isNotNull);
         expect(sourceFailures.last.source?.itemId, 2);
       });
 
@@ -3346,8 +3320,8 @@ void main() {
         errorController.add(ja.PlayerException(404, 'gone', null));
         await pumpEventQueue();
         expect(sourceFailures, hasLength(2));
-        expect(sourceFailures.first.uncertain, isTrue);
-        expect(sourceFailures.last.uncertain, isFalse);
+        expect(sourceFailures.first.source, isNull);
+        expect(sourceFailures.last.source, isNotNull);
         expect(sourceFailures.last.source?.itemId, 2);
       });
 
@@ -3359,7 +3333,7 @@ void main() {
         errorController.add(ja.PlayerException(404, 'gone', null));
         await pumpEventQueue();
         expect(sourceFailures, hasLength(1));
-        expect(sourceFailures.single.uncertain, isFalse);
+        expect(sourceFailures.single.source, isNotNull);
         expect(sourceFailures.single.source?.itemId, 2);
         expect(sourceFailures.single.source?.trackUuid, 'b');
       });
@@ -3376,11 +3350,10 @@ void main() {
         await pumpEventQueue();
         expect(sourceFailures, hasLength(1));
         expect(
-          sourceFailures.single.uncertain,
-          isTrue,
+          sourceFailures.single.source,
+          isNull,
           reason: 'index 1 is stale: c must not be blamed',
         );
-        expect(sourceFailures.single.source, isNull);
 
         when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
         report(0); // the plugin's fresh report: b
@@ -3390,7 +3363,7 @@ void main() {
           hasLength(2),
           reason: 'the held failure is released once the plugin is proven',
         );
-        expect(sourceFailures.last.uncertain, isFalse);
+        expect(sourceFailures.last.source, isNotNull);
         expect(sourceFailures.last.source?.itemId, 2);
         expect(sourceFailures.last.errorCode, 404);
       });
@@ -3403,7 +3376,7 @@ void main() {
         await pumpEventQueue();
         errorController.add(ja.PlayerException(404, 'gone', null));
         await pumpEventQueue();
-        expect(sourceFailures.single.uncertain, isTrue);
+        expect(sourceFailures.single.source, isNull);
         report(0);
         await pumpEventQueue();
         expect(sourceFailures, hasLength(1));
@@ -3614,16 +3587,11 @@ void main() {
         when(
           () => player.processingState,
         ).thenReturn(ja.ProcessingState.loading);
+        when(() => player.position).thenReturn(const Duration(seconds: 9));
         if (all) {
-          await controller!.rebuildAllSources(
-            'low',
-            const Duration(seconds: 9),
-          );
+          await controller!.rebuildAllSources();
         } else {
-          await controller!.rebuildCurrentSource(
-            'low',
-            const Duration(seconds: 9),
-          );
+          await controller!.rebuildCurrentSource();
         }
         await pumpEventQueue();
         expect(failures.single.command, EngineCommand.seek);
@@ -3924,12 +3892,13 @@ void main() {
     });
 
     test(
-      'a refresh after a new download is new evidence: it plays the file',
+      'a new download is new evidence: the next rebuild plays the file',
       () async {
         await seedRemote();
         await controller!.refreshLoadedSourcesForAvailabilityChanges([
           _entry(itemId: 1, playPosition: 0, uuidId: 'u1', filePath: '/dl/u1b'),
         ]);
+        await controller!.rebuildCurrentSource();
         await pumpEventQueue();
         expect(inserted.single.$2.toFilePath(), '/dl/u1b');
         expect(controller!.sourceKindOf(1), PlaybackSourceKind.local);
@@ -3938,7 +3907,8 @@ void main() {
 
     test('a quality rebuild of the current source keeps it a stream', () async {
       await seedRemote();
-      await controller!.rebuildCurrentSource('320', Duration.zero);
+      controller!.setStreamQuality('320');
+      await controller!.rebuildCurrentSource();
       await pumpEventQueue();
       expect(inserted.single.$2.scheme, isNot('file'));
       expect(inserted.single.$2.queryParameters['quality'], '320');
@@ -3947,14 +3917,15 @@ void main() {
 
     // A changed verdict that needs no rebuild is still remembered, so a
     // later re-download to the same path is new evidence.
-    test('a re-download to the same path after the claim was cleared plays '
-        'the file', () async {
+    test('after a re-download to the same path once the claim was cleared, the '
+        'next rebuild plays the file', () async {
       await seedRemote();
       final cleared = _entry(itemId: 1, playPosition: 0, uuidId: 'u1');
       await controller!.refreshLoadedSourcesForAvailabilityChanges([cleared]);
       await pumpEventQueue();
       expect(calls, isEmpty, reason: 'still a stream: nothing to rebuild');
       await controller!.refreshLoadedSourcesForAvailabilityChanges([recorded]);
+      await controller!.rebuildCurrentSource();
       await pumpEventQueue();
       expect(inserted.single.$2.toFilePath(), '/dl/u1');
       expect(controller!.sourceKindOf(1), PlaybackSourceKind.local);
@@ -3995,11 +3966,20 @@ void main() {
 
     test('a full quality rebuild keeps every applied kind', () async {
       await seedRemote();
-      await controller!.rebuildAllSources('320', Duration.zero);
+      controller!.setStreamQuality('320');
+      await controller!.rebuildAllSources();
+      await pumpEventQueue();
+      await controller!.addEntries([
+        _entry(itemId: 3, playPosition: 2, uuidId: 'u3'),
+      ]);
       await pumpEventQueue();
       expect(
+        [for (final (_, uri) in inserted) uri.queryParameters['quality']],
+        ['320', '320', '320'],
+      );
+      expect(
         [for (final (_, uri) in inserted) uri.scheme != 'file'],
-        [true, true],
+        [true, true, true],
       );
       expect(controller!.sourceKindOf(1), PlaybackSourceKind.remote);
     });

@@ -557,15 +557,7 @@ class EditOutbox implements LossReporter {
         // What may be edited can have changed on the server.
         if (e.statusCode == 422) ref.invalidate(appInfoProvider);
       case EditInConflict():
-        // Our own transport retry can cause a 409: the first attempt was
-        // committed and its answer lost, so the retried base_revision was
-        // stale. Nothing is left to resolve when the server already holds
-        // every value of the edit.
-        if (await _resolveIfAlreadyApplied(row, bindingToken)) return;
-        await binding.runFenced(
-          bindingToken,
-          () => db.setTrackEditInConflict(row.id, _serverRevisionFrom(e)),
-        );
+        await _recordConflict(row, e, bindingToken);
       case EditWaits(:final sentence?):
         // It may be saved all the same: the client sends a request again whose
         // answer was lost, and this can be the answer to the second one.
@@ -579,37 +571,50 @@ class EditOutbox implements LossReporter {
     }
   }
 
-  /// True when the server already holds exactly the values this edit wrote —
-  /// the "conflict" is against our own committed edit (its answer was lost) or
-  /// a value-identical concurrent edit. The row is settled then. Throws when
-  /// the server cannot be asked now: the row then stays as it was sent.
-  Future<bool> _resolveIfAlreadyApplied(
+  /// The server has another version of the track than [row] was sent on. When
+  /// that has every value of the edit, it is the edit's own, whose answer was
+  /// lost (our transport's retry can cause this), or one like it: the row is
+  /// settled. Else the row is in conflict, and the version read here is stored,
+  /// so the person sees what they are asked about. Throws when the server
+  /// cannot be asked now: the row then stays as it was sent.
+  Future<void> _recordConflict(
     PendingEdit row,
+    ApiException refusal,
     String bindingToken,
   ) async {
-    final ClientTrackDto dto;
+    ClientTrackDto? read;
     try {
-      dto = await api.getTrack(row.uuidId!);
+      read = await api.getTrack(row.uuidId!);
     } on ApiException catch (e) {
       if (editRefusalOf(e) is EditWaits) rethrow;
-      return false;
     }
+    final server = read;
     // A master-file edit the server refused while it waited: equal database
     // values do not show the file was written, so the person resolves it.
-    if (EditWriteMode.fromWire(row.writeMode) == EditWriteMode.dbAndMaster &&
-        row.rejectionReason != null) {
-      return false;
+    final mayBeUnwritten =
+        EditWriteMode.fromWire(row.writeMode) == EditWriteMode.dbAndMaster &&
+        row.rejectionReason != null;
+    if (server != null && !mayBeUnwritten && row.isSavedIn(server)) {
+      await binding.runFenced(
+        bindingToken,
+        () => db.settleSavedTrackEdit(row, server),
+      );
+      developer.log(
+        '409 was our own applied edit — resolved: ${row.uuidId}',
+        name: 'EditOutbox',
+      );
+      return;
     }
-    if (!row.isSavedIn(dto)) return false;
-    await binding.runFenced(
-      bindingToken,
-      () => db.settleSavedTrackEdit(row, dto),
-    );
-    developer.log(
-      '409 was our own applied edit — resolved: ${row.uuidId}',
-      name: 'EditOutbox',
-    );
-    return true;
+    final sync = ref.read(trackSyncProvider.notifier);
+    await binding.runFenced(bindingToken, () async {
+      // In conflict first: the stored version must not be taken for one the
+      // edit made while it still counts as under way.
+      await db.setTrackEditInConflict(
+        row.id,
+        server?.revision ?? _serverRevisionFrom(refusal),
+      );
+      if (server != null) await sync.storeTrack(bindingToken, server);
+    });
   }
 
   /// "Keep my edit": rebase onto the server's current revision and re-queue, a
@@ -655,8 +660,14 @@ class EditOutbox implements LossReporter {
   /// failure); it survives with the tracks that are left. The tracks of a chunk
   /// are finished together with the search entries of their artists and albums,
   /// so an app that is stopped leaves none that the search does not find.
-  /// Returns whether a marker was finished.
-  Future<bool> _finishTakeServer({int? entryId}) async {
+  /// Returns whether a marker was finished. One run at a time: `refreshTrack`
+  /// does not read beside another.
+  Future<bool> _finishTakeServer({int? entryId}) =>
+      _takingServer.run(() => _readAndFinishTakeServer(entryId));
+
+  final _takingServer = AsyncMutex();
+
+  Future<bool> _readAndFinishTakeServer(int? entryId) async {
     final open = await db.tracksToTakeFromServer(entryId: entryId);
     // The reap is fenced by the binding the refetches started under; a reset
     // in between makes it a no-op (swallowed: nothing left to reap).

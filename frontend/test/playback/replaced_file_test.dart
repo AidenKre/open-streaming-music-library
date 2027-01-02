@@ -11,9 +11,8 @@ import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/quality_presets.dart';
-import 'package:just_audio/just_audio.dart' as ja;
 
-import '../helpers/resting_audio_plugin.dart';
+import '../helpers/playlist_audio_plugin.dart';
 import '../helpers/running_queue.dart';
 import '../helpers/server_binding.dart';
 
@@ -231,6 +230,7 @@ void _refusalTests() {
 
   test('the stream in place of a missing download names its file', () async {
     final queue = await _playing(downloaded: ['a']);
+    queue.loseFile('a');
 
     await _refused(queue);
 
@@ -267,7 +267,7 @@ void _codecTests() {
 Future<List<Uri>> _addressesWithoutAlac(
   List<QueuePlaybackEntry> entries,
 ) async {
-  final plugin = _AddressPlugin();
+  final plugin = PlaylistAudioPlugin();
   final engine = JustAudioEngine(
     plugin,
     streamBaseUrl: 'http://server',
@@ -281,24 +281,6 @@ Future<List<Uri>> _addressesWithoutAlac(
   await engine.setSeed(entries, currentItemId: entries.first.itemId);
   await pumpEventQueue();
   return plugin.addresses;
-}
-
-class _AddressPlugin extends RestingAudioPlugin {
-  List<Uri> addresses = const [];
-
-  @override
-  Future<Duration?> setAudioSources(
-    List<ja.AudioSource> audioSources, {
-    bool preload = true,
-    int? initialIndex,
-    Duration? initialPosition,
-    ja.ShuffleOrder? shuffleOrder,
-  }) async {
-    addresses = [
-      for (final source in audioSources) (source as ja.UriAudioSource).uri,
-    ];
-    return null;
-  }
 }
 
 void _eitherOrderTests() {

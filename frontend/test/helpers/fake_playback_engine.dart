@@ -40,9 +40,8 @@ class FakePlaybackEngine implements PlaybackEngine {
   int pauseCalls = 0;
   int stopCalls = 0;
 
-  /// The desired transport as `JustAudioEngine` keeps it: a play stays
-  /// issued across a seed without autoplay (just_audio keeps `playing`
-  /// across a playlist replacement); only a pause or a stop clears it.
+  /// As `JustAudioEngine` keeps it: a play stays issued across a seed without
+  /// autoplay; only a pause or a stop clears it.
   bool wantsPlaying = false;
 
   /// What the adapter reports once a seeded load settles.
@@ -59,12 +58,12 @@ class FakePlaybackEngine implements PlaybackEngine {
   }
 
   @override
-  Future<void> rebuildCurrentSource(String quality, Duration seekTo) async =>
-      rebuilds.add(('current', quality, seekTo, _committedCurrentItemId));
+  Future<void> rebuildCurrentSource() async =>
+      rebuilds.add(('current', lastStreamQuality!, _position, currentItemId));
 
   @override
-  Future<void> rebuildAllSources(String quality, Duration seekTo) async =>
-      rebuilds.add(('all', quality, seekTo, _committedCurrentItemId));
+  Future<void> rebuildAllSources() async =>
+      rebuilds.add(('all', lastStreamQuality!, _position, currentItemId));
 
   final rebuilds = <(String, String, Duration, int?)>[];
 
@@ -84,6 +83,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     }
     await beforeSeed?.call(sessionId);
     playlistRevision++; // like the engine: every seed is a new revision
+    needsSeed = false;
     seedRevision = playlistRevision;
     _loadedEntries = _sorted(entries);
     _currentLocalIndex = _loadedEntries.indexWhere(
@@ -118,9 +118,8 @@ class FakePlaybackEngine implements PlaybackEngine {
     }
   }
 
-  /// The next seeds that fail after they replaced the playlist. The interface
-  /// lets `setSeed` throw; `JustAudioEngine` does so only before it changes
-  /// anything.
+  /// The next seeds that fail after they replaced the playlist. Only the
+  /// interface lets `setSeed` throw then, not `JustAudioEngine`.
   int seedFailuresAfterReplacing = 0;
 
   @override
@@ -181,17 +180,21 @@ class FakePlaybackEngine implements PlaybackEngine {
   ) async {
     final byItemId = {for (final entry in updatedEntries) entry.itemId: entry};
     final nextEntries = <QueuePlaybackEntry>[];
-    int? rescueItemId;
+    int? rescuedItemId;
     for (final oldEntry in _loadedEntries) {
       final newEntry = byItemId[oldEntry.itemId] ?? oldEntry;
       nextEntries.add(newEntry);
       final oldHadFile = sourceAvailability(oldEntry);
       final newHasFile = sourceAvailability(newEntry);
+      final isCurrent = newEntry.itemId == _committedCurrentItemId;
       if (oldHadFile == newHasFile &&
           oldEntry.filePath == newEntry.filePath &&
-          (newEntry.itemId == _committedCurrentItemId ||
-              !streamsOldFileOf(newEntry))) {
+          (isCurrent || !streamsOldFileOf(newEntry))) {
         continue;
+      }
+      if (isCurrent && newHasFile && _streams(newEntry.itemId)) {
+        _appliedKinds[newEntry.itemId] = PlaybackSourceKind.remote;
+        continue; // a playing stream is left alone
       }
       _build([newEntry]);
       refreshedSources.add(
@@ -202,18 +205,15 @@ class FakePlaybackEngine implements PlaybackEngine {
           entry: newEntry,
         ),
       );
-      if (newEntry.itemId == _committedCurrentItemId &&
-          oldHadFile &&
-          !newHasFile &&
-          offlineForRefresh) {
-        rescueItemId = newEntry.itemId;
+      if (isCurrent && oldHadFile && !newHasFile && offlineForRefresh) {
+        rescuedItemId = newEntry.itemId;
       }
     }
     _loadedEntries = nextEntries;
-    if (rescueItemId != null) {
-      rescuedItemIds.add(rescueItemId);
+    if (rescuedItemId != null) {
+      rescuedItemIds.add(rescuedItemId);
       _unavailableAdvanceController.add(
-        UnavailableAdvance(itemId: rescueItemId, fromItemId: rescueItemId),
+        UnavailableAdvance(itemId: rescuedItemId, fromItemId: rescuedItemId),
       );
     }
   }
@@ -240,8 +240,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     duringRebuild?.call();
   }
 
-  /// Runs inside every rebuild (a plugin reporting states while its native
-  /// playlist is edited, e.g. completed → buffering → completed again).
+  /// Runs inside every rebuild, as a plugin reports states during its edits.
   void Function()? duringRebuild;
 
   /// Like the real engine: an insert (`addEntries`) updates the issued
@@ -348,6 +347,8 @@ class FakePlaybackEngine implements PlaybackEngine {
 
   @override
   int playlistRevision = 0;
+  @override
+  bool needsSeed = false;
 
   /// The playlist revision of the latest seed.
   int seedRevision = 0;
@@ -391,7 +392,6 @@ class FakePlaybackEngine implements PlaybackEngine {
         source: uncertain || entry == null
             ? null
             : _sourceOf(entry, sourceId: sourceId, fileVersion: fileVersion),
-        uncertain: uncertain,
         errorCode: code,
       ),
     );
@@ -466,10 +466,13 @@ class FakePlaybackEngine implements PlaybackEngine {
   @override
   bool streamsOldFileOf(QueuePlaybackEntry stored) {
     final built = builtVersions[stored.itemId];
-    return sourceKindOf(stored.itemId) == PlaybackSourceKind.remote &&
+    return _streams(stored.itemId) &&
         built != null &&
         built < (stored.fileVersion ?? 0);
   }
+
+  bool _streams(int itemId) =>
+      sourceKindOf(itemId) == PlaybackSourceKind.remote;
 
   /// Kinds a seed applied over the recorded download (by item).
   final Map<int, PlaybackSourceKind> _appliedKinds = {};

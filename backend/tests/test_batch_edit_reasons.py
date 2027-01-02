@@ -167,6 +167,24 @@ def test_a_failure_during_a_stop_of_the_server_leaves_the_batch_to_the_next_star
 # --- a folder the server may not write to -------------------------------------------------
 
 
+def test_a_batch_in_the_background_names_the_track_behind_a_link(
+    jobs: WaitRig, tmp_path: Path
+) -> None:
+    tracks = jobs.album()
+    source = jobs.path(tracks[1])
+    (tmp_path / "outside").mkdir()
+    source.rename(tmp_path / "outside" / source.name)
+    source.symlink_to(tmp_path / "outside" / source.name)
+
+    code, detail = _refused(jobs, tracks, genre="Rock")
+
+    assert (code, detail["error"], detail["uuid_id"]) == (
+        422,
+        "track_outside_library",
+        tracks[1].uuid_id,
+    )
+
+
 def test_a_new_folder_the_server_may_not_write_to_is_named_as_that(jobs: WaitRig) -> None:
     album = jobs.album()
     before = jobs.library()

@@ -61,15 +61,17 @@ void _albumTests() {
     },
   );
 
-  test('a mixed tag that was not typed in is not in the request, and each '
-      'track keeps its own', () async {
+  test('a mixed tag that holds nothing or only a space is not in the request, '
+      'and each track keeps its own', () async {
     final h = await GetInfoCollectionHarness.create(firstAlbum);
     for (final (uuid, genre) in const [('a', 'Folk'), ('b', 'Ambient')]) {
       h.server.tracks[uuid]!.fields['genre'] = genre;
     }
     await h.giveGenres({'a': 'Folk', 'b': 'Ambient'});
-    await h.edit({'genre': 'J', 'album': 'Dawn'});
-    h.type({'genre': null});
+    await h.edit({'genre': 'J'});
+    h.type({'genre': ' '});
+    expect(h.state.hasUnsavedChanges, isFalse);
+    h.type({'album': 'Dawn'});
     h.commands.pressSave();
     await h.save();
     expect(await h.told(1), ['Saved']);

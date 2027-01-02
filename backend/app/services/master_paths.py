@@ -1,14 +1,14 @@
 """Judgements about a track's master file and its place in the deletion
-quarantine, shared by the deletion worker, deletion recovery, the deletion
-preview and the duplicates page: is a stored master path a real file inside
-its owner's library, is a file the one a journal row names, what is at a
-quarantine path. Only ``put_back_file`` changes anything: it returns a
+quarantine: is the file certainly gone, is a stored master path a real file
+inside its owner's library, is a file the one a journal row names, what is at
+a quarantine path. Only ``put_back_file`` changes anything: it returns a
 quarantined file to its original path without replacing anything.
 
 ``deletion_worker.py`` also exports the judgements and ``put_back_file``.
 """
 
 import contextlib
+import errno
 import os
 import stat
 from collections.abc import Callable
@@ -17,11 +17,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
+from app import library as owner_library
 from app.core.durable_fs import fsync_dir
 from app.core.internal_dirs import DELETING
 from app.core.journaled_file import JournaledFile
 from app.core.permission_refusal import ENTER_FOLDER, READ_DETAILS
-from app.library import library_root
 from app.services import file_ops
 from app.services.path_sanitize import PathEscapesRoot, assert_within
 
@@ -71,6 +71,28 @@ class MasterVerdict:
 _REJECTED = MasterVerdict(MasterState.REJECTED)
 
 
+class LibraryFolderAway(OSError):
+    """The person's library folder is not there, as on a disk that is not mounted:
+    every file in it seems gone."""
+
+
+def master_is_gone(path: str | Path, root: str | Path) -> bool:
+    """Whether the file at ``path`` is certainly gone: nothing is there, not even a
+    link, or its name is too long to hold one, while the library folder ``root`` is. An
+    OSError (``LibraryFolderAway`` when the folder is not there) means that it cannot be
+    told now."""
+    try:
+        os.lstat(path)
+    except OSError as e:
+        nothing_there = isinstance(e, (FileNotFoundError, NotADirectoryError))
+        if not (nothing_there or e.errno == errno.ENAMETOOLONG):
+            raise
+        if not os.path.isdir(root):
+            raise LibraryFolderAway("the library folder is not there") from e
+        return True
+    return False
+
+
 def check_master_path(
     music_library_dir: str | Path, user: dict | None, file_path: str | Path
 ) -> MasterVerdict:
@@ -79,14 +101,14 @@ def check_master_path(
     if user is None:
         return _REJECTED
     try:
-        root = library_root(music_library_dir, user)
+        root = owner_library.library_root(music_library_dir, user)
     except (PathEscapesRoot, OSError):
         return _REJECTED
     return replace(check_master_in_root(root, file_path), root=root)
 
 
 def check_master_in_root(root: str | Path | None, file_path: str | Path) -> MasterVerdict:
-    """The one master-present judgement (worker, recovery, preview, duplicates)
+    """The master-present judgement (worker, recovery, preview, duplicates)
     against the owner's library root; same answers as ``check_master_path``. A
     rejection by permission names the look that was refused, taken from that
     look and not from a second walk."""

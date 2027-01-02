@@ -335,7 +335,7 @@ mixin _MovedTrackQueries
     return _renameValues(artistId, rename.newArtistName!, {
       for (final MapEntry(key: uuid, value: own) in tags.entries)
         if (_namesArtist(own, oldName)) uuid: own,
-    });
+    }, rename: rename.id);
   }
 
   /// The tracks that get other values by [to] than by [from], or only by [to].

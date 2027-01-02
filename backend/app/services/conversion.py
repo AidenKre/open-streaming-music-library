@@ -45,6 +45,7 @@ from app.library import Library, folder_entry_refusal, library_root
 from app.models.track import Track
 from app.services import audio_identity
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
+from app.services.conversion_probe import audio_stream_count, source_params_from_probe
 from app.services.conversion_reservation import art_bytes, reservation_bytes
 from app.services.conversion_texts import (
     ALREADY_IN_FORMAT_ERROR,
@@ -89,8 +90,10 @@ from app.services.journal_recovery import (
     reached_durable_point,
     swap_waits_for_start,
 )
+from app.services.master_paths import master_is_gone
 from app.services.master_replace import Move, MoveRefused, move_to_new_path, report_move_refusal
 from app.services.metadata import (
+    ProbeUnavailable,
     TagReadbackError,
     TagWriteError,
     build_ffmpeg_tags,
@@ -106,7 +109,6 @@ from app.services.track_locks import TrackLocks
 from app.services.transcoder import (
     QUALITY_BITRATES_KBPS,
     SUPPORTED_TARGET_CODECS,
-    SourceAudioParams,
     transcode,
 )
 from app.services.waiting_work import WaitingWork
@@ -124,9 +126,6 @@ SAME_FORMAT_BITRATE_TOLERANCE_KBPS = 8.0
 # a busy database doubles the wait from BUSY_RETRY_S up to this.
 CLAIM_RETRY_MAX_S = 300.0
 
-_INT_SAMPLE_FMT_BITS = {"u8": 8, "u8p": 8, "s16": 16, "s16p": 16, "s32": 32, "s32p": 32}
-
-
 logger = logging.getLogger(__name__)
 
 
@@ -137,7 +136,7 @@ class MasterNotFound(Exception):
 
 class TrackFileUnreadable(Exception):
     """The track's file could not be examined (not missing: a look at it was
-    refused) while its library folder can be entered.
+    refused, or its library folder is away) and that folder does not refuse entry.
 
     error: what the system answered; refused: by permission (EACCES/EPERM)."""
 
@@ -153,24 +152,23 @@ class LibraryFolderUnusable(Exception):
 
 
 def master_is_there(source: Path, root: Path | None, *, owner_id: int | None = None) -> bool:
-    """Whether the track's file is there: False only when it is missing. A file
-    that cannot be examined is never missing: the folder is probed again to
-    tell whose problem it is. With ``owner_id`` a refusal of access is named
-    on the operator's log."""
+    """Whether the track's file is there: False only when it is certainly gone or a link
+    to nothing. For a file that cannot be examined the folder is probed again to tell whose
+    problem it is. With ``owner_id`` a refusal of access is named on the operator's log."""
+    folder = not_none(root, "the library folder")
     try:
-        return source.exists()
+        return not master_is_gone(source, folder) and source.exists()
     except OSError as e:
-        if root is not None:
-            folder = folder_entry_refusal(root)
-            if folder is not None:
-                if owner_id is not None:
-                    report_permission_refusal(
-                        user_id=owner_id, root=root, path=root, attempt=ENTER_FOLDER, exc=folder
-                    )
-                raise LibraryFolderUnusable() from folder
-        if isinstance(e, PermissionError) and owner_id is not None and root is not None:
+        refusal = folder_entry_refusal(folder)
+        if refusal is not None:
+            if owner_id is not None:
+                report_permission_refusal(
+                    user_id=owner_id, root=folder, path=folder, attempt=ENTER_FOLDER, exc=refusal
+                )
+            raise LibraryFolderUnusable() from refusal
+        if isinstance(e, PermissionError) and owner_id is not None:
             report_permission_refusal(
-                user_id=owner_id, root=root, path=source, attempt=READ_DETAILS, exc=e
+                user_id=owner_id, root=folder, path=source, attempt=READ_DETAILS, exc=e
             )
         raise TrackFileUnreadable(e) from e
 
@@ -293,41 +291,13 @@ class ConversionJobStatus(enum.Enum):
     CANCELLED = "cancelled"
 
 
-def _audio_stream_count(raw: dict | None) -> int:
-    return sum(
-        1
-        for st in (raw or {}).get("streams", [])
-        if {k.lower(): v for k, v in st.items()}.get("codec_type") == "audio"
-    )
-
-
-def _source_params_from_probe(
-    raw: dict | None, source_codec: str | None
-) -> SourceAudioParams | None:
-    """Source rate/channels/bit depth to mirror onto a lossless target.
-    A lossy source has no meaningful bit depth -- it decodes to float -- so
-    it gets 16-bit, the standard for a lossless copy of lossy audio."""
-    if raw is None:
-        return None
-    for raw_stream in raw.get("streams", []):
-        stream = {k.lower(): v for k, v in raw_stream.items()}
-        if stream.get("codec_type") != "audio":
-            continue
-        raw_bits = str(stream.get("bits_per_raw_sample", ""))
-        if source_codec is not None and is_lossy(source_codec):
-            bits: int | None = 16
-        elif raw_bits.isdigit() and int(raw_bits) > 0:
-            bits = int(raw_bits)
-        else:
-            bits = _INT_SAMPLE_FMT_BITS.get(str(stream.get("sample_fmt", "")))
-        sample_rate = str(stream.get("sample_rate", ""))
-        channels = stream.get("channels")
-        return SourceAudioParams(
-            bits_per_sample=bits,
-            sample_rate_hz=int(sample_rate) if sample_rate.isdigit() else None,
-            channels=channels if isinstance(channels, int) and channels > 0 else None,
-        )
-    return None
+def _probe(path: Path, unavailable: str) -> dict | None:
+    """ffprobe's answer, None when it refuses the file. A probe that could not run
+    fails the job with ``unavailable``."""
+    try:
+        return ffprobe_for_metadata(path)
+    except ProbeUnavailable as e:
+        raise ConversionFailed(unavailable) from e
 
 
 def _probe_intrinsic_fields(
@@ -337,7 +307,7 @@ def _probe_intrinsic_fields(
     that actually landed, using the same builder as ingestion so stored
     values match it exactly (including its format.bit_rate fallback for
     FLAC, which has no stream-level bit_rate)."""
-    raw = ffprobe_for_metadata(path)
+    raw = _probe(path, PROBE_FAILED_ERROR)
     if raw is None:
         logger.warning("post-conversion probe of %s failed", path.name)  # no folder
         raise ConversionFailed(PROBE_FAILED_ERROR)
@@ -357,16 +327,16 @@ def _cut_short(original: Path, converted: Path) -> bool | None:
     """Whether the converted file is more than a second shorter than its lossless
     original: a read error can end a transcode early without an error. False when a
     length is not certain: a lossy file may state an estimate, and of several audio
-    streams another one may have been converted. None when a probe gave no answer."""
-    raw = ffprobe_for_metadata(original)
+    streams another one may have been converted. None when ffprobe refuses a file."""
+    raw = _probe(original, AUDIO_CHECK_STOPPED_ERROR)
     if raw is None:
         return None
-    if _audio_stream_count(raw) != 1:
+    if audio_stream_count(raw) != 1:
         return False
     stated = build_track_metadata(raw)
     if stated is None or stated.duration is None or not is_lossless(stated.codec or ""):
         return False
-    converted_raw = ffprobe_for_metadata(converted)
+    converted_raw = _probe(converted, AUDIO_CHECK_STOPPED_ERROR)
     if converted_raw is None:
         return None
     read_back = build_track_metadata(converted_raw)
@@ -1046,8 +1016,9 @@ class ConversionOrchestrator:
         """Transcode the master into ``run.transcoded_temp``. Answers the source
         side of the audio check, taken first: it hashes the bytes the
         transcoder reads."""
-        raw_probe = ffprobe_for_metadata(source) if is_lossless(run.target_codec) else None
-        source_params = _source_params_from_probe(raw_probe, track.metadata.codec)
+        lossless = is_lossless(run.target_codec)
+        raw_probe = _probe(source, AUDIO_CHECK_STOPPED_ERROR) if lossless else None
+        source_params = source_params_from_probe(raw_probe, track.metadata.codec)
         source_side = self._source_exact(
             library, run.uuid_id, source, track, run.target_codec, run.job_id, raw_probe, run.slot
         )
@@ -1337,7 +1308,7 @@ class ConversionOrchestrator:
                 # Never twice: the track is free again, and a request would be refused.
                 self._evict(run)
         finally:
-            self._release(reservation)
+            self.storage_ledger.release_or_leave(reservation)
 
     @staticmethod
     def _placement_error(
@@ -1433,14 +1404,6 @@ class ConversionOrchestrator:
                 type(e).__name__,
             )
 
-    def _release(self, reservation: int) -> None:
-        try:
-            self.storage_ledger.release(reservation)
-        # Reason: A failed release keeps the job's own outcome; startup reconcile handles the row.
-        except Exception as e:  # noqa: BLE001
-            # Keep the job's own outcome; the row is left for startup reconcile.
-            logger.warning("conversion storage release failed (%s)", type(e).__name__)
-
     @staticmethod
     def _generation(library: Library, uuid_id: str) -> int | None:
         row = library.get_audio_identity(uuid_id)
@@ -1481,7 +1444,7 @@ class ConversionOrchestrator:
         if raw_probe is None:
             logger.warning("conversion audio check unavailable for %s: %s", uuid_id, "probe_error")
             return None
-        if _audio_stream_count(raw_probe) > 1:
+        if audio_stream_count(raw_probe) > 1:
             # The transcoder may not pick the stream the hash reads (0:a:0).
             self._skip_check(uuid_id, "multiple audio streams")
             return None

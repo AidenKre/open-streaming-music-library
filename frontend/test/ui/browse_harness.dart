@@ -158,7 +158,9 @@ class BrowseHarness {
   final Directory tempDir;
   final LocalCoverArtStore coverStore;
   final DownloadManager manager;
-  final audio = RecordingAudio();
+
+  /// A wrap in a new scope takes a new one.
+  RecordingAudio audio = RecordingAudio();
   final bool _ownsDirectory;
   late TestOffline offline;
 

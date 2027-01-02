@@ -41,12 +41,13 @@ class DownloadFaults {
     _sources.clearSuspect(suspect.trackUuid, suspect.path);
   }
 
-  /// The stream standing in for a suspected download failed too: there is
-  /// no evidence against the file.
-  void streamFailed(int sessionId, int itemId) {
-    if (_suspect?.sessionId == sessionId && _suspect?.itemId == itemId) {
-      dropSuspicion();
-    }
+  /// A stream failed. When it stood in for a suspected download, there is no
+  /// evidence against the file. Whether it did.
+  bool streamFailed(int sessionId, int itemId) {
+    final standsIn =
+        _suspect?.sessionId == sessionId && _suspect?.itemId == itemId;
+    if (standsIn) dropSuspicion();
+    return standsIn;
   }
 
   /// Gives [run] the mark to write when [observation] confirms the suspicion:

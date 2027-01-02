@@ -1,13 +1,10 @@
 // Which file of a track the engine's streams are of (`v` in their address).
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/repositories/queue_repository.dart';
-import 'package:just_audio/just_audio.dart' as ja;
 
-import '../helpers/resting_audio_plugin.dart';
+import '../helpers/playlist_audio_plugin.dart';
 import '../helpers/server_binding.dart' show SettablePermit;
 
 void main() {
@@ -143,12 +140,12 @@ QueuePlaybackEntry _entry(int id, {required int? version, String? filePath}) =>
     );
 
 /// An engine with [entries] loaded and standing on the first one.
-Future<({JustAudioEngine engine, _Plugin plugin})> _loaded(
+Future<({JustAudioEngine engine, PlaylistAudioPlugin plugin})> _loaded(
   List<QueuePlaybackEntry> entries, {
   PlaybackSourceKind? kind,
   SettablePermit? permit,
 }) async {
-  final plugin = _Plugin();
+  final plugin = PlaylistAudioPlugin();
   final engine = JustAudioEngine(
     plugin,
     streamBaseUrl: 'http://server:1',
@@ -162,59 +159,10 @@ Future<({JustAudioEngine engine, _Plugin plugin})> _loaded(
   return (engine: engine, plugin: plugin);
 }
 
-/// The plugin's player: it keeps the list it is given.
-class _Plugin extends RestingAudioPlugin {
-  var _sources = <ja.AudioSource>[];
-  final _indices = StreamController<int?>.broadcast();
-
-  /// What was done to the list, oldest first.
-  final calls = <String>[];
-
+extension on PlaylistAudioPlugin {
   List<String?> get versions => _parameters('v');
   List<String?> get tokens => _parameters('access_token');
   List<String?> _parameters(String name) => [
-    for (final source in _sources)
-      (source as ja.UriAudioSource).uri.queryParameters[name],
+    for (final address in addresses) address.queryParameters[name],
   ];
-
-  @override
-  int? currentIndex;
-
-  @override
-  Future<Duration?> setAudioSources(
-    List<ja.AudioSource> audioSources, {
-    bool preload = true,
-    int? initialIndex,
-    Duration? initialPosition,
-    ja.ShuffleOrder? shuffleOrder,
-  }) async {
-    _sources = [...audioSources];
-    currentIndex = initialIndex;
-    return null;
-  }
-
-  @override
-  Future<void> removeAudioSourceAt(int index) async {
-    calls.add('remove $index');
-    _sources.removeAt(index);
-  }
-
-  @override
-  Future<void> insertAudioSource(int index, ja.AudioSource source) async {
-    calls.add('insert $index');
-    _sources.insert(index, source);
-  }
-
-  @override
-  Future<void> seek(Duration? position, {int? index}) async {
-    calls.add('seek');
-    if (index != null && index != currentIndex) {
-      _indices.add(currentIndex = index);
-    }
-  }
-
-  @override
-  Stream<int?> get currentIndexStream => _indices.stream;
-  @override
-  Future<void> dispose() => _indices.close();
 }

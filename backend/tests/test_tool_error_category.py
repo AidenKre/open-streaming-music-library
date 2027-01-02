@@ -232,7 +232,8 @@ def test_a_failed_tag_write_logs_the_category_not_the_path_or_tags(
         pytest.raises(TagWriteError),
     ):
         write_metadata_tags(source, tmp_path / "out.flac", {"title": "Secret Title"})
-    assert [cmd[0] for cmd in failing_ffmpeg.calls] == ["ffmpeg"] and str(
+    # A general error is tried once more.
+    assert [cmd[0] for cmd in failing_ffmpeg.calls] == ["ffmpeg", "ffmpeg"] and str(
         source
     ) in failing_ffmpeg.calls[0]
 

@@ -27,7 +27,7 @@ from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity as audio_identity_module
 from app.services import conversion as conversion_module
-from app.services import ffmpeg_runner, master_replace
+from app.services import conversion_probe, ffmpeg_runner, master_replace
 from app.services import metadata as metadata_module
 from app.services import transcoder as transcoder_module
 from app.services.conversion import (
@@ -247,8 +247,8 @@ class TestEnqueueValidation:
         )
         assert db.add_track(added, owner_id=other)
         track = must(db.get_track_by_uuid(added.uuid_id, owner_id=other))
-
-        job_id = orch.enqueue(Library(db, other), track.uuid_id, "aac", 192, track.revision)
+        library = Library(db, other, root=_root(tmp_path))
+        job_id = orch.enqueue(library, track.uuid_id, "aac", 192, track.revision)
 
         assert must(db.get_conversion_job(job_id, owner_id=other))["owner_id"] == other
 
@@ -1506,7 +1506,7 @@ def _flac24_at_96k_surround() -> dict:
 def test_the_source_parameters_come_from_the_probe(
     answer: Callable[[], dict | None], source_codec: str, expected: SourceAudioParams | None
 ) -> None:
-    assert conversion_module._source_params_from_probe(answer(), source_codec) == expected
+    assert conversion_probe.source_params_from_probe(answer(), source_codec) == expected
 
 
 def _assert_db_matches_master(db: OwnedTestDatabase, uuid_id: str) -> dict:

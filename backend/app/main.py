@@ -35,7 +35,7 @@ from app.database import (
     DatabaseRefused,
     server_database,
 )
-from app.library import Library, library_root
+from app.library import Library
 from app.library_folders import FolderChoice
 from app.routers.all_routers import ALL_ROUTERS
 from app.routers.tracks import TagEditCounts
@@ -332,8 +332,6 @@ def startup_event() -> None:
     app.state.admin_user_id = None
     app.state.admin_library = None
     app.state.cover_art_manager = None
-    app.state.organizer = None
-    app.state.ingestor = None
     app.state.file_watcher = None
     app.state.user_file_watcher = None
     app.state.encoded_cache = None
@@ -494,11 +492,7 @@ def _open_database() -> Database:
             "server; each password is then hashed again with the normal settings "
             "at its user's next sign-in."
         )
-    app.state.admin_library = Library(
-        database,
-        app.state.admin_user_id,
-        root=library_root(settings.music_library_dir, database.get_user(app.state.admin_user_id)),
-    )
+    app.state.admin_library = Library(database, app.state.admin_user_id)
     app.state.database = database
     # One idle connection for the life of the process, so no call's close is the
     # last one (each would checkpoint the write-ahead log). Opened only once
@@ -827,15 +821,12 @@ def _start_import_watchers(
     # The dispatcher is the single place per-owner pipelines are built
     # and cached; IMPORT_DIR feeds the master admin's.
     admin = not_none(database.get_user(app.state.admin_user_id), "the master admin's row")
-    organizer, ingestor = dispatcher.pipeline_for(admin)
-
-    app.state.organizer = organizer
-    app.state.ingestor = ingestor
 
     file_watcher = FileWatcher(
         import_dir=settings.import_dir,
         on_file=functools.partial(
-            app.state.ingestor.ingest,
+            dispatcher.ingest_for,
+            admin,
             imported_dir=settings.import_dir / IMPORTED_DIR_NAME,
         ),
         stop_event=import_stop,
@@ -929,7 +920,7 @@ def _start_upload_importers(database: Database) -> None:
     app.state.upload_sources["upload_import"] = import_level
     pool.register_source_level(import_level)
     turns = UserTurns()
-    unusable_named: set[int] = set()  # one operator line per owner per start, for all workers
+    unusable_named = app.state.upload_publisher.unusable_named  # one line per owner per start
     _start_workers(
         app.state,
         "upload_commit_worker",

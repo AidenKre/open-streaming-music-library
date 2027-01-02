@@ -24,7 +24,6 @@ import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/queue_warm_service.dart';
-import 'package:frontend/services/recap_export_files.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session/known_servers.dart';
 import 'package:frontend/services/session_event_log.dart';
@@ -535,7 +534,6 @@ final localResettablesProvider = Provider<List<LocalResettable>>((ref) {
     _OfflineExitResettable(ref),
     ref.read(downloadManagerProvider),
     ref.read(localCoverArtStoreProvider),
-    ref.read(recapExportFilesProvider),
     ref.read(coverArtCacheProvider),
     ref.read(databaseProvider),
     _PrefsClearResettable(ref),

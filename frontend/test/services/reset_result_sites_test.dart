@@ -17,9 +17,8 @@
 //     when every failure other than stopping is the unsaved sign-in.
 //  6. LocalResetService.signOut: throws only when a step other than stopping
 //     failed.
-// Places 4 and 5 (the StartupGate's log line and its dialog) are pinned in
-// test/ui/startup_gate_reset_result_test.dart.
-import 'dart:convert';
+// Places 4 and 5 (the auth view model's log line and its page) are pinned in
+// test/features/auth/auth_reset_test.dart.
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -138,20 +137,7 @@ void main() {
       '${auth == null ? '' : ' [$auth]'}',
     );
     if (req.url.path == '/auth/login') {
-      return http.Response(
-        jsonEncode({
-          'token': 'tok-bob',
-          'media_token': 'med-bob',
-          'server_instance_id': 'inst-1',
-          'user': {
-            'id': 8,
-            'username': 'bob',
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-        }),
-        200,
-      );
+      return signedInAnswer(userId: 8, username: 'bob', suffix: '-bob');
     }
     if (req.url.path == '/auth/logout') return http.Response('', 204);
     return http.Response('{"message":"Healthy"}', 200);

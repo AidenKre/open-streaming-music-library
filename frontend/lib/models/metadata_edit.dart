@@ -101,16 +101,29 @@ class MetadataEdit extends ValueEqual {
         : changes,
   );
 
-  /// This edit as it is submitted. An emptied date beside a typed year becomes
-  /// that year: left empty, it would empty the year too.
+  /// What this edit submits where these values are [stored]. A blank text
+  /// where none is stored is no change.
+  MetadataEdit submittedOver(Map<String, Object?> stored) =>
+      _withBlanksCleared.changesFrom(stored).submitted;
+
+  /// A text of only white space is a clear, as the server stores it.
+  MetadataEdit get _withBlanksCleared => touched.fold(this, (edit, key) {
+    final value = values[key];
+    return value is String && value.trim().isEmpty ? edit.set(key, null) : edit;
+  });
+
+  /// This edit as it is submitted, its blank texts as clears. An emptied date
+  /// beside a typed year becomes that year: left empty, it would empty the year
+  /// too.
   MetadataEdit get submitted {
+    final known = _withBlanksCleared;
     final year = values['year'];
     return year != null &&
             year != 0 &&
             isTouched('date') &&
-            values['date'] == null
-        ? set('date', _dateOf(year))
-        : this;
+            known.values['date'] == null
+        ? known.set('date', _dateOf(year))
+        : known;
   }
 
   /// The touched subset as a plain map — the payload a flush sends (`null`

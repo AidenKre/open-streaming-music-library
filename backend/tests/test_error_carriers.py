@@ -21,7 +21,7 @@ from app.core.api_errors import ApiError, operation_conflict
 from app.services import deletion_errors, lastfm_errors, upload_errors
 from app.services.deletion_errors import DeletionError
 from app.services.lastfm_errors import LastfmError
-from app.services.storage_ledger import InsufficientStorage
+from app.services.storage_ledger import InsufficientStorage, StorageLimitExceeded
 from app.services.upload_errors import UploadError
 
 
@@ -136,15 +136,7 @@ UPLOAD_ROWS = [
         "storage_limit",
         "upload_storage_refused",
         lambda: upload_errors.upload_storage_refused(
-            InsufficientStorage(
-                "storage_limit_exceeded",
-                "hidden",
-                needed=10,
-                available=3,
-                limit=20,
-                used=17,
-                sizes_unknown=2,
-            )
+            StorageLimitExceeded(needed=10, used=17, limit=20, sizes_unknown=2)
         ),
         413,
         _env(
@@ -192,14 +184,8 @@ UPLOAD_ROWS = [
         "archive_over_limit",
         "upload_archive_over_limit",
         lambda: upload_errors.upload_archive_over_limit(
-            InsufficientStorage(
-                "storage_limit_exceeded",
-                "hidden",
-                needed=40 * 1024**3,
-                available=10 * 1024**3,
-                limit=200 * 1024**3,
-                used=190 * 1024**3,
-                sizes_unknown=0,
+            StorageLimitExceeded(
+                needed=40 * 1024**3, used=190 * 1024**3, limit=200 * 1024**3, sizes_unknown=0
             ),
             unpacked_bytes=40 * 1024**3,
         ),
@@ -248,6 +234,18 @@ UPLOAD_ROWS = [
         422,
         _env(
             "upload_digest_mismatch", "The received bytes do not match the allocated digest.", False
+        ),
+        None,
+    ),
+    (
+        "stored_file_changed",
+        "upload_stored_file_changed",
+        upload_errors.upload_stored_file_changed,
+        422,
+        _env(
+            "upload_stored_file_changed",
+            "This file changed on the server after it was received. Add it again to upload it.",
+            False,
         ),
         None,
     ),

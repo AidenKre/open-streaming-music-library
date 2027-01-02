@@ -1,5 +1,5 @@
-"""Whether the disk with the music is there, decided once at the start: the mark file
-at the top of the music folder holds the value that the database knows."""
+"""Whether the disk with the music is there: the mark file at the top of the music
+folder holds the value that the database knows."""
 
 import secrets
 from contextlib import suppress
@@ -50,7 +50,7 @@ def prepare_music_folder(database: Database, settings: Settings) -> bool:
     folder as it is and marks it."""
     folder = settings.music_library_dir
     mark = database.read_setting(MARK_KEY)
-    if mark is not None and not _has_mark(folder, mark):
+    if not _is_marked(folder, mark):
         operator_logger.error(
             "The music disk is not there: the file %s in the folder in MUSIC_LIBRARY_DIR is "
             "missing or different. Until the next start nothing is imported, edited, converted or "
@@ -69,6 +69,16 @@ def prepare_music_folder(database: Database, settings: Settings) -> bool:
         with suppress(OSError):
             mark_music_folder(database, folder, secrets.token_hex(16))
     return True
+
+
+def music_disk_there(database: Database, folder: Path) -> bool:
+    """Whether the disk with the music is there now."""
+    return _is_marked(folder, database.read_setting(MARK_KEY))
+
+
+def _is_marked(folder: Path, mark: str | None) -> bool:
+    """A database with no mark yet takes the folder as it is."""
+    return mark is None or _has_mark(folder, mark)
 
 
 def _has_mark(folder: Path, mark: str) -> bool:

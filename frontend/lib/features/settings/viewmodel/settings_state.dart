@@ -162,3 +162,13 @@ final class ValueControl extends RowControl {
   @override
   List<Object?> get fields => [value, share, link];
 }
+
+final class ServerControl extends RowControl {
+  const ServerControl({required this.address, required this.isOnline});
+
+  final String? address;
+  final bool isOnline;
+
+  @override
+  List<Object?> get fields => [address, isOnline];
+}

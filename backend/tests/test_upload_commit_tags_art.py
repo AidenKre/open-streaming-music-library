@@ -272,7 +272,7 @@ def test_unreadable_artwork_imports_without_a_cover(
 
 
 def test_artwork_over_the_size_cap_imports_without_a_cover(
-    db: OwnedTestDatabase, music: Path
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     commit = accept(db, _ready(db, music))
     covers = FakeCoverArt()
@@ -290,6 +290,7 @@ def test_artwork_over_the_size_cap_imports_without_a_cover(
     assert row["cover_art_id"] is None
     assert json.loads(row["final_metadata"])["cover_art_id"] is None
     assert covers.calls == []
+    assert "could not be read" not in caplog.text
 
 
 class _ReleasingCoverArt(FakeCoverArt):

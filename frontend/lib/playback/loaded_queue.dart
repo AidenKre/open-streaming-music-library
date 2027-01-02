@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:frontend/models/queue_repeat_mode.dart';
-import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_window.dart';
@@ -25,6 +24,29 @@ class LoadedQueue {
   /// again. Only [refreshSources] goes on: that seed plays an entry from a file
   /// or a stream as the engine last had it. Null while it is seeded.
   ({int itemId, Duration position})? stopped;
+
+  /// The item the last certain engine observation named: the engine's
+  /// position belongs to it.
+  int? settledItemId;
+
+  /// Where a reseed of [item] resumes: a failed seek's position for its own
+  /// item; where its sound ended, if it is [stopped]; the engine's when that
+  /// belongs to [item] (the last settled one, or nothing settled yet); else the
+  /// start.
+  Duration resumePlaceOf(int item, [EngineCommandFailure? failure]) {
+    if (failure != null &&
+        failure.command == EngineCommand.seek &&
+        failure.position != null &&
+        failure.target?.itemId == item) {
+      return failure.position!;
+    }
+    if (stopped case final stopped?) {
+      return stopped.itemId == item ? stopped.position : Duration.zero;
+    }
+    return settledItemId == null || item == settledItemId
+        ? _engine.position
+        : Duration.zero;
+  }
 
   /// The entry the engine stands on, null once it is [stopped].
   int? get currentItemId => stopped == null ? _engine.currentItemId : null;
@@ -59,23 +81,9 @@ class LoadedQueue {
     _follow();
   }
 
-  /// Has the engine build its streams again at [quality], [all] of them or
-  /// the current one, and go on where it stands, or where it is still moving to
-  /// in the [shown] entry.
-  Future<void> rebuildSources(
-    String quality, {
-    required bool all,
-    required AudioState shown,
-  }) async {
-    final rebuild = all
-        ? _engine.rebuildAllSources
-        : _engine.rebuildCurrentSource;
-    final isMovingInShown =
-        isMoving && _engine.currentItemId == shown.queue.currentItemId;
-    await rebuild(
-      quality,
-      isMovingInShown ? shown.playback.position : _engine.position,
-    );
+  /// Has the engine build its streams again, [all] of them or the current one.
+  Future<void> rebuildSources({required bool all}) async {
+    await (all ? _engine.rebuildAllSources() : _engine.rebuildCurrentSource());
     _follow();
   }
 
@@ -269,8 +277,9 @@ class LoadedQueue {
     await refreshMetadata(sessionId);
   }
 
-  /// Takes out what is gone from the store, and leaves the rest, the playing
-  /// entry included, as it is loaded. That one has to be in the store.
+  /// Takes out what is gone from the store, loads what it has between the
+  /// loaded entries, and leaves the rest, the playing entry included, as it is.
+  /// That one has to be in the store.
   Future<void> removeDeleted(int sessionId) async {
     if (stopped != null) return;
     final stored = await _stored(sessionId);

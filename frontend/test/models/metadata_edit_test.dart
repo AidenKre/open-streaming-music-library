@@ -3,6 +3,7 @@ import 'package:frontend/models/metadata_edit.dart';
 
 void main() {
   _changesFromTests();
+  _blankTextTests();
   _yearAndDateTests();
   _shortYearTests();
   group('MetadataEdit', () {
@@ -85,6 +86,24 @@ void _changesFromTests() {
       }).toPayload(),
       {'genre': null, 'year': 2001},
     );
+  });
+}
+
+void _blankTextTests() {
+  test('a text of only white space is submitted as a clear, and beside a typed '
+      'year a blank date becomes that year', () {
+    final edit = const MetadataEdit.empty()
+        .set('title', '  \t ')
+        .set('genre', ' Rock ')
+        .set('date', ' ')
+        .set('year', 2001);
+
+    expect(edit.submitted.toPayload(), {
+      'title': null,
+      'genre': ' Rock ',
+      'date': '2001',
+      'year': 2001,
+    });
   });
 }
 

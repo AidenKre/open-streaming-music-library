@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/server_file.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -183,6 +184,21 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     return end is NoSyncLine;
   }
 
+  /// Writes [track], read from the server by a caller that holds the edit
+  /// mutex. So it claims no run.
+  Future<void> storeTrack(String bindingToken, ClientTrackDto track) =>
+      _service(bindingToken).storeTrack(track);
+
+  SyncService _service(String bindingToken) => SyncService(
+    db: ref.read(databaseProvider),
+    api: ref.read(tracksApiProvider),
+    queueRepository: ref.read(queueRepositoryProvider),
+    bindingToken: bindingToken,
+    ownedFileCleanup: ref.read(ownedFileCleanupProvider),
+    removeUnusedCovers: (ids, inUse) =>
+        ref.read(localCoverArtStoreProvider).removeEachIfUnused(ids, inUse),
+  );
+
   /// Runs one sync operation with the shared guards: offline no-ops,
   /// `isSyncing` serializes concurrent entrants (two operations publishing
   /// the same mutation version would make the queue player's
@@ -253,15 +269,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
 
     SyncService? service;
     try {
-      service = SyncService(
-        db: ref.read(databaseProvider),
-        api: ref.read(tracksApiProvider),
-        queueRepository: ref.read(queueRepositoryProvider),
-        bindingToken: bindingToken,
-        ownedFileCleanup: ref.read(ownedFileCleanupProvider),
-        removeUnusedCovers: (ids, inUse) =>
-            ref.read(localCoverArtStoreProvider).removeEachIfUnused(ids, inUse),
-      );
+      service = _service(bindingToken);
       final result = await op(service);
       if (!ref.mounted) return null;
       const end = NoSyncLine();

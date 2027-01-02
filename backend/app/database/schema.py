@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from app.core.operator_log import operator_logger
 from app.database.core import DatabaseCore
+from app.models.edit_fields import EDIT_FIELD_SPECS, known_text
 
 
 class SchemaVersionRefused(Exception):
@@ -234,8 +235,23 @@ class SchemaPart(DatabaseCore):
                 )
             self._ensure_server_instance_id(conn)
             self._add_start_mark(conn)
+            self._clear_blank_tags_in(conn)
         if current > start:
             operator_logger.info("database schema upgraded from %d to %d", start, current)
+
+    def _clear_blank_tags_in(self, conn: sqlite3.Connection) -> None:
+        """Stores as unknown every tag that holds only white space, as the readers of
+        tags take it; a track changed by it takes a new revision."""
+        columns = [spec.key for spec in EDIT_FIELD_SPECS if spec.value_type == "text"]
+        cleared = ", ".join(f"{column} = known_text({column})" for column in columns)
+        blank = " OR ".join(f"{column} IS NOT known_text({column})" for column in columns)
+        conn.create_function("known_text", 1, known_text, deterministic=True)
+        rows = conn.execute(
+            # Reason: The column names come from the field table, never from input.
+            f"UPDATE trackmetadata SET {cleared} WHERE {blank} RETURNING uuid_id"  # noqa: S608
+        ).fetchall()
+        for row in rows:
+            self._bump_track_revision(conn, row[0])
 
     # ── App settings ──────────────────────────────────────────────────────
 

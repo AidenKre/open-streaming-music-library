@@ -23,14 +23,20 @@ models can all import it without cycles.
 from dataclasses import dataclass
 from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 # What a track's tags may hold, read from a file or edited: a longer text of a file is
 # cut and an edit's refused; a file's number above the limit is unknown and an edit's refused.
 TAG_TEXT_MAX_CHARS = 1_000
 TAG_NUMBER_MAX = 2_147_483_647
 
-type _TagText = Annotated[str, Field(max_length=TAG_TEXT_MAX_CHARS)]
+
+def known_text(value: str | None) -> str | None:
+    """``value``, or None when it holds nothing but white space: a blank tag is unknown."""
+    return value if value and value.strip() else None
+
+
+type _TagText = Annotated[str, Field(max_length=TAG_TEXT_MAX_CHARS), AfterValidator(known_text)]
 
 
 @dataclass(frozen=True)

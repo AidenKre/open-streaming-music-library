@@ -30,7 +30,7 @@ from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.identity_wakeup import Notifier
 from app.services.import_outcome import file_signature
-from app.services.metadata import get_track_metadata, tool_options
+from app.services.metadata import ProbeUnavailable, get_track_metadata, tool_options
 from app.services.track_locks import TrackLocks
 from app.services.waiting_work import WaitingWork
 from app.services.work_pool import WorkPool, WorkSource, acquire_for
@@ -287,8 +287,11 @@ def make_settle_refresh(
                 return Refresh.DEFER
             if Path(track.file_path).resolve() != Path(path).resolve():
                 return Refresh.DONE
-            with tool_options(ToolOptions(held=slot)):
-                meta = get_track_metadata(path)
+            try:
+                with tool_options(ToolOptions(held=slot)):
+                    meta = get_track_metadata(path)
+            except ProbeUnavailable:
+                meta = None
             if meta is None or meta.is_empty():
                 # Unreadable for now, but the file changed: the identity from
                 # the old bytes is stale.

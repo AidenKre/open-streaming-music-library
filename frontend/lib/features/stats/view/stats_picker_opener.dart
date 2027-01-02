@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/features/stats/view/stats_measures.dart';
 import 'package:frontend/features/stats/view/stats_picker.dart';
@@ -14,10 +15,15 @@ import 'package:frontend/ui/design/page_frame_scope.dart';
 class StatsPickerOpener extends ConsumerStatefulWidget {
   const StatsPickerOpener({
     super.key,
+    required this.state,
+    required this.commands,
     required this.measures,
     required this.builder,
   });
 
+  /// Those of the page.
+  final ProviderListenable<PeriodState> state;
+  final ProviderListenable<PeriodCommands> commands;
   final StatsMeasures measures;
   final Widget Function(Key buttonsKey) builder;
 
@@ -40,7 +46,7 @@ class _StatsPickerOpenerState extends ConsumerState<StatsPickerOpener> {
   @override
   Widget build(BuildContext context) {
     final isOpen = ref.watch(
-      statsStateProvider.select((state) => state.picker != null),
+      widget.state.select((state) => state.picker != null),
     );
     if (isOpen && !_isAsked) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -69,14 +75,18 @@ class _StatsPickerOpenerState extends ConsumerState<StatsPickerOpener> {
     openPanelWhile(
       context,
       ref,
-      state: statsStateProvider,
+      state: widget.state,
       isOpen: (state) => state.picker != null,
       route: () => AnchoredRoute(
         area: PageFrameScope.panelAreaOf(context),
         anchor: anchor,
-        builder: (_) => StatsPickerSheet(width: width),
+        builder: (_) => StatsPickerSheet(
+          state: widget.state,
+          commands: widget.commands,
+          width: width,
+        ),
       ),
-      onDismissed: () => ref.read(statsCommandsProvider).closePicker(),
+      onDismissed: () => ref.read(widget.commands).closePicker(),
     );
   }
 }
