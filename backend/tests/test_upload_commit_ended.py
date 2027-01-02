@@ -7,7 +7,6 @@ longer running.
   state other than ``prepared`` or ``moved``.
 """
 
-import sqlite3
 from pathlib import Path
 from typing import NoReturn
 
@@ -15,6 +14,7 @@ import pytest
 
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import (
     accept,
     journal,
@@ -34,7 +34,7 @@ class _AlwaysBusy:
 
     def __call__(self, **kwargs: object) -> NoReturn:
         self.calls += 1
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
 
 def _set_item_state(db: OwnedTestDatabase, commit: dict, state: str) -> None:

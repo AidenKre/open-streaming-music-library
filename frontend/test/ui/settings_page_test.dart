@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
@@ -8,9 +6,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/settings_service.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 import 'package:frontend/ui/settings_controller.dart';
@@ -20,6 +16,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/signed_in_app.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_offline.dart';
 import 'browse_harness.dart' show teardownTree;
@@ -40,7 +37,6 @@ Widget _wrap(
   SharedPreferences prefs, {
   Future<void> Function()? onDisconnect,
   bool offline = false,
-  List<String> losses = const [],
   FakeSessionControls? session,
 }) {
   return ProviderScope(
@@ -53,8 +49,7 @@ Widget _wrap(
         sessionControlsProvider.overrideWithValue(session)
       else if (onDisconnect != null)
         sessionControlsProvider.overrideWithValue(
-          FakeSessionControls(onDisconnect: onDisconnect)
-            ..lossSummaries = losses,
+          FakeSessionControls(onDisconnect: onDisconnect),
         ),
     ],
     child: MaterialApp(
@@ -82,7 +77,7 @@ Widget _wrapNestedSettingsLauncher(
     child: MaterialApp(
       theme: ThemeData(splashFactory: NoSplash.splashFactory),
       home: Builder(
-        builder: (_) => SessionHost(
+        builder: (_) => signedInApp(
           root: Navigator(
             onGenerateRoute: (_) => MaterialPageRoute<void>(
               builder: (_) => Consumer(
@@ -335,141 +330,18 @@ void main() {
     expect(find.byType(BottomSheet), findsNothing);
   });
 
-  // With unsent work, Log out asks first and names it; the token changes
-  // only after the user confirms.
-  group('Log out with unsent work', () {
-    Future<FakeSessionControls> openSheet(
-      WidgetTester tester, {
-      required LogoutLosses losses,
-    }) async {
-      final prefs = await SharedPreferences.getInstance();
-      final session = FakeSessionControls(onDisconnect: () async {})
-        ..logoutLosses = losses;
-      await tester.pumpWidget(_wrap(prefs, session: session));
-      await tester.pumpAndSettle();
-      await _toBottom(tester, find.text('Disconnect'));
-      await tester.tap(find.text('Log out'));
-      await tester.pumpAndSettle();
-      return session;
-    }
+  testWidgets('Disconnect goes to the controls, which ask', (tester) async {
+    final prefs = await SharedPreferences.getInstance();
+    final session = FakeSessionControls();
+    await tester.pumpWidget(_wrap(prefs, session: session));
+    await tester.pumpAndSettle();
 
-    const unsent = LogoutLosses(
-      unsentUploads: 2,
-      reviewDrafts: 0,
-      unsentReviews: 0,
-      unsentCancels: 0,
-      unsentDeletions: 1,
-      unconfirmedDeletions: 0,
-    );
+    await _toBottom(tester, find.text('Disconnect'));
+    await tester.tap(find.text('Disconnect'));
+    await tester.pumpAndSettle();
 
-    Finder inSheet(Pattern text) => find.descendant(
-      of: find.byType(BottomSheet),
-      matching: find.textContaining(text),
-    );
-
-    testWidgets('asks first, naming the unsent things', (tester) async {
-      final session = await openSheet(tester, losses: unsent);
-      expect(find.byType(BottomSheet), findsOneWidget);
-      expect(find.text('Log out and discard unsent changes?'), findsOneWidget);
-      expect(
-        inSheet(
-          "This device hasn't finished sending these to the server. If you "
-          'log out, this device stops trying.',
-        ),
-        findsOneWidget,
-      );
-      expect(inSheet("2 uploads that didn't finish"), findsOneWidget);
-      expect(inSheet('1 track deletion'), findsOneWidget);
-      // No instructions on the lines.
-      expect(inSheet('again'), findsNothing);
-      expect(
-        inSheet('Downloads and your library stay on this device.'),
-        findsOneWidget,
-      );
-      expect(
-        find.widgetWithText(FilledButton, 'Log out and discard'),
-        findsOneWidget,
-      );
-      // No vague "work", no list header.
-      expect(inSheet(RegExp(r'\bwork\b', caseSensitive: false)), findsNothing);
-      expect(inSheet('These will be lost'), findsNothing);
-      expect(inSheet('Not sent after you log out'), findsNothing);
-      expect(session.calls, isEmpty, reason: 'nothing changes while it asks');
-      await teardownTree(tester);
-    });
-
-    testWidgets('Cancel changes nothing', (tester) async {
-      final session = await openSheet(tester, losses: unsent);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(session.calls, isEmpty);
-      await teardownTree(tester);
-    });
-
-    testWidgets('dismissing the sheet counts as Cancel', (tester) async {
-      final session = await openSheet(tester, losses: unsent);
-      await tester.tapAt(const Offset(10, 10)); // the barrier
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(session.calls, isEmpty);
-      await teardownTree(tester);
-    });
-
-    testWidgets('confirming logs out', (tester) async {
-      final session = await openSheet(tester, losses: unsent);
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Log out and discard'),
-      );
-      await tester.pumpAndSettle();
-      expect(session.calls, ['logout']);
-      await teardownTree(tester);
-    });
-
-    testWidgets('a double tap while counting opens one sheet', (tester) async {
-      final prefs = await SharedPreferences.getInstance();
-      final gate = Completer<LogoutLosses>();
-      final session = FakeSessionControls(onDisconnect: () async {})
-        ..logoutLossesGate = gate;
-      await tester.pumpWidget(_wrap(prefs, session: session));
-      await tester.pumpAndSettle();
-      await _toBottom(tester, find.text('Disconnect'));
-      await tester.tap(find.text('Log out'));
-      await tester.pump();
-      await tester.tap(find.text('Log out'));
-      await tester.pump();
-      gate.complete(unsent);
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(session.calls, isEmpty);
-      await teardownTree(tester);
-    });
-
-    testWidgets('a count that could not be read still asks, saying so', (
-      tester,
-    ) async {
-      final session = await openSheet(
-        tester,
-        losses: const LogoutLosses(
-          unsentUploads: null,
-          reviewDrafts: null,
-          unsentReviews: null,
-          unsentCancels: null,
-          unsentDeletions: 0,
-          unconfirmedDeletions: 0,
-        ),
-      );
-      expect(find.text('Log out and discard unsent changes?'), findsOneWidget);
-      expect(
-        inSheet('Some unsent changes could not be counted.'),
-        findsOneWidget,
-      );
-      expect(session.calls, isEmpty);
-      await teardownTree(tester);
-    });
+    expect(session.calls, ['disconnect']);
+    expect(find.byType(BottomSheet), findsNothing);
   });
 
   testWidgets('Log out is hidden outside a live session', (tester) async {
@@ -478,74 +350,6 @@ void main() {
     await tester.pumpAndSettle();
     await _toBottom(tester);
     expect(find.text('Log out'), findsNothing);
-  });
-
-  testWidgets('Disconnect tap opens the confirmation bottom sheet', (
-    tester,
-  ) async {
-    final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(_wrap(prefs, onDisconnect: () async {}));
-    await tester.pumpAndSettle();
-
-    await _toBottom(tester, find.text('Disconnect'));
-    await tester.tap(find.text('Disconnect'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(BottomSheet), findsOneWidget);
-    expect(find.text('Reset and disconnect?'), findsOneWidget);
-  });
-
-  // One sheet per tap. A second tap while the losses are read
-  // does nothing; once the sheet is closed, a tap asks again.
-  testWidgets('a double tap on Disconnect while the losses are read opens '
-      'one sheet', (tester) async {
-    final prefs = await SharedPreferences.getInstance();
-    final gate = Completer<List<String>>();
-    final session = FakeSessionControls(onDisconnect: () async {})
-      ..lossSummariesGate = gate;
-    await tester.pumpWidget(_wrap(prefs, session: session));
-    await tester.pumpAndSettle();
-    await _toBottom(tester, find.text('Disconnect'));
-    await tester.tap(find.text('Disconnect'));
-    await tester.pump();
-    await tester.tap(find.text('Disconnect'));
-    await tester.pump();
-    gate.complete(['2 unsent metadata edits']);
-    await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsOneWidget);
-    expect(session.lossSummaryReads, 1);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsNothing);
-    expect(session.calls, isEmpty);
-    await tester.tap(find.text('Disconnect'));
-    await tester.pumpAndSettle();
-    expect(
-      find.byType(BottomSheet),
-      findsOneWidget,
-      reason: 'the guard is released once the sheet closes',
-    );
-    await teardownTree(tester);
-  });
-
-  // The confirmation names what will be lost.
-  testWidgets('the Disconnect confirmation lists what will be lost', (
-    tester,
-  ) async {
-    final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(
-      _wrap(
-        prefs,
-        onDisconnect: () async {},
-        losses: ['2 unsent metadata edits'],
-      ),
-    );
-    await tester.pumpAndSettle();
-    await _toBottom(tester, find.text('Disconnect'));
-    await tester.tap(find.text('Disconnect'));
-    await tester.pumpAndSettle();
-    expect(find.text('Reset and disconnect?'), findsOneWidget);
-    expect(find.textContaining('2 unsent metadata edits'), findsOneWidget);
   });
 
   testWidgets('Settings opened from tab navigator keeps disconnect available', (
@@ -563,62 +367,6 @@ void main() {
     expect(find.text('Settings'), findsOneWidget);
     await _toBottom(tester, find.text('Disconnect'));
     expect(find.text('Disconnect'), findsOneWidget);
-  });
-
-  testWidgets('Cancelling the disconnect bottom sheet does NOT fire callback', (
-    tester,
-  ) async {
-    var disconnectCalled = false;
-    final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(
-      _wrap(
-        prefs,
-        onDisconnect: () async {
-          disconnectCalled = true;
-        },
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await _toBottom(tester, find.text('Disconnect'));
-    expect(find.text('Disconnect'), findsOneWidget);
-    await tester.tap(find.text('Disconnect'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Reset and disconnect?'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-
-    expect(disconnectCalled, isFalse);
-    // The Settings page is still visible.
-    expect(find.text('Settings'), findsOneWidget);
-  });
-
-  testWidgets('Confirming the disconnect bottom sheet DOES fire callback', (
-    tester,
-  ) async {
-    var disconnectCalled = false;
-    final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(
-      _wrap(
-        prefs,
-        onDisconnect: () async {
-          disconnectCalled = true;
-        },
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await _toBottom(tester, find.text('Disconnect'));
-    await tester.tap(find.text('Disconnect'));
-    await tester.pumpAndSettle();
-    // FilledButton with this label inside the bottom sheet.
-    await tester.tap(find.widgetWithText(FilledButton, 'Reset and disconnect'));
-    await tester.pumpAndSettle();
-
-    expect(disconnectCalled, isTrue);
-    // The page doesn't pop itself: a successful reset ends the session and
-    // the session host (with every session route) goes away with it.
   });
 
   // Offline, only "Set as default" for stream quality is locked: download
@@ -720,8 +468,8 @@ void main() {
     expect(prefs.getString('settings.streamQuality'), isNull);
   });
 
-  group('SC-21 registry', () {
-    testWidgets('renders Phase 4\'s sections in order', (tester) async {
+  group('the settings registry', () {
+    testWidgets('renders the sections in order', (tester) async {
       // Tall enough that the lazy list builds every section, including
       // "Sync & storage" before Connection.
       tester.view.physicalSize = const Size(800, 2400);
@@ -756,21 +504,21 @@ void main() {
             sharedPreferencesProvider.overrideWith((_) async => prefs),
             credentialStoreTestOverride(),
             offlineModeProvider.overrideWith(() => TestOffline(false)),
-            settingsSectionsProvider.overrideWithValue(const [
-              SettingsSection(id: 'a', order: 0, title: 'Shown'),
-              SettingsSection(id: 'b', order: 1, title: 'Empty'),
-            ]),
-            settingsRowsProvider.overrideWithValue([
-              SettingsRowContribution(
-                sectionId: 'a',
-                order: 0,
-                build: (_) => const Text('row a'),
+            settingsSectionsProvider.overrideWithValue([
+              SettingsSection(
+                id: 'a',
+                title: 'Shown',
+                rows: [SettingsRow(build: (_) => const Text('row a'))],
               ),
-              SettingsRowContribution(
-                sectionId: 'b',
-                order: 0,
-                isAvailable: hidden,
-                build: (_) => const Text('row b'),
+              SettingsSection(
+                id: 'b',
+                title: 'Empty',
+                rows: [
+                  SettingsRow(
+                    isAvailable: hidden,
+                    build: (_) => const Text('row b'),
+                  ),
+                ],
               ),
             ]),
           ],
@@ -785,7 +533,7 @@ void main() {
     });
   });
 
-  group('inputs go to SettingsControls (SC-26)', () {
+  group('inputs go to SettingsControls', () {
     late _FakeSettings fake;
     Future<void> pump(WidgetTester tester) async {
       final prefs = await SharedPreferences.getInstance();
@@ -900,7 +648,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(fake.calls, ['download 128', 'notify false']);
+      expect(fake.calls, ['downloadQuality 128', 'notifyStaleDownloads false']);
     });
   });
 }
@@ -917,14 +665,8 @@ class _FakeSettings implements SettingsControls {
   void setStreamQualityForSession(String quality) =>
       calls.add('session $quality');
   @override
-  Future<void> setDownloadQuality(String quality) async =>
-      calls.add('download $quality');
-  @override
-  Future<void> setNotifyStaleDownloads(bool notify) async =>
-      calls.add('notify $notify');
-  @override
-  Future<void> setHomeSectionHidden(String key, bool hidden) async =>
-      calls.add('home $key $hidden');
+  Future<void> set<T extends Object>(Setting<T> setting, T value) async =>
+      calls.add('${setting.name} $value');
   int opened = 0;
   @override
   void onSettingsOpened() => opened++;

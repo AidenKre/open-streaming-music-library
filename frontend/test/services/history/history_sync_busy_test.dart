@@ -124,7 +124,7 @@ void main() {
         await runner.whenIdle();
         expect(delays, hasLength(1));
         expect(delays.single, greaterThanOrEqualTo(const Duration(seconds: 1)));
-        expect(delays.single, BackoffSchedule.defaultSteps.first);
+        expect(delays.single, BackoffSchedule.steps.first);
       },
     );
 
@@ -146,8 +146,8 @@ void main() {
       var busy = true;
       final api = FakeHistoryApi(
         onPost: (b) async => busy ? throw _busy(30) : acknowledgeAll(b),
-        onChanges: emptyPage,
       );
+      api.onChanges = api.readBack;
       final runner = runnerFor(api);
       runner.request('timer');
       await runner.whenIdle();
@@ -197,7 +197,7 @@ void main() {
         );
         runner.request('timer');
         await runner.whenIdle();
-        expect(delays.single, BackoffSchedule.defaultSteps.first);
+        expect(delays.single, BackoffSchedule.steps.first);
       },
     );
   });

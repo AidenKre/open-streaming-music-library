@@ -17,9 +17,9 @@ import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
+import 'package:frontend/services/uploads/upload_allocation.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -64,6 +64,9 @@ class _Shortcut implements PreparationShortcut {
 class _ReattachOf implements ReattachLookup {
   _ReattachOf(this.rows);
   final Map<String, String> rows;
+
+  @override
+  Future<void> writeEnded(UploadIntentRecord intent) async {}
 
   @override
   Future<String?> waitingIntentFor(String sha256, int length) async =>
@@ -431,7 +434,7 @@ void main() {
     },
   );
 
-  test('the server known statuses are counted and not queued', () async {
+  test('of the server known statuses only in_library gets a row', () async {
     final sources = [
       await file('in-library.flac', 'abc'),
       await file('waiting.flac', 'abcd'),
@@ -447,10 +450,10 @@ void main() {
 
     await build().run(run, sources);
 
-    expect((await intents()).map((r) => r['display_name']), ['new.flac']);
+    final [had, out] = await intents();
+    expect((had['last_state'], out['display_name']), ('duplicate', 'new.flac'));
     final stored = await runs.find(token, run.runId);
-    expect(stored!.alreadyOnServer, 1);
-    expect(stored.leftOut, 2);
+    expect((stored!.alreadyOnServer, stored.leftOut), (null, 2));
     expect(stored.filesPrepared, 4);
   });
 
@@ -704,7 +707,7 @@ void main() {
         parentItemUuid: null,
         selectionIndex: i,
         displayName: 'f$i.flac',
-        lastState: UploadIntentState.allocating,
+        lastState: 'allocating',
         lastErrorCode: null,
         operationUuid: null,
         transferOperationUuid: null,

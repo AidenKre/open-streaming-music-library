@@ -1,15 +1,14 @@
-// Uploads' "Sync & storage" diagnostics row. The model counts this binding's
+// Uploads' "Sync & storage" diagnostics row. The model counts this sign-in's
 // files still to send (pending) and those held back until the user acts
-// (quarantined: reselect, changed source, refused allocation), this binding's
-// runs that are still preparing their files or wait for their folder, plus rows
-// left by an earlier sign-in, which will never be sent; the view only observes
-// it.
+// (quarantined: reselect, changed source, refused allocation), and its runs
+// that are still preparing their files or wait for their folder; the view only
+// observes it.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/uploads/upload_diagnostics.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 import 'package:frontend/ui/settings/upload_diagnostics_view.dart';
 
 import '../../helpers/pump_app.dart';
@@ -39,19 +38,47 @@ Future<void> _insertRun(
   "VALUES ('$id', '$token', 'folder', '$id', 0, '$state', 1, 1)",
 );
 
+/// The line for 500 files of an upload in [state].
+Future<String> _summaryOf500(String state) async {
+  final db = testDatabase();
+  final token = await seedTestBinding(db, reconciled: true);
+  final c = testContainer(db: db);
+  await _insertRun(db, 'r', state, token: token);
+  for (var i = 0; i < 500; i++) {
+    await _insert(db, 'i$i', 'allocated', token: token);
+  }
+  if (state == 'needs_folder') {
+    await _insert(db, 'again', 'needs_reselect', token: token);
+  }
+  await db.customStatement("UPDATE upload_intents SET run_id = 'r'");
+  c.listen(uploadDiagnosticsProvider, (_, _) {});
+  return (await c.read(uploadDiagnosticsProvider.future)).summary;
+}
+
+void _waitingTests() {
+  test('files of an upload that waits for its folder do not wait to be sent, '
+      'and those of one that sends are told as files', () async {
+    expect(
+      await _summaryOf500('needs_folder'),
+      '1 upload waiting for its folder',
+    );
+    expect(await _summaryOf500('sending'), '500 files waiting to send');
+  });
+}
+
 void main() {
+  _waitingTests();
   group('counts', () {
     late AppDatabase db;
     late ProviderContainer c;
     late String token;
-
     setUp(() async {
       db = testDatabase();
       token = await seedTestBinding(db, reconciled: true);
       c = testContainer(db: db);
     });
 
-    test('pending, quarantined and earlier-sign-in counts', () async {
+    test('pending and quarantined count only this sign-in', () async {
       for (final (i, s) in [
         ('p1', 'allocating'),
         ('p2', 'allocated'),
@@ -69,6 +96,7 @@ void main() {
         await _insert(db, i, s, token: token);
       }
       await _insert(db, 'old', 'allocated', token: 'earlier-token');
+      await _insert(db, 'old2', 'rejected', token: 'earlier-token');
 
       final seen = <UploadDiagnostics>[];
       final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
@@ -80,7 +108,6 @@ void main() {
       final d = seen.last;
       expect(d.pending, 4);
       expect(d.quarantined, 3);
-      expect(d.earlierSignIn, 1);
     });
 
     test('runs preparing or waiting for their folder are counted; other states '
@@ -104,7 +131,6 @@ void main() {
       expect(d.waitingForFolder, 1);
       expect(d.pending, 0);
       expect(d.quarantined, 0);
-      expect(d.earlierSignIn, 0);
     });
 
     test('follows run writes', () async {
@@ -203,12 +229,11 @@ void main() {
           quarantined: 1,
           waitingForFolder: 0,
           preparing: 0,
-          earlierSignIn: 0,
         ),
       );
       await tester.pump();
       expect(find.text('Uploads'), findsOneWidget);
-      expect(find.text('1 upload needs your attention'), findsOneWidget);
+      expect(find.text('1 file needs your attention'), findsOneWidget);
       await teardownTree(tester);
 
       await pump(
@@ -219,11 +244,10 @@ void main() {
           quarantined: 0,
           waitingForFolder: 0,
           preparing: 0,
-          earlierSignIn: 0,
         ),
       );
       await tester.pump();
-      expect(find.text('2 uploads waiting to send'), findsOneWidget);
+      expect(find.text('2 files waiting to send'), findsOneWidget);
       await teardownTree(tester);
 
       await pump(
@@ -234,7 +258,6 @@ void main() {
           quarantined: 0,
           waitingForFolder: 0,
           preparing: 0,
-          earlierSignIn: 0,
         ),
       );
       await tester.pump();
@@ -260,7 +283,6 @@ void main() {
               quarantined: 0,
               waitingForFolder: waitingForFolder,
               preparing: preparing,
-              earlierSignIn: 0,
             ),
           );
           await tester.pump();
@@ -272,34 +294,8 @@ void main() {
         await expectText(0, 0, 3, '3 uploads being prepared');
         await expectText(0, 2, 1, '2 uploads waiting for their folders');
         await expectText(0, 1, 0, '1 upload waiting for its folder');
-        await expectText(2, 1, 1, '2 uploads waiting to send');
+        await expectText(2, 1, 1, '2 files waiting to send');
       },
     );
-
-    testWidgets('detail shows every count, including an earlier sign-in', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        uploadDiagnosticsRow.buildDetail,
-        const UploadDiagnostics(
-          pending: 3,
-          quarantined: 2,
-          waitingForFolder: 4,
-          preparing: 5,
-          earlierSignIn: 1,
-        ),
-      );
-      await tester.pump();
-      expect(find.textContaining('Waiting to send: 3'), findsOneWidget);
-      expect(find.textContaining('Need your attention: 2'), findsOneWidget);
-      expect(find.textContaining('Uploads being prepared: 5'), findsOneWidget);
-      expect(
-        find.textContaining('Uploads waiting for their folder: 4'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('From an earlier sign-in: 1'), findsOneWidget);
-      await teardownTree(tester);
-    });
   });
 }

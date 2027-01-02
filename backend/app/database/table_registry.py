@@ -50,6 +50,7 @@ REGISTRY = {
     "track_tombstones": _owned(),
     "history_events": _owned(),
     "conversion_jobs": _owned(),
+    "batch_edit_jobs": _owned(),
     "edit_journal": _owned(),
     "trackmetadata": Entry(
         OWNED_THROUGH,
@@ -103,6 +104,7 @@ REGISTRY = {
     "fts_albums": Entry(OWNED_THROUGH, parent="albums", fts_rowid=True),
     "app_settings": Entry(SERVER_WIDE),
     "revision_counter": Entry(SERVER_WIDE),
+    "start_marks": Entry(SERVER_WIDE),
     "cover_arts": Entry(SERVER_WIDE),
 }
 

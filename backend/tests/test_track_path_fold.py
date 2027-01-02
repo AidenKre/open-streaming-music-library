@@ -25,7 +25,7 @@ from app.database.core import TrackPathTaken
 from app.database.track_writes import AudioColumns, ConversionResult
 from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
-from tests.rows import running_conversion_job
+from tests.rows import must, running_conversion_job
 from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
 from tests.track_editor_fixtures import _add_track
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values, stale_path_rows
@@ -435,6 +435,7 @@ def test_a_folders_tracks_come_with_their_stored_audio_hash(db: OwnedTestDatabas
 
     assert rows == [
         {
+            "uuid_id": bare.uuid_id,
             "file_path": "/music/owner/ART/album/two.flac",
             "exact_state": None,
             "exact_kind": None,
@@ -445,6 +446,7 @@ def test_a_folders_tracks_come_with_their_stored_audio_hash(db: OwnedTestDatabas
             "live": 1,
         },
         {
+            "uuid_id": inside.uuid_id,
             "file_path": "/music/owner/Art/Album/one.flac",
             "exact_state": "current",
             "exact_kind": "pcm_sha256",
@@ -468,7 +470,7 @@ SETS = r"\b{}\b\"?\s*="
 # Every place a statement writes ``tracks.file_path``: (file, function).
 PATH_WRITERS = {
     ("app/database/library_writes.py", "_insert_track_in"),
-    ("app/database/library_writes.py", "_set_track_path_in"),
+    ("app/database/library_writes.py", "_record_new_file_in"),
     ("scripts/identity_benchmark.py", "_build"),
 }
 FOLDED_COLUMNS = ("file_path_fold", "file_folder_fold")
@@ -478,12 +480,8 @@ SIZE_COLUMN = "file_size"
 # Every place a statement writes ``tracks.file_size``: (file, function).
 SIZE_WRITERS = {
     ("app/database/library_writes.py", "_insert_track_in"),
-    ("app/database/identity_writes.py", "_write_conversion_identity_in"),
-    ("app/database/library_writes.py", "_set_track_path_in"),
-    ("app/database/tracks.py", "_update_track_metadata"),
-    ("app/database/library_writes.py", "_apply_conversion_result"),
-    ("app/database/size_pass_queries.py", "fill_track_sizes"),
-    ("app/database/identity.py", "update_identity_if_unchanged"),
+    ("app/database/revisions.py", "_record_file_facts_in"),
+    ("app/database/library_writes.py", "_record_new_file_in"),
     ("scripts/identity_benchmark.py", "_build"),
 }
 
@@ -615,8 +613,8 @@ def test_the_inventory_sees_a_statement_that_forgets_the_fold() -> None:
     ):
         assert _writes_tracks(statement) and _writes_path(statement), statement
         assert not _writes_column(statement, "file_path_fold"), statement
-    joined = ast.parse('"UPDATE tracks " + "SET file_path = ? " + where').body[0].value
-    assert _writes_tracks(_text(joined)) and _writes_path(_text(joined))
+    joined = must(_text(ast.parse('"UPDATE tracks " + "SET file_path = ? " + where').body[0].value))
+    assert _writes_tracks(joined) and _writes_path(joined)
     for other in (
         "INSERT INTO track_tombstones (uuid_id) VALUES (?)",
         "UPDATE tracks_old SET x = 1",
@@ -638,38 +636,3 @@ def test_a_column_named_only_in_the_where_clause_is_not_written() -> None:
 def test_a_column_in_the_set_clause_is_written() -> None:
     assert _writes_path('"UPDATE tracks SET revision = ?, file_path = ? WHERE uuid_id = ?"')
     assert _writes_path('"UPDATE tracks SET file_path = ?"')
-
-
-@pytest.mark.parametrize("column", ["old_path", "new_path", "temp_path"])
-def test_a_path_an_edit_journal_names_is_claimed_under_any_spelling(
-    db: OwnedTestDatabase, column: str
-) -> None:
-    db.insert_journal_entry("relocate", "some-uuid", **{column: NFC}, owner_id=db.owner_id)
-
-    for spelling in SPELLINGS:
-        assert db.library_path_claimed(spelling, owner_id=db.owner_id) is True
-    assert db.library_path_claimed("/music/owner/Élan/Other.M4A", owner_id=db.owner_id) is False
-
-
-def test_a_claimed_path_is_scoped_to_its_owner(db: OwnedTestDatabase) -> None:
-    sam = add_test_user(db, "sam")
-    db.insert_journal_entry("relocate", "some-uuid", new_path=NFD, owner_id=sam)
-
-    assert db.library_path_claimed(UPPER, owner_id=db.owner_id) is False
-    assert db.library_path_claimed(UPPER, owner_id=sam) is True
-    assert db.library_path_claimed(UPPER, owner_id=ANY_OWNER) is True
-
-
-def test_an_upload_commits_final_path_is_claimed(db: OwnedTestDatabase, tmp_path: Path) -> None:
-    from tests.upload_commit_fixtures import accept, ready_item, sql
-
-    commit = accept(db, ready_item(db, tmp_path / "uploads"))
-    assert db.library_path_claimed(LOWER, owner_id=ANY_OWNER) is False
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (NFC, commit["owner_id"], commit["op"]),
-    )
-
-    assert db.library_path_claimed(LOWER, owner_id=ANY_OWNER) is True
-    assert db.library_path_claimed(LOWER, owner_id=commit["owner_id"]) is True

@@ -166,7 +166,7 @@ class TestFfprobeForMetadata:
             json_data = metadata.ffprobe_for_metadata(Path("test.mp3"))
             assert json_data is None
 
-    def test_ffprobe_for_metadata__empty_stdout__returns_empty_dict(self) -> None:
+    def test_ffprobe_for_metadata__empty_stdout__returns_none(self) -> None:
         with patch("app.services.metadata.run_capture", autospec=True) as subprocess_run:
             subprocess_run.return_value = _completed(
                 args=["ffprobe"],
@@ -174,7 +174,7 @@ class TestFfprobeForMetadata:
                 stdout="",
                 stderr="",
             )
-            assert metadata.ffprobe_for_metadata(Path("test.mp3")) == {}
+            assert metadata.ffprobe_for_metadata(Path("test.mp3")) is None
 
 
 class TestTheMetadataProbesReadExitsLikeTheSharedRule:
@@ -366,6 +366,20 @@ class TestBuildTrackMetadata:
         track_metadata = metadata.build_track_metadata(json_data)
         assert track_metadata is not None
         assert track_metadata.bitrate_kbps == 0.0
+
+    @pytest.mark.parametrize(
+        "bit_rate", ["inf", "1e400", 10**400], ids=["inf", "huge-string", "huge-int"]
+    )
+    def test_build_track_metadata__impossible_bit_rate__unknown(self, bit_rate: object) -> None:
+        json_data = {
+            "streams": [{"codec_type": "audio", "codec_name": "flac", "bit_rate": bit_rate}],
+            "format": {"bit_rate": bit_rate},
+        }
+
+        track_metadata = metadata.build_track_metadata(json_data)
+
+        assert track_metadata is not None
+        assert track_metadata.bitrate_kbps is None
 
     def test_build_track_metadata__has_album_art__track_metadata_has_album_art(self) -> None:
         json_data = {

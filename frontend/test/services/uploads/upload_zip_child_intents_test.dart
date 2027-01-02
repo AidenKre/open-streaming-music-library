@@ -76,7 +76,7 @@ Future<UploadHarness> _archiveHarness(ValueListenable<bool> visible) async {
         mtimeMs: 1,
       ),
     ),
-  ], state: 'validating');
+  ], state: .validating);
   await h.verify();
   return h;
 }
@@ -199,8 +199,8 @@ void main() {
     },
   );
 
-  test('items whose parent is not a local upload, and top-level items '
-      'without an intent, are not adopted', () async {
+  test('a child of an archive this device does not hold is not adopted; a '
+      'listed file that has not ended is', () async {
     await startPolling();
     addTearDown(endPolling);
     serverLists([
@@ -213,7 +213,7 @@ void main() {
 
     final ids = {for (final r in await rows()) r['item_uuid']};
     expect(ids, isNot(contains('c-9')));
-    expect(ids, isNot(contains('x-1')));
+    expect(ids, contains('x-1'));
   });
 
   test('a child is never transferred, even in a state a transfer starts '
