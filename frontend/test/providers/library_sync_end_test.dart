@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -109,9 +110,11 @@ void _sequenceTests() {
     expect(library.end, const NoSyncLine());
     const folder = SyncRefusedLine(_noFolder);
     final broken = http.Response('server error', 500);
-    final signedOut = _json(401, {
-      'detail': {'code': 'invalid_token'},
-    });
+    final signedOut = http.Response(
+      invalidTokenBody,
+      401,
+      headers: {'content-type': 'application/json'},
+    );
     final steps = <(String, Future<void> Function(), SyncLine)>[
       ('good', () => library.syncAnswered(_changes(5)), const NoSyncLine()),
       ('refused', () => library.syncAnswered(_refused(_noFolder)), folder),

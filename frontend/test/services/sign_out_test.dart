@@ -33,6 +33,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
@@ -270,10 +271,7 @@ void main() {
       () async {
         await seedRow();
         await verify('inst-1');
-        server = (_) async => http.Response(
-          '{"detail":{"error":"invalid_token","message":"x"}}',
-          401,
-        );
+        server = (_) async => http.Response(invalidTokenBody, 401);
         final c = scope();
         await c.read(localResetServiceProvider).signOut();
         expect(tokenRequests(), ['POST /auth/logout $_bearer']);

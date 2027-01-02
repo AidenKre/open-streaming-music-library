@@ -23,6 +23,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/osml_answers.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
@@ -929,14 +930,7 @@ void main() {
     });
 
     test('a server block of the bound instance verifies', () async {
-      final gate = await gateWith(
-        http.Response(
-          jsonEncode({
-            'server': {'instance_id': 'inst-7'},
-          }),
-          200,
-        ),
-      );
+      final gate = await gateWith(appInfoAnswer(instanceId: 'inst-7'));
       await gate.startConnection('http://srv');
       expect(gate.state, isA<BindingVerified>());
       expect(
