@@ -43,7 +43,7 @@ from app.database.track_writes import AudioColumns, ConversionResult, Conversion
 from app.database.tracks import RevisionConflict
 from app.library import Library, folder_entry_refusal, library_root
 from app.models.track import Track
-from app.services import audio_identity
+from app.services import audio_identity, identity_reasons
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.conversion_reservation import art_bytes, reservation_bytes
 from app.services.conversion_texts import (
@@ -79,7 +79,6 @@ from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import flush_move
-from app.services.identity_reasons import is_content_failure
 from app.services.import_outcome import FileSignature, file_signature, is_replaced
 from app.services.journal_recovery import (
     PendingOldMasters,
@@ -953,8 +952,8 @@ class ConversionOrchestrator:
     def _refuse_cut_short(self, library: Library, run: _Run, original: Path) -> None:
         short = _cut_short(original, run.tagged_temp)
         if short is None:
-            raise self._unchecked(
-                library, run.job_id, run.uuid_id, audio_identity.REASON_PROBE_ERROR
+            raise self._check_unfinished(
+                library, run.job_id, run.uuid_id, identity_reasons.REASON_PROBE_ERROR
             )
         if short:
             raise ConversionFailed(CUT_SHORT_ERROR)
@@ -1465,7 +1464,9 @@ class ConversionOrchestrator:
             self._skip_check(uuid_id, "unknown source codec")
             return None
         if raw_probe is None:
-            raise self._unchecked(library, job_id, uuid_id, audio_identity.REASON_PROBE_ERROR)
+            raise self._check_unfinished(
+                library, job_id, uuid_id, identity_reasons.REASON_PROBE_ERROR
+            )
         if _audio_stream_count(raw_probe) > 1:
             # The transcoder may not pick the stream the hash reads (0:a:0).
             self._skip_check(uuid_id, "multiple audio streams")
@@ -1495,13 +1496,7 @@ class ConversionOrchestrator:
         return _SourceSide(exact, generation, stored, source, codec)
 
     def _check_source_decodes(
-        self,
-        library: Library,
-        uuid_id: str,
-        source: Path,
-        job_id: int,
-        codec: str,
-        slot: Slot,
+        self, library: Library, uuid_id: str, source: Path, job_id: int, codec: str, slot: Slot
     ) -> None:
         """Strict decode of the original: damaged audio fails the
         job, a killed decode stops it, any other failure only logs (the hash
@@ -1512,19 +1507,19 @@ class ConversionOrchestrator:
         end (a last CRC byte 0x00 can read as padding) until one is not damaged."""
         options = ToolOptions(registry=self._registry, job_id=job_id, low_priority=True, held=slot)
         reason = self.check_strict_decode(source, options=options)
-        if reason == audio_identity.REASON_DECODE_ERROR and codec == "flac":
+        if reason == identity_reasons.REASON_DECODE_ERROR and codec == "flac":
             ends = audio_identity.audio_end_candidates(source)
             if ends:
                 logger.info("strict decode retried without a trailing tag for %s", uuid_id)
                 retry = self.check_strict_decode(source, options=options, audio_end=ends[0])
                 for end in ends[1:]:
-                    if retry != audio_identity.REASON_DECODE_ERROR:
+                    if retry != identity_reasons.REASON_DECODE_ERROR:
                         break
                     retry = self.check_strict_decode(source, options=options, audio_end=end)
                 if retry in (
                     None,
-                    audio_identity.REASON_DECODE_ERROR,
-                    audio_identity.REASON_KILLED,
+                    identity_reasons.REASON_DECODE_ERROR,
+                    identity_reasons.REASON_KILLED,
                 ):
                     reason = retry
                 else:
@@ -1532,15 +1527,21 @@ class ConversionOrchestrator:
                     logger.info("strict decode retry for %s gave no verdict: %s", uuid_id, retry)
         if reason is None:
             return
-        if reason == audio_identity.REASON_DECODE_ERROR:
+        if reason == identity_reasons.REASON_DECODE_ERROR:
             raise ConversionFailed(SOURCE_DAMAGED_ERROR, retryable=False)
-        if reason == audio_identity.REASON_KILLED:
-            raise self._unchecked(library, job_id, uuid_id, reason)
+        self._stop_if_killed(library, job_id, uuid_id, reason)
         logger.warning(
             "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
         )
 
-    def _unchecked(
+    def _stop_if_killed(
+        self, library: Library, job_id: int, uuid_id: str, reason: str | None
+    ) -> None:
+        """A killed check stops the job: it says nothing about the file."""
+        if reason == identity_reasons.REASON_KILLED:
+            raise self._check_unfinished(library, job_id, uuid_id, reason)
+
+    def _check_unfinished(
         self, library: Library, job_id: int, uuid_id: str, reason: str | None
     ) -> Exception:
         """What ends a job whose audio check did not come to its end: that says
@@ -1556,9 +1557,8 @@ class ConversionOrchestrator:
     ) -> None:
         """Refuse a new file whose audio cannot be read, whatever its format."""
         if isinstance(exact, ExactUnavailable):
-            if exact.reason == audio_identity.REASON_KILLED:
-                raise self._unchecked(library, run.job_id, run.uuid_id, exact.reason)
-            if is_content_failure(exact.reason):
+            self._stop_if_killed(library, run.job_id, run.uuid_id, exact.reason)
+            if identity_reasons.is_content_failure(exact.reason):
                 raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
 
     def _verify_lossless(
@@ -1614,8 +1614,7 @@ class ConversionOrchestrator:
             options=ToolOptions(registry=self._registry, job_id=job_id, held=slot),
         ).exact
         if not isinstance(fresh, ExactAudioHash):
-            if fresh.reason == audio_identity.REASON_KILLED:
-                raise self._unchecked(library, job_id, uuid_id, fresh.reason)
+            self._stop_if_killed(library, job_id, uuid_id, fresh.reason)
             # The stored digest disagreed with the converted audio and nothing
             # clears that: mark the stored identity stale so it is recomputed,
             # and fail so the original is kept.
@@ -1660,7 +1659,7 @@ class ConversionOrchestrator:
         if exact.state == "unsupported":
             self._skip_check(uuid_id, "no hash for this format")
             return None
-        raise self._unchecked(library, job_id, uuid_id, exact.reason)
+        raise self._check_unfinished(library, job_id, uuid_id, exact.reason)
 
     def _mark_identity_stale(self, library: Library, uuid_id: str, generation: int | None) -> None:
         if self._generation(library, uuid_id) != generation:

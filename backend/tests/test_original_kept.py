@@ -225,6 +225,7 @@ def test_an_original_that_cannot_be_examined_in_time_is_kept(
     unknown = _Conversions(tmp_path / "other", monkeypatch, "flac_24_96", "opus")
     unknown.original_codec = "opus"
     unknown.unanswered = "first_look"
+    unknown.converted_length = "100.0"
     assert unknown.run("alac", None)["status"] == "done"
 
 
