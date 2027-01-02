@@ -5,10 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
+import 'package:frontend/playback/playback_wiring.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/settings_service.dart';
-import 'package:frontend/ui/playback_wiring.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_playback_engine.dart' show FakePlaybackEngine;
@@ -58,7 +58,7 @@ void main() {
       c.dispose();
       player.releaseVolume.complete();
       await tester.pump();
-      expect(bridge.onPlay, isNull);
+      await bridge.play(); // reaches no disposed player
       expect(
         errors,
         isEmpty,

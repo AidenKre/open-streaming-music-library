@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/download/track_downloader.dart';
@@ -36,6 +37,7 @@ TrackUI _track(
     uuidId: uuid,
     createdAt: 0,
     lastUpdated: 0,
+    revision: 1,
     title: title ?? 'Title $uuid',
     artist: artist ?? 'Artist',
     duration: 120,
@@ -118,9 +120,8 @@ Future<DownloadQueueState> _finished(
   FutureOr<void> Function()? trigger,
 }) => waitForEmission<DownloadQueueState>(
   subscribe: _states(m),
-  matches: (s) => uuids.every(
-    (u) => s.jobs.any((j) => j.uuidId == u && (j.isCompleted || j.isFailed)),
-  ),
+  matches: (s) =>
+      uuids.every((u) => s.jobs.any((j) => j.uuidId == u && j.isFinished)),
   trigger: trigger,
 );
 
@@ -571,14 +572,11 @@ void main() {
     final client = MockClient((_) async => http.Response.bytes([1], 200));
     final atBound = buildManager(
       client: client,
-      deleteChunkSize: DownloadManager.maxDeleteChunkSize,
+      deleteChunkSize: idsPerStatement,
     );
     addTearDown(atBound.dispose);
     expect(
-      () => buildManager(
-        client: client,
-        deleteChunkSize: DownloadManager.maxDeleteChunkSize + 1,
-      ),
+      () => buildManager(client: client, deleteChunkSize: idsPerStatement + 1),
       throwsA(
         isA<ArgumentError>().having((e) => e.name, 'name', 'deleteChunkSize'),
       ),
@@ -618,8 +616,8 @@ void main() {
     expect(requests.single.path, '/tracks/abc/stream');
     expect(requests.single.queryParameters['quality'], '320');
 
-    final job = manager.snapshot().first;
-    expect(job.isCompleted, isTrue);
+    final job = manager.state.jobs.first;
+    expect(job.status, isA<Completed>());
     expect((job.status as Completed).sizeBytes, 4);
 
     final row = await (db.select(
@@ -646,11 +644,11 @@ void main() {
       ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
       final path = (await db.select(db.tracks).getSingle()).filePath!;
       expect(File(path).existsSync(), isTrue);
-      expect(manager.snapshot(), hasLength(1));
+      expect(manager.state.jobs, hasLength(1));
 
       await manager.resetAndDeleteFiles();
 
-      expect(manager.snapshot(), isEmpty);
+      expect(manager.state.jobs, isEmpty);
       expect(File(path).existsSync(), isFalse);
       expect(Directory(p.join(tempDir.path, 'tracks')).existsSync(), isFalse);
     },
@@ -699,7 +697,7 @@ void main() {
 
       final row = await db.select(db.tracks).getSingle();
       expect(row.filePath, isNull);
-      expect(manager.snapshot(), isEmpty);
+      expect(manager.state.jobs, isEmpty);
       expect(Directory(p.join(tempDir.path, 'tracks')).existsSync(), isFalse);
     },
   );
@@ -861,7 +859,7 @@ void main() {
     await pumpEventQueue();
 
     expect(
-      manager.snapshot(),
+      manager.state.jobs,
       isNotEmpty,
       reason: 'the reset is still waiting for the worker',
     );
@@ -925,7 +923,7 @@ void main() {
           answer.complete(true);
           await future;
           expect(completed, isTrue);
-          expect(manager.snapshot(), isEmpty);
+          expect(manager.state.jobs, isEmpty);
         },
       );
     },
@@ -1110,7 +1108,7 @@ void main() {
     ], quality: '320');
 
     expect(
-      manager.snapshot(),
+      manager.state.jobs,
       hasLength(1),
       reason:
           'duplicate uuids in a single batch must collapse to one job — '
@@ -1156,7 +1154,7 @@ void main() {
     );
 
     expect(
-      manager.snapshot().map((j) => j.uuidId),
+      manager.state.jobs.map((j) => j.uuidId),
       ['x'],
       reason: 'one job for x; old is already downloaded',
     );
@@ -1178,7 +1176,7 @@ void main() {
         _track('abc').copyWithFilePath(existingPath),
       ], quality: '320'),
     );
-    expect(manager.snapshot(), isEmpty);
+    expect(manager.state.jobs, isEmpty);
   });
 
   test(
@@ -1211,7 +1209,7 @@ void main() {
         _track('abc', filePath: existingPath, downloadedBitrateKbps: 128),
       ], quality: '320');
 
-      expect(manager.snapshot(), isEmpty);
+      expect(manager.state.jobs, isEmpty);
       expect(requestCount, 0);
       // File and bitrate untouched.
       expect(File(existingPath).existsSync(), isTrue);
@@ -1253,7 +1251,7 @@ void main() {
       ),
     ], quality: '320');
 
-    expect(manager.snapshot(), isEmpty);
+    expect(manager.state.jobs, isEmpty);
     expect(requestCount, 0);
     // File and bitrate untouched.
     expect(File(existingPath).existsSync(), isTrue);
@@ -1319,9 +1317,9 @@ void main() {
       );
 
       expect(requestCount, 1, reason: 'force:true must trigger a real request');
-      final job = manager.snapshot().first;
+      final job = manager.state.jobs.first;
       expect(job.replacesFilePath, existingPath);
-      expect(job.isCompleted, isTrue);
+      expect(job.status, isA<Completed>());
 
       final row = await (db.select(
         db.tracks,
@@ -1385,7 +1383,7 @@ void main() {
       ),
     );
 
-    expect(manager.snapshot().single.isFailed, isTrue);
+    expect(manager.state.jobs.single.isFailed, isTrue);
     final after = await (db.select(
       db.tracks,
     )..where((t) => t.uuidId.equals('abc'))).getSingle();
@@ -1450,8 +1448,8 @@ void main() {
     expect(requestCount, 1);
     expect(qualities, ['320']);
     // The job completed and the row now points at the new 320 kbps file.
-    final job = manager.snapshot().first;
-    expect(job.isCompleted, isTrue);
+    final job = manager.state.jobs.first;
+    expect(job.status, isA<Completed>());
     final row = await (db.select(
       db.tracks,
     )..where((t) => t.uuidId.equals('abc'))).getSingle();
@@ -1574,7 +1572,7 @@ void main() {
       // Second call must be a no-op. A job it queued would send a request:
       // wait for that request before counting.
       await manager.enqueueTracksAtQuality([rehydrated], quality: '320');
-      if (manager.snapshot().isNotEmpty) await secondRequest.future;
+      if (manager.state.jobs.isNotEmpty) await secondRequest.future;
 
       expect(requestCount, 1, reason: 'no second download should fire');
       expect(File(firstPath).existsSync(), isTrue);
@@ -1623,7 +1621,7 @@ void main() {
       await _jobState(
         manager,
         'abc',
-        (j) => j.quality == '320' && (j.isCompleted || j.isFailed),
+        (j) => j.quality == '320' && j.isFinished,
         trigger: () => manager.enqueueTracksAtQuality([
           _track(
             'abc',
@@ -1635,12 +1633,11 @@ void main() {
       );
 
       expect(requestedQualities, ['128', '320']);
-      final jobs = manager
-          .snapshot()
+      final jobs = manager.state.jobs
           .where((job) => job.uuidId == 'abc')
           .toList(growable: false);
       expect(jobs, hasLength(1));
-      expect(jobs.single.isCompleted, isTrue);
+      expect(jobs.single.status, isA<Completed>());
 
       final secondRow = await (db.select(
         db.tracks,
@@ -1736,7 +1733,7 @@ void main() {
       _track('abc', filePath: existingPath, downloadedBitrateKbps: 320),
     ], quality: '320');
 
-    final job = manager.snapshot().single;
+    final job = manager.state.jobs.single;
     expect(job.uuidId, 'abc');
     expect(job.replacesFilePath, existingPath);
   });
@@ -1776,7 +1773,7 @@ void main() {
       );
 
       // The job ends in failed but the user's working copy is untouched.
-      expect(manager.snapshot().single.isFailed, isTrue);
+      expect(manager.state.jobs.single.isFailed, isTrue);
       expect(File(existingPath).existsSync(), isTrue);
       expect(await File(existingPath).readAsBytes(), [9, 9, 9, 9]);
       final row = await (db.select(
@@ -1878,14 +1875,10 @@ void main() {
       'abc',
     ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
-    expect(
-      calls,
-      2,
-      reason: 'request factory must be invoked once per attempt',
-    );
+    expect(calls, 2, reason: 'the refused request is sent once more');
     expect(paths, everyElement('/tracks/abc/stream'));
-    final job = manager.snapshot().first;
-    expect(job.isCompleted, isTrue);
+    final job = manager.state.jobs.first;
+    expect(job.status, isA<Completed>());
 
     final row = await (db.select(
       db.tracks,
@@ -1928,10 +1921,10 @@ void main() {
       'abc',
     ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
-    final job = manager.snapshot().first;
+    final job = manager.state.jobs.first;
     expect(
-      job.isCompleted,
-      isTrue,
+      job.status,
+      isA<Completed>(),
       reason: 'cover-art FS failure must not fail the audio job',
     );
 
@@ -1955,7 +1948,7 @@ void main() {
         'abc',
       ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
-      final job = manager.snapshot().first;
+      final job = manager.state.jobs.first;
       expect(job.isFailed, isTrue);
 
       final row = await (db.select(
@@ -2001,7 +1994,7 @@ void main() {
       );
 
       expect(offline, isTrue);
-      final job = manager.snapshot().first;
+      final job = manager.state.jobs.first;
       expect(job.isQueued, isTrue);
     },
   );
@@ -2040,7 +2033,7 @@ void main() {
       );
 
       expect(offline, isTrue);
-      expect(manager.snapshot().first.isQueued, isTrue);
+      expect(manager.state.jobs.first.isQueued, isTrue);
     },
   );
 
@@ -2133,7 +2126,7 @@ void main() {
     ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
     expect(networkReported, isFalse);
-    expect(manager.snapshot().first.isFailed, isTrue);
+    expect(manager.state.jobs.first.isFailed, isTrue);
   });
 
   test('queued jobs wait while offline and resume on recovery', () async {
@@ -2148,14 +2141,14 @@ void main() {
     await manager.enqueueTracks([_track('abc')], quality: '320');
     // enqueueTracks schedules (WorkerPool.pump, synchronous) before it
     // returns: a job started while offline would be active already.
-    expect(manager.snapshot().first.isQueued, isTrue);
+    expect(manager.state.jobs.first.isQueued, isTrue);
     // Nor does one start a little later (a deferred schedule).
     await pumpEventQueue();
-    expect(manager.snapshot().first.isQueued, isTrue);
+    expect(manager.state.jobs.first.isQueued, isTrue);
 
     offline = false;
     await _finished(manager, ['abc'], trigger: manager.resumeIfPaused);
-    expect(manager.snapshot().first.isCompleted, isTrue);
+    expect(manager.state.jobs.first.status, isA<Completed>());
   });
 
   test('cancelQueued removes a queued job before it runs', () async {
@@ -2181,7 +2174,7 @@ void main() {
     await manager.enqueueTracks(tracks, quality: '320');
 
     manager.cancelQueued('t5');
-    expect(manager.snapshot().any((j) => j.uuidId == 't5'), isFalse);
+    expect(manager.state.jobs.any((j) => j.uuidId == 't5'), isFalse);
   });
 
   test(
@@ -2201,7 +2194,7 @@ void main() {
       );
       manager.cancelQueued('abc');
       expect(
-        manager.snapshot().single.isActive,
+        manager.state.jobs.single.isActive,
         isTrue,
         reason: 'an active download is not a queued one',
       );
@@ -2214,11 +2207,11 @@ void main() {
         },
       );
 
-      // No throw on unknown id, no change to the snapshot.
-      final before = manager.snapshot().length;
+      // No throw on unknown id, no change to the queue.
+      final before = manager.state.jobs.length;
       manager.cancelQueued('unknown');
       manager.cancelQueued('abc');
-      expect(manager.snapshot().length, before);
+      expect(manager.state.jobs.length, before);
     },
   );
 
@@ -2233,10 +2226,10 @@ void main() {
       'abc',
     ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
-    expect(manager.snapshot().where((j) => j.isCompleted), isNotEmpty);
+    expect(manager.state.jobs.where((j) => j.status is Completed), isNotEmpty);
 
     manager.clearFinished();
-    expect(manager.snapshot(), isEmpty);
+    expect(manager.state.jobs, isEmpty);
   });
 
   test('deleteDownload removes the file and clears file_path', () async {
@@ -2289,7 +2282,8 @@ void main() {
   }
 
   test('deleteDownload tolerates a missing file on disk', () async {
-    final missingPath = p.join(tempDir.path, 'missing.audio');
+    final missingPath = p.join(tempDir.path, 'tracks', 'missing.audio');
+    await Directory(p.dirname(missingPath)).create();
     await _insertTrack(db, 'abc', filePath: missingPath);
 
     final manager = buildManager(
@@ -2299,10 +2293,8 @@ void main() {
 
     await manager.deleteDownload('abc');
 
-    final row = await (db.select(
-      db.tracks,
-    )..where((t) => t.uuidId.equals('abc'))).getSingle();
-    expect(row.filePath, isNull);
+    expect((await db.select(db.tracks).getSingle()).filePath, isNull);
+    expect(await db.select(db.ownedFileCleanupEntries).get(), isEmpty);
   });
 
   test('deleteDownload removes a queued job before it can start', () async {
@@ -2334,12 +2326,12 @@ void main() {
       (_) => true,
       trigger: () => manager.enqueueTracks(tracks, quality: '320'),
     );
-    final queued = manager.snapshot().firstWhere((j) => j.uuidId == 'q4');
+    final queued = manager.state.jobs.firstWhere((j) => j.uuidId == 'q4');
     expect(queued.isQueued, isTrue);
 
     await manager.deleteDownload('q4');
 
-    expect(manager.snapshot().any((j) => j.uuidId == 'q4'), isFalse);
+    expect(manager.state.jobs.any((j) => j.uuidId == 'q4'), isFalse);
     final row = await (db.select(
       db.tracks,
     )..where((t) => t.uuidId.equals('q4'))).getSingle();
@@ -2514,7 +2506,7 @@ void main() {
 
       final tracks = [_track('uuid-1'), _track('uuid-2')];
       await manager.enqueueTracks(tracks, quality: '128');
-      expect(manager.snapshot().map((j) => j.uuidId), ['uuid-1', 'uuid-2']);
+      expect(manager.state.jobs.map((j) => j.uuidId), ['uuid-1', 'uuid-2']);
 
       // scheduleWarmUuids should have been called once with both UUIDs and the
       // stream quality (not the download quality).
@@ -2550,6 +2542,7 @@ extension on TrackUI {
     filePath: filePath,
     createdAt: createdAt,
     lastUpdated: lastUpdated,
+    revision: revision,
     title: title,
     artist: artist,
     album: album,
@@ -2559,8 +2552,6 @@ extension on TrackUI {
     year: year,
     date: date,
     genre: genre,
-    trackNumber: trackNumber,
-    discNumber: discNumber,
     codec: codec,
     duration: duration,
     bitrateKbps: bitrateKbps,

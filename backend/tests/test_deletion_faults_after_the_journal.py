@@ -22,7 +22,6 @@ from typing import NoReturn, TypedDict, Unpack
 import pytest
 
 from app.services import file_ops
-from app.services.file_ops import MoveResult
 from tests.deletion_world import (
     World,
     accept_job,
@@ -37,6 +36,7 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.sqlite_helpers import sqlite_error
 
 
 class _CommitArgs(TypedDict):
@@ -106,15 +106,7 @@ def test_a_rename_that_raises_is_a_failed_rename_with_the_master_intact(
 def test_a_restore_that_raises_keeps_the_journal_and_ends_the_item(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    uuid_id, op, master = _job(world)
-    real_move = file_ops.move_file
-
-    def move(source: Path, destination: Path) -> MoveResult:
-        if Path(destination) == master:  # the move back
-            raise PermissionError(13, "Permission denied")
-        return real_move(source, destination)
-
-    monkeypatch.setattr(file_ops, "move_file", move)
+    uuid_id, op, _master = _job(world)
     monkeypatch.setattr(file_ops, "place_no_replace", _raising_link)
 
     def seam(name: str) -> None:
@@ -158,11 +150,11 @@ def test_an_unexpected_error_before_the_commit_restores_the_master(
 @pytest.mark.parametrize(
     "error, expected",
     [
-        (sqlite3.OperationalError("database is locked"), ("busy", "busy")),
-        (sqlite3.OperationalError("database table is locked"), ("busy", "busy")),
-        (sqlite3.OperationalError("database is busy"), ("busy", "busy")),
+        (sqlite_error("database is locked"), ("busy", "busy")),
+        (sqlite_error("database table is locked"), ("busy", "busy")),
+        (sqlite_error("database is busy"), ("busy", "busy")),
         (sqlite3.OperationalError("disk I/O error"), ("failed", "internal_error")),
-        (sqlite3.OperationalError("database or disk is full"), ("failed", "internal_error")),
+        (sqlite_error("database or disk is full"), ("failed", "internal_error")),
         (sqlite3.DatabaseError("database disk image is malformed"), ("failed", "internal_error")),
         (sqlite3.IntegrityError("CHECK constraint failed"), ("failed", "internal_error")),
     ],

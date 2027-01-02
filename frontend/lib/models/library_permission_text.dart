@@ -6,6 +6,10 @@
 /// The code an upload item carries when its import met a permission refusal.
 const libraryPermissionDeniedCode = 'permission_refused';
 
+/// The code (503) that any route of the person's library may answer with before
+/// it looks at the request.
+const libraryFolderUnusableCode = 'library_folder_unusable';
+
 /// The server's sentence for that refusal, word for word.
 const libraryPermissionText =
     "The server doesn't have permission to read this music. The server's "

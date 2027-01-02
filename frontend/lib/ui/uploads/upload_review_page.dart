@@ -4,17 +4,26 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/editable_fields.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/upload_duplicate_answer.dart';
+import 'package:frontend/models/upload_review_text.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart'
     show ReviewItemView, previewPlaying;
 import 'package:frontend/ui/feed/new_activity_notice.dart';
-import 'package:frontend/ui/navigation/library_routes.dart';
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/uploads/upload_duplicate_banner.dart';
 import 'package:frontend/ui/uploads/upload_review_controller.dart';
 import 'package:frontend/ui/widgets/metadata_form.dart';
+
+/// Pushes [page] on the navigator of [context]; completes when it closes.
+Future<void> openUploadReview(BuildContext context, UploadReviewPage page) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
 class UploadReviewPage extends ConsumerStatefulWidget {
   const UploadReviewPage({
@@ -91,13 +100,7 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
                     title: const Text(
                       'Write these tags into the imported file',
                     ),
-                    subtitle: Text(switch (supported) {
-                      false => "This file type can't take written tags.",
-                      null =>
-                        "It isn't known yet whether this file can take written "
-                            'tags. The server checks when you import.',
-                      true => 'Your original file is never changed.',
-                    }),
+                    subtitle: Text(tagWritingText(isSupported: supported)),
                     value: supported == false ? false : write,
                     onChanged: supported == false
                         ? null
@@ -137,13 +140,15 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
   }
 
   Widget _viewTrack(TrackUI track) => TextButton(
-    onPressed: () => openTrackInfo(context, track),
+    onPressed: () => askForDestination(context, OpenGetInfo(TrackScope(track))),
     child: const Text('View track'),
   );
 
   @override
   Widget build(BuildContext context) {
-    final preview = ref.watch(previewPlayerProvider);
+    // Not its position, which changes every second and is not shown here.
+    ref.watch(previewPlayerProvider.select((it) => (it.source, it.status)));
+    final preview = ref.read(previewPlayerProvider);
     // The preview is closed when the person leaves, not when the page is
     // gone: while the page animates out, a preview that was still loading
     // would go on to sound, and one that sounds would keep sounding.
@@ -232,11 +237,7 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                imported.alreadyInLibrary
-                    ? '“${imported.displayName}” is already in your library'
-                    : '“${imported.displayName}” was imported',
-              ),
+              Text(imported.text),
               if (imported.track != null) _viewTrack(imported.track!),
             ],
           ),
@@ -247,7 +248,7 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
         if (view == null)
           const Padding(
             padding: EdgeInsets.all(32),
-            child: Center(child: Text('Nothing to review right now.')),
+            child: Center(child: Text(nothingToReviewText)),
           )
         else ...[
           Text(
@@ -334,13 +335,13 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
             onPressed: view.useExistingTrackUuid != null && !_controls.busy
                 ? _controls.useExisting
                 : null,
-            child: const Text('Use existing track'),
+            child: Text(DuplicateAnswer.useExistingTrack.label),
           ),
           TextButton(
             onPressed: view.canBackToReview && !_controls.busy
                 ? _controls.backToReview
                 : null,
-            child: const Text('Back to review'),
+            child: Text(DuplicateAnswer.backToReview.label),
           ),
         ],
       ),

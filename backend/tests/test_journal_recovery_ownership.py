@@ -4,8 +4,8 @@ A relocate or convert row is reverted when the database never moved to its
 ``new_path``. A row can be kept (its delete failed) after its move was refused
 because another file already sat at the destination, or after the in-process
 revert already removed its copy; the file found there later is then someone
-else's, possibly another track's master. Recovery (at startup, and the idle
-identity worker's finisher) deletes ``new_path`` only when the row shows the
+else's, possibly another track's master. Recovery (at startup, and the
+journal finisher) deletes ``new_path`` only when the row shows the
 file is its own output: the staged temp it recorded was consumed by the move,
 and no track's master is that path. A temp still present means the move never
 happened (or was undone): the destination is left alone. When ownership cannot
@@ -28,13 +28,18 @@ from app.models import TrackMetaData
 from app.models.track import Track
 from app.services.audio_identity import AudioIdentity
 from app.services.conversion import ConversionOrchestrator
+from app.services.deletion_worker import DeletionExecutor
+from app.services.encoded_cache import EncodedCache, EncodedCacheContext
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.recovery_audio import PROBE_OK, AudioReading
-from app.services.track_editor import finish_kept_journal_rows, reconcile_journal
+from app.services.storage_ledger import StorageLedger
+from app.services.track_editor import reconcile_journal
 from app.services.track_locks import TrackLocks
 from tests.conversion_fixtures import _FakeCoordinator
 from tests.conversion_stand_ins import install_conversion_tools, install_media_tools, write_master
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.track_editor_fixtures import _add_track, _db
 
 INTENTS = ["relocate", "convert"]
@@ -190,7 +195,6 @@ def test_the_rows_own_copy_is_removed_when_its_temp_was_consumed(
 
 
 def _locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None:
-    import sqlite3
 
     real = db.delete_journal_entry
     calls = []
@@ -198,7 +202,7 @@ def _locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None
     def flaky(*args: object, **kwargs: object) -> None:
         calls.append(args)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(*args, **kwargs)
 
     monkeypatch.setattr(db, "delete_journal_entry", flaky)
@@ -279,13 +283,12 @@ def test_a_conversion_whose_commit_failed_never_costs_a_file_that_appears_later(
 ) -> None:
     """The commit fails, the in-process revert takes its copy back, the row's delete
     fails: a file that later lands at the destination is not the row's."""
-    import sqlite3
 
     db, _orch, coordinator, track, source, job_id = _conversion_world(tmp_path, media_tools)
     dest = source.with_suffix(".m4a")
 
     def commit_fails(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "complete_conversion_job", commit_fails)
     _locked_once(monkeypatch, db)
@@ -316,7 +319,7 @@ def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later
     """The same for a tag edit that relocates the master."""
     import sqlite3
 
-    from app.services.track_edit import WriteMode
+    from app.models.write_mode import WriteMode
     from tests.identity_editor_fixtures import _editor, _world
     from tests.track_editor_fixtures import _lib
 
@@ -330,7 +333,7 @@ def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later
     dest = library / "owner" / "New" / audio.name
 
     def commit_fails(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "apply_track_metadata_edit", commit_fails)
     _locked_once(monkeypatch, db)
@@ -368,7 +371,7 @@ def test_a_later_edit_of_the_same_track_never_consumes_a_kept_rows_temp(
     the file at the destination is left alone), then stages its own temp."""
     import sqlite3
 
-    from app.services.track_edit import WriteMode
+    from app.models.write_mode import WriteMode
     from tests.identity_editor_fixtures import _editor, _world
     from tests.track_editor_fixtures import _lib
 
@@ -667,7 +670,7 @@ def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
     """A is edited to ``first_artist``, then edited again; that second move
     commits but its row's delete hits a locked database. Track B lands at
     another spelling of A's first folder; the finisher finishes the row."""
-    from app.services.track_edit import WriteMode
+    from app.models.write_mode import WriteMode
     from tests.identity_editor_fixtures import _editor
     from tests.identity_editor_fixtures import _world as _editor_world
     from tests.track_editor_fixtures import _lib
@@ -805,8 +808,8 @@ def _owner_library(db: OwnedTestDatabase, tmp_path: Path) -> Library:
 def _a_tag_edit(
     db: OwnedTestDatabase, track: Track, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Exception:
+    from app.models.write_mode import WriteMode
     from app.services import track_editor
-    from app.services.track_edit import WriteMode
 
     def no_tool_runs(*args: object, **kwargs: object) -> NoReturn:
         raise AssertionError("the edit went past the kept row")
@@ -825,21 +828,32 @@ def _a_tag_edit(
     return raised.value
 
 
+class _NoArt:
+    def release_if_unreferenced(self, cover_art_id: int, /) -> bool:
+        return False
+
+
+class _NoCache:
+    def remove_all_for_uuid(self, uuid_id: str, /) -> None:
+        return None
+
+
 def _a_conversion_start(
     db: OwnedTestDatabase, track: Track, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Exception:
-    from app.services.conversion import ConversionOrchestrator
-
     orchestrator = ConversionOrchestrator(
         database=db,
         music_library_dir=tmp_path,
         staging_dir=tmp_path / ".staging",
+        cover_art_dir=tmp_path / "cover_art",
         track_locks=TrackLocks(),
         encoder_coordinator=conv._FakeCoordinator(),
-        cache=None,
+        cache=EncodedCache(EncodedCacheContext(cache_dir=tmp_path / "cache", max_size_bytes=10**9)),
         default_cache=None,
         available_encoders=frozenset({"aac", "alac", "flac"}),
-        storage_ledger=None,
+        storage_ledger=StorageLedger(
+            db, path=tmp_path, floor_bytes=0, boot_id="test-boot", default_limit_bytes=None
+        ),
     )
     revision = must(db.get_track_by_uuid(track.uuid_id)).revision
     with pytest.raises(Exception) as raised:
@@ -850,14 +864,12 @@ def _a_conversion_start(
 def _a_deletion(
     db: OwnedTestDatabase, track: Track, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> dict:
-    from app.services.deletion_worker import DeletionExecutor
-
     executor = DeletionExecutor(
         db,
         music_library_dir=tmp_path,
         track_locks=TrackLocks(),
-        cover_art=None,
-        cache=None,
+        cover_art=_NoArt(),
+        cache=_NoCache(),
         default_cache=None,
         boot_id="test-boot",
     )
