@@ -325,20 +325,6 @@ mixin _BatchEditQueries
     ..where((t) => t.status.equals(PendingEditStatus.sent))
     ..orderBy([(t) => OrderingTerm.asc(t.id)]);
 
-  /// The codecs of those of [uuids] this device has.
-  Future<Set<String?>> codecsOf(Set<String> uuids) async {
-    final codecs = <String?>{};
-    for (final chunk in uuids.slices(idsPerStatement)) {
-      final query = selectOnly(trackmetadata, distinct: true)
-        ..addColumns([trackmetadata.codec])
-        ..where(trackmetadata.uuidId.isIn(chunk));
-      for (final row in await query.get()) {
-        codecs.add(row.read(trackmetadata.codec));
-      }
-    }
-    return codecs;
-  }
-
   /// The server saved a batch: [revisions] are its tracks' new ones. A track
   /// that a sync has brought at that revision or a newer one shows what the
   /// server has: the names a rename gets there can differ from those worked out
@@ -369,14 +355,11 @@ mixin _BatchEditQueries
           for (final track in await _tracksOfBatch(entryId))
             track.uuidId: track.baseRevision,
         };
-        for (final MapEntry(key: uuid, value: revision) in revisions.entries) {
-          await recordOwnEditRevision(
-            uuid,
-            revision,
-            currentAsOf: sentAt[uuid],
-          );
-          await _buildLaterEditsOn(uuid, revision, after: entryId);
-        }
+        await _recordOwnEdits([
+          for (final MapEntry(key: uuid, value: revision) in revisions.entries)
+            (uuid: uuid, from: sentAt[uuid], to: revision),
+        ]);
+        await _buildLaterEditsOn(revisions, after: entryId);
         await _noteOwnMove(entry, revisions.values);
         await deleteEdit(entryId);
       });
@@ -400,40 +383,43 @@ mixin _BatchEditQueries
   /// Those of [revisions] this device has at that revision or a later one.
   /// Before the answer is recorded, only the server's version can bring that.
   Future<Set<String>> _syncedSince(Map<String, int> revisions) async {
-    final synced = <String>{};
-    for (final chunk in revisions.keys.slices(idsPerStatement)) {
-      final rows = await (select(
-        tracks,
-      )..where((t) => t.uuidId.isIn(chunk))).get();
-      for (final row in rows) {
-        if (row.revision >= revisions[row.uuidId]!) synced.add(row.uuidId);
-      }
-    }
-    return synced;
+    final synced = await customSelect(
+      'SELECT t.uuid_id FROM json_each(?) AS saved '
+      'INNER JOIN tracks AS t ON t.uuid_id = saved.key '
+      'WHERE t.revision >= saved.value',
+      variables: [Variable.withString(jsonEncode(revisions))],
+      readsFrom: {tracks},
+    ).get();
+    return {for (final row in synced) row.read<String>('uuid_id')};
   }
 
-  /// The edits of a track queued after entry [after] were made on top of it,
-  /// so they build on the revision it ended with. One that was made on a still
-  /// newer version, which a sync had brought, keeps that.
+  /// The edits of the tracks in [revisions] queued after entry [after] were
+  /// made on top of it, so they build on the revision it ended with for their
+  /// track. One that was made on a still newer version, which a sync had
+  /// brought, keeps that.
   Future<void> _buildLaterEditsOn(
-    String uuid,
-    int revision, {
+    Map<String, int> revisions, {
     required int after,
   }) async {
-    await (update(pendingEdits)
-          ..where((t) => t.uuidId.equals(uuid) & t.id.isBiggerThanValue(after))
-          ..where((t) => _isBefore(t.baseRevision, revision)))
-        .write(PendingEditsCompanion(baseRevision: Value(revision)));
-    await (update(pendingBatchTracks)
-          ..where(
-            (t) => t.uuidId.equals(uuid) & t.editId.isBiggerThanValue(after),
-          )
-          ..where((t) => _isBefore(t.baseRevision, revision)))
-        .write(PendingBatchTracksCompanion(baseRevision: Value(revision)));
+    for (final (edits, id)
+        in <(TableInfo<Table, Object?>, GeneratedColumn<int>)>[
+          (pendingEdits, pendingEdits.id),
+          (pendingBatchTracks, pendingBatchTracks.editId),
+        ]) {
+      await customUpdate(
+        'UPDATE ${edits.actualTableName} AS e SET base_revision = saved.value '
+        'FROM json_each(?) AS saved '
+        'WHERE e.uuid_id = saved.key AND e.${id.name} > ? '
+        'AND (base_revision IS NULL OR base_revision < saved.value)',
+        variables: [
+          Variable.withString(jsonEncode(revisions)),
+          Variable.withInt(after),
+        ],
+        updates: {edits},
+        updateKind: UpdateKind.update,
+      );
+    }
   }
-
-  static Expression<bool> _isBefore(Expression<int> base, int revision) =>
-      base.isNull() | base.isSmallerThanValue(revision);
 
   /// The server refused entry [id] for good: what it wrote is undone, and it
   /// stays, with [reason], until the person dismisses it.
@@ -492,6 +478,17 @@ mixin _BatchEditQueries
           }
         });
       });
+
+  /// The titles of the tracks of batch [entryId] that the server has newer
+  /// versions of, by name; null for one without a title here, which is last.
+  Future<List<String?>> titlesInConflict(int entryId) => customSelect(
+    'SELECT tm.title FROM pending_batch_tracks b '
+    'LEFT JOIN trackmetadata tm ON tm.uuid_id = b.uuid_id '
+    'WHERE b.edit_id = ? AND b.server_revision IS NOT NULL '
+    'ORDER BY tm.title IS NULL, tm.title COLLATE NOCASE, b.uuid_id',
+    variables: [Variable.withInt(entryId)],
+    readsFrom: {pendingBatchTracks, trackmetadata},
+  ).map((row) => row.readNullable<String>('title')).get();
 
   /// The new name that batch [entryId] gives its artist belongs to the artist
   /// of [merge]: it is in conflict until the person agrees to merge the two
@@ -658,7 +655,7 @@ mixin _BatchEditQueries
       readsFrom: {pendingEdits, pendingBatchTracks},
     ).getSingle();
     final id = taken.read<int?>('id');
-    if (id != null) await _buildLaterEditsOn(uuid, revision, after: id);
+    if (id != null) await _buildLaterEditsOn({uuid: revision}, after: id);
   }
 
   /// A sync has just written the server's version of [uuids]. They show the

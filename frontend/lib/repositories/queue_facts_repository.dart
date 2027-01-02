@@ -8,6 +8,7 @@ import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/repositories/saved_queue_snapshot.dart';
 import 'package:frontend/repositories/table_watch.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -110,6 +111,16 @@ class QueueFactsRepository {
     _db.artists,
   }, () => _origin(sessionId)).distinct();
 
+  /// The origin of the queue of [SavedQueueSnapshot.getSavedSnapshot], or null.
+  Stream<QueueOrigin?> watchSavedOrigin() => watchTables(
+    _db,
+    {_db.queueSessions, _db.queueSessionItems, _db.albums, _db.artists},
+    () async {
+      final saved = await _queue.getSavedSnapshot();
+      return saved == null ? null : _origin(saved.session.id);
+    },
+  ).distinct();
+
   Future<QueueOrigin?> _origin(int sessionId) async {
     final session = await (_db.select(
       _db.queueSessions,
@@ -151,7 +162,7 @@ class QueueFactsRepository {
     Future<TrackUI?> firstFrom(int place) =>
         _firstFrom(sessionId, place, playsOffline: playsOffline);
     final next = await firstFrom(shown.playPosition + 1);
-    return next == null && repeat == QueueRepeatMode.all ? firstFrom(0) : next;
+    return next == null && repeat.wrapsAround ? firstFrom(0) : next;
   });
 
   /// The first track from [place] on, or the first download there that

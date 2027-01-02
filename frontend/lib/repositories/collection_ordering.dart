@@ -14,47 +14,51 @@ typedef TrackListOrder = ({
 /// rows, the queue a row tap builds, and the tracks a menu's Play next / Add
 /// to queue (`BrowseRepository.getTracksForScope`) acts on all come from here,
 /// so what a page shows is what plays. Views never pass order parameters.
-/// An artist's or album's name is ordered ignoring case and a leading "The ".
+/// Titles and names are ordered as `orderText` compares them, an artist's or
+/// album's without a leading "The ".
 abstract final class CollectionOrdering {
   /// An album's tracks: disc, then track number (missing counts as 0), then
-  /// case-insensitive title, then uuid. No per-track-artist key, so a
-  /// compilation plays in track order.
+  /// title, then uuid. No per-track-artist key, so a compilation plays in track
+  /// order.
   static final List<OrderParameter> albumTracks = [
     OrderParameter(column: 'disc_number', nullsAs: 0),
     OrderParameter(column: 'track_number', nullsAs: 0),
-    OrderParameter(column: 'title', caseInsensitive: true),
+    OrderParameter(column: 'title', byOrderText: true),
     OrderParameter(column: 'uuid_id'),
   ];
 
   /// The whole library (Tracks and Downloaded lists): the artist the track
-  /// names, album (both unknown last), disc, track (both missing first), uuid.
-  /// A track that names another artist than its album, such as a guest, stands
-  /// with that artist, away from the album. The ids keep apart what is ordered
-  /// as one name: the artists "The Band" and "Band", and the albums "The Wall"
-  /// and "Wall" of one artist; tracks without an album stay one group. The
-  /// index `idx_tm_library_queue_order` holds this order.
+  /// names, album (both unknown last), disc, track (both missing first), title,
+  /// uuid. A track that names another artist than its album, such as a guest,
+  /// stands with that artist, away from the album. The ids keep apart what is
+  /// ordered as one name: the artists "The Band" and "Band", and the albums
+  /// "The Wall" and "Wall" of one artist; tracks without an album stay one
+  /// group. The index `idx_tm_library_queue_order` holds this order.
   static final List<OrderParameter> libraryTracks = [
-    OrderParameter(column: 'artist', caseInsensitive: true, nullsLast: true),
+    OrderParameter(column: 'artist', byOrderText: true, nullsLast: true),
     OrderParameter(column: 'artist_id'),
-    OrderParameter(column: 'album', caseInsensitive: true, nullsLast: true),
+    OrderParameter(column: 'album', byOrderText: true, nullsLast: true),
     OrderParameter(column: 'album_id', whereKnown: 'album'),
     OrderParameter(column: 'disc_number'),
     OrderParameter(column: 'track_number'),
+    OrderParameter(column: 'title', byOrderText: true),
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// Tracks by title (case-insensitive, unknown last), then uuid. The index
+  /// Tracks by title (unknown last), then uuid. The index
   /// `idx_tm_title_order` holds this order.
   static final List<OrderParameter> tracksByTitle = [
-    OrderParameter(column: 'title', caseInsensitive: true, nullsLast: true),
+    OrderParameter(column: 'title', byOrderText: true, nullsLast: true),
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// Tracks by artist (unknown last), then [tracksByTitle]. The artist id
-  /// keeps the tracks of "The Band" and "Band" apart, as in [allAlbums].
+  /// Tracks by the artist they name (unknown last), then [tracksByTitle]. The
+  /// name with its "The" keeps the tracks of "The Band" and "Band" apart. The
+  /// artist id is that of the album's artist, so it would split the tracks of
+  /// one name.
   static final List<OrderParameter> tracksByArtist = [
-    OrderParameter(column: 'artist', caseInsensitive: true, nullsLast: true),
-    OrderParameter(column: 'artist_id'),
+    OrderParameter(column: 'artist', byOrderText: true, nullsLast: true),
+    OrderParameter(column: 'artist', countsThe: true),
     ...tracksByTitle,
   ];
 
@@ -64,11 +68,13 @@ abstract final class CollectionOrdering {
     ...tracksByTitle,
   ];
 
-  /// Tracks by the time they were added, newest first, then uuid. The index
-  /// `idx_tracks_added_order` holds this order.
+  /// Tracks by the time they were added, newest first; those of one time album
+  /// by album, each in [albumTracks] order. The index `idx_tracks_added_order`
+  /// gives the times in order.
   static final List<OrderParameter> tracksByAdded = [
     OrderParameter(column: 'created_at', isAscending: false),
-    OrderParameter(column: 'uuid_id'),
+    OrderParameter(column: 'album_id'),
+    ...albumTracks,
   ];
 
   /// Tracks by their newest listen (never played last), then
@@ -90,7 +96,7 @@ abstract final class CollectionOrdering {
   ];
 
   /// An artist's albums: the named ones, then the single groupings; each from
-  /// the oldest year (unknown last), then name (case-insensitive), album id.
+  /// the oldest year (unknown last), then name, album id.
   static final List<AlbumOrderParameter> artistAlbums = [
     AlbumOrderParameter(column: 'is_single_grouping'),
     AlbumOrderParameter(column: 'year', nullsLast: true),
@@ -104,7 +110,7 @@ abstract final class CollectionOrdering {
     tracks: albumTracks,
   );
 
-  /// Albums by title (case-insensitive, unknown last), then album id.
+  /// Albums by title (unknown last), then album id.
   static final List<AlbumOrderParameter> albumsByTitle = [
     AlbumOrderParameter(column: 'name', nullsLast: true),
     AlbumOrderParameter(column: 'id'),

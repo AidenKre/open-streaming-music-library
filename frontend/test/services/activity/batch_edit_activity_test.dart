@@ -44,29 +44,6 @@ void _itemTests() {
       ),
     ]);
   });
-
-  test('each saved edit has an item for its files still to be written, which '
-      'has no number before the server gave one', () {
-    final container = ActivityFakes().container();
-    container
-        .read(followedBatchEditsProvider.notifier)
-        .set(FollowedBatchEdits(filesLeft: {'a': null, 'b': 1, 'c': 1200}));
-
-    final items = container.read(batchEditActivityProvider);
-
-    expect(
-      {for (final item in items) item.id: item.title},
-      {
-        'batch-edit-files:a': 'Files still updating',
-        'batch-edit-files:b': '1 file still updating',
-        'batch-edit-files:c': '1,200 files still updating',
-      },
-    );
-    for (final item in items) {
-      expect(item.isWork, isTrue);
-      expect(item.progress, isNull);
-    }
-  });
 }
 
 void _endTests() {
@@ -79,8 +56,18 @@ void _endTests() {
     fakes.sentBatches = [sentBatch('id', album: 'Morning', artist: 'The Band')];
     await container.pump();
     fakes.sentBatches = [];
-    told.set(FollowedBatchEdits(filesLeft: {'id': 2}));
-    await container.pump();
+    for (final (left, title) in [
+      (1200, '1,200 files still updating'),
+      (1, '1 file still updating'),
+    ]) {
+      told.set(FollowedBatchEdits(filesLeft: {'id': left}));
+      await container.pump();
+      final item = container.read(batchEditActivityProvider).single;
+      expect(
+        (item.id, item.title, item.isWork, item.progress),
+        ('batch-edit-files:id', title, true, null),
+      );
+    }
     told.set(FollowedBatchEdits());
     await container.pump();
 

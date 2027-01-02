@@ -7,6 +7,10 @@ import 'package:frontend/models/library_scope.dart';
 /// library was restored. The batch is sent again.
 const _unknownBatch = 'batch_edit_not_found';
 
+/// Whether [e] is the music server's own word that it does not know a batch.
+bool isUnknownBatch(ApiException e) =>
+    e.servedBy != null && e.errorCode == _unknownBatch;
+
 /// What an error answer of the server means for the queued edit it is about.
 sealed class EditRefusal {
   const EditRefusal();
@@ -67,6 +71,8 @@ EditRefusal editRefusalOf(ApiException e, {CollectionScope? collection}) =>
       ),
       (409, 'revision_conflict') => const EditInConflict(),
       (409, 'unexpected_artist_merge') => const EditWouldMerge(),
+      // The edit goes after the next sign-in, which is asked for elsewhere.
+      (401, _) => const EditWaits(null),
       // A full disk may have room again without the person, but they have to
       // know meanwhile.
       (507, _) => EditWaits(e.serverSentence),

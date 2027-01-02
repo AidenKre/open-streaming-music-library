@@ -11,9 +11,9 @@ import 'package:frontend/models/app/value_equal.dart';
 /// a `Retry-After` header (seconds or HTTP-date) overrides the backoff up to
 /// [maxRetryAfter].
 ///
-/// [perAttemptTimeout] bounds how long any single attempt may wait for the
-/// HTTP response (the underlying request is not actually cancelled — see the
-/// note at `ApiClient._runAttempt`).
+/// [silenceLimit] is how long the server may send nothing, before its answer
+/// begins and between two parts of it; an attempt that reaches it has failed.
+/// The body of a streamed answer is for whoever reads it to limit.
 ///
 /// [triggerOfflineHook] is the policy-level opt-out for the global
 /// network-failure listeners: probes (health check, cover art) want their
@@ -22,7 +22,7 @@ class RetryPolicy extends ValueEqual {
   final int maxAttempts;
   final Duration baseDelay;
   final Duration maxRetryAfter;
-  final Duration perAttemptTimeout;
+  final Duration silenceLimit;
   final Set<int> retryableStatusCodes;
   final bool triggerOfflineHook;
 
@@ -30,7 +30,7 @@ class RetryPolicy extends ValueEqual {
     this.maxAttempts = 3,
     this.baseDelay = const Duration(milliseconds: 250),
     this.maxRetryAfter = const Duration(seconds: 10),
-    this.perAttemptTimeout = const Duration(seconds: 10),
+    this.silenceLimit = const Duration(seconds: 10),
     this.retryableStatusCodes = const {408, 429, 502, 503, 504},
     this.triggerOfflineHook = true,
   }) : assert(maxAttempts >= 1, 'maxAttempts must be >= 1');
@@ -48,7 +48,7 @@ class RetryPolicy extends ValueEqual {
     int? maxAttempts,
     Duration? baseDelay,
     Duration? maxRetryAfter,
-    Duration? perAttemptTimeout,
+    Duration? silenceLimit,
     Set<int>? retryableStatusCodes,
     bool? triggerOfflineHook,
   }) {
@@ -56,7 +56,7 @@ class RetryPolicy extends ValueEqual {
       maxAttempts: maxAttempts ?? this.maxAttempts,
       baseDelay: baseDelay ?? this.baseDelay,
       maxRetryAfter: maxRetryAfter ?? this.maxRetryAfter,
-      perAttemptTimeout: perAttemptTimeout ?? this.perAttemptTimeout,
+      silenceLimit: silenceLimit ?? this.silenceLimit,
       retryableStatusCodes: retryableStatusCodes ?? this.retryableStatusCodes,
       triggerOfflineHook: triggerOfflineHook ?? this.triggerOfflineHook,
     );
@@ -67,7 +67,7 @@ class RetryPolicy extends ValueEqual {
     maxAttempts,
     baseDelay,
     maxRetryAfter,
-    perAttemptTimeout,
+    silenceLimit,
     retryableStatusCodes,
     triggerOfflineHook,
   ];
@@ -75,7 +75,7 @@ class RetryPolicy extends ValueEqual {
   @override
   String toString() =>
       'RetryPolicy(maxAttempts: $maxAttempts, baseDelay: $baseDelay, '
-      'maxRetryAfter: $maxRetryAfter, perAttemptTimeout: $perAttemptTimeout, '
+      'maxRetryAfter: $maxRetryAfter, silenceLimit: $silenceLimit, '
       'retryableStatusCodes: $retryableStatusCodes, '
       'triggerOfflineHook: $triggerOfflineHook)';
 }

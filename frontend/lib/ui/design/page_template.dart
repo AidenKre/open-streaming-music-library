@@ -31,7 +31,8 @@ const ScrollCacheExtent coverScrollCacheExtent = ScrollCacheExtent.viewport(1);
 /// [MediaQuery], and holds all text in it as [OsmlTextScaleCap] does.
 ///
 /// From the [PageFrameScope] above it takes the bell, the place for the bottom
-/// slot, the offset to start at and whether the scrollbar shows at first. It
+/// slot, the offset to start at and whether the scrollbar shows at first. That
+/// offset counts only for the [PageSpec.listValue] it was told with. The page
 /// tells the scope each new offset, or the one it is to have while
 /// [PageSpec.awaitsList], and goes to its top when the scope's count rises.
 /// Without a scope it starts at its top; without a place for it, it draws the
@@ -58,37 +59,40 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
   final _isSlim = ValueNotifier(false);
 
   /// Where the page last was, or was to be, with each list value.
-  final _places = <Object?, PageStart>{};
+  final _offsets = <Object?, double>{};
 
   /// Whether the page has just done a step of its own way back.
   bool _hasSteppedBack = false;
-
-  static const _top = StartAtOffset(0);
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_scroll != null) return;
+    final PageSpec(:start, :listValue, :awaitsList) = widget.spec;
     final kept = PageFrameScope.startOffsetOf(context);
+    final isSameList = PageFrameScope.startListValueOf(context) == listValue;
     _scroll = PageScrollController(
-      start: widget.spec.start ?? StartAtOffset(kept ?? 0),
-      awaitsList: widget.spec.awaitsList,
+      start: start ?? StartAtOffset(isSameList ? kept ?? 0 : 0),
+      awaitsList: awaitsList,
     );
   }
 
   @override
-  void scrollToTop() => _land(_top);
+  void scrollToTop() => _land(0);
 
-  void _land(PageStart place) {
-    _scroll!.land(place);
+  void _land(double offset) {
+    _scroll!.land(offset);
     // Nothing may move for it while the list is still to come.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _reportOffset();
     });
   }
 
-  void _reportOffset() =>
-      PageFrameScope.reportOffset(context, _scroll!.wantedOffset);
+  void _reportOffset() => PageFrameScope.reportOffset(
+    context,
+    _scroll!.wantedOffset,
+    listValue: widget.spec.listValue,
+  );
 
   @override
   void didUpdateWidget(PageTemplate oldWidget) {
@@ -97,12 +101,12 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
     final value = widget.spec.listValue;
     final before = oldWidget.spec.listValue;
     if (value == before) return;
-    _places[before] = _scroll!.place;
+    _offsets[before] = _scroll!.wantedOffset;
     final earlier = _hasSteppedBack || widget.spec.returnsToPlace
-        ? _places[value]
+        ? _offsets[value]
         : null;
     _hasSteppedBack = false;
-    _land(earlier ?? _top);
+    _land(earlier ?? 0);
   }
 
   @override
@@ -192,6 +196,7 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
             padding: top,
             extents: _scroll!.head,
             hasOwnEnd: widget.spec.headerEnd != null,
+            slimReplacesStaying: widget.spec.firstLineStays,
             parts: _headParts(isWide: isWide),
           ),
           const PageHeadCover(),
@@ -225,24 +230,34 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
       .above: isBesideExit
           ? Stack(children: [?spec.headerEnd, linesOf(above)])
           : linesOf(above),
-      if (staying.isNotEmpty) .staying: linesOf(staying),
+      if (staying.isNotEmpty)
+        .staying: spec.firstLineStays
+            ? _whileSlimIs(false, linesOf(staying))
+            : linesOf(staying),
       .below: linesOf([...below, if (!isBesideExit) ?spec.headerEnd]),
       if (spec.slimHead case final slimHead? when !isWide)
-        .slim: ValueListenableBuilder(
-          valueListenable: _isSlim,
-          // The focus must not go to what is not shown.
-          builder: (_, isSlim, child) =>
-              ExcludeFocus(excluding: !isSlim, child: child!),
-          child: PageSlimHeadBar(
+        .slim: _whileSlimIs(
+          true,
+          PageSlimHeadBar(
             slimHead,
             exit: spec.exit,
             onExit: _exit,
+            isTitleInMiddle: spec.firstLineStays,
             refresh: spec.refreshPlace == .besideSelect ? spec.refresh : null,
             select: slimHead.select ?? spec.select,
           ),
         ),
     };
   }
+
+  /// Keeps the focus out of [part] while that is not shown: it is there only
+  /// while the slim head [isShown], or only while that is not.
+  Widget _whileSlimIs(bool isShown, Widget part) => ValueListenableBuilder(
+    valueListenable: _isSlim,
+    builder: (_, isSlim, child) =>
+        ExcludeFocus(excluding: isSlim != isShown, child: child!),
+    child: part,
+  );
 }
 
 /// Tells [sliver] by its [MediaQuery] that the page ends with [bottom] pixels

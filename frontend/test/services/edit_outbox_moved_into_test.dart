@@ -2,7 +2,6 @@
 // tracks that this device does not list there yet.
 import 'dart:math';
 
-import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -54,7 +53,11 @@ void _albumTests(_App app, _Server server) {
           '${isSavedBefore ? 'saved before' : 'still queued'}', () async {
         final h = app();
         await h.editTrack('a', {'album': ' evening'});
-        if (isSavedBefore) await h.outbox.flush();
+        if (isSavedBefore) {
+          server().http.changesStatus = 403;
+          await h.outbox.flush();
+          server().http.changesStatus = 200;
+        }
         final id = await h.editAll(otherAlbum, ['c'], {'genre': 'Jazz'});
         expect(await h.shown('a', 'genre'), 'Jazz');
 
@@ -187,6 +190,12 @@ void _laterBatchTests(_App app, _Server server) {
       (EditOutboxHarness h) => h.rename(quintet, 'Combo'),
       (EditOutboxHarness h) => h.editTrack('a', {'artist': 'Quintet'}),
     ),
+    (
+      'the name of an artist goes before a later edit that lists a track of '
+          'another one under the new name',
+      (EditOutboxHarness h) => h.rename(quintet, 'Combo'),
+      (EditOutboxHarness h) => h.editTrack('a', {'album_artist': 'Combo'}),
+    ),
   ]) {
     test('while the server saves it, an edit of $name', () async {
       final h = app();
@@ -218,13 +227,7 @@ void _lookupTests() {
     recorder.reset();
     expect(await db.tracksMovedInto(otherAlbum, syncedTo: 0), isEmpty);
     final lookup = recorder.statements.last;
-    final plan = await db
-        .customSelect(
-          'EXPLAIN QUERY PLAN ${lookup.sql}',
-          variables: [for (final a in lookup.args) Variable(a)],
-        )
-        .get();
-    final steps = [for (final row in plan) row.read<String>('detail')];
+    final steps = await db.planTextsOf(lookup);
     expect(steps, contains(startsWith('SEARCH t USING INDEX')));
     expect(steps, contains(startsWith('SEARCH tm USING INDEX')));
   });

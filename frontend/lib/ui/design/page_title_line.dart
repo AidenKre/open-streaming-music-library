@@ -4,7 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'button.dart';
 import 'page_head_line.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// Before the toner patch and before the search.
 const _gap = 8.0;
@@ -18,8 +21,8 @@ const _beforeRefresh = 12.0;
 const _beforeTabs = 62.0;
 
 /// Where the line below the tabs begins, from their top left corner: under
-/// their first word.
-const _tabsLinePlace = Offset(12, 44);
+/// their first word, as far down as they are high.
+final _tabsLinePlace = Offset(12, Button.leastSize.height);
 
 /// How much of the height of that line counts as its own. The rest of it
 /// reaches into the next line of the page.

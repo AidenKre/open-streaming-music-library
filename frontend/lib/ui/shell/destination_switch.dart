@@ -7,9 +7,15 @@ import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/deletion_review/deletion_review.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/get_info/get_info.dart';
+import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/recently_added/recently_added.dart';
+import 'package:frontend/features/recently_played/recently_played.dart';
+import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
+import 'package:frontend/features/stats/stats.dart';
+import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -23,19 +29,16 @@ import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/convert_flow.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
-import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
-import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/app_root.dart';
+import 'package:frontend/ui/shell/blocked_server_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
-import 'package:frontend/ui/uploads/uploads_page.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 
 /// Answers every [Destination]: the one place that knows its page. Where there
@@ -56,43 +59,38 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
     (above, ref) => unawaited(startConversion(above, ref, track.uuidId)),
   ),
   OpenConvert(:final scope) => _scopePage(scope),
-  OpenRecentlyPlayed(:final downloadedOnly) => _oldPage(
-    SeeAllRecentsPage(initialDownloaded: downloadedOnly),
+  OpenRecentlyPlayed(:final downloadedOnly) => _playedPage(
+    RecentlyPlayedOverview(downloadedOnly: downloadedOnly),
   ),
   OpenRecentlyAdded(:final downloadedOnly) => OpensPage(
     RecentlyAddedPage(downloadedOnly: downloadedOnly),
   ),
   OpenSearch() => const ShowsTabRoot(ShellTab.search),
   OpenSeeAll() => _seeAllPage(destination),
-  OpenStats() || OpenRanking() => _oldPage(const ListeningStatsPage()),
+  OpenStats() => const OpensPage(StatsPage()),
+  OpenRanking() => OpensPage(RankingPage(destination)),
   OpenQueue() => const ShowsTabRoot(ShellTab.queue),
-  OpenPlayer() => _above(
-    (above, _) => showFullPlayer(above),
-    takesPlaceOfScreen: true,
-  ),
+  OpenPlayer() => const OpensPage(PlayerPage()),
   OpenEditConflict() => _above((above, _) => showEditIssues(above)),
-  OpenSettings() || OpenChangeServer() => const OpensAboveFrame(SettingsPage()),
+  OpenSettings() => const OpensAboveFrame(SettingsPage()),
+  OpenChangeServer() => const OpensAboveFrame(BlockedServerPage()),
   OpenSyncDiagnostics() => const OpensPage(SyncStoragePage()),
   OpenLicences() => const OpensAboveFrame(LicensePage()),
   OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),
-  OpenUploads() || OpenUploadChildren() => const OpensAboveFrame(UploadsPage()),
+  OpenUploads() => const OpensPage(UploadsPage()),
+  OpenUploadChildren() => OpensPage(UploadChildrenPage(destination)),
   OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),
   OpenManageLibrary() ||
   OpenDeletionJobs() => const OpensAboveFrame(ManageLibraryPage()),
-  OpenDeletionReview(:final request) => RunsAction(
-    openDeletionReview(request),
-    takesPlaceOfScreen: false,
-  ),
+  OpenDeletionReview(:final request) => RunsAction(openDeletionReview(request)),
   OpenDuplicates() => const OpensAboveFrame(DuplicatesPage()),
   OpenDownloads() => const OpensPage(DownloadsPage()),
   OpenConversions() => const OpensAboveFrame(ConversionsPage()),
   OpenItemMenu(:final subject, :final anchor) => RunsAction(
     openItemMenu(subject, anchor),
-    takesPlaceOfScreen: false,
   ),
   OpenExternalLink(:final link) => RunsAction(
     (_, ref) => unawaited(_openLink(ref, link)),
-    takesPlaceOfScreen: false,
   ),
 };
 
@@ -102,9 +100,10 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 );
 
 /// Does at once what the switch answers to [destination]: opens a page through
-/// the shared navigation, shows a tab at its root, puts an old page on top of
-/// all that is on the session host, or runs an action. A page that is on top of
-/// the tab it belongs to already is shown there and not opened once more.
+/// the shared navigation, shows a tab by [showTabRoot], puts an old page on top
+/// of all that is on the session host, or runs an action. A page that is on top
+/// of the tab it belongs to, or else of the shown one, already is shown there
+/// and not opened once more.
 /// Before a page or the root of a tab is shown, all that lies above the frame
 /// is closed.
 ///
@@ -120,11 +119,11 @@ void openDestination(
   switch (ref.read(destinationSwitchProvider)(destination)) {
     case OpensPage(:final tab):
       SessionHost.closeAboveRoot(context);
-      final isOnTop =
-          tab != null &&
-          ref.read(navigationProvider).stackOf(tab).lastOrNull == destination;
-      if (isOnTop) {
-        navigation.selectTab(tab);
+      final shown = ref.read(navigationProvider);
+      final target = tab ?? shown.tab;
+      final onTop = shown.stackOf(target).lastOrNull;
+      if (onTop != null && _isSamePage(onTop, destination)) {
+        navigation.selectTab(target);
       } else {
         navigation.open(destination, tab: tab);
       }
@@ -132,13 +131,52 @@ void openDestination(
       SessionHost.push(context, page);
     case ShowsTabRoot(:final tab):
       SessionHost.closeAboveRoot(context);
-      navigation
-        ..popToRoot(tab)
-        ..selectTab(tab);
+      showTabRoot(ref, tab);
     case RunsAction(:final run):
       run(context, ref);
   }
 }
+
+/// Shows [tab] at its root and answers true, unless one of its pages holds
+/// changes that are not saved. Then the pages above that one are closed, and
+/// [tab] is shown there. Where that page was on top already, it asks what is to
+/// become of the changes, as Back does.
+bool showTabRoot(WidgetRef ref, ShellTab tab) {
+  final navigation = ref.read(navigationCommandsProvider);
+  final pages = ref.read(navigationProvider).openPagesOf(tab);
+  for (final page in pages.reversed) {
+    final unsaved = _unsavedTrackOf(ref, page.destination);
+    if (unsaved == null) continue;
+    navigation
+      ..closeAbove(page)
+      ..selectTab(tab);
+    if (page == pages.last) {
+      ref.read(getInfoCommandsProvider(unsaved)).pressBack();
+    }
+    return false;
+  }
+  navigation
+    ..popToRoot(tab)
+    ..selectTab(tab);
+  return true;
+}
+
+/// The track whose tags were changed on [page] and not saved; null for none.
+TrackScope? _unsavedTrackOf(WidgetRef ref, Destination page) => switch (page) {
+  OpenGetInfo(subject: final TrackScope track)
+      when ref.read(getInfoStateProvider(track)).hasUnsavedChanges =>
+    track,
+  _ => null,
+};
+
+/// Whether [page] shows what [destination] opens. An album is one page whatever
+/// artist it is named with: a track names it with its own.
+bool _isSamePage(Destination page, Destination destination) =>
+    switch ((page, destination)) {
+      (OpenAlbum(album: final shown), OpenAlbum(:final album)) =>
+        shown.albumId == album.albumId,
+      _ => page == destination,
+    };
 
 /// Opens destinations as the app's [DestinationSwitch] answers them. Its
 /// [context] and [ref] are passed on to [openDestination]: the context is below
@@ -180,13 +218,8 @@ OpensPage _oldPage(Widget page, {ShellTab? tab}) =>
 
 /// An action whose sheets and dialogs open above the frame, on the session's
 /// navigator.
-RunsAction _above(
-  void Function(BuildContext above, WidgetRef ref) run, {
-  bool takesPlaceOfScreen = false,
-}) => RunsAction(
-  (context, ref) => run(SessionHost.sheetContext(context), ref),
-  takesPlaceOfScreen: takesPlaceOfScreen,
-);
+RunsAction _above(void Function(BuildContext above, WidgetRef ref) run) =>
+    RunsAction((context, ref) => run(SessionHost.sheetContext(context), ref));
 
 /// Opens [link] in the browser of the system, or says that none has opened.
 Future<void> _openLink(WidgetRef ref, LastfmLink link) async {
@@ -200,7 +233,9 @@ DestinationAnswer _answerToLibrary(OpenLibrary library) => switch (library) {
   OpenLibrary(pick: PickPurpose()) => _inLibrary(const TracksBrowsePage()),
   OpenLibrary(downloadedOnly: true) => _inLibrary(const DownloadedTracksPage()),
   // The tab starts with this list, so it stacks no page.
-  OpenLibrary(tab: MediaKind.artists) => const ShowsTabRoot(ShellTab.library),
+  OpenLibrary(tab: null || MediaKind.artists) => const ShowsTabRoot(
+    ShellTab.library,
+  ),
   // The old albums grid is where singles are listed.
   OpenLibrary(tab: MediaKind.albums || MediaKind.singles) => _inLibrary(
     const AlbumsBrowsePage(),
@@ -210,9 +245,12 @@ DestinationAnswer _answerToLibrary(OpenLibrary library) => switch (library) {
 
 OpensPage _inLibrary(Widget page) => _oldPage(page, tab: ShellTab.library);
 
+OpensPage _playedPage(RecentlyPlayedPagePlace place) =>
+    OpensPage(RecentlyPlayedPage(place: place));
+
 OpensPage _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
-  RecentlyPlayedSeeAll() => _oldPage(
-    SeeAllRecentsPage(initialDownloaded: seeAll.downloadedOnly),
+  RecentlyPlayedSeeAll(:final media) => _playedPage(
+    RecentlyPlayedFullList(media, downloadedOnly: seeAll.downloadedOnly),
   ),
   RecentlyAddedSeeAll(:final media) => OpensPage(
     RecentlyAddedPage(tab: media, downloadedOnly: seeAll.downloadedOnly),

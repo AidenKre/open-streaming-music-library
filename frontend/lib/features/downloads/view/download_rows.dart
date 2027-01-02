@@ -22,7 +22,7 @@ JobRow activeDownloadRow(
     ?_unusualQuality(row.quality, row.unplayableCodec, usualQuality),
   ], isCompact: isCompact),
   progress: (part: row.progress),
-  buttons: [_cancel(() => commands.pressCancel(row.id))],
+  buttons: [_cancel(row.title, () => commands.pressCancel(row.id))],
 );
 
 /// Names the quality as [activeDownloadRow] does.
@@ -39,7 +39,7 @@ JobRow queuedDownloadRow(
       ?_size(row.expectedBytes),
       ?_unusualQuality(row.quality, row.unplayableCodec, usualQuality),
     ], isCompact: isCompact),
-    buttons: [_cancel(() => commands.pressCancel(row.id))],
+    buttons: [_cancel(row.title, () => commands.pressCancel(row.id))],
   ),
   QueuedAlbumRow(:final albumId, :final queuedCount, :final trackCount) =>
     JobRow(
@@ -55,7 +55,7 @@ JobRow queuedDownloadRow(
         ?_size(row.expectedBytes),
         ?_unusualQuality(row.quality, row.unplayableCodec, usualQuality),
       ],
-      buttons: [_cancel(() => commands.pressCancelAlbum(albumId))],
+      buttons: [_cancel(row.title, () => commands.pressCancelAlbum(albumId))],
     ),
 };
 
@@ -82,6 +82,7 @@ JobRow finishedDownloadRow(
       if (offersTryAgain)
         Button(
           label: 'Try again',
+          spokenLabel: 'Try again ${row.title}',
           kind: .primary,
           size: .low,
           onTap: () => commands.pressTryAgain(row.id),
@@ -90,8 +91,12 @@ JobRow finishedDownloadRow(
   ),
 };
 
-Button _cancel(VoidCallback onTap) =>
-    Button(label: 'Cancel', size: .low, onTap: onTap);
+Button _cancel(String title, VoidCallback onTap) => Button(
+  label: 'Cancel',
+  spokenLabel: 'Cancel $title',
+  size: .low,
+  onTap: onTap,
+);
 
 /// The artist and the [facts] of the file. A compact row has the artist last,
 /// where it goes on in the next line.

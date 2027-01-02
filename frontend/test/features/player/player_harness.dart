@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
+import 'package:flutter_riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -34,13 +34,16 @@ class PlayerHarness {
       reduceMotion: ReduceMotion.off,
     ),
     CodecSupport codecs = const CodecSupport.unknown(),
-  }) : player = RecordingQueuePlayer(playing) {
+    List<Override> overrides = const [],
+  }) : player = RecordingQueuePlayer(playing),
+       _motion = testValue(motion) {
     container = testContainer(
       db: db,
       overrides: [
         ...conditions.overrides,
+        ...overrides,
         queuePlayerProvider.overrideWith(() => player),
-        allowedMotionProvider.overrideWithValue(motion),
+        allowedMotionProvider.overrideWith((ref) => ref.watch(_motion)),
         codecSupportProvider.overrideWithValue(codecs),
         queueOriginProvider.overrideWithValue(null),
         currentAddedByHandProvider.overrideWithValue(null),
@@ -69,6 +72,7 @@ class PlayerHarness {
   final conditions = ConditionFakes();
   final librarySync = RecordingTrackSync();
   final _synced = testValue<bool?>(null);
+  final NotifierProvider<TestValue<AllowedMotion>, AllowedMotion> _motion;
   final _next = testValue<TrackUI?>(null);
   late final ProviderContainer container;
 
@@ -84,6 +88,10 @@ class PlayerHarness {
   Duration get position => container.read(playerPositionProvider);
 
   PlayerCommands get commands => container.read(playerCommandsProvider);
+
+  /// What may move from now on.
+  set motion(AllowedMotion allowed) =>
+      container.read(_motion.notifier).set(allowed);
 
   /// Whether a complete library sync was ever done.
   set synced(bool value) => container.read(_synced.notifier).set(value);
@@ -107,7 +115,8 @@ class PlayerHarness {
       );
 }
 
-/// A track of which only what is given is known.
+/// A track, [length] long as the library says, of which only what is given is
+/// known.
 TrackUI playerTrack(
   String uuid, {
   String? title,
@@ -116,29 +125,43 @@ TrackUI playerTrack(
   bool hasAlbumArt = false,
   int? coverArtId,
   String? codec,
+  Duration? length = const Duration(minutes: 3),
+  int? albumId,
+  int? artistId,
+  int? number,
+  int? disc,
+  int? sampleRateHz,
+  double? bitrateKbps,
+  String? downloadedQuality,
 }) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   title: title,
   artist: artist,
   album: album,
   codec: codec,
-  duration: null,
-  bitrateKbps: null,
-  sampleRateHz: null,
+  duration: length == null ? null : length.inMilliseconds / 1000,
+  bitrateKbps: bitrateKbps,
+  sampleRateHz: sampleRateHz,
+  albumId: albumId,
+  artistId: artistId,
+  trackNumber: number,
+  discNumber: disc,
+  downloadedQuality: downloadedQuality,
   channels: null,
   hasAlbumArt: hasAlbumArt,
   coverArtId: coverArtId,
 );
 
-/// The player with [track] as the queue entry [itemId], [length] long as the
-/// library says.
+/// The player with [track] as the queue entry [itemId], [measured] long as the
+/// engine says.
 AudioState playingAt(
   Duration position, {
   TrackUI? track,
   int itemId = 1,
-  Duration? length = const Duration(minutes: 3),
+  Duration? measured,
   bool playWhenReady = true,
   EngineProcessingState processing = EngineProcessingState.ready,
 }) => AudioState(
@@ -148,7 +171,7 @@ AudioState playingAt(
     playWhenReady: playWhenReady,
     processing: processing,
     position: position,
-    catalogDuration: length,
+    measuredDuration: measured,
   ),
   queue: QueueSlice(sessionId: 1, currentItemId: itemId, totalCount: 2),
 );

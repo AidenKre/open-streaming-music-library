@@ -255,9 +255,7 @@ ScenarioScreen _quality() {
     overrides: [
       ...downloads.overrides,
       ...settingsOverrides(rows: settingsRowsOverride),
-      libraryActionsProvider.overrideWith(
-        (ref) => ScenarioLibraryActions(ref, items),
-      ),
+      libraryActionsProvider.overrideWith((_) => ScenarioLibraryActions(items)),
     ],
     opener: (context, openerRef) {
       ref = openerRef;

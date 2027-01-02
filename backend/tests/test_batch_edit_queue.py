@@ -12,9 +12,10 @@ from app.database.batch_edit_jobs import RefusedBatch, UnendedBatch
 from app.database.batch_edits import SavedBatch
 from app.models.batch_edit import TrackBatchEditRequest
 from app.models.track import Track
+from tests.generated_rows import fill_user
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must, track_of
-from tests.sqlite_helpers import sql_rows, trace_connections
+from tests.sqlite_helpers import count_steps, sql_rows, trace_connections
 
 
 def test_the_tracks_of_the_largest_batch_are_looked_up_at_once(db: OwnedTestDatabase) -> None:
@@ -42,6 +43,38 @@ def test_the_tracks_whose_files_wait_are_left_out_of_the_analysis_through_an_ind
     for read in reads:
         plan = [str(row[3]) for row in sql_rows(db, f"EXPLAIN QUERY PLAN {read}")]
         assert any("idx_edit_journal_track (uuid_id=?)" in step for step in plan), plan
+
+
+@pytest.mark.parametrize("target", ["album", "artist"])
+def test_an_edit_finds_its_tracks_by_their_album_or_artist_whatever_the_library_holds(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    added = [track_of(f"/music/owner/{n}.flac", f"Song {n}", album="Kid A") for n in range(10)]
+    for track in added:
+        assert db.add_track(track)
+    tracks = [must(db.get_track_by_uuid(track.uuid_id)) for track in added]
+    metadata = tracks[0].metadata
+    request = TrackBatchEditRequest.model_validate(
+        {
+            "batch_id": str(uuid.uuid4()),
+            f"{target}_id": metadata.album_id if target == "album" else metadata.artist_id,
+            "genre": "Rock",
+            "tracks": [{"uuid_id": t.uuid_id, "base_revision": t.revision} for t in tracks],
+        }
+    )
+    statements: list[str] = []
+    with monkeypatch.context() as traced:
+        traced.setattr(sqlite3, "connect", trace_connections(sqlite3.connect, statements))
+        assert len(db.plan_batch_edit(request, owner_id=db.owner_id)) == 10
+    [find] = [s for s in statements if "live_tracks" in s]
+    plan = [str(row[3]) for row in sql_rows(db, f"EXPLAIN QUERY PLAN {find}")]
+    assert any(f"idx_tm_{target}_id ({target}_id=?)" in step for step in plan), plan
+
+    alone, _ = count_steps(lambda: db.plan_batch_edit(request, owner_id=db.owner_id))
+    fill_user(db, owner_id=db.owner_id, tracks=5_000)
+    among_many, _ = count_steps(lambda: db.plan_batch_edit(request, owner_id=db.owner_id))
+
+    assert among_many == alone
 
 
 class _Queue:

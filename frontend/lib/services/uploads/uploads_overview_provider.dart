@@ -15,7 +15,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart'
     show serverBindingRepositoryProvider;
 import 'package:frontend/repositories/server_binding_repository.dart'
-    show ServerBindingRepository;
+    show ServerBindingRepository, SignedInRows;
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/session_service.dart';
@@ -52,14 +52,10 @@ final uploadRunCountsProvider =
     StreamProvider<Map<String, Map<UploadItemState, int>>>((ref) {
       final store = ref.read(uploadIntentStoreProvider);
       final binding = ref.read(serverBindingRepositoryProvider);
-      return () async* {
-        final token = (await binding.current())?.localBindingId;
-        if (token == null) {
-          yield const <String, Map<UploadItemState, int>>{};
-          return;
-        }
-        yield* store.watchRunCounts(token);
-      }();
+      return binding.watchForSignedIn(
+        empty: const {},
+        watch: store.watchRunCounts,
+      );
     });
 
 /// The current binding's counts of the list's rows by group (a ZIP's files
@@ -68,14 +64,10 @@ final uploadRunCountsProvider =
 final uploadStateCountsProvider = StreamProvider<Map<UploadGroup, int>?>((ref) {
   final store = ref.read(uploadIntentStoreProvider);
   final binding = ref.read(serverBindingRepositoryProvider);
-  return () async* {
-    final token = (await binding.current())?.localBindingId;
-    if (token == null) {
-      yield null;
-      return;
-    }
-    yield* store.watchTopLevelCounts(token);
-  }();
+  return binding.watchForSignedIn(
+    empty: null,
+    watch: store.watchTopLevelCounts,
+  );
 });
 
 /// How many rows the Uploads list reads at once; the list keeps only the
@@ -93,17 +85,14 @@ class UploadsListReads {
   /// The number of listed rows under [filter], live: the sum of their
   /// grouped counts (every listed row is in exactly one group), emitted
   /// again only when the number differs.
-  Stream<int> watchRowCount({UploadFilter filter = UploadFilter.all}) async* {
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) {
-      yield 0;
-      return;
-    }
-    yield* _store
-        .watchTopLevelCounts(token)
-        .map((groups) => UploadIntentStore.countUnder(groups, filter))
-        .distinct();
-  }
+  Stream<int> watchRowCount({UploadFilter filter = UploadFilter.all}) =>
+      _binding.watchForSignedIn(
+        empty: 0,
+        watch: (token) => _store
+            .watchTopLevelCounts(token)
+            .map((groups) => UploadIntentStore.countUnder(groups, filter))
+            .distinct(),
+      );
 
   /// [limit] rows of those under [filter] from [offset], in the list's order,
   /// live.
@@ -111,19 +100,11 @@ class UploadsListReads {
     required int offset,
     required int limit,
     UploadFilter filter = UploadFilter.all,
-  }) async* {
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) {
-      yield const <UploadIntentRecord>[];
-      return;
-    }
-    yield* _store.watchPage(
-      token,
-      offset: offset,
-      limit: limit,
-      filter: filter,
-    );
-  }
+  }) => _binding.watchForSignedIn(
+    empty: const [],
+    watch: (token) =>
+        _store.watchPage(token, offset: offset, limit: limit, filter: filter),
+  );
 }
 
 final uploadsListReadsProvider = Provider<UploadsListReads>(
@@ -151,14 +132,7 @@ final findUploadProvider =
 final uploadRunsProvider = StreamProvider<List<UploadRun>>((ref) {
   final runs = ref.read(uploadRunStoreProvider);
   final binding = ref.read(serverBindingRepositoryProvider);
-  return () async* {
-    final token = (await binding.current())?.localBindingId;
-    if (token == null) {
-      yield const <UploadRun>[];
-      return;
-    }
-    yield* runs.watchForBinding(token);
-  }();
+  return binding.watchForSignedIn(empty: const [], watch: runs.watchForBinding);
 });
 
 /// The server's latest summary per batch (the upload manager's polling), live.

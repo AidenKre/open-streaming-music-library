@@ -1,6 +1,5 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/common/cover_line.dart';
 
 /// The first of the [cards], as many as fit beside each other, one at least.
 class CardsOnOneLine extends StatelessWidget {
@@ -18,12 +17,12 @@ class CardsOnOneLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (_, room) {
-      final fitting = (room.maxWidth + gap) ~/ (cardWidth + gap);
+      final line = CoverLine.fixed(room.maxWidth, cover: cardWidth, gap: gap);
       return Row(
         crossAxisAlignment: .start,
         spacing: gap,
         children: [
-          for (final card in cards.take(math.max(1, fitting)))
+          for (final card in cards.take(line.count))
             SizedBox(width: cardWidth, child: card),
         ],
       );

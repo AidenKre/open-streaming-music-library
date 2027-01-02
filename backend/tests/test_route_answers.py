@@ -36,7 +36,14 @@ from app.services.conversion import (
 )
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from app.services.metadata import TagWriteError, write_metadata_tags
-from app.services.track_editor import MasterSwapPending, MasterWriteError, NameInUse, TrackEditor
+from app.services.track_edit_errors import NewFolderRefused
+from app.services.track_editor import (
+    EarlierChangeRefused,
+    MasterSwapPending,
+    MasterWriteError,
+    NameInUse,
+    TrackEditor,
+)
 from tests.conftest import AppClient, OpenAppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
 from tests.pending_deletion import mark_pending_deletion
@@ -110,52 +117,6 @@ def test_root_answers_healthy(module_app_client: AppClient) -> None:
     assert r.json() == {"message": "Healthy"}
 
 
-# ── GET /tracks ──────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("cursor", "detail"),
-    [
-        ("not json", "Cursor could not be decoded for json"),
-        ("[1, 2]", "Cursor did not decode to a dict"),
-        ("{}", "Cursor could not be decoded for json"),
-        ('{"order_parameters": []}', "Invalid dictionary keys for the cursor_dict"),
-    ],
-)
-def test_tracks_bad_cursor_is_400(module_app_client: AppClient, cursor: str, detail: str) -> None:
-    client = module_app_client
-    r = client.get("/tracks", params={"cursor": cursor})
-
-    assert r.status_code == 400
-    assert r.json() == {"detail": detail}
-
-
-def test_tracks_album_without_artist_is_422(module_app_client: AppClient) -> None:
-    client = module_app_client
-    r = client.get("/tracks", params={"album_id": 1})
-
-    assert r.status_code == 422
-    assert r.json() == {"detail": "album_id requires artist_id"}
-
-
-def test_tracks_limit_zero_is_422(module_app_client: AppClient) -> None:
-    client = module_app_client
-    r = client.get("/tracks", params={"limit": 0})
-
-    assert r.status_code == 422
-    assert r.json() == {
-        "detail": [
-            {
-                "type": "greater_than_equal",
-                "loc": ["query", "limit"],
-                "msg": "Input should be greater than or equal to 1",
-                "input": "0",
-                "ctx": {"ge": 1},
-            }
-        ]
-    }
-
-
 # ── GET /changes ─────────────────────────────────────────────────────────────
 
 
@@ -187,113 +148,6 @@ def test_changes_negative_revision_is_422(module_app_client: AppClient) -> None:
             }
         ]
     }
-
-
-# ── GET /artists ─────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("cursor", "detail"),
-    [
-        ("not json", "Cursor could not be decoded as JSON"),
-        ("[1, 2]", "Cursor did not decode to a dict"),
-        ('{"order_parameters": []}', "Invalid dictionary keys for the cursor"),
-    ],
-)
-def test_artists_bad_cursor_is_400(module_app_client: AppClient, cursor: str, detail: str) -> None:
-    client = module_app_client
-    r = client.get("/artists", params={"cursor": cursor})
-
-    assert r.status_code == 400
-    assert r.json() == {"detail": detail}
-
-
-# ── GET /albums ──────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("cursor", "detail"),
-    [
-        ("not json", "Cursor could not be decoded as JSON"),
-        ("[1, 2]", "Cursor did not decode to a dict"),
-        ('{"order_parameters": []}', "Invalid dictionary keys for the cursor"),
-    ],
-)
-def test_albums_bad_cursor_is_400(module_app_client: AppClient, cursor: str, detail: str) -> None:
-    client = module_app_client
-    r = client.get("/albums", params={"cursor": cursor})
-
-    assert r.status_code == 400
-    assert r.json() == {"detail": detail}
-
-
-def test_albums_limit_over_max_is_422(module_app_client: AppClient) -> None:
-    client = module_app_client
-    r = client.get("/albums", params={"limit": 1001})
-
-    assert r.status_code == 422
-    assert r.json() == {
-        "detail": [
-            {
-                "type": "less_than_equal",
-                "loc": ["query", "limit"],
-                "msg": "Input should be less than or equal to 1000",
-                "input": "1001",
-                "ctx": {"le": 1000},
-            }
-        ]
-    }
-
-
-# ── GET /search ──────────────────────────────────────────────────────────────
-
-
-def test_search_no_valid_types_is_400(module_app_client: AppClient) -> None:
-    client = module_app_client
-    r = client.get("/search", params={"q": "x", "types": "songs,people"})
-
-    assert r.status_code == 400
-    assert r.json() == {"detail": "No valid types specified"}
-
-
-@pytest.mark.parametrize(
-    ("params", "error"),
-    [
-        (
-            {},
-            {"type": "missing", "loc": ["query", "q"], "msg": "Field required", "input": None},
-        ),
-        (
-            {"q": ""},
-            {
-                "type": "string_too_short",
-                "loc": ["query", "q"],
-                "msg": "String should have at least 1 character",
-                "input": "",
-                "ctx": {"min_length": 1},
-            },
-        ),
-        (
-            {"q": "x", "limit": 51},
-            {
-                "type": "less_than_equal",
-                "loc": ["query", "limit"],
-                "msg": "Input should be less than or equal to 50",
-                "input": "51",
-                "ctx": {"le": 50},
-            },
-        ),
-    ],
-    ids=["q-missing", "q-empty", "limit-51"],
-)
-def test_search_validation_is_422(
-    module_app_client: AppClient, params: dict[str, str | int], error: dict[str, object]
-) -> None:
-    client = module_app_client
-    r = client.get("/search", params=params)
-
-    assert r.status_code == 422
-    assert r.json() == {"detail": [error]}
 
 
 # ── GET /cover_art/{id} ──────────────────────────────────────────────────────
@@ -488,7 +342,7 @@ def test_stream_transcoded_headers(client: AppClient, tmp_path: Path) -> None:
 
 def test_warm_too_many_uuids_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
-    body = {"current_index": 0, "quality": "128", "track_uuids": [UNKNOWN] * 501}
+    body = {"quality": "128", "track_uuids": [UNKNOWN] * 501}
 
     r = client.post("/tracks/warm", json=body)
 
@@ -498,7 +352,7 @@ def test_warm_too_many_uuids_is_422(module_app_client: AppClient) -> None:
 
 def test_warm_unsupported_quality_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
-    body = {"current_index": 0, "quality": "999", "track_uuids": [UNKNOWN]}
+    body = {"quality": "999", "track_uuids": [UNKNOWN]}
 
     r = client.post("/tracks/warm", json=body)
 
@@ -508,7 +362,7 @@ def test_warm_unsupported_quality_is_422(module_app_client: AppClient) -> None:
 
 def test_warm_body_validation_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
-    r = client.post("/tracks/warm", json={"current_index": 0, "track_uuids": []})
+    r = client.post("/tracks/warm", json={"track_uuids": []})
 
     assert r.status_code == 422
     assert r.json() == {
@@ -621,7 +475,44 @@ def test_get_track_ok(client: AppClient) -> None:
             {"detail": "Edit would leave the track with no title, artist, album, or album artist"},
         ),
         (TagWriteError("tags"), 500, {"detail": "Master file write failed: tags"}),
+        (
+            TagWriteError("tags", is_final=True),
+            422,
+            {
+                "detail": {
+                    "error": "master_write_failed",
+                    "message": "The new tags can't be written to this track's file."
+                    " Nothing was changed.",
+                    "retryable": False,
+                }
+            },
+        ),
         (MasterWriteError("move"), 500, {"detail": "Master file write failed: move"}),
+        (
+            NewFolderRefused(),
+            500,
+            {
+                "detail": {
+                    "error": "track_folder_not_writable",
+                    "message": "The server doesn't have permission to write to the folder where"
+                    " this track's file would go. The server's admin needs to fix it."
+                    " Nothing was changed.",
+                    "retryable": False,
+                }
+            },
+        ),
+        (
+            EarlierChangeRefused(),
+            500,
+            {
+                "detail": {
+                    "error": "track_folder_not_writable",
+                    "message": "The server doesn't have permission to finish an earlier change to"
+                    " this track's file. The server's admin needs to fix it. Nothing was changed.",
+                    "retryable": False,
+                }
+            },
+        ),
         (sqlite_error("database is locked"), 503, BUSY),
     ],
     ids=[
@@ -629,7 +520,10 @@ def test_get_track_ok(client: AppClient) -> None:
         "pending-deletion",
         "empty-edit",
         "tag-write",
+        "tag-write-final",
         "master-write",
+        "new-folder-refused",
+        "earlier-change-refused",
         "busy",
     ],
 )

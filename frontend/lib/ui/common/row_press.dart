@@ -1,11 +1,10 @@
-import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/layout.dart';
-import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 
+import 'menu_press.dart';
 import 'row_action.dart';
 import 'row_ground.dart';
 
@@ -29,7 +28,7 @@ class RowInput {
   final bool isPressed;
 
   /// Null for a row without '...'.
-  final VoidCallback? onMore;
+  final ValueChanged<Rect>? onMore;
 
   /// Whether the row shows its actions.
   bool get isActive => isHovered || isFocused;
@@ -89,11 +88,12 @@ class RowPress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    VoidCallback? asking(RowMenuCallback? menu) =>
-        menu == null ? null : () => menu(id, menuAnchorOf(context));
+    PressAtCallback? asking(RowMenuCallback? menu) => pressForMenu(
+      context,
+      menu == null ? null : (anchor) => menu(id, anchor),
+    );
 
     final longPress = asking(onLongPress);
-    final more = asking(onMore);
     return OsmlTextScaleCap(
       child: OsmlLayoutBuilder(
         builder: (_, layout) => Pressable(
@@ -111,19 +111,17 @@ class RowPress extends StatelessWidget {
           builder: (_, states) => Semantics(
             label: spokenText,
             checked: tickBox?.isTicked,
-            customSemanticsActions: longPress == null
-                ? null
-                : {
-                    const CustomSemanticsAction(label: 'More actions'):
-                        longPress,
-                  },
+            customSemanticsActions: moreActionsOf(longPress),
             child: builder(
               RowInput(
                 isWide: layout.atLeast(.medium),
                 isHovered: states.contains(WidgetState.hovered),
                 isFocused: states.contains(WidgetState.focused),
                 isPressed: takesTap && states.contains(WidgetState.pressed),
-                onMore: more,
+                onMore: switch (onMore) {
+                  null => null,
+                  final menu => (button) => menu(id, button),
+                },
               ),
             ),
           ),

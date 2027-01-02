@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:frontend/ui/design/told_when_built.dart';
+
+import 'told_when_built.dart';
 
 /// So many rows before the last one more are asked for.
 const _rowsAhead = 10;
@@ -10,8 +11,9 @@ const _rowsAhead = 10;
 /// keeps the keyboard focus when one above it comes or goes, by its key
 /// ([keyOf]), which no other row has.
 ///
-/// [onNearEnd] is called when a row near the end is built. Null while no more
-/// rows may follow; one that is given while that row is there is called then.
+/// [onNearEnd] is called each time the row some places before the last one is
+/// built. Null while no more rows may follow; one that is given while that row
+/// is there is called then.
 Widget rowsWithKeptFocus<R extends Object>(
   List<R> rows, {
   required Key Function(R row) keyOf,
@@ -25,10 +27,12 @@ Widget rowsWithKeptFocus<R extends Object>(
   return SliverList.builder(
     itemCount: rows.length,
     findChildIndexCallback: (key) => places[key],
-    itemBuilder: (_, index) => ToldWhenBuilt(
+    itemBuilder: (_, index) => KeyedSubtree(
       key: keyOf(rows[index]),
-      onBuilt: index == asking ? onNearEnd : null,
-      child: rowOf(rows[index]),
+      child: ToldWhenBuilt(
+        onBuilt: index == asking ? onNearEnd : null,
+        child: rowOf(rows[index]),
+      ),
     ),
   );
 }

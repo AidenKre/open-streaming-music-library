@@ -138,10 +138,9 @@ class TransferExecutor {
   /// send again; null when nothing is held back for a wait.
   int? _heldUntilMs;
 
-  /// The answers by which the server says it still holds an earlier
-  /// transfer of the file. Such a file gives its slot to the next file and
-  /// waits on its own.
-  static const _heldByServerCodes = {'upload_transfer_in_progress'};
+  /// The server still holds an earlier transfer of the file. Such a file
+  /// gives its slot to the next file and waits on its own.
+  static const _transferInProgressCode = 'upload_transfer_in_progress';
 
   /// The growing waits of a file the server still holds, one step per such
   /// answer in a row (then the last step).
@@ -293,10 +292,8 @@ class TransferExecutor {
       final runId = intent.runId;
       if (runId != null && _runHeld(runId)) continue;
       if (intent.parentItemUuid != null) continue; // a ZIP child is never PUT
-      final needsBytes = UploadStateGroup.awaitingBytes.contains(intent.state);
-      if (needsBytes &&
-          !intent.bytesOnThisDevice &&
-          !_running.containsKey(intent.itemUuid)) {
+      if (_running.containsKey(intent.itemUuid)) continue;
+      if (!intent.bytesOnThisDevice) {
         // Not picked on this device (adopted): never transferred from here.
         await _intents.update(
           bindingToken,
@@ -306,8 +303,6 @@ class TransferExecutor {
         );
         continue;
       }
-      // Not a break: later adopted rows still convert to on_other_device.
-      if (!needsBytes || _running.containsKey(intent.itemUuid)) continue;
       final notBefore = _heldNotBefore[intent.itemUuid];
       if (notBefore != null && notBefore > now) {
         if (heldUntil == null || notBefore < heldUntil) heldUntil = notBefore;
@@ -316,6 +311,7 @@ class TransferExecutor {
       final slot = _slotFor(intent.itemUuid, slots);
       if (slot == null) {
         unstarted = true;
+        // Not a break: later adopted rows still convert to on_other_device.
         continue;
       }
       _pinnedTo.remove(intent.itemUuid);
@@ -333,13 +329,11 @@ class TransferExecutor {
   /// Whether [cause] says the server still holds an earlier transfer of
   /// the file.
   static bool _heldByServer(Object cause) => switch (cause) {
-    ApiException(:final errorCode) => _heldByServerCodes.contains(errorCode),
+    ApiException(:final errorCode) => errorCode == _transferInProgressCode,
     _TransferStop(disposition: SubmissionAmbiguousAs(:final code)) =>
-      _heldByServerCodes.contains(code),
+      code == _transferInProgressCode,
     // The status asked first says `receiving`: the same answer.
-    StatusPending() => _heldByServerCodes.contains(
-      'upload_transfer_in_progress',
-    ),
+    StatusPending() => true,
     _ => false,
   };
 
@@ -424,6 +418,32 @@ class TransferExecutor {
         _progress.value = {..._progress.value}..remove(itemUuid);
       }
     }
+  }
+
+  /// Ends the send of a row that may still be sent: as the server's [answered]
+  /// item says, else in [state] with [code].
+  Future<void> _writeSent(
+    String token,
+    String itemUuid,
+    UploadItem? answered, {
+    required String state,
+    String? code,
+  }) {
+    final startable = UploadStateGroup.awaitingBytes.states;
+    return answered == null
+        ? _intents.update(
+            token,
+            [itemUuid],
+            lastState: Value(state),
+            lastErrorCode: Value(code),
+            onlyIfStateIn: startable,
+          )
+        : _intents.takeServerState(
+            token,
+            answered,
+            code: answered.error?.code ?? code,
+            onlyIfStateIn: startable,
+          );
   }
 
   /// What the server says about the item, as a submission status.
@@ -548,6 +568,7 @@ class TransferExecutor {
                 },
                 abortTrigger: Future.any([request.abortSignal, abort.future]),
               );
+              fetched = item;
               return item.toReceipt();
             } finally {
               watchdog?.cancel();
@@ -559,7 +580,7 @@ class TransferExecutor {
             throw _TransferStop(SubmissionTerminal(code));
           case StatusPending():
             throw const _TransferStop(
-              SubmissionAmbiguousAs('upload_transfer_in_progress'),
+              SubmissionAmbiguousAs(_transferInProgressCode),
             );
         }
       },
@@ -590,13 +611,8 @@ class TransferExecutor {
     }
     switch (outcome) {
       case SubmissionAccepted(:final receipt):
-        await _intents.update(
-          token,
-          [intent.itemUuid],
-          lastState: Value(receipt['state'] as String),
-          lastErrorCode: const Value(null),
-          onlyIfStateIn: startable,
-        );
+        final state = receipt['state'] as String;
+        await _writeSent(token, intent.itemUuid, fetched, state: state);
         _transferBackoff.reset();
       case SubmissionRejected(code: 'source_changed' || 'source_unavailable'):
         // Local and final for this operation; only a reselect resends.
@@ -630,24 +646,19 @@ class TransferExecutor {
         final dispatchable =
             item == null ||
             UploadStateGroup.awaitingOrReceivingBytes.contains(item.state);
-        await _intents.update(
+        await _writeSent(
           token,
-          [intent.itemUuid],
-          lastState: Value(
-            dispatchable ? UploadItemState.failed.wireName : item.rawState,
-          ),
-          lastErrorCode: Value(dispatchable ? code : item.error?.code ?? code),
-          onlyIfStateIn: startable,
+          intent.itemUuid,
+          dispatchable ? null : item,
+          state: UploadItemState.failed.wireName,
+          code: code,
         );
         // A 413 at the content request leaves the item `allocated` on the
         // server: the app cancels it once, so its bytes stop counting as
         // queued. The cancel's answer changes nothing in the row, and its
         // failure is not retried. Only the limit's 413 joins the run's
         // not-sent count; a file refused for its size is a failed file.
-        if (dispatchable &&
-            (code == storageLimitExceededCode ||
-                code == uploadTooLargeCode ||
-                code == libraryPermissionDeniedCode)) {
+        if (dispatchable && appCancelledCodes.contains(code)) {
           await _runs.countRefused(token, intent.runId, code, 1);
           try {
             await _api.cancelItem(intent.itemUuid, abortTrigger: _closing);
@@ -694,7 +705,7 @@ class TransferExecutor {
         }
         // The server leaves the item `allocated` after these answers.
         if (cause is ApiException &&
-            cause.errorCode != 'upload_transfer_in_progress' &&
+            cause.errorCode != _transferInProgressCode &&
             (cause.retryable == true ||
                 cause.statusCode >= 500 ||
                 cause.statusCode == 408)) {

@@ -311,8 +311,9 @@ def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn: sqlite3.Co
 0, 1);
         INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, owner_id)
             VALUES ('u', 'aac', 'm4a', 1);
-        INSERT INTO batch_edit_jobs (owner_id, batch_id, request_hash, request, track_count)
-            VALUES (1, 'b', 'h', '{}', 1);
+        INSERT INTO batch_edit_jobs
+            (owner_id, batch_id, request_hash, request, writes_files, track_count)
+            VALUES (1, 'b', 'h', '{}', 0, 1);
         INSERT INTO history_events VALUES ('e', 1, 'listen', 'track', 'u', 0, 1, 2, 0, 1);
         INSERT INTO history_hook_failures (subscriber, event_uuid, error, created_at)
             VALUES ('s', 'e', 'x', 0);
@@ -355,9 +356,9 @@ def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn: sqlite3.Co
         INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id, position, base_revision,
             status) VALUES (1, 'del', 'w', 0, 1, 'running');
         INSERT INTO deletion_journal (owner_id, operation_uuid, uuid_id, original_path,
-            quarantine_path, base_revision, src_dev, src_ino, src_size, master_missing, stage,
+            quarantine_path, base_revision, src_size, src_mtime_ns, master_missing, stage,
             created_at, updated_at) VALUES (1, 'del', 'w', '/m/sam/b', '/m/.deleting/1/del/w', 1,
-            1, 2, 3, 0, 'intent', 0, 0);
+            2, 3, 0, 'intent', 0, 0);
         INSERT INTO lastfm_connections (owner_id, connection_id, account_name, session_key_enc,
             opted_in, created_at, updated_at) VALUES (1, 'c', 'rj', 'enc', 1, 0, 0);
         INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, created_at)

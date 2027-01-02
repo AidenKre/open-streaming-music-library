@@ -38,15 +38,11 @@ final class SearchSeeAll extends SeeAllKind {
 sealed class ItemMenuSubject extends ValueEqual {
   const ItemMenuSubject();
 
-  LibraryScope get scope;
+  ItemScope get scope;
 
   /// Whether Play, Shuffle, Play next and Add to queue take only what is on
   /// this device of [scope], online too.
   bool get downloadedOnly => false;
-
-  /// The answer to a [TracksScope], which the item menu does not take.
-  Never refusePickedList() =>
-      throw ArgumentError.value(this, 'subject', 'a picked list has no menu');
 }
 
 /// A track, album or artist row.
@@ -54,7 +50,7 @@ final class LibraryItemSubject extends ItemMenuSubject {
   const LibraryItemSubject(this.scope, {this.downloadedOnly = false});
 
   @override
-  final LibraryScope scope;
+  final ItemScope scope;
 
   /// True in a list with the Downloaded filter on.
   @override

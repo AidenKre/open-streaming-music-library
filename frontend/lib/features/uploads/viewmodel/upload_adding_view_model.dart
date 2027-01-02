@@ -10,6 +10,7 @@ import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/services/uploads/ignored_files.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -184,18 +185,26 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
   /// Offers the folder at [path] to the upload [runId]; true when it was the
   /// one it waits for. Only Stop ends it: the upload goes on when the page is
   /// closed. Null when the folder could not be read.
-  Future<bool?> _continueRun(String runId, String path, _Add add) => _read(
-    path,
-    add,
-    (onProgress) => ref
-        .read(uploadManagerProvider)
-        .continueFolderRun(
-          runId,
-          path,
-          stopped: () => add.isStopped,
-          onProgress: onProgress,
-        ),
-  );
+  Future<bool?> _continueRun(String runId, String path, _Add add) =>
+      _read(path, add, (onProgress) async {
+        final ignored = ref.read(ignoredFilesProvider.notifier);
+        final walk = await ref
+            .read(uploadManagerProvider)
+            .continueFolderRun(
+              runId,
+              path,
+              stopped: () => add.isStopped,
+              onProgress: onProgress,
+            );
+        if (walk == null) return false;
+        if (walk.audioFiles.isEmpty) {
+          sayNotice(noReadableAudioNotice(p.basename(path), walk));
+        } else {
+          ignored.remember(runId, walk.otherFiles);
+          sayNotice(unreadableNotice(walk));
+        }
+        return true;
+      });
 
   Future<UploadsNotice?> _addNewFolder(
     String path,
@@ -214,25 +223,28 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
       ),
     );
     if (walk == null || add.isStopped || !ref.mounted) return null;
-    if (walk.audioFiles.isEmpty) {
-      return UploadsNotice(
-        noAudioFilesText(name, archives: walk.archivesSkipped),
-      );
-    }
+    if (walk.audioFiles.isEmpty) return noReadableAudioNotice(name, walk);
     add.question = FolderQuestion(
       foundText: folderFoundText(name, walk),
       leftOutLines: [
-        for (final kind in FolderLeftOut.values) ?kind.textOf(walk),
+        for (final kind in FolderLeftOut.values)
+          if (kind.textOf(walk) case final text?)
+            (text: text, isProblem: kind.isProblem),
       ],
       anotherFolderText: anotherFolderText,
     );
     _show();
     if (!await add.answer.future || !ref.mounted) return null;
+    // The upload goes on when the page is closed.
+    final ignored = ref.read(ignoredFilesProvider.notifier);
     final result = await manager.addFolder(
       path,
       walk,
       autoImport: _importsWithoutReview,
-      onRunStored: () => _release(add),
+      onRunStored: (runId) {
+        ignored.remember(runId, walk.otherFiles);
+        _release(add);
+      },
     );
     return leftOutNotice(leftOut: result.leftOut);
   }

@@ -104,7 +104,7 @@ class FakeCovers extends Fake implements CoverArtCacheManager {
 }
 
 /// The key in the image cache is as that of a real cover: another [retry] is
-/// another picture.
+/// another picture, and one that failed is not kept.
 class _FakeCover extends ImageProvider<_FakeCover> {
   const _FakeCover(this.covers, this.load, this.retry);
 
@@ -117,8 +117,11 @@ class _FakeCover extends ImageProvider<_FakeCover> {
       SynchronousFuture(this);
 
   @override
-  ImageStreamCompleter loadImage(_FakeCover key, ImageDecoderCallback decode) =>
-      OneFrameImageStreamCompleter(covers._begin(load));
+  ImageStreamCompleter loadImage(_FakeCover key, ImageDecoderCallback decode) {
+    final picture = covers._begin(load);
+    unawaited(picture.then((_) {}, onError: (_) => imageCache.evict(key)));
+    return OneFrameImageStreamCompleter(picture);
+  }
 
   @override
   bool operator ==(Object other) =>

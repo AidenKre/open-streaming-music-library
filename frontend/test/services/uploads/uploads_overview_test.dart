@@ -3,7 +3,6 @@
 // online and not (these rules are model rules, the page only renders them).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart' show AppDatabase;
-import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
@@ -15,6 +14,7 @@ import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
+import 'package:frontend/services/uploads/upload_storage_use.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/fake_clock.dart';
@@ -306,7 +306,7 @@ void main() {
         sha256: 'abc',
         otherDeviceSending: {'b-1'},
       );
-      expect(waiting.statusText, 'Queued');
+      expect(waiting.statusText, 'Waiting');
       expect(waiting.detailText, isNull);
     });
   });
@@ -434,7 +434,7 @@ void main() {
       expect(row.sentBytes, 3 * _mb);
       expect(row.totalBytes, 10 * _mb);
       expect(row.fraction, closeTo(0.3, 1e-9));
-      expect(row.sizeText, '3.0 MB of 10.0 MB');
+      expect(row.sizeText, '3.1 MB of 10 MB');
     });
 
     test('a sending item with no progress yet: sent is unknown, not 0', () {
@@ -442,7 +442,7 @@ void main() {
       expect(row.sending, isTrue);
       expect(row.sentBytes, isNull);
       expect(row.fraction, isNull);
-      expect(row.sizeText, '10.0 MB');
+      expect(row.sizeText, '10 MB');
     });
 
     test('an unknown total: no fraction, no invented size', () {
@@ -453,7 +453,7 @@ void main() {
       ).rows.single;
       expect(sending.totalBytes, isNull);
       expect(sending.fraction, isNull);
-      expect(sending.sizeText, '3.0 MB sent');
+      expect(sending.sizeText, '3.1 MB sent');
       final idle = overviewOfIntents(
         intents: [_intent('i', 'validating', length: null)],
         progress: const {},
@@ -472,7 +472,7 @@ void main() {
         ).rows.single;
         expect(row.sending, isFalse, reason: s);
         expect(row.sentBytes, isNull, reason: s);
-        expect(row.sizeText, '10.0 MB', reason: s);
+        expect(row.sizeText, '10 MB', reason: s);
       }
       expect(_row('receiving').sending, isTrue);
     });
@@ -1000,7 +1000,7 @@ void main() {
         expect(row.statusText, 'Paused', reason: '$a $s');
         expect(row.sending, isFalse, reason: '$a $s');
         expect(row.sentBytes, isNull, reason: '$a $s');
-        expect(row.sizeText, '10.0 MB', reason: '$a $s');
+        expect(row.sizeText, '10 MB', reason: '$a $s');
       }
     }
     expect(_row('transferring').statusText, 'Uploading');
@@ -1103,20 +1103,10 @@ void main() {
       expect(failed('probe_timeout', retryable: false).offersRetry, isFalse);
     });
 
-    test('no flag known: the code list, with the storage refusals of an '
-        'archive', () {
-      for (final code in [
-        'probe_timeout',
-        'probe_unavailable',
-        'upload_source_missing',
-        'upload_validation_failed',
-        'insufficient_storage',
-        'free_space_unknown',
-        'upload_write_failed',
-      ]) {
-        expect(failed(code).offersRetry, isTrue, reason: code);
+    test('no flag known: no Retry, whatever the code', () {
+      for (final code in ['probe_timeout', 'insufficient_storage']) {
+        expect(failed(code).offersRetry, isFalse, reason: code);
       }
-      expect(failed('upload_invalid_audio').offersRetry, isFalse);
     });
 
     // The server lost the received file; its Retry puts the item back to
@@ -1196,113 +1186,6 @@ void main() {
             isTrue,
           );
         },
-      );
-    });
-  });
-
-  group('the usage line', () {
-    UploadUsage usage({
-      int? libraryBytes = 190 * 1024 * 1024 * 1024,
-      int? waitingBytes = 2 * 1024 * 1024 * 1024,
-      int? librarySizesUnknown = 0,
-      SizeLimit limit = const SizeLimitBytes(200 * 1024 * 1024 * 1024),
-      int? queuedBytes,
-    }) => UploadUsage(
-      libraryBytes: libraryBytes,
-      waitingBytes: waitingBytes,
-      librarySizesUnknown: librarySizesUnknown,
-      limit: limit,
-      queuedBytes: queuedBytes,
-    );
-    final used = formatBytes(192 * 1024 * 1024 * 1024);
-    final limitText = formatBytes(200 * 1024 * 1024 * 1024);
-
-    test('a limit and every size known', () {
-      expect(usageLineText(usage()), '$used of $limitText used');
-    });
-
-    test('a limit and some sizes unknown', () {
-      expect(
-        usageLineText(usage(librarySizesUnknown: 3)),
-        'At least $used of $limitText used',
-      );
-    });
-
-    test('no limit', () {
-      expect(usageLineText(usage(limit: const SizeLimitNone())), '$used used');
-    });
-
-    test('no limit and some sizes unknown', () {
-      expect(
-        usageLineText(
-          usage(limit: const SizeLimitNone(), librarySizesUnknown: 1),
-        ),
-        'At least $used used',
-      );
-    });
-
-    group('the queued clause', () {
-      const gb = 1024 * 1024 * 1024;
-      UploadUsage queued({
-        SizeLimit limit = const SizeLimitBytes(10 * gb),
-        int librarySizesUnknown = 0,
-        int? queuedBytes = 2 * gb,
-      }) => usage(
-        libraryBytes: 7 * gb,
-        waitingBytes: 512 * 1024 * 1024,
-        librarySizesUnknown: librarySizesUnknown,
-        limit: limit,
-        queuedBytes: queuedBytes,
-      );
-
-      test('with a limit', () {
-        expect(
-          usageLineText(queued()),
-          '7.50 GB of 10.00 GB used, 2.00 GB queued to upload',
-        );
-      });
-
-      test('with no limit', () {
-        expect(
-          usageLineText(queued(limit: const SizeLimitNone())),
-          '7.50 GB used, 2.00 GB queued to upload',
-        );
-      });
-
-      test('with some sizes unknown', () {
-        expect(
-          usageLineText(queued(librarySizesUnknown: 1)),
-          'At least 7.50 GB of 10.00 GB used, 2.00 GB queued to upload',
-        );
-      });
-
-      test('a queued figure of 0 or an unknown one adds nothing', () {
-        expect(
-          usageLineText(queued(queuedBytes: 0)),
-          '7.50 GB of 10.00 GB used',
-        );
-        expect(
-          usageLineText(queued(queuedBytes: null)),
-          '7.50 GB of 10.00 GB used',
-        );
-      });
-
-      test('an unknown limit stays null whatever is queued', () {
-        expect(usageLineText(queued(limit: const SizeLimitUnknown())), isNull);
-      });
-    });
-
-    test('nothing is shown while a field it needs is unknown', () {
-      expect(usageLineText(null), isNull);
-      expect(usageLineText(usage(libraryBytes: null)), isNull);
-      expect(usageLineText(usage(waitingBytes: null)), isNull);
-      expect(usageLineText(usage(librarySizesUnknown: null)), isNull);
-      expect(usageLineText(usage(limit: const SizeLimitUnknown())), isNull);
-      expect(
-        usageLineText(
-          usage(limit: const SizeLimitUnknown(), librarySizesUnknown: 2),
-        ),
-        isNull,
       );
     });
   });
@@ -1399,7 +1282,6 @@ void main() {
       updatedAt: createdAt,
       itemCount: tally?.total ?? 0,
       stateCounts: const {},
-      itemsPath: '/tracks/uploads/$id/items',
       tally: tally,
       importFailed: importFailed,
     );

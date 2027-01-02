@@ -52,6 +52,7 @@ class JobRow extends StatelessWidget {
     required this.title,
     this.details = const [],
     this.status,
+    this.speaksStatus = true,
     this.progress,
     this.buttons = const [],
   }) : assert(title != '', 'A job needs a title.'),
@@ -74,11 +75,16 @@ class JobRow extends StatelessWidget {
   /// Null for a job that needs no sign, such as one that waits.
   final JobStatus? status;
 
+  /// False where the word of [status] says more than is so, and a detail tells
+  /// how the job stands.
+  final bool speaksStatus;
+
   /// Null for a job that does not run. While the part is not known, there is a
   /// progress line and no percent.
   final WorkProgress? progress;
 
-  /// At most three, each of [ButtonSize.low], the main one first.
+  /// At most three, each of [ButtonSize.low] and with a label of its own, the
+  /// main one first.
   final List<Button> buttons;
 
   @override

@@ -251,7 +251,7 @@ void main() {
       await c.read(apiClientProvider).getJson(['tracks']);
 
       expect(seen.last.url.path, '/tracks');
-      expect(seen.last.authorization, 'Bearer ${testCredentials.token}');
+      expect(seen.last.authorization, 'Bearer ${testCredentials.sessionToken}');
     },
   );
 
@@ -291,7 +291,7 @@ void main() {
         reason: 'nothing before the verification carried the token',
       );
       expect(seen.last.url.path, '/tracks');
-      expect(seen.last.authorization, 'Bearer ${testCredentials.token}');
+      expect(seen.last.authorization, 'Bearer ${testCredentials.sessionToken}');
     },
   );
 
@@ -378,7 +378,7 @@ void main() {
 
       expect(art.calls.single.url, 'http://s/cover_art/1');
       expect(art.calls.single.headers, {
-        'Authorization': 'Bearer ${testCredentials.token}',
+        'Authorization': 'Bearer ${testCredentials.sessionToken}',
       });
     });
   });
@@ -410,7 +410,7 @@ void main() {
       hold.complete();
       await request;
       final tracks = seen.where((r) => r.url.path == '/tracks').single;
-      expect(tracks.authorization, 'Bearer ${testCredentials.token}');
+      expect(tracks.authorization, 'Bearer ${testCredentials.sessionToken}');
     });
 
     test('an unverified connection (the identity probe fails): a request is '

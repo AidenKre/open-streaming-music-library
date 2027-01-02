@@ -30,7 +30,8 @@ enum ActivitySeverity { info, warning, error }
 ///
 /// An adapter reports the work that is not over or did not do all it was asked
 /// to, the conditions that hold and the counts above 0. It leaves [cleared] and
-/// [dismissedFromBanner] false; only the feed sets them.
+/// [dismissedFromBanner] false; only the feed sets them, the second one also
+/// when the adapter says [staysClosed].
 final class ActivityItem extends ValueEqual {
   const ActivityItem({
     required this.id,
@@ -44,6 +45,7 @@ final class ActivityItem extends ValueEqual {
     this.progress,
     this.count,
     this.isOutcome = false,
+    this.staysClosed = false,
     this.cleared = false,
     this.dismissedFromBanner = false,
   });
@@ -81,6 +83,10 @@ final class ActivityItem extends ValueEqual {
   /// closed on one of those comes back for it.
   final bool isOutcome;
 
+  /// Its adapter remembers that its banner was closed and has nothing to tell
+  /// that is new since. The banner comes back once this is false again.
+  final bool staysClosed;
+
   /// It is over: its adapter no longer reports it.
   final bool cleared;
 
@@ -104,6 +110,7 @@ final class ActivityItem extends ValueEqual {
     progress: cleared ? null : progress,
     count: count,
     isOutcome: isOutcome,
+    staysClosed: staysClosed,
     cleared: cleared,
     dismissedFromBanner: dismissedFromBanner,
   );
@@ -121,6 +128,7 @@ final class ActivityItem extends ValueEqual {
     progress,
     count,
     isOutcome,
+    staysClosed,
     cleared,
     dismissedFromBanner,
   ];

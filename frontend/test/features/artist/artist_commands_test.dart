@@ -9,6 +9,7 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
 import '../../helpers/run_async_until.dart';
@@ -21,6 +22,7 @@ void main() {
   _playTests();
   _tapTests();
   _albumTests();
+  group('an ended album', _endedAlbumTests);
   _offlineTests();
   _busyTests();
   _menuTests();
@@ -113,6 +115,26 @@ void _tapTests() {
     await h.run((commands) => commands.tapTrack(ArtistSection.singles, 's2'));
     expect(await h.startedTracks(), ['s5', 's4', 's3', 's2', 's1']);
     expect(h.actions.calls, ['playFrom s1', 'playFrom s2']);
+  });
+}
+
+void _endedAlbumTests() {
+  test('Play on an album that has played to its end starts it again from its '
+      'first track', () async {
+    final h = await ArtistHarness.create();
+    await h.open();
+    h.player.report(
+      AudioState(
+        playback: PlaybackSlice(
+          currentTrack: (await h.track('f2')).track,
+          processing: EngineProcessingState.completed,
+        ),
+      ),
+    );
+    await h.shows((state) => state.album('Air').isPlaying);
+    await h.run((commands) => commands.pressPlayAlbum('25'));
+    expect(h.actions.calls, ['play album(4,25)']);
+    expect(h.player.calls, isEmpty);
   });
 }
 

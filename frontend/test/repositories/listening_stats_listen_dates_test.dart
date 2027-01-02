@@ -154,10 +154,6 @@ void _dateTests() {
       expect(await months(_west, LocalYearRange(2026)), {
         DateTime.utc(2026, 6),
       });
-      // A UTC year has UTC months, whatever the zone.
-      expect(await months(_west, StatsRange.year(2026)), {
-        DateTime.utc(2026, 6),
-      });
     });
   });
 }

@@ -44,7 +44,7 @@ from tests.conftest import AppClient, ConfigureApp
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
 from tests.quality_fixtures import _store_quality
-from tests.rows import must
+from tests.rows import must, stored_tracks
 from tests.sqlite_helpers import sqlite_error
 from tests.tool_stand_ins import CaptureRunner
 from tests.track_paths import set_track_path
@@ -319,16 +319,13 @@ def test_the_fixture_warms_an_import_through_the_work_pool(
     before = c.app.state.work_pool.snapshot().finished["warmup"]
     with _import_job(c):
         assert (
-            c.app.state.ingestor.ingest(
-                tmp / "import" / "ref.flac", imported_dir=tmp / "import" / ".imported"
-            )
-            is ImportOutcome.IMPORTED
+            c.app.state.file_watcher.on_file(tmp / "import" / "ref.flac") is ImportOutcome.IMPORTED
         )
     assert c.app.state.work_pool.snapshot().finished["warmup"] == before + 1
 
 
 def _only_track(library: Library, title_file: str) -> Track:
-    (track,) = [t for t in library.get_tracks(limit=1000) if Path(t.file_path).name == title_file]
+    (track,) = [t for t in stored_tracks(library) if Path(t.file_path).name == title_file]
     return track
 
 
@@ -344,10 +341,7 @@ def test_a_partial_import_is_corrected_after_the_copy_resumes(
     (tmp / "import" / "ref.flac").write_bytes(_WHOLE)
     with _import_job(c):
         assert (
-            c.app.state.ingestor.ingest(
-                tmp / "import" / "ref.flac", imported_dir=tmp / "import" / ".imported"
-            )
-            is ImportOutcome.IMPORTED
+            c.app.state.file_watcher.on_file(tmp / "import" / "ref.flac") is ImportOutcome.IMPORTED
         )
     (tmp / "import-users" / "sam" / "ref.flac").write_bytes(_WHOLE)
     with _import_job(c):
@@ -359,9 +353,7 @@ def test_a_partial_import_is_corrected_after_the_copy_resumes(
     (tmp / "import" / "loose.flac").write_bytes(_PART)
     with _import_job(c):
         assert (
-            c.app.state.ingestor.ingest(
-                tmp / "import" / "loose.flac", imported_dir=tmp / "import" / ".imported"
-            )
+            c.app.state.file_watcher.on_file(tmp / "import" / "loose.flac")
             is ImportOutcome.IMPORTED
         )
     (tmp / "import-users" / "sam" / "loose.flac").write_bytes(_PART)
@@ -480,9 +472,7 @@ def test_a_track_deleted_during_the_window_is_skipped(
     (tmp / "import" / "loose.flac").write_bytes(_PART)
     with _import_job(c):
         assert (
-            c.app.state.ingestor.ingest(
-                tmp / "import" / "loose.flac", imported_dir=tmp / "import" / ".imported"
-            )
+            c.app.state.file_watcher.on_file(tmp / "import" / "loose.flac")
             is ImportOutcome.IMPORTED
         )
     track = _only_track(c.app.state.admin_library, "loose.flac")
@@ -505,9 +495,7 @@ def test_a_track_relocated_by_an_edit_during_the_window_is_skipped(
     (tmp / "import" / "loose.flac").write_bytes(_PART)
     with _import_job(c):
         assert (
-            c.app.state.ingestor.ingest(
-                tmp / "import" / "loose.flac", imported_dir=tmp / "import" / ".imported"
-            )
+            c.app.state.file_watcher.on_file(tmp / "import" / "loose.flac")
             is ImportOutcome.IMPORTED
         )
     track = _only_track(c.app.state.admin_library, "loose.flac")

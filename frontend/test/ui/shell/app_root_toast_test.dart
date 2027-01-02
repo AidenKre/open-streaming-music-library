@@ -27,6 +27,7 @@ void main() {
   _placeTests();
   _overPanelTests();
   _nextToastTests();
+  _lateTimerTests();
 }
 
 void _actionTests() {
@@ -294,6 +295,31 @@ void _nextToastTests() {
     expect(stage.toast, 'Saved.');
 
     await letPass(tester, 1100);
+    expect(stage.toast, isNull);
+  });
+}
+
+void _lateTimerTests() {
+  testWidgets('a toast whose time ends after the next message has come, and '
+      'before that is drawn, does not take the new one away', (tester) async {
+    final stage = RootStage(tester);
+    await stage.show();
+    stage.effects.showToast(const ToastMessage('Queue cleared.'));
+    await tester.idle();
+    await tester.pump();
+    await letPass(tester, 3900);
+    expect(stage.toast, 'Queue cleared.');
+
+    stage.effects.showToast(const ToastMessage('Saved.'));
+    await tester.idle();
+    // Time passes without a frame.
+    await tester.binding.delayed(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(stage.toast, 'Saved.');
+
+    await letPass(tester, 3900);
+    expect(stage.toast, 'Saved.');
+    await letPass(tester, 100);
     expect(stage.toast, isNull);
   });
 }

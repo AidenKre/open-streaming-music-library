@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/history/history_providers.dart';
+import 'package:frontend/services/history/history_sync_service.dart';
 import 'package:frontend/services/library_sync_status.dart';
 
 import '../helpers/library_sync_container.dart';
@@ -34,6 +36,7 @@ Matcher _line<T extends SyncLine>(String? message) =>
 void main() {
   _statusTests();
   _offlineTests();
+  _listensTests();
 }
 
 void _statusTests() {
@@ -96,5 +99,39 @@ void _offlineTests() {
       offline.set(false);
       expect(c.read(syncLineProvider), _saysFailed);
     });
+  });
+}
+
+void _listensTests() {
+  test('listens restored from a backup are said while the library has nothing '
+      'to say, and never offline', () async {
+    final (c, sync, offline) = await librarySyncContainer(
+      const TrackSyncState(),
+    );
+    final history = c.read(historySyncStatusProvider);
+    final saysListensRestored = _line<ListensRestoredLine>(
+      "The server's listening history looks restored from an older backup. "
+      "This device can't load new listens from it until it is reset.",
+    );
+    expect(c.read(syncLineProvider), _saysNothing);
+
+    history.value = const HistorySyncStatus(serverRegressed: true);
+    expect(c.read(syncLineProvider), saysListensRestored);
+    for (final (state, says) in [
+      (_syncing, _saysSyncing),
+      (_failed, _saysFailed),
+      (_restored, _saysRestored),
+    ]) {
+      sync.set(state);
+      expect(c.read(syncLineProvider), says);
+    }
+    sync.set(const TrackSyncState());
+    offline.set(true);
+    expect(c.read(syncLineProvider), _saysNothing);
+    offline.set(false);
+    expect(c.read(syncLineProvider), saysListensRestored);
+
+    history.value = const HistorySyncStatus(lastError: 'boom');
+    expect(c.read(syncLineProvider), _saysNothing);
   });
 }

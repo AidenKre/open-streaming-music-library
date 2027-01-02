@@ -22,7 +22,8 @@ import 'printed_cover.dart';
 /// [coverArtId] or of the style of the [print]. After a change of the size
 /// alone the old picture stays until the new one is there. Without an id, and
 /// after a load that failed, it shows [missing]. A load that failed is tried
-/// again when the connection returns; others are not.
+/// again when the connection returns, at once if it did so while the picture
+/// loaded, and when its page goes out of sight or comes back; others are not.
 ///
 /// With a [print] it shows the print of the picture in the same way, on
 /// [coverPaper] unless a [ShownPrintScope] holds it. Where only the printing
@@ -69,9 +70,13 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
   /// Gives a new load of the same cover a key of its own.
   int _retry = 0;
 
-  /// What failed and how often the connection had returned by then, null when
-  /// what is shown now did not fail. Without a number only the printing failed,
-  /// which a connection does not mend.
+  /// What was loaded last and how often the connection had returned when that
+  /// began.
+  ({_WantedPicture picture, int reconnects})? _begun;
+
+  /// What failed and how often the connection had returned when its load began,
+  /// null when what is shown now did not fail. Without a number only the
+  /// printing failed, which a connection does not mend.
   ({_WantedPicture picture, int? reconnects})? _failed;
 
   /// What the [Image] has on the screen, null before its first picture and
@@ -84,6 +89,9 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
 
   /// The print that is shown or loading, null without one.
   PrintedCover? _print;
+
+  /// Whether the page of the cover is in sight.
+  bool _isInSight = false;
 
   /// Tells what holds the cover which print it shows; null where nothing holds
   /// it.
@@ -102,26 +110,51 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
     if (print == old) return;
     print?.printer.show(print);
     old?.printer.leave(old);
+    if (_isInSight) {
+      print?.printer.comeIntoSight(print);
+      old?.printer.goOutOfSight(old);
+    }
     _print = print;
     if (print == null) _forHolder?.follow(null);
   }
 
+  /// Tells the printer whether the print is in sight.
+  void _tellInSight(bool isInSight) {
+    if (isInSight == _isInSight) return;
+    _isInSight = isInSight;
+    final print = _print;
+    if (print == null) return;
+    isInSight
+        ? print.printer.comeIntoSight(print)
+        : print.printer.goOutOfSight(print);
+  }
+
   /// Leaves a failure behind when [wanted] is another picture, or when the
-  /// connection has returned since.
+  /// connection has returned since its load began.
   void _prepareLoad(_WantedPicture wanted, {required int reconnects}) {
     final failed = _failed;
-    if (failed == null) return;
-    if (failed.picture == wanted) {
-      if (failed.reconnects == null || failed.reconnects == reconnects) return;
-      _retry = reconnects;
+    if (failed != null) {
+      if (failed.picture == wanted) {
+        if (failed.reconnects == null || failed.reconnects == reconnects) {
+          return;
+        }
+        _retry = reconnects;
+      }
+      _failed = null;
+      _begun = null;
+      _imageKey = UniqueKey();
     }
-    _failed = null;
-    _imageKey = UniqueKey();
+    if (_begun?.picture != wanted) {
+      _begun = (picture: wanted, reconnects: reconnects);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     _forHolder = ShownPrintScope.maybeOf(context);
+    // Here and not where the cover is laid out, which one under an opened page
+    // is not.
+    _tellInSight(TickerMode.valuesOf(context).enabled);
     final coverArtId = widget.coverArtId;
     if (coverArtId == null) {
       _showPrint(null);
@@ -150,7 +183,13 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
           );
           _prepareLoad(wanted, reconnects: reconnects);
           _showPrint(null);
-          return _image(_pictureFrom(covers, wanted), wanted, width, height);
+          return _image(
+            _pictureFrom(covers, wanted),
+            wanted,
+            width,
+            height,
+            reconnects: reconnects,
+          );
         }
 
         final size = coverPrintSizeFor(longerSide, pixelRatio: pixelRatio);
@@ -169,7 +208,7 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
           retry: _retry,
         );
         _showPrint(printed);
-        return _image(printed, wanted, width, height);
+        return _image(printed, wanted, width, height, reconnects: reconnects);
       },
     );
   }
@@ -189,15 +228,16 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
     ImageProvider image,
     _WantedPicture wanted,
     double? width,
-    double? height,
-  ) => Image(
+    double? height, {
+    required int reconnects,
+  }) => Image(
     key: _imageKey,
     image: image,
     width: width,
     height: height,
     fit: BoxFit.cover,
     gaplessPlayback: true,
-    // Neither builder calls setState: they run during a build.
+    // Neither builder calls setState at once: they run during a build.
     frameBuilder: (_, picture, frame, wasThereAtOnce) {
       if (wasThereAtOnce || frame != null) {
         _failed = null;
@@ -213,17 +253,26 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
           : ColoredBox(color: coverPaper, child: picture);
       return widget.frame?.call(shown) ?? shown;
     },
-    errorBuilder: (_, error, _) {
-      final hasPicture = error is CoverNotPrinted;
-      _shown = null;
-      _forHolder?.follow(null);
-      _failed = (
-        picture: wanted,
-        reconnects: hasPicture ? null : ref.read(coverArtReconnectsProvider),
-      );
-      return hasPicture ? _plainPicture() : widget.missing;
-    },
+    errorBuilder: (_, error, _) => _failure(error, wanted, reconnects),
   );
+
+  /// What stands in the place of [wanted] after its load failed with [error].
+  Widget _failure(Object error, _WantedPicture wanted, int reconnects) {
+    _shown = null;
+    _forHolder?.follow(null);
+    if (error is CoverNotPrinted) {
+      _failed = (picture: wanted, reconnects: null);
+      return _plainPicture();
+    }
+    _failed = _begun;
+    if (_begun?.reconnects != reconnects) {
+      // Nothing else builds this again before the next return.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
+    return widget.missing;
+  }
 
   Widget _plainPicture() => CoverPicture(
     widget.coverArtId,

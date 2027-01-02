@@ -30,6 +30,7 @@ class PageSpec {
     this.start,
     this.listValue,
     this.returnsToPlace = false,
+    this.firstLineStays = false,
     this.awaitsList = false,
     required this.body,
   }) : assert(
@@ -48,6 +49,10 @@ class PageSpec {
              select != null ||
              slimHead != null,
          'There is no Select for the refresh button to stand beside.',
+       ),
+       assert(
+         !firstLineStays || (exit != null && tools == null),
+         'A first line that stays has the exit button, and no tools below it.',
        );
 
   final PageTitle? title;
@@ -111,6 +116,11 @@ class PageSpec {
   /// [exit] over its upper left corner.
   final bool headerEndIsBesideExit;
 
+  /// Whether the first line of a page that is not wide stays at the top while
+  /// all below it scrolls away. The [slimHead] then takes its place, with the
+  /// title in the middle between the buttons at both ends.
+  final bool firstLineStays;
+
   /// Takes the place of the mini player, such as the bar of the select mode.
   final Widget? bottomSlot;
 
@@ -121,7 +131,8 @@ class PageSpec {
   final PageStart? start;
 
   /// What the list shows: its filter, order, search text and section together,
-  /// as one value with an `==`. When it changes the page goes to its top. When
+  /// as one value with an `==`. When it changes the page goes to its top, also
+  /// when it has changed since the frame kept the offset of the page. When
   /// it is changed by [onBack], by the frame after that, the page goes to the
   /// offset at which it last had the new value.
   final Object? listValue;
@@ -151,21 +162,16 @@ class PageTitle {
     this.text, {
     this.kind = PageTitleKind.page,
     this.isBesideExit = false,
-    this.lineAbove,
     this.lineBelow,
   });
 
   final String text;
   final PageTitleKind kind;
 
-  /// Whether a title that needs no line of its own stands on the first line on
-  /// compact too, right of [PageSpec.exit], and not on one below that. Where
-  /// its longest word does not fit there, it has a line of its own all the
-  /// same.
+  /// Whether it stands on the first line on compact too, right of
+  /// [PageSpec.exit], and not on one below that. Where its longest word does
+  /// not fit there, it has a line of its own all the same.
   final bool isBesideExit;
-
-  /// A small line in spaced capitals: 'Library · Album'.
-  final String? lineAbove;
 
   /// '23 albums · newest first'. On a page with [PageTools] and without
   /// [PageSpec.exit] it stands below the tabs on a wide layout, and on compact
@@ -176,21 +182,11 @@ class PageTitle {
 enum PageTitleKind {
   /// The name of a page: [OsmlType.displayCompact], on a wide layout
   /// [OsmlType.display], there right of [PageSpec.exit].
-  page(hasOwnLine: false),
-
-  /// The name of what the page is about, such as an album:
-  /// [OsmlType.displaySmall], on a wide layout [OsmlType.displayLarge].
-  item(hasOwnLine: true),
+  page,
 
   /// The name of what the page is about in the small letters of a slim head,
   /// where that has it, so that nothing changes when the slim head comes.
-  small(hasOwnLine: false);
-
-  const PageTitleKind({required this.hasOwnLine});
-
-  /// Whether it always stands on a line of its own, with its line below right
-  /// under it.
-  final bool hasOwnLine;
+  small,
 }
 
 /// The button that leaves a page.
@@ -265,7 +261,8 @@ class PageSlimHead {
        );
 
   /// Cut where it is too long. It stands right after [PageSpec.exit], and with
-  /// a [cover] at the right, against that.
+  /// a [cover] at the right, against that. In place of a first line that stays
+  /// it is in the middle.
   final String? title;
 
   /// Below the [title]: the artist of an album.
@@ -302,18 +299,4 @@ final class StartAtOffset extends PageStart {
   const StartAtOffset(this.offset);
 
   final double offset;
-}
-
-/// With the row [row] of the body, the first being 0, at the top of what is
-/// seen: right below what stays there.
-final class StartAtRow extends PageStart {
-  const StartAtRow(this.row, {required this.rowHeight, this.before = 0});
-
-  final int row;
-
-  /// The height of every row before [row].
-  final double rowHeight;
-
-  /// The height of all else in the body before [row], such as headings.
-  final double before;
 }

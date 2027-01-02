@@ -1,3 +1,4 @@
+import 'package:frontend/api/api_exception.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
@@ -10,6 +11,12 @@ class BatchEditTrack extends ValueEqual {
 
   /// Null when unknown.
   final int? baseRevision;
+
+  /// With the revision in [seen] for it, where an edit that started then has
+  /// one.
+  BatchEditTrack asSeen(Map<String, int?> seen) => seen.containsKey(uuidId)
+      ? BatchEditTrack(uuidId: uuidId, baseRevision: seen[uuidId])
+      : this;
 
   @override
   List<Object?> get fields => [uuidId, baseRevision];
@@ -87,8 +94,13 @@ final class ArtistRename extends BatchEdit {
 /// agreed to merge the two.
 typedef UnexpectedMerge = ({int artistId, String artistName});
 
-/// What the server says of a [BatchEdit] it did not refuse.
-sealed class BatchEditAnswer extends ValueEqual {
+/// Where a [BatchEdit] stands on the server.
+sealed class BatchEditStatus extends ValueEqual {
+  const BatchEditStatus();
+}
+
+/// What the server answers a [BatchEdit] it did not refuse at once.
+sealed class BatchEditAnswer extends BatchEditStatus {
   const BatchEditAnswer();
 }
 
@@ -108,7 +120,7 @@ final class BatchEditSaved extends BatchEditAnswer {
   BatchEditSaved({
     required Map<String, int> revisions,
     required Set<String> unwritten,
-    this.filesLeft,
+    required this.filesLeft,
   }) : revisions = Map.unmodifiable(revisions),
        unwritten = Set.unmodifiable(unwritten);
 
@@ -119,10 +131,20 @@ final class BatchEditSaved extends BatchEditAnswer {
   /// or never will be, as after an edit that leaves the files alone.
   final Set<String> unwritten;
 
-  /// How many files are still to be written; null when the answer does not
-  /// say.
-  final int? filesLeft;
+  /// How many files are still to be written.
+  final int filesLeft;
 
   @override
   List<Object?> get fields => [revisions, unwritten, filesLeft];
+}
+
+/// It was refused after the server had taken it, and nothing was changed.
+final class BatchEditRefused extends BatchEditStatus {
+  const BatchEditRefused(this.error);
+
+  /// What sending it would have thrown, had it been refused at once.
+  final ApiException error;
+
+  @override
+  List<Object?> get fields => [error.statusCode, error.message, error.servedBy];
 }

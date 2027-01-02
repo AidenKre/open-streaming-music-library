@@ -52,7 +52,8 @@ const _widths = [
 
 /// The characters in a row of a cover [width] logical pixels wide: 62, but for
 /// a small cover, where they would be too fine, and a large one, where they
-/// would be too coarse.
+/// would be too coarse. The measures are from the approved drawing: see
+/// tokens.dart.
 int _columnsOf(double width) {
   final cell = (width / 62).clamp(2.2, 3.6);
   return max(1, (width / cell).round());

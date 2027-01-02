@@ -164,7 +164,11 @@ List<Widget> _playerWide(OsmlTokens osml) => [
   _headlineOverArtist(
     const Rect.fromLTRB(540, 119.5, 1216, 196),
     step: .displayPlayer,
-    artist: const MarqueeLine(_artist, step: .artistPlayer),
+    artist: const MarqueeLine(
+      _artist,
+      step: .title,
+      style: TextStyle(fontSize: 16.6, fontWeight: FontWeight.w500),
+    ),
     artistIndent: 2,
   ),
 ];

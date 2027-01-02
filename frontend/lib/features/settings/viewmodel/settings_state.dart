@@ -6,7 +6,9 @@ final class SettingsState extends ValueEqual {
   SettingsState({
     required this.searchText,
     required List<SettingsSectionState> sections,
-  }) : sections = List.unmodifiable(sections);
+    required List<SettingsRowState> serverRows,
+  }) : sections = List.unmodifiable(sections),
+       serverRows = List.unmodifiable(serverRows);
 
   /// As the user typed it.
   final String searchText;
@@ -14,8 +16,11 @@ final class SettingsState extends ValueEqual {
   /// The sections with a row that the search finds, in display order.
   final List<SettingsSectionState> sections;
 
+  /// Every row of Server & account, whatever is searched for.
+  final List<SettingsRowState> serverRows;
+
   @override
-  List<Object?> get fields => [searchText, sections];
+  List<Object?> get fields => [searchText, sections, serverRows];
 }
 
 final class SettingsSectionState extends ValueEqual {
@@ -156,4 +161,14 @@ final class ValueControl extends RowControl {
 
   @override
   List<Object?> get fields => [value, share, link];
+}
+
+final class ServerControl extends RowControl {
+  const ServerControl({required this.address, required this.isOnline});
+
+  final String? address;
+  final bool isOnline;
+
+  @override
+  List<Object?> get fields => [address, isOnline];
 }

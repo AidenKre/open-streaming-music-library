@@ -76,7 +76,7 @@ final coverArtCacheProvider = Provider<CoverArtCacheManager>((ref) {
     cache: ref.read(coverArtDiskCacheProvider),
     localStore: ref.read(localCoverArtStoreProvider),
     authHeaders: switch (ref.read(credentialsProvider)) {
-      final c? => bearerAuthHeader(c.token),
+      final c? => bearerAuthHeader(c.sessionToken),
       null => null,
     },
     mayAttachToken: () =>

@@ -4,6 +4,8 @@ import 'ink_marks.dart';
 import 'osml_theme.dart';
 import 'rough_cut.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The paper under a bar that ends at the bottom of the window or at the next
 /// bar, torn along its top. The tear reaches past the top of [child]
 /// by up to [edgeRoom], and what lies behind the bar shows through above it.

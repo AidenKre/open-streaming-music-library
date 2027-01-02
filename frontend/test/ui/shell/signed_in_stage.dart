@@ -13,16 +13,17 @@ import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/session_controller.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/counting_browse.dart';
+import '../../helpers/fake_session_service.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_credentials.dart';
@@ -54,6 +55,9 @@ class SignedInStage {
       harness = await BrowseHarness.create(_db);
       _wasShown = false;
       session = FakeSessionControls();
+      service = FakeSessionService(
+        start: const SessionStart(SessionStartKind.online),
+      );
       browse = CountingBrowse();
       suggestions = FakeHomeSuggestionsControls();
     });
@@ -83,10 +87,17 @@ class SignedInStage {
     ),
   ];
 
+  static const _takesUploads = AppInfo(
+    features: FeatureBlocks(uploads: UploadsFeature(version: 1)),
+  );
+
   late AppDatabase _db;
   late BrowseHarness harness;
   late bool _wasShown;
   late FakeSessionControls session;
+
+  /// The session behind [signInGate].
+  late FakeSessionService service;
   late CountingBrowse browse;
   late FakeHomeSuggestionsControls suggestions;
 
@@ -103,6 +114,20 @@ class SignedInStage {
       ),
   ]);
 
+  /// 'Long Album' (30) of 'Long Artist' (3), higher than any window.
+  Future<void> addLongAlbum() => seedLibrary(_db, [
+    for (var i = 1; i <= 40; i++)
+      SeedTrack(
+        uuid: 'l$i',
+        title: 'Long Song $i',
+        artistId: 3,
+        artist: 'Long Artist',
+        albumId: 30,
+        album: 'Long Album',
+        trackNumber: i,
+      ),
+  ]);
+
   /// Shows the [app] in a window of [size], and draws until nothing changes any
   /// more. Once the app is out of the tree it can be shown again, with a new
   /// [harness] over the same library.
@@ -111,6 +136,7 @@ class SignedInStage {
     Size size = phoneWindow,
     EdgeInsets safeArea = EdgeInsets.zero,
     Widget? home,
+    AppInfo appInfo = _takesUploads,
     List<Override> overrides = const [],
   }) async {
     if (_wasShown && find.byType(SessionHost).evaluate().isEmpty) {
@@ -118,7 +144,9 @@ class SignedInStage {
     }
     _wasShown = true;
     setWindow(tester, size, safeArea: safeArea);
-    await tester.pumpWidget(app(home: home, overrides: overrides));
+    await tester.pumpWidget(
+      app(home: home, appInfo: appInfo, overrides: overrides),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -129,26 +157,28 @@ class SignedInStage {
   }
 
   /// The whole app, or [home] in its place.
-  Widget app({Widget? home, List<Override> overrides = const []}) =>
-      harness.wrap(
-        home ?? signedInApp(),
-        appInfo: const AppInfo(
-          features: FeatureBlocks(uploads: UploadsFeature(version: 1)),
+  Widget app({
+    Widget? home,
+    AppInfo appInfo = _takesUploads,
+    List<Override> overrides = const [],
+  }) => harness.wrap(
+    home ?? signedInApp(),
+    appInfo: appInfo,
+    overrides: [
+      apiClientProvider.overrideWithValue(
+        testApiClient(
+          '',
+          MockClient((_) async => throw Exception('no answer')),
         ),
-        overrides: [
-          apiClientProvider.overrideWithValue(
-            testApiClient(
-              '',
-              MockClient((_) async => throw Exception('no answer')),
-            ),
-          ),
-          credentialStoreTestOverride(),
-          sessionControlsProvider.overrideWithValue(session),
-          browseControlsProvider.overrideWithValue(browse),
-          homeSuggestionsControlsProvider.overrideWithValue(suggestions),
-          ...overrides,
-        ],
-      );
+      ),
+      credentialStoreTestOverride(),
+      session.asOverride,
+      sessionServiceProvider.overrideWithValue(service),
+      browseControlsProvider.overrideWithValue(browse),
+      homeSuggestionsControlsProvider.overrideWithValue(suggestions),
+      ...overrides,
+    ],
+  );
 
   /// Makes 'Kept Song' the current track.
   Future<void> play(WidgetTester tester) async {

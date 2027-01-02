@@ -1457,9 +1457,7 @@ void main() {
       });
       expect(file.existsSync(), isTrue, reason: 'still playable offline');
       expect(
-        (await queueRepo.getSessionTracksInPlayOrder(
-          sessionId,
-        )).map((e) => e.uuidId),
+        (await queueRepo.tracksInPlayOrder(sessionId)).map((e) => e.uuidId),
         ['uuid-keep', 'uuid-drop'],
       );
 
@@ -1472,9 +1470,7 @@ void main() {
       ]);
       expect(file.existsSync(), isFalse);
       expect(
-        (await queueRepo.getSessionTracksInPlayOrder(
-          sessionId,
-        )).map((e) => e.uuidId),
+        (await queueRepo.tracksInPlayOrder(sessionId)).map((e) => e.uuidId),
         ['uuid-keep'],
       );
       expect(c.read(trackSyncProvider).value!.deletedTrackUuids, {'uuid-drop'});
@@ -2035,9 +2031,7 @@ void main() {
         )..where((s) => s.id.equals(sessionId))).getSingle();
         // The removed current was the last entry, repeat off, so the cursor
         // rests on the last survivor (the end of the queue).
-        final keepItem = (await queueRepo.getSessionTracksInPlayOrder(
-          sessionId,
-        )).single;
+        final keepItem = (await queueRepo.tracksInPlayOrder(sessionId)).single;
         expect(keepItem.uuidId, 'uuid-keep');
         expect(sessionRow.currentItemId, keepItem.itemId);
         expect(sessionRow.currentPositionMs, 0);

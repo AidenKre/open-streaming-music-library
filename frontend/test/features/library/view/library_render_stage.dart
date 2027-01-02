@@ -73,7 +73,7 @@ LibraryState _on(Size window, LibraryState state) => LibraryState(
   sorts: state.sorts,
   sort: state.sort,
   searchText: state.searchText,
-  isDownloadedOnly: state.isDownloadedOnly,
+  filter: state.filter,
   counts: state.counts,
   status: state.status,
   rows: state.rows,
@@ -85,10 +85,15 @@ LibraryState _on(Size window, LibraryState state) => LibraryState(
   shuffleLibrary: state.shuffleLibrary,
   syncLine: state.syncLine,
   canRefresh: state.canRefresh,
-  isSelecting: state.isSelecting,
+  mode: state.mode,
   selectedIds: state.selectedIds,
   picked: state.picked,
   deleteDownloadsLabel: state.deleteDownloadsLabel,
+  offersPickAction: state.offersPickAction,
+  pickedSize: state.pickedSize,
+  badges: state.badges,
+  onDeviceIds: state.onDeviceIds,
+  openings: state.openings,
 );
 
 /// Draws the page as [drawInSampleFrame] does, as

@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
 import 'package:frontend/ui/common/playing_bars.dart';
 import 'package:frontend/ui/common/row_ground.dart';
+import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/spaced_capitals.dart';
 
 import '../../../helpers/mouse.dart';
 import '../../../helpers/pressables.dart';
@@ -14,6 +16,7 @@ import '../../../ui/design/buttons.dart' show buttonNamed;
 import 'queue_stage.dart';
 
 void main() {
+  _edgeTests();
   _wordTests();
   _placementTests();
   _removeTests();
@@ -56,9 +59,9 @@ void _wordTests() {
   });
 
   for (final (count, length, line) in const [
-    (5, Duration(minutes: 28), '5 tracks · 28 min'),
-    (1, Duration(seconds: 61), '1 track · 1 min'),
-    (300, Duration(minutes: 1205), '300 tracks · 20 h 5 min'),
+    (5, Duration(minutes: 28), '5 tracks  ·  28 min'),
+    (1, Duration(seconds: 61), '1 track  ·  1 min'),
+    (300, Duration(minutes: 1205), '300 tracks  ·  20 h 5 min'),
     (5, null, '5 tracks'),
     (0, Duration.zero, null),
   ]) {
@@ -336,5 +339,19 @@ void _positionTests() {
     ], place: const QueuePlace(0, 0));
     await QueueStage(tester, state).show();
     expect(find.text('1:48'), findsOneWidget);
+  });
+}
+
+void _edgeTests() {
+  testWidgets('the title, the line of what is to come and the headings of the '
+      'tab begin at the same left edge', (tester) async {
+    await QueueStage(tester, queueWith(source: 5)).show();
+    final edge = tester.getTopLeft(find.byType(Display)).dx;
+    final line = find.text('7 tracks  \u00b7  28 min');
+    expect(tester.getTopLeft(line).dx, closeTo(edge, 0.1));
+    for (final heading in ['Now playing', 'Added by you (2)']) {
+      final words = find.widgetWithText(SpacedCapitals, heading.toUpperCase());
+      expect(tester.getTopLeft(words).dx, closeTo(edge, 0.1), reason: heading);
+    }
   });
 }

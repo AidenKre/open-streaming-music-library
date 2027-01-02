@@ -1,7 +1,8 @@
-/// The orders of a library list. Text compares ignoring case, an artist's or
-/// album's name also without a leading "The ". An unknown value sorts after
-/// every known one, but a missing disc or track number before them. The last
-/// tie-break is an id, so pages of one order neither overlap nor skip.
+/// The orders of a library list. Text compares ignoring case, accents and the
+/// white space around it, an artist's or album's name also without a leading
+/// "The ". An unknown value sorts after every known one, but a missing disc or
+/// track number before them. The last tie-break is an id, so pages of one order
+/// neither overlap nor skip.
 enum LibrarySort {
   /// By the track's title, or the album's or artist's name.
   title,
@@ -12,8 +13,9 @@ enum LibrarySort {
   /// By year, oldest first, then title. Artists have no year: by name.
   year,
 
-  /// By the time the track was added, newest first. An album or artist counts
-  /// as added with its newest track.
+  /// By the time the track was added, newest first; tracks added at one time
+  /// album by album, each in its own order. An album or artist counts as added
+  /// with its newest track.
   dateAdded,
 
   /// By the newest listen of the track, or of any track of the album or

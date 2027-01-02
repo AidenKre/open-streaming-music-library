@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'arrow_keys.dart';
 import 'box.dart';
+import 'button.dart';
 import 'button_face.dart';
 import 'layout.dart';
 import 'motion.dart';
@@ -17,6 +18,8 @@ import 'slab.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'typed_width.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// One tab of a [TabStrip].
 class StripTab<T extends Object> {
@@ -223,14 +226,14 @@ extension on TabStripLook {
           osml
               .type(.body)
               .copyWith(
-                fontSize: 15.03,
-                fontWeight: isChosen ? FontWeight.w700 : const FontWeight(320),
+                fontSize: osml.typeSize(.tab),
+                fontWeight: isChosen ? FontWeight.w700 : OsmlWeight.quiet,
               ),
         .small =>
           osml
               .type(.body)
               .copyWith(
-                fontSize: 13.3,
+                fontSize: osml.typeSize(.small),
                 fontWeight: isChosen ? FontWeight.w700 : FontWeight.w400,
               ),
         .framed => ButtonLettering.regular.styleIn(osml, isHeavy: isChosen),
@@ -431,7 +434,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
             value: '${index + 1} of ${widget.tabs.length}',
             excludeSemantics: true,
             child: SizedBox(
-              height: 44,
+              height: Button.leastSize.height,
               child: _TabFace(
                 words: widget.look._wordsOf(tab),
                 look: widget.look,

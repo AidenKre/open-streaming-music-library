@@ -19,7 +19,7 @@ final _titleSteps = [
 /// How wide the letters of 'Library' are in [step], and whether they are
 /// printed twice; null for a step that no title uses.
 ({double width, bool twice})? _libraryIn(OsmlType step) => switch (step) {
-  .label || .detail || .body || .title || .artistPlayer => null,
+  .label || .detail || .body || .title => null,
   .headingCompact => (width: 55.9, twice: false),
   .heading => (width: 68.4, twice: false),
   .displaySmall => (width: 87.0, twice: true),
@@ -27,6 +27,9 @@ final _titleSteps = [
   .displayCompact => (width: 99.5, twice: true),
   .displayChoiceList => (width: 111.9, twice: true),
   .display => (width: 118.1, twice: true),
+  .displaySignIn => (width: 124.3, twice: true),
+  .displayConnect => (width: 136.8, twice: true),
+  .displaySignInCard => (width: 143.0, twice: true),
   .displayEmpty => (width: 155.4, twice: true),
   .displayLarge => (width: 167.8, twice: true),
   .displayPlayer => (width: 192.7, twice: true),
@@ -264,6 +267,9 @@ void _parentTests() {
   );
 }
 
+/// The widths of the letters are rounded, by more in a larger type.
+Matcher _near(double width) => closeTo(width, width / 1000);
+
 void _textScaleTests() {
   testWidgets('each step grows with the text up to 130%', (tester) async {
     for (final step in _titleSteps) {
@@ -276,8 +282,8 @@ void _textScaleTests() {
       }
       final [plain, larger, largest] = sizes;
 
-      expect(plain.width, closeTo(width, 0.1), reason: step.name);
-      expect(larger.width, closeTo(width * 1.3, 0.1), reason: step.name);
+      expect(plain.width, _near(width), reason: step.name);
+      expect(larger.width, _near(width * 1.3), reason: step.name);
       expect(largest, larger, reason: step.name);
     }
   });

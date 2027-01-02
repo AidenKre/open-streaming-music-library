@@ -122,6 +122,8 @@ void main() {
   _limitTests();
   _fileTests();
   _offerTests();
+  _placeTests();
+  _nameTests();
 }
 
 void _sendTests() {
@@ -256,7 +258,7 @@ void _restartTests() {
 
       final row = (await _listed(h)).single;
       final ended = await h.store
-          .watchBatch(h.token, row.batchUuid)
+          .watchPage(h.token, offset: 0, limit: 10)
           .firstWhere((rows) => rows.single.lastState == 'imported');
       expect(server.tracks, [ended.single.itemUuid]);
       expect(server.batches, [row.batchUuid]);
@@ -414,5 +416,56 @@ void _offerTests() {
       );
     }
     expect(await _stored(h), before);
+  });
+}
+
+void _placeTests() {
+  test('files the library had, added at once, keep their order when the first '
+      'and the middle one are sent again', () async {
+    final h = await _harness();
+    h.known = FakeKnownFiles(
+      answer: (files) async => {
+        for (final f in files) f: KnownFileStatus.inLibrary,
+      },
+    );
+    await h.manager.quiesce();
+    h.manager = h.build();
+    const names = ['z.flac', 'm.flac', 'a.flac'];
+    await h.manager.addFiles([
+      for (final name in names) await h.file(name, name),
+    ]);
+    final added = await _listed(h);
+
+    for (final row in [added[0], added[1]]) {
+      h.clock.advance(const Duration(seconds: 1));
+      await h.manager.uploadAnyway(
+        row.itemUuid,
+        picked: await h.file(row.displayName, row.displayName),
+      );
+    }
+
+    expect([for (final r in await _listed(h)) r.displayName], names);
+  });
+}
+
+void _nameTests() {
+  test('an upload of one file carries its name, also when it is sent again; '
+      'one of two files does not', () async {
+    final h = await _harness();
+    await _seedRow(h, 'old', name: 'again.flac');
+
+    await h.manager.uploadAnyway('old');
+    h.clock.advance(const Duration(seconds: 1));
+    await h.manager.addFiles([await h.file('one.flac', 'one')]);
+    h.clock.advance(const Duration(seconds: 1));
+    await h.manager.addFiles([
+      await h.file('two.flac', 'two'),
+      await h.file('three.flac', 'three'),
+    ]);
+
+    expect(
+      [for (final run in await h.runs.forBinding(h.token)) run.label],
+      ['again.flac', 'one.flac', 'Selected files'],
+    );
   });
 }

@@ -4,7 +4,6 @@ import 'package:drift/drift.dart' show Value;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/uploads/uploads_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
 import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/models/uploads_notice.dart';
@@ -23,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/devices.dart';
 import '../../helpers/fake_upload_source_picker.dart';
+import '../../helpers/queued_destinations.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
@@ -54,6 +54,7 @@ class UploadsHarness {
 
   /// How often the storage used was read again.
   int usageReads = 0;
+  final _usage = testValue<UploadUsage?>(null);
   final _overview = testValue<UploadsOverview?>(uploadsOverview(const []));
   ProviderSubscription<Object?>? _page;
 
@@ -72,7 +73,7 @@ class UploadsHarness {
       uploadSourcePickerProvider.overrideWithValue(picker),
       fileLocationProvider.overrideWithValue(files),
       uploadUsageProvider.overrideWith(
-        () => _Usage(onRefresh: () => usageReads++),
+        () => _Usage(_usage, onRefresh: () => usageReads++),
       ),
       if (!readsOverview)
         uploadsOverviewProvider.overrideWith((ref) => ref.watch(_overview)),
@@ -82,6 +83,9 @@ class UploadsHarness {
 
   set overview(UploadsOverview? value) =>
       container.read(_overview.notifier).set(value);
+
+  /// What the server last said of the storage used.
+  set usage(UploadUsage? value) => container.read(_usage.notifier).set(value);
 
   UploadsCommands get commands => container.read(uploadsCommandsProvider);
   UploadAddingCommands get adding =>
@@ -105,33 +109,12 @@ class UploadsHarness {
   bool get isAskingServer =>
       container.read(uploadsVisibilityProvider).visible.value;
 
-  List<Destination> get destinations => [
-    for (final queued in container.read(effectsQueueProvider))
-      if (queued.effect case DestinationEffect(:final destination)) destination,
-  ];
+  List<Destination> get destinations => queuedDestinations(container);
 
-  /// The first state of [provider] that [matches]. Fails at once when the
-  /// provider cannot be built.
   Future<S> shows<S>(
     ProviderListenable<S> provider,
     bool Function(S state) matches,
-  ) {
-    final threw = Completer<S>();
-    final shown = waitForEmission<S>(
-      subscribe: (onValue) => container
-          .listen(
-            provider,
-            (_, state) => onValue(state),
-            fireImmediately: true,
-            onError: (error, stack) {
-              if (!threw.isCompleted) threw.completeError(error, stack);
-            },
-          )
-          .close,
-      matches: matches,
-    );
-    return Future.any([threw.future, shown]);
-  }
+  ) => container.shows(provider, matches);
 
   Future<UploadsState> showsList(bool Function(UploadsState state) matches) =>
       shows(uploadsStateProvider, matches);
@@ -146,9 +129,9 @@ class UploadsHarness {
           )
           as UploadRowReady;
 
-  /// Waits until [count] panels in all were opened to pick files.
-  Future<void> panelOpened({int count = 1}) =>
-      turnsUntil(() => picker.picks == count, reason: 'panel $count');
+  /// Waits until a panel to pick files was opened.
+  Future<void> panelOpened() =>
+      turnsUntil(() => picker.picks == 1, reason: 'the panel');
 
   /// Waits until the manager was asked for [call].
   Future<void> called(String call) => turnsUntil(
@@ -179,11 +162,9 @@ class UploadsHarness {
     String id,
     String state, {
     int index = 0,
-    String? code,
     bool? retryable,
     bool isPickedHere = true,
     String? runId,
-    String? parent,
   }) => db
       .into(db.uploadIntents)
       .insert(
@@ -193,13 +174,11 @@ class UploadsHarness {
           selectionIndex: index,
           displayName: '$id.flac',
           lastState: state,
-          lastErrorCode: Value(code),
           lastErrorRetryable: Value(retryable),
           expectedLength: const Value(4000000),
           expectedSha256: Value(isPickedHere ? 'ab' * 32 : null),
           sourcePath: Value(isPickedHere ? '/music/$id.flac' : null),
           runId: Value(runId),
-          parentItemUuid: Value(parent),
           localBindingId: token,
           createdAt: index,
           updatedAt: index,
@@ -213,6 +192,29 @@ class UploadsHarness {
 
   Future<void> remove(String id) =>
       (db.delete(db.uploadIntents)..where((t) => t.itemUuid.equals(id))).go();
+}
+
+extension ShownStates on ProviderContainer {
+  /// The first state of [provider] that [matches]. Fails at once when the
+  /// provider cannot be built.
+  Future<S> shows<S>(
+    ProviderListenable<S> provider,
+    bool Function(S state) matches,
+  ) {
+    final threw = Completer<S>();
+    final shown = waitForEmission<S>(
+      subscribe: (onValue) => listen(
+        provider,
+        (_, state) => onValue(state),
+        fireImmediately: true,
+        onError: (error, stack) {
+          if (!threw.isCompleted) threw.completeError(error, stack);
+        },
+      ).close,
+      matches: matches,
+    );
+    return Future.any([threw.future, shown]);
+  }
 }
 
 /// A file of the panel that need not be on disk.
@@ -240,12 +242,13 @@ class _RecordedFileLocation implements FileLocation {
 }
 
 class _Usage extends UploadUsageNotifier {
-  _Usage({required this.onRefresh});
+  _Usage(this._given, {required this.onRefresh});
 
+  final ProviderListenable<UploadUsage?> _given;
   final void Function() onRefresh;
 
   @override
-  UploadUsage? build() => null;
+  UploadUsage? build() => ref.watch(_given);
 
   @override
   Future<void> refresh() async => onRefresh();

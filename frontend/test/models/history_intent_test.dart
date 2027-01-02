@@ -8,6 +8,7 @@ TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   duration: 1,
   bitrateKbps: null,
   sampleRateHz: 44100,
@@ -16,7 +17,7 @@ TrackUI _track(String uuid) => TrackUI(
 );
 
 ServerBindingRecord _binding({
-  String? instanceId = 'srv-1',
+  String instanceId = 'srv-1',
   bool reconciled = true,
 }) => ServerBindingRecord(
   instanceId: instanceId,
@@ -27,23 +28,26 @@ ServerBindingRecord _binding({
   userId: 1,
 );
 
+(String?, String?) _written(HistoryIntent? intent) =>
+    (intent?.entityType, intent?.entityRef);
+
 void main() {
   const album = AlbumScope(artistId: 4, albumId: 21);
   const artist = ArtistScope(artistId: 4);
 
   group('HistoryIntent.forScope: collection intents under readiness', () {
     test('an album is one album click with the bound-prefix ref', () {
-      expect(
-        HistoryIntent.forScope(album, _binding()),
-        const HistoryIntent('album', 'srv-1:21'),
-      );
+      expect(_written(HistoryIntent.forScope(album, _binding())), (
+        'album',
+        'srv-1:21',
+      ));
     });
 
     test('an artist is one artist click with the bound-prefix ref', () {
-      expect(
-        HistoryIntent.forScope(artist, _binding()),
-        const HistoryIntent('artist', 'srv-1:4'),
-      );
+      expect(_written(HistoryIntent.forScope(artist, _binding())), (
+        'artist',
+        'srv-1:4',
+      ));
     });
 
     test('before readiness, no collection click', () {
@@ -53,7 +57,7 @@ void main() {
     });
 
     test('without an instance id or a binding row, no collection click', () {
-      expect(HistoryIntent.forScope(album, _binding(instanceId: null)), isNull);
+      expect(HistoryIntent.forScope(album, _binding(instanceId: '')), isNull);
       expect(HistoryIntent.forScope(artist, null), isNull);
     });
 

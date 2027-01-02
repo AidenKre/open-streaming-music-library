@@ -49,11 +49,6 @@ def _file(music: Path, name: str, content: bytes = b"audio-1") -> Path:
     return path
 
 
-def _stat(path: Path) -> dict[str, int]:
-    st = os.stat(path)
-    return {"stat_size": st.st_size, "stat_mtime_ns": st.st_mtime_ns, "stat_inode": st.st_ino}
-
-
 def _revision(db: OwnedTestDatabase, uuid_id: str) -> int:
     return sql(db, "SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,))[0]["revision"]
 
@@ -112,7 +107,9 @@ def test_a_pending_exact_layer_is_computed_and_written_current(
         "tool_versions": TOOLS,
         "generation": 4,
     }
-    assert {k: row[k] for k in ("stat_size", "stat_mtime_ns", "stat_inode")} == _stat(path)
+    assert sql(db, "SELECT file_size FROM tracks WHERE uuid_id = ?", (uuid_id,)) == [
+        {"file_size": len(b"audio-1")}
+    ]
     # match_state stays pending until the matching step; the fingerprint is not
     # touched.
     assert (row["match_state"], row["fp_state"]) == ("pending", "unavailable")

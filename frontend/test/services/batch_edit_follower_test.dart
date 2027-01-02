@@ -24,9 +24,10 @@ void main() {
   _askTests(() => rig);
   _savedTests(() => rig);
   _refusedTests(() => rig);
+  _recordedRefusalTests(() => rig);
+  _failedQuestionTests(() => rig);
   _unreadTests(() => rig);
   _proxyTests(() => rig);
-  _openAnswerTest(() => rig);
   _filesTests(() => rig);
   _filesIntervalTests(() => rig);
   _propertyTests(() => rig);
@@ -61,6 +62,7 @@ class _Rig {
       firstAlbum,
       ['b', 'a'],
       {'album': 'Sunrise', 'genre': 'Jazz'},
+      mode: EditWriteMode.dbAndMaster,
     );
     final background = server.acceptOnce();
     final asked = timers.nextStart;
@@ -314,7 +316,6 @@ void _refusedTests(_GetRig get) {
     for (final (name, answer) in [
       ('by a busy server', serverBusy),
       ('by an error no one expected', (500, {'detail': 'Internal'})),
-      ('because the server does not know its id', batchNotFound),
     ]) {
       test('$name waits without a sentence and is sent again by the next '
           'flush', () async {
@@ -330,6 +331,71 @@ void _refusedTests(_GetRig get) {
         expect(await rig.app.entries(), isEmpty);
       });
     }
+  });
+}
+
+void _recordedRefusalTests(_GetRig get) {
+  for (final (answer, status, sentence) in [
+    (nameInUse, 'rejected', 'The name is taken.'),
+    (fileUnreadable, 'pending', 'The server may not read a file.'),
+    (folderUnusable, 'pending', 'The library folder cannot be used.'),
+    (diskFull, 'pending', 'Not enough space. Nothing was changed.'),
+  ]) {
+    test('a batch refused with ${answer.$1} in the background has the '
+        'sentence, and is neither asked about nor sent again', () async {
+      final rig = get();
+      final (id, background) = await rig.sendAccepted();
+      background.refuse(answer);
+      await rig.app.outbox.sendBatches();
+      final entry = await rig.app.batchEntry(id);
+      expect((entry.status, entry.rejectionReason), (status, sentence));
+      expect(rig.server.asked, [id, id]);
+
+      await rig.app.outbox.sendBatches();
+      await rig.app.outbox.flush();
+      expect(rig.server.asked, [id, id]);
+      expect(rig.server.batches, hasLength(1));
+      expect(rig.timers.active, isEmpty);
+    });
+  }
+}
+
+void _failedQuestionTests(_GetRig get) {
+  test('an error of the question itself, with a sentence or without, leaves '
+      'the batch running and is asked again, and only an unknown id sends the '
+      'batch again', () async {
+    final rig = get();
+    final (id, background) = await rig.sendAccepted();
+    background.prepare(1, of: 4);
+    for (final answer in [
+      serverBusy,
+      folderUnusable,
+      fileUnreadable,
+      (500, {'detail': 'Internal Server Error'}),
+      (404, {'detail': 'Not Found'}),
+    ]) {
+      rig.server.statusAnswers.add(answer);
+      await rig.askAgain();
+      final entry = await rig.app.batchEntry(id);
+      expect(
+        (entry.status, entry.rejectionReason),
+        ('sent', null),
+        reason: '$answer',
+      );
+    }
+    await rig.askAgain();
+    expect(rig.told.progress, {id: 0.25});
+    expect(rig.server.batches, hasLength(1));
+
+    rig.server.statusAnswers.add(batchNotFound);
+    await rig.askToTheEnd();
+    final entry = await rig.app.batchEntry(id);
+    expect((entry.status, entry.rejectionReason), ('pending', null));
+    await rig.app.outbox.flush();
+    expect(rig.server.batches, hasLength(2));
+    expect(rig.server.batches.last, rig.server.batches.first);
+    expect(rig.server.saved, [id]);
+    expect(await rig.app.entries(), isEmpty);
   });
 }
 
@@ -354,31 +420,6 @@ void _unreadTests(_GetRig get) {
       expect(await rig.app.entries(), isEmpty);
     });
   }
-}
-
-void _openAnswerTest(_GetRig get) {
-  test('an unusable library folder leaves open whether the batch was saved: it '
-      'waits with the sentence, and a retry sends it as it was, also after one '
-      'of its tracks was deleted', () async {
-    final rig = get();
-    final (id, background) = await rig.sendAccepted();
-    rig.server.statusAnswers.add(folderUnusable);
-    await rig.askToTheEnd();
-    final entry = await rig.app.batchEntry(id);
-    expect(
-      (entry.status, entry.rejectionReason),
-      ('pending', 'The library folder cannot be used.'),
-    );
-
-    background.save();
-    rig.server.delete('b');
-    await rig.app.sync();
-    await rig.app.outbox.retry(entry.id);
-    expect(rig.server.batches, hasLength(2));
-    expect(rig.server.batches.last, rig.server.batches.first);
-    expect(await rig.app.entries(), isEmpty);
-    expect(await rig.app.shown('a', 'genre'), 'Jazz');
-  });
 }
 
 void _filesIntervalTests(_GetRig get) {
@@ -506,20 +547,19 @@ void _filesTests(_GetRig get) {
       expect(rig.server.asked.skip(before), [running]);
     });
 
-    test('after a batch saved at once have no number before the server gave '
-        'one', () async {
+    test('after a batch saved at once have their number at once, and are '
+        'asked about later', () async {
       final rig = get();
       final id = await editFiles(rig);
-      rig.server
-        ..filesLeft[id] = 1
-        ..statusAnswers.add(batchNotFound);
+      rig.server.filesLeft[id] = 1;
       final asked = rig.timers.nextStart;
       await rig.app.outbox.flush();
       await asked;
-      expect(rig.told.filesLeft, {id: null});
+      expect(rig.told.filesLeft, {id: 1});
+      expect(rig.server.asked, isEmpty);
 
       await rig.askAgain();
-      expect(rig.told.filesLeft, {id: 1});
+      expect(rig.server.asked, [id]);
     });
 
     test('are none after an edit that leaves the files alone, or whose tracks '

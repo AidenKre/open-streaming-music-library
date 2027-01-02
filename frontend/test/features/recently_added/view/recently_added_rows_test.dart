@@ -302,7 +302,7 @@ void _busyTests() {
 
 void _menuTests() {
   testWidgets('a long press and a right click ask for the menu of an item, '
-      'at the place of all of it', (tester) async {
+      'at the pointer', (tester) async {
     for (final window in _windows) {
       for (final (content, ids) in _contents) {
         final commands = await showAdded(
@@ -311,9 +311,8 @@ void _menuTests() {
           window: _high(window),
         );
         for (final MapEntry(key: kind, value: id) in ids.entries) {
-          final row = addedRowOf(kind, id);
-          final place = tester.getRect(row);
-          final spot = place.topLeft + const Offset(30, 24);
+          final spot =
+              tester.getTopLeft(addedRowOf(kind, id)) + const Offset(30, 24);
           commands
             ..calls.clear()
             ..anchors.clear();
@@ -323,7 +322,7 @@ void _menuTests() {
             'long press ${kind.name} $id',
             'right click ${kind.name} $id',
           ]);
-          expect(commands.anchors, [place, place]);
+          expect(commands.anchors, [spot & Size.zero, spot & Size.zero]);
         }
       }
     }

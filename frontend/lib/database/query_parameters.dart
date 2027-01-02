@@ -84,33 +84,18 @@ final allowedArtistColumns = {
 };
 const _artistNameColumns = {'name'};
 
-const allowedOperators = {'=', '>=', '<=', '<', '>'};
-
 // ── Parameter classes ───────────────────────────────────────────────────
-
-class SearchParameter {
-  final String column;
-  final String operator;
-  final Object? value;
-
-  SearchParameter({required this.column, required this.operator, this.value}) {
-    if (!allowedOperators.contains(operator)) {
-      throw ArgumentError('operator must be in allowedOperators');
-    }
-    if (!allowedMetadataColumns.contains(column) &&
-        !allowedTrackColumns.contains(column)) {
-      throw ArgumentError(
-        'column must be in allowedMetadataColumns or allowedTrackColumns',
-      );
-    }
-  }
-}
 
 class OrderParameter {
   final String column;
   final bool isAscending;
   final int? nullsAs;
-  final bool caseInsensitive;
+
+  /// Compares a text by [_orderText], as a name always is.
+  final bool byOrderText;
+
+  /// Whether a leading "The " of an artist's or album's name counts.
+  final bool countsThe;
   final bool nullsLast;
 
   /// The metadata column a row must have a value in to be ordered by [column];
@@ -121,7 +106,8 @@ class OrderParameter {
     required this.column,
     this.isAscending = true,
     this.nullsAs,
-    this.caseInsensitive = false,
+    this.byOrderText = false,
+    this.countsThe = false,
     this.nullsLast = false,
     this.whereKnown,
   }) {
@@ -178,7 +164,7 @@ class ArtistOrderParameter {
 /// Which tracks a track query keeps: those that pass every part given.
 class _TrackFilter {
   const _TrackFilter({
-    this.searchParams = const [],
+    this.uuid,
     this.artistId,
     this.albumId,
     this.filters = const {},
@@ -196,7 +182,7 @@ class _TrackFilter {
         text: query.searchText,
       );
 
-  final List<SearchParameter> searchParams;
+  final String? uuid;
   final int? artistId;
 
   /// Needs an [artistId], which does not count: the album may have got another
@@ -220,44 +206,44 @@ String aliasMap(String column) {
   return isMetadata ? 'tm' : _OrderJoin.of(column)?.name ?? 't';
 }
 
-/// The SQL value an artist's or album's name in [ref] is ordered by: the name
-/// without a leading "The ", in any case. A name with nothing after it stays
-/// whole, and NULL stays NULL.
-String _nameSortKey(String ref) =>
-    "CASE WHEN $ref LIKE 'the _%' THEN substr($ref, 5) ELSE $ref END";
+/// The SQL value the text in [ref] is ordered by, by the function of
+/// [registerSqlFunctions]. A leading "The " does not count with [isName], for
+/// the name of an artist or album. NULL stays NULL.
+String _orderText(String ref, {bool isName = false}) =>
+    'order_text($ref, ${isName ? 1 : 0})';
 
 /// The one ORDER BY body for track queries, so every list orders a given
 /// [OrderParameter] list the same way. An artist or album is compared by its
-/// [_nameSortKey].
+/// [_orderText], and so is any text with [OrderParameter.byOrderText].
+/// [OrderParameter.countsThe] keeps the "The " of a name;
 /// [OrderParameter.nullsAs] sorts NULL as that value (COALESCE);
-/// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`;
 /// [OrderParameter.nullsLast] puts NULL after every value in either direction;
 /// [OrderParameter.whereKnown] makes the rows without that value equal.
 String _trackOrderClause(List<OrderParameter> orderBy) {
   return orderBy
       .map((o) {
         final column = '${aliasMap(o.column)}."${o.column}"';
-        final named = _trackNameColumns.contains(o.column)
-            ? _nameSortKey(column)
+        final isName = _trackNameColumns.contains(o.column);
+        final ordered = isName || o.byOrderText
+            ? _orderText(column, isName: isName && !o.countsThe)
             : column;
         final value = switch (o.whereKnown) {
           final known? =>
             'CASE WHEN ${aliasMap(known)}."$known" IS NOT NULL '
-                'THEN $named END',
-          null => named,
+                'THEN $ordered END',
+          null => ordered,
         };
         final key = o.nullsAs == null
             ? value
             : 'COALESCE($value, ${o.nullsAs})';
-        final collate = o.caseInsensitive ? ' COLLATE NOCASE' : '';
         final nulls = o.nullsLast ? '$column IS NULL, ' : '';
-        return '$nulls$key$collate ${o.isAscending ? 'ASC' : 'DESC'}';
+        return '$nulls$key ${o.isAscending ? 'ASC' : 'DESC'}';
       })
       .join(', ');
 }
 
 /// One ORDER BY term of an album or artist list, over the SQL reference [ref];
-/// [isName] compares by [_nameSortKey], ignoring case.
+/// [isName] compares by [_orderText].
 String _orderTerm(
   String ref, {
   required bool isAscending,
@@ -265,7 +251,7 @@ String _orderTerm(
   bool nullsLast = false,
 }) {
   final nulls = nullsLast ? '$ref IS NULL, ' : '';
-  final key = isName ? '${_nameSortKey(ref)} COLLATE NOCASE' : ref;
+  final key = isName ? _orderText(ref, isName: true) : ref;
   return '$nulls$key ${isAscending ? 'ASC' : 'DESC'}';
 }
 
@@ -304,13 +290,6 @@ List<Variable> _pageVariables(int? limit, int offset) => [
   Variable.withInt(limit ?? -1),
   Variable.withInt(offset),
 ];
-
-Variable _variableFrom(Object value) {
-  if (value is String) return Variable.withString(value);
-  if (value is int) return Variable.withInt(value);
-  if (value is double) return Variable.withReal(value);
-  throw ArgumentError('Unsupported variable type: ${value.runtimeType}');
-}
 
 /// Maps album column names to table-qualified SQL references.
 /// The get_albums query joins `albums a` with `artists ar`, so "artist"

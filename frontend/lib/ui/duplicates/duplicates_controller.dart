@@ -1,8 +1,7 @@
-// Possible duplicates: the page's input and presentation state. Page-scoped:
-// created when the page opens, disposed when it closes. Every rule (badge,
-// differing fields, header words, order, availability of server deletion, the
-// delete review, when "Delete this copy" is blocked and what a pair's deletion
-// status says) lives in the model; this controller forwards and translates.
+// Possible duplicates: the page's input and presentation state, from when the
+// page opens until it closes. Every rule (badge, differing fields, header
+// words, order, server deletion with its review and its status) lives in the
+// model; this controller forwards and translates.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -13,6 +12,7 @@ import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/deletion_review_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/models/duplicates_header.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';

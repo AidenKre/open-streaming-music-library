@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:frontend/features/recently_played/viewmodel/played_lists.dart';
 import 'package:frontend/features/recently_played/viewmodel/recently_played_place.dart';
 import 'package:frontend/models/app/sync_line.dart';
-import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
@@ -12,10 +9,12 @@ import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/services/today.dart';
 import 'package:frontend/services/track_marks.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -28,6 +27,9 @@ typedef PlayedPages = ({
   List<PlayedItem>? items,
   bool hasMore,
   bool failed,
+
+  /// Whether what failed was to renew [items], and not to read more of them.
+  bool hasFailedRenewal,
 
   /// The marks of [items], by their id. An artist and an album can have the
   /// same one, so each kind has its own.
@@ -56,6 +58,9 @@ typedef RecentlyPlayedReading = ({
 
   /// Offline, or the server gives this device nothing.
   bool onlyDownloadsPlay,
+
+  /// Whether people use touch here, where nothing can hover over a row.
+  bool alwaysShowsRowMenu,
   SyncLine syncLine,
   int nowUtcMs,
 });
@@ -67,7 +72,7 @@ final recentlyPlayedReadingProvider = Provider.autoDispose
       final lists = ref.watch(playedListsProvider(place));
       final playable = _playableOf(place, lists);
       // The words for a time change with the day.
-      ref.watch(_todayProvider);
+      ref.watch(todayProvider);
       return (
         lists: lists,
         isDownloadedOnly: lists.isDownloadedOnly,
@@ -80,6 +85,9 @@ final recentlyPlayedReadingProvider = Provider.autoDispose
             : ref.watch(canPlayListProvider(playable)),
         isOffline: ref.watch(offlineModeProvider),
         onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
+        alwaysShowsRowMenu: ref
+            .watch(capabilitiesProvider)
+            .showsRowMenuButtonAlways,
         syncLine: ref.watch(syncLineProvider),
         nowUtcMs: ref.watch(clockProvider).nowUtcMs(),
       );
@@ -109,11 +117,9 @@ PlayedPages _readPages(Ref ref, PlayedLists lists, MediaKind kind) {
     items: items,
     hasMore: pages.hasMore,
     failed: pages.failed,
+    hasFailedRenewal: pages.hasFailedRenewal,
     collections: watchCollectionMarks(ref, shown),
-    tracks: watchTrackMarks(ref, [
-      for (final item in shown)
-        if (item case TrackItem(:final track)) track,
-    ]),
+    tracks: watchTrackMarks(ref, tracksAmong(shown)),
   );
 }
 
@@ -123,15 +129,3 @@ LibraryItem _itemOf(Object entity) => switch (entity) {
   final TrackUI track => TrackItem(track),
   _ => throw ArgumentError.value(entity, 'entity', 'not a library item'),
 };
-
-/// The calendar day on the device. It looks at the clock again and again, as a
-/// timer that waits for midnight stands still while the device sleeps.
-final _todayProvider = Provider.autoDispose<DateTime>((ref) {
-  final clock = ref.watch(clockProvider);
-  final today = localDateOf(clock.nowUtcMs());
-  final timer = Timer.periodic(const Duration(minutes: 1), (_) {
-    if (localDateOf(clock.nowUtcMs()) != today) ref.invalidateSelf();
-  });
-  ref.onDispose(timer.cancel);
-  return today;
-});

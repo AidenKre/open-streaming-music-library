@@ -20,10 +20,9 @@ String albumOrSingle(String? album) => namesAlbum(album) ? album! : 'Single';
 
 /// The names a deleted track is shown with: the first non-empty one of the
 /// name this device remembered, the local track's, and the server's copy;
-/// the title falls back to [trackTitleOrUnknown], the artist to null (no
-/// artist line). An empty string or one of only spaces counts as unknown at
-/// each place.
-({String title, String? artist}) deletedTrackNames({
+/// null where none is known. An empty string or one of only spaces counts as
+/// unknown at each place.
+({String? title, String? artist}) deletedTrackNames({
   String? rememberedTitle,
   String? rememberedArtist,
   String? localTitle,
@@ -39,9 +38,7 @@ String albumOrSingle(String? album) => namesAlbum(album) ? album! : 'Single';
   }
 
   return (
-    title: trackTitleOrUnknown(
-      firstNonEmpty([rememberedTitle, localTitle, serverTitle]),
-    ),
+    title: firstNonEmpty([rememberedTitle, localTitle, serverTitle]),
     artist: firstNonEmpty([rememberedArtist, localArtist, serverArtist]),
   );
 }
@@ -54,3 +51,6 @@ const unknownAlbumName = 'Unknown album';
 
 /// Shown in place of an artist that the library does not have any more.
 const artistGoneMessage = 'This artist is no longer in your library.';
+
+/// Shown in place of an album that the library does not have any more.
+const albumGoneMessage = 'This album is no longer in your library.';

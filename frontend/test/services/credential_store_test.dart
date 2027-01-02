@@ -63,7 +63,7 @@ void main() {
       await store.save(_alice);
       final read = await store.read();
       expect(read, _alice);
-      expect(read!.token, 'api-token-A');
+      expect(read!.sessionToken, 'api-token-A');
       expect(read.mediaToken, 'media-token-A');
       expect(read.userId, 7);
       expect(read.username, 'alice');

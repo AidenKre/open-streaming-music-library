@@ -3,94 +3,35 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
+import 'package:frontend/features/player/view/player_slider.dart';
 import 'package:frontend/models/duration_text.dart';
-import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/slider.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/typed_width.dart';
 
 /// The position in the [track], a slider that moves it, and the length, in one
 /// line as wide as its room.
-class PlayerSeekLine extends ConsumerStatefulWidget {
+class PlayerSeekLine extends ConsumerWidget {
   const PlayerSeekLine({super.key, required this.track});
 
   final PlayerTrack track;
 
   static const _beforeSlider = 12.0;
   static const _afterSlider = 14.0;
-  static const _leastSlider = 40.0;
+
+  /// With plain text. Larger text takes room from the slider too.
+  static const _leastSlider = 61.0;
 
   /// The room at [context] in which the slider can still be used.
   static double leastWidthAt(BuildContext context, {Duration? length}) =>
       2 * _widthOf(context, length ?? Duration.zero) +
       _beforeSlider +
-      _leastSlider +
+      _leastSlider / textScaleOf(context) +
       _afterSlider;
 
   @override
-  ConsumerState<PlayerSeekLine> createState() => _PlayerSeekLineState();
-}
-
-const _step = Duration(seconds: 5);
-
-/// How wide [time] is typed as a position, in whole pixels as a [Text] is.
-double _widthOf(BuildContext context, Duration time) => typedWidth(
-  context,
-  TextSpan(
-    text: formatTrackTime(time),
-    style: context.osml.type(.body).copyWith(fontWeight: .w500),
-  ),
-).ceilToDouble();
-
-class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
-  bool _isDragged = false;
-
-  /// Kept for [dispose], which cannot read a provider.
-  late PlayerCommands _commands;
-
-  Duration? get _seekableLength =>
-      widget.track.canSeek ? widget.track.length : null;
-
-  @override
-  void dispose() {
-    if (_isDragged) {
-      // No provider may change while the tree is built.
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _commands.cancelSeek(),
-      );
-    }
-    super.dispose();
-  }
-
-  /// The place at [value], from 0 to 1, of a track of [length].
-  Duration _placeAt(double value, Duration length) =>
-      Duration(milliseconds: (length.inMilliseconds * value).round());
-
-  void _dragTo(double value) {
-    if (!_isDragged) {
-      _isDragged = true;
-      _commands.startSeek();
-    }
-    if (_seekableLength case final length?) {
-      _commands.dragSeek(_placeAt(value, length));
-    }
-  }
-
-  void _release(double value) {
-    _dragTo(value);
-    _isDragged = false;
-    _commands.releaseSeek();
-  }
-
-  void _giveUp(double _) {
-    _isDragged = false;
-    _commands.cancelSeek();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    _commands = ref.watch(playerCommandsProvider);
-    final length = widget.track.length;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final length = track.length;
     final position = ref.watch(playerPositionProvider);
     final osml = context.osml;
     // As wide as the length, so that the slider stays where it is.
@@ -102,13 +43,14 @@ class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
       children: [
         SizedBox(
           width: positionWidth,
-          child: _time(position, ink: osml.color(.text), align: .end),
+          child: _time(context, position, ink: osml.color(.text), align: .end),
         ),
-        const SizedBox(width: PlayerSeekLine._beforeSlider),
-        Expanded(child: _buildSlider(position)),
+        const SizedBox(width: _beforeSlider),
+        Expanded(child: PlayerSlider(track: track, isLoading: false)),
         if (length != null) ...[
-          const SizedBox(width: PlayerSeekLine._afterSlider),
+          const SizedBox(width: _afterSlider),
           _time(
+            context,
             length,
             ink: osml.color(.textMuted),
             weight: const FontWeight(320),
@@ -120,6 +62,7 @@ class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
 
   /// A screen reader hears it with the slider.
   Widget _time(
+    BuildContext context,
     Duration time, {
     required Color ink,
     FontWeight weight = .w500,
@@ -133,20 +76,13 @@ class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
       style: context.osml.type(.body).copyWith(color: ink, fontWeight: weight),
     ),
   );
-
-  Widget _buildSlider(Duration position) {
-    final length = _seekableLength;
-    return Slider(
-      label: 'Position',
-      value: partOfTrack(position, length),
-      valueInWords: (value) => length == null
-          ? ''
-          : '${formatTrackTime(_placeAt(value, length))} of '
-                '${formatTrackTime(length)}',
-      step: partOfTrack(_step, length) ?? 0,
-      onChanging: _dragTo,
-      onChanged: _release,
-      onCancelled: _giveUp,
-    );
-  }
 }
+
+/// How wide [time] is typed as a position, in whole pixels as a [Text] is.
+double _widthOf(BuildContext context, Duration time) => typedWidth(
+  context,
+  TextSpan(
+    text: formatTrackTime(time),
+    style: context.osml.type(.body).copyWith(fontWeight: .w500),
+  ),
+).ceilToDouble();

@@ -9,12 +9,11 @@ import 'package:frontend/features/library/view/library_sort_and_filter.dart';
 import 'package:frontend/features/library/view/library_words.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/ui/common/list_head.dart';
 import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/common/sync_line.dart';
-import 'package:frontend/ui/design/head_above_list.dart';
 import 'package:frontend/ui/design/layout.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
@@ -37,7 +36,8 @@ import 'package:frontend/ui/design/tight_tab_strip.dart';
 /// the rows, or what the state says in their place. The rows of artists and
 /// albums are drawn; the tabs Singles and Tracks have no rows.
 ///
-/// Another tab, order, search text or filter shows the page from its top.
+/// Another tab, order, search text or filter shows the page from its top, and
+/// so does opening it anew.
 class LibraryPage extends ConsumerWidget {
   const LibraryPage({super.key});
 
@@ -78,32 +78,51 @@ class LibraryPage extends ConsumerWidget {
       ],
       refresh: RefreshButton(
         enabled: state.canRefresh,
-        onRefresh: () async => commands.pressRefresh(),
+        onRefresh: commands.pressRefresh,
       ),
       refreshPlace: .besideSelect,
       tools: _toolsOf(state, commands, isWide: isWide),
       select: SelectButton(isSelecting: false, enabled: false, onTap: () {}),
-      listValue: (
-        state.tab,
-        state.sort,
-        state.searchText,
-        state.isDownloadedOnly,
-      ),
+      listValue: state.listValue,
       awaitsList: switch (state.status) {
         LoadingStatus() || ErrorStatus() => true,
         EmptyStatus() || ReadyStatus() => false,
       },
       body: [
-        _LibraryListHead(state, commands, isWide: isWide),
+        _headOf(state, commands),
         PageState(
           status: state.status,
           loading: LoadingLook(shape: state.tab == .albums ? .covers : .rows),
-          // No state of the library has an action.
-          onAction: (_) {},
+          onAction: commands.pressAction,
           onTryAgain: commands.retry,
           slivers: _rowsOf(state, commands, isWide: isWide),
         ),
       ],
+    );
+  }
+
+  ListHead _headOf(LibraryState state, LibraryCommands commands) => ListHead(
+    playRow: switch (state.status) {
+      LoadingStatus() || ReadyStatus() => _playRowOf(state, commands),
+      EmptyStatus() || ErrorStatus() => null,
+    },
+    syncLine: SyncLineView(
+      line: state.syncLine,
+      onTryAgain: commands.pressRefresh,
+      onOpenSettings: commands.pressSettings,
+    ),
+  );
+
+  PlayShuffleRow _playRowOf(LibraryState state, LibraryCommands commands) {
+    final items = state.tab.tabLabel.toLowerCase();
+    return PlayShuffleRow(
+      playLabel: 'Play $items',
+      shuffleLabel: 'Shuffle $items',
+      enabled: state.canPlay,
+      disabledBecause: state.playOffReason,
+      isBusy: state.isBusy,
+      onPlay: commands.pressPlayAll,
+      onShuffle: commands.pressShuffleAll,
     );
   }
 
@@ -164,60 +183,5 @@ class _LibraryTabs extends StatelessWidget {
       onChosen: onChosen,
     );
     return isWide ? TightTabStrip(strip) : strip;
-  }
-}
-
-/// What stands above the rows of the shown list: Play and Shuffle for all of
-/// it, and the line of the sync.
-class _LibraryListHead extends StatelessWidget {
-  const _LibraryListHead(this.state, this.commands, {required this.isWide});
-
-  final LibraryState state;
-  final LibraryCommands commands;
-  final bool isWide;
-
-  /// Below Play and Shuffle.
-  static const _beforeRows = 14.0;
-  static const _beforeRowsOnWide = 22.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final side = isWide ? 40.0 : 16.0;
-    return HeadAboveList(
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: side),
-        child: Column(
-          crossAxisAlignment: .stretch,
-          children: [
-            if (state.status is LoadingStatus || state.status is ReadyStatus)
-              Padding(
-                padding: EdgeInsets.only(
-                  top: context.osml.space(.sm),
-                  bottom: isWide ? _beforeRowsOnWide : _beforeRows,
-                ),
-                child: _playRow,
-              ),
-            SyncLineView(
-              line: state.syncLine,
-              onTryAgain: commands.pressRefresh,
-              onOpenSettings: commands.pressSettings,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget get _playRow {
-    final items = state.tab.tabLabel.toLowerCase();
-    return PlayShuffleRow(
-      playLabel: 'Play $items',
-      shuffleLabel: 'Shuffle $items',
-      enabled: state.canPlay,
-      disabledBecause: state.playOffReason,
-      isBusy: state.isBusy,
-      onPlay: commands.pressPlayAll,
-      onShuffle: commands.pressShuffleAll,
-    );
   }
 }

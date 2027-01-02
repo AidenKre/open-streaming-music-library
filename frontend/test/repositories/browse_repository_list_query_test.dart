@@ -410,19 +410,12 @@ void _pageTests() {
 
         for (final sort in sortsOfEveryKind) {
           final query = ListQuery(kind: kind, sort: sort);
-          final isTracksByArtist =
-              kind == MediaKind.tracks && sort == LibrarySort.artist;
           expect(
             [
               for (var offset = 0; offset < all.length; offset += 2)
                 ...await _rows(query, limit: 2, offset: offset),
             ],
-            // Five artists of one name: the tracks of each are together.
-            isTracksByArtist
-                ? [
-                    for (var i = 1; i <= 5; i++) ...['lp$i', 'one$i'],
-                  ]
-                : all,
+            all,
             reason: sort.name,
           );
           expect(
@@ -515,10 +508,10 @@ void _searchTests() {
     expect(capped.tracks, hasLength(2));
     for (final text in ['emile', 'ÉMILE']) {
       for (final (kind, expected) in <(MediaKind, List<Object>)>[
-        (MediaKind.artists, [2, 3, 1]),
-        (MediaKind.albums, [20, 30, 10]),
-        (MediaKind.singles, ['one2', 'one3', 'one1']),
-        (MediaKind.tracks, ['one2', 'one3', 'one1']),
+        (MediaKind.artists, [3, 2, 1]),
+        (MediaKind.albums, [30, 20, 10]),
+        (MediaKind.singles, ['one3', 'one2', 'one1']),
+        (MediaKind.tracks, ['one3', 'one2', 'one1']),
       ]) {
         await _expectList(ListQuery(kind: kind, searchText: text), expected);
       }

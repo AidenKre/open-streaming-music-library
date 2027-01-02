@@ -8,11 +8,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
@@ -90,21 +92,16 @@ void main() {
         currentItemId: items[1],
         positionMs: 42,
       ),
-      'updateRepeatMode': () => repo.updateRepeatMode(sessionId, 'all'),
+      'updateRepeatMode': () =>
+          repo.updateRepeatMode(sessionId, QueueRepeatMode.all),
       'updateShuffleEnabled': () => repo.updateShuffleEnabled(sessionId, true),
       'replacePlayOrder': () =>
           repo.replacePlayOrder(sessionId, items.reversed.toList()),
-      'rebuildFutureSuffix': () => repo.rebuildFutureSuffix(
-        sessionId,
-        currentItemId: items[0],
-        mainFutureItemIds: [items[2], items[1]],
-      ),
       'prependManualItems': () => repo.prependManualItems(sessionId, ['c']),
       'appendManualItems': () => repo.appendManualItems(sessionId, ['c']),
       'removeItem': () => repo.removeItem(sessionId, items[2]),
       'removeItems': () => repo.removeItems(sessionId, [items[2]]),
-      'removeTrackUuidsFromQueues': () =>
-          repo.removeTrackUuidsFromQueues(['b']),
+      'writeAtomically': () => repo.removeTracksAsSyncDoes(['b']),
       'deactivateAll': () => repo.deactivateAll(),
       'activateSession': () => repo.activateSession(prepared),
       'setPreparedCurrentItem': () =>
@@ -153,7 +150,7 @@ void main() {
       final id = await _session(old);
       final calls = await writers(old, id);
       await ServerBindingRepository(db).fence();
-      await seedTestBinding(db); // the rebuilt scope's provisional row
+      await seedTestBinding(db); // the rebuilt scope's row
       final before = await queueTables();
       for (final entry in calls.entries) {
         await expectLater(

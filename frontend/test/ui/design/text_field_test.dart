@@ -274,7 +274,8 @@ final _asked = <_Asked>[
     keyboard: {
       'inputType': {
         'name': 'TextInputType.number',
-        'signed': false,
+        // Without it an iPhone shows a keyboard that has no action key.
+        'signed': true,
         'decimal': false,
       },
     },

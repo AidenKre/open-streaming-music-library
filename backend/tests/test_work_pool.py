@@ -10,6 +10,7 @@ from typing import NoReturn, Self, cast
 import pytest
 
 from app.services import work_pool
+from app.services.work_budget import base_budget, hard_maximum
 from app.services.work_pool import (
     BUSY_RETRY_S,
     SOURCES,
@@ -20,8 +21,6 @@ from app.services.work_pool import (
     Stop,
     WorkLevel,
     WorkPool,
-    base_budget,
-    hard_maximum,
     needs_wide_decode,
 )
 from tests.conftest import acquire_on_own_thread
@@ -1320,3 +1319,67 @@ def test_a_name_and_the_enum_are_the_same_request(monkeypatch: pytest.MonkeyPatc
     assert asked[0][0] is WorkLevel.INTERACTIVE and asked[0][1] is str
     assert asked[0][2]["source"] == "tag_edit"
     pool.close()
+
+
+def _ends(slot: Slot) -> None:
+    return None
+
+
+def _fails(slot: Slot) -> NoReturn:
+    raise RuntimeError("the job failed")
+
+
+def test_only_the_submitted_jobs_still_running_are_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pool = WorkPool(hard_maximum=4, base_budget=1)
+    # An idle pool answers at once, however long the wait may be.
+    assert pool.unfinished_jobs(3600) == set()
+    pool.submit(WorkLevel.BULK, _ends, source="import_folder").result(5)
+    assert pool.submit(WorkLevel.BULK, _fails, source="import_folder").exception(5)
+    hold = threading.Event()
+    try:
+        running = pool.submit(WorkLevel.BULK, lambda slot: hold.wait(10), source="batch_edit")
+        queued = pool.submit(WorkLevel.BULK, _ends, source="settle_check")
+
+        assert pool.unfinished_jobs(0) == {running}
+
+        pool.close()
+        assert queued.cancelled()
+        assert pool.unfinished_jobs(0) == {running}
+
+        real_wait, waited = work_pool.wait, []
+
+        def end_the_job_then_wait(jobs: set, timeout: float) -> object:
+            waited.append(timeout)
+            hold.set()
+            return real_wait(jobs, timeout)
+
+        monkeypatch.setattr(work_pool, "wait", end_the_job_then_wait)
+        assert pool.unfinished_jobs(3600) == set()
+        assert waited == [3600]
+    finally:
+        hold.set()
+
+
+def test_a_granted_job_is_named_before_its_thread_has_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pool = WorkPool(hard_maximum=4, base_budget=1)
+    named: list[set] = []
+
+    class NoThread:
+        def __init__(self, **kwargs: object) -> None:
+            pass
+
+        def start(self) -> None:
+            named.append(pool.unfinished_jobs(0))
+            raise RuntimeError("no thread")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(work_pool.threading, "Thread", NoThread)
+        future = pool.submit(WorkLevel.BULK, _ends, source="batch_edit")
+
+    assert named == [{future}]
+    # A job whose thread could not start has ended.
+    assert pool.unfinished_jobs(0) == set()

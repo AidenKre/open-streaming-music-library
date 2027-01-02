@@ -7,6 +7,8 @@ import 'rain_clock.dart';
 import 'rain_marks.dart';
 import 'rain_painter.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Water that now and then drips from the two ends of the upper edge of a bar
 /// and runs down its front. It is laid over the bar, in the same box.
 ///
@@ -156,16 +158,23 @@ enum _BarEnd {
 
   static final double _cornerY = rainCell.height / 2;
 
+  /// The ages, in seconds of the rain, at which the water that hangs grows.
+  static const _larger = 0.35;
+  static const _largest = 0.65;
+
+  /// How far a drop has run after a second; it is four times as far after two.
+  static const _fall = 750.0;
+
   /// The water swells at the corner, then hangs from it.
   List<_DripCharacter> _hangingFor(double age) => [
     (
-      character: age < 0.35 ? '.' : (age < 0.65 ? ':' : ';'),
+      character: age < _larger ? '.' : (age < _largest ? ':' : ';'),
       y: _cornerY,
       size: 13,
       weight: FontWeight.w600,
       strength: 0,
     ),
-    if (age >= 0.65)
+    if (age >= _largest)
       (
         character: '!',
         y: _cornerY + rainCell.height,
@@ -178,7 +187,7 @@ enum _BarEnd {
   /// The drop runs faster and faster until it is past the foot of the bar. The
   /// corner stays wet for half a second.
   List<_DripCharacter> _runningFor(double age, double barHeight) {
-    final headY = _cornerY + rainCell.height + 750 * age * age;
+    final headY = _cornerY + rainCell.height + _fall * age * age;
     final headRow = (headY / rainCell.height).floor();
     return [
       if (headRow * rainCell.height < barHeight)

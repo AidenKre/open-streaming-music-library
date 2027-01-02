@@ -1,18 +1,12 @@
 // Blocked (different server): a persistent banner offers Reset (keep the
-// URL, bind to the server there) or Disconnect, each behind a confirmation
-// that names what will be lost.
-import 'dart:async';
-
+// URL, bind to the server there) or Disconnect.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/session_service.dart'
     show ServerBlockedReason;
-import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
-import '../browse_harness.dart' show teardownTree;
 import '../fake_session_controls.dart';
 
 void main() {
@@ -23,11 +17,10 @@ void main() {
     final fake = FakeSessionControls()
       ..serverBlocked = blocked
           ? ServerBlockedReason.differentServer
-          : ServerBlockedReason.none
-      ..lossSummaries = ['2 unsent metadata edits'];
+          : ServerBlockedReason.none;
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [sessionControlsProvider.overrideWithValue(fake)],
+        overrides: [fake.asOverride],
         child: const MaterialApp(
           home: Scaffold(body: Column(children: [ServerBlockedBanner()])),
         ),
@@ -52,76 +45,16 @@ void main() {
     expect(find.widgetWithText(TextButton, 'Disconnect'), findsOneWidget);
   });
 
-  testWidgets('Reset asks first, naming what will be lost; confirm resets', (
-    tester,
-  ) async {
-    final fake = await pump(tester);
-    await tester.tap(find.widgetWithText(TextButton, 'Reset'));
-    await tester.pumpAndSettle();
-    expect(find.text('Reset for this server?'), findsOneWidget);
-    expect(find.textContaining('2 unsent metadata edits'), findsOneWidget);
-    await tester.tap(find.text('Reset and reconnect'));
-    await tester.pumpAndSettle();
-    expect(fake.calls, ['resetBlockedServer']);
-  });
-
-  testWidgets('cancelling the Reset confirmation does nothing', (tester) async {
-    final fake = await pump(tester);
-    await tester.tap(find.widgetWithText(TextButton, 'Reset'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(fake.calls, isEmpty);
-    expect(find.textContaining('Different server'), findsOneWidget);
-  });
-
-  testWidgets('Disconnect asks first, naming what will be lost', (
-    tester,
-  ) async {
-    final fake = await pump(tester);
-    await tester.tap(find.widgetWithText(TextButton, 'Disconnect'));
-    await tester.pumpAndSettle();
-    expect(find.text('Reset and disconnect?'), findsOneWidget);
-    expect(find.textContaining('2 unsent metadata edits'), findsOneWidget);
-    await tester.tap(find.text('Reset and disconnect'));
-    await tester.pumpAndSettle();
-    expect(fake.calls, ['disconnect']);
-  });
-
-  // One sheet per tap. A second tap on either button while the
-  // losses are read does nothing; once the sheet is closed, a tap asks
-  // again.
-  for (final (first, second) in [
-    ('Reset', 'Reset'),
-    ('Disconnect', 'Disconnect'),
-    ('Reset', 'Disconnect'),
+  for (final (button, call) in const [
+    ('Reset', 'resetBlockedServer'),
+    ('Disconnect', 'disconnect'),
   ]) {
-    testWidgets('$first, then $second while the losses are read: one sheet', (
-      tester,
-    ) async {
+    testWidgets('$button goes to the controls, which ask', (tester) async {
       final fake = await pump(tester);
-      final gate = Completer<List<String>>();
-      fake.lossSummariesGate = gate;
-      await tester.tap(find.widgetWithText(TextButton, first));
-      await tester.pump();
-      await tester.tap(find.widgetWithText(TextButton, second));
-      await tester.pump();
-      gate.complete(['2 unsent metadata edits']);
+      await tester.tap(find.widgetWithText(TextButton, button));
       await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsOneWidget);
-      expect(fake.lossSummaryReads, 1);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
+      expect(fake.calls, [call]);
       expect(find.byType(BottomSheet), findsNothing);
-      expect(fake.calls, isEmpty);
-      await tester.tap(find.widgetWithText(TextButton, second));
-      await tester.pumpAndSettle();
-      expect(
-        find.byType(BottomSheet),
-        findsOneWidget,
-        reason: 'the guard is released once the sheet closes',
-      );
-      await teardownTree(tester);
     });
   }
 
@@ -153,26 +86,6 @@ void main() {
       await tester.pumpAndSettle();
       // A log-out that keeps the unsent changes.
       expect(fake.calls, ['logout keep']);
-    });
-
-    // After an ended session there is nothing to choose, so no sheet: Log in
-    // logs out keeping the unsent uploads and deletions for the same user's
-    // next login (where they continue).
-    testWidgets('with unsent changes: no sheet; they are kept', (tester) async {
-      final fake = await pumpSignedOut(tester);
-      fake.logoutLosses = const LogoutLosses(
-        unsentUploads: 2,
-        reviewDrafts: 1,
-        unsentReviews: 0,
-        unsentCancels: 1,
-        unsentDeletions: 1,
-        unconfirmedDeletions: 3,
-      );
-      await tester.tap(find.widgetWithText(TextButton, 'Log in'));
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(fake.calls, ['logout keep']);
-      await teardownTree(tester);
     });
 
     testWidgets('different server wins: its banner, not the signed-out one', (

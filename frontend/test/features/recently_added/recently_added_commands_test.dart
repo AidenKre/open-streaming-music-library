@@ -168,6 +168,13 @@ void _offTests() {
     expect(on.playOffReason, isNull);
     await h.run((commands) => commands.pressPlayAll());
     expect(h.actions.calls, ['playList']);
+
+    final single = await RecentlyAddedHarness.create(
+      offline: true,
+      onDevice: {'x1'},
+    );
+    single.listen();
+    await single.shows((state) => state.canPlay);
   });
 
   test('a server that does not answer has its own reason, and neither turns '

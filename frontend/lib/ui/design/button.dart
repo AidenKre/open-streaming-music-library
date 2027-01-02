@@ -12,6 +12,8 @@ import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'touch_target.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// What the label of a [Button] stands on.
 enum _Ground { slab, frame, none }
 
@@ -134,6 +136,10 @@ class Button extends StatelessWidget {
        _showsLabel = false,
        assert(label != '', 'A button needs a spoken label.');
 
+  /// The least height of a framed one, and the least width and height of one
+  /// that shows only its sign. What stands in a line with buttons is as high.
+  static const leastSize = Size.square(44);
+
   /// What it reads, 'Play next', and what is spoken unless [spokenLabel] is
   /// given. It is drawn in capitals, but as it is written on a
   /// [ButtonKind.textOnly] button and on one that opens a menu. A
@@ -146,10 +152,11 @@ class Button extends StatelessWidget {
   final ButtonKind kind;
   final ButtonSize size;
 
-  /// Drawn before the label. The signs that lead to another page,
-  /// [OsmlSign.back], [OsmlSign.closeDown] and [OsmlSign.forward], are set like
-  /// its letters and two letters away from it, [OsmlSign.forward] after it. In
-  /// a [Button.signOnly] it stands alone in the place of the label.
+  /// Drawn before the label. The signs that lead to another page or close one,
+  /// [OsmlSign.back], [OsmlSign.closeDown], [OsmlSign.forward] and
+  /// [OsmlSign.closeRight], are set like its letters and two letters away from
+  /// it, the last two after it. In a [Button.signOnly] it stands alone in the
+  /// place of the label.
   final OsmlSign? sign;
 
   /// Whether it is drawn as a button that opens a menu: the label is set as
@@ -199,8 +206,8 @@ class Button extends StatelessWidget {
         excludeSemantics: true,
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            minWidth: _showsLabel ? 0 : 44,
-            minHeight: 44,
+            minWidth: _showsLabel ? 0 : leastSize.width,
+            minHeight: leastSize.height,
           ),
           child: Padding(
             padding: EdgeInsets.symmetric(

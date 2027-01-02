@@ -3,34 +3,12 @@
 // give never supports a claim.
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/models/duplicates_header.dart';
 
 /// The sentence when the server has no fingerprint tool.
 const fingerprintToolMissingText =
     'Fingerprint tool not installed on the server — only exact copies are '
     'found';
-
-/// What the header says for one summary.
-class DuplicatesHeader {
-  const DuplicatesHeader({
-    this.toolMissing,
-    this.scanLine,
-    this.notes = const [],
-    this.outcome,
-  });
-
-  /// [fingerprintToolMissingText] when there is no fingerprinter.
-  final String? toolMissing;
-
-  /// "Checked X of Y tracks"; null when the counts are unknown.
-  final String? scanLine;
-
-  /// Tracks that failed, and tracks that can't be compared by design.
-  final List<String> notes;
-
-  /// "No duplicates" (only when the scan's coverage allows it) or "No exact
-  /// copies found" (no fingerprinter); null when nothing may be claimed.
-  final String? outcome;
-}
 
 DuplicatesHeader duplicatesHeader(DuplicateSummaryDto summary) {
   final inUse = summary.fingerprinter != null;

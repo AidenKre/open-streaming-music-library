@@ -4,14 +4,19 @@ import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/get_info/get_info.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/recently_added/recently_added.dart';
+import 'package:frontend/features/recently_played/recently_played.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
+import 'package:frontend/features/stats/stats.dart';
+import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/search_page.dart';
+import 'package:frontend/ui/shell/blocked_server_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
@@ -36,15 +41,6 @@ void main() {
   _messageTests();
 }
 
-const _newPages = [
-  AlbumPage,
-  ArtistPage,
-  DownloadsPage,
-  GetInfoPage,
-  RecentlyAddedPage,
-  SyncStoragePage,
-];
-
 void _oneTopBarTests() {
   for (final size in [phoneWindow, desktopWindow]) {
     testWidgets('at ${size.width} px exactly one top bar is on screen: that of '
@@ -62,7 +58,22 @@ void _oneTopBarTests() {
       for (final (:destination, :page, :above, tab: _, takesPlace: _)
           in destinationRows) {
         // The new pages have no AppBar.
-        if (page == null || _newPages.contains(page)) continue;
+        const newPages = [
+          AlbumPage,
+          ArtistPage,
+          BlockedServerPage,
+          DownloadsPage,
+          GetInfoPage,
+          PlayerPage,
+          RankingPage,
+          RecentlyAddedPage,
+          RecentlyPlayedPage,
+          StatsPage,
+          SyncStoragePage,
+          UploadChildrenPage,
+          UploadsPage,
+        ];
+        if (page == null || newPages.contains(page)) continue;
         final reason = '${destination.runtimeType} with $page';
         effectsOf(tester).open(destination);
         await drawMotion(tester);

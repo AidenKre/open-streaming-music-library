@@ -69,12 +69,13 @@ final _prints =
       (
         what: 'smudge',
         images: 1,
-        build: (seed) => Smudge(seed: seed),
+        build: (seed) => Smudge(shape: SmudgeShape.values[seed]),
         others: const [
-          Smudge(strokes: .slanted),
-          Smudge(place: Offset(300, 600)),
-          Smudge(phase: 0.3),
-          OsmlTheme(tokens: OsmlTokens.light, child: Smudge()),
+          Smudge(shape: .emptyPage, phase: 0.3),
+          OsmlTheme(
+            tokens: OsmlTokens.light,
+            child: Smudge(shape: .emptyPage),
+          ),
         ],
       ),
     ];
@@ -111,7 +112,7 @@ final _moving =
         what: 'smudge',
         most: 8,
         stillAsAtZero: false,
-        build: (phase) => Smudge(phase: phase),
+        build: (phase) => Smudge(shape: .emptyPage, phase: phase),
       ),
     ];
 
@@ -378,7 +379,7 @@ void _pressTests() {
   const prints = <String, Widget>{
     'toner patch': TonerPatch(),
     'corner patch': TonerPatch.corner(.topLeft),
-    'smudge': Smudge(),
+    'smudge': Smudge(shape: .emptyPage),
   };
   for (final MapEntry(key: what, value: print) in prints.entries) {
     testWidgets('a press on a $what goes to what lies behind it', (

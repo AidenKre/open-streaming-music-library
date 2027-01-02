@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'block_caret.dart';
 import 'box.dart';
+import 'button.dart';
 import 'contrast.dart';
 import 'field_clear_button.dart';
 import 'field_measures.dart';
@@ -22,6 +23,8 @@ import 'suggestion_list.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'typed_frame.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// From the frame to the text, on a side where nothing else stands.
 const _roomAtSide = 16.0;
@@ -233,9 +236,9 @@ class TextField extends StatefulWidget {
   /// A press chooses one. So does Enter for the marked one: the arrows down and
   /// up mark the next and the one before, and go round at the ends. None is
   /// marked at first, and Enter is then the [action] key. The marked one stays
-  /// marked for as long as it is among those given. The chosen one takes the
-  /// place of the whole text, with the caret at its end. While an input method
-  /// composes, all these keys are its own.
+  /// marked until something is typed again, or it is not among those given. The
+  /// chosen one takes the place of the whole text, with the caret at its end.
+  /// While an input method composes, all these keys are its own.
   ///
   /// The focus stays in the field, and Tab passes the list by. A screen reader
   /// finds a button for each, the marked one selected, and says how many there
@@ -261,12 +264,19 @@ class _TextFieldState extends State<TextField> {
 
   FieldMeasures _measuresIn(OsmlLayout layout) => switch (widget.size) {
     .low => const .regular(height: 38),
-    .regular => const .regular(height: 44),
+    .regular => .regular(height: Button.leastSize.height),
     .tall => .tall,
     .large => layout.responsive(
       compact: FieldMeasures.large,
       wide: FieldMeasures.largeWide,
     ),
+  };
+
+  TextInputType get _keyboard => switch (widget.keyboard) {
+    _ when widget.isMultiLine => .multiline,
+    // Without a sign, an iPhone shows a keyboard that has no action key.
+    .number => const .numberWithOptions(signed: true),
+    final asked => asked,
   };
 
   bool get _isEmpty => _controller.text.isEmpty;
@@ -581,8 +591,9 @@ class _TextFieldState extends State<TextField> {
           leadingDistribution: .even,
           color: osml.color(.textMuted),
         );
+    final typeSize = measures.typeSize;
     final typed = untyped.copyWith(
-      fontSize: measures.typeSize,
+      fontSize: typeSize == null ? null : osml.typeSize(typeSize),
       height: measures.lineHeight,
       color: osml.color(widget.enabled ? .text : .textMuted),
     );
@@ -715,7 +726,7 @@ class _TextFieldState extends State<TextField> {
       },
       inputFormatters: widget.inputFormatters,
       keyboardAppearance: brightnessOf(osml.color(.background)),
-      keyboardType: widget.isMultiLine ? .multiline : widget.keyboard,
+      keyboardType: _keyboard,
       textInputAction: widget.isMultiLine ? .newline : widget.action,
       obscureText: widget.isObscured,
       obscuringCharacter: '*',

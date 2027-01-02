@@ -3,6 +3,7 @@ import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/repositories/saved_queue_snapshot.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
 /// The stored queue with the track and position the next start goes back to.
@@ -18,17 +19,12 @@ class SavedQueue {
   /// place is saved.
   int? waitingItemId;
 
-  /// Null when there is no queue, or none of its tracks is left.
-  Future<QueueSessionSnapshot?> read() => _readFrom(_queue);
+  /// See [SavedQueueSnapshot.getSavedSnapshot].
+  Future<QueueSessionSnapshot?> read() => _queue.getSavedSnapshot();
 
   /// The session of the saved queue in [queue], null as in [read].
   static Future<int?> sessionIdIn(QueueRepository queue) async =>
-      (await _readFrom(queue))?.session.id;
-
-  static Future<QueueSessionSnapshot?> _readFrom(QueueRepository queue) async {
-    final saved = await queue.getActiveSessionSnapshot();
-    return saved?.currentItem == null ? null : saved;
-  }
+      (await queue.getSavedSnapshot())?.session.id;
 
   /// Makes [previous] the active queue again after the start of another one
   /// failed; null when there was none. Never fails: the error of the start is
@@ -61,8 +57,8 @@ class SavedQueue {
   }) async {
     final written = (await _queue.getSessionSnapshot(sessionId))?.session;
     if (written == null) return current;
-    if (written.repeatMode != repeat.name) {
-      await _queue.updateRepeatMode(sessionId, repeat.name);
+    if (QueueRepeatMode.stored(written.repeatMode) != repeat) {
+      await _queue.updateRepeatMode(sessionId, repeat);
     }
     if (shuffle == null || written.shuffleEnabled == shuffle) return current;
     await _order.storeShuffle(

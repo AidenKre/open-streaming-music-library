@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/order_text.dart';
 import 'package:frontend/models/recently_added_item.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
@@ -160,6 +161,5 @@ final class SampleLists {
   static int _firstThatDiffers(int first, int next) =>
       first == 0 ? next : first;
 
-  static String _sortName(String name) =>
-      name.startsWith('The ') ? name.substring(4) : name;
+  static String _sortName(String name) => orderText(name, withoutThe: true);
 }

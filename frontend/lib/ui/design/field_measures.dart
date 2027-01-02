@@ -2,7 +2,10 @@ import 'package:flutter/widgets.dart';
 
 import 'field_clear_button.dart';
 import 'sign.dart';
+import 'tokens.dart';
 import 'typed_frame.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// What the sizes of a text field differ in, at the text scale 1.
 class FieldMeasures {
@@ -48,8 +51,8 @@ class FieldMeasures {
     height: 46,
     marksUnderLabel: .broken,
     seedUnderLabel: 30,
-    typeSize: 20,
-    lineHeight: 1.3,
+    typeSize: .largeField,
+    lineHeight: _largeLineHeight,
     caret: Size(8.4, 21),
     caretGap: 6,
     signSize: .large,
@@ -61,8 +64,8 @@ class FieldMeasures {
     height: 50,
     marksUnderLabel: .broken,
     seedUnderLabel: 30,
-    typeSize: 24,
-    lineHeight: 1.3,
+    typeSize: .largeFieldOnWide,
+    lineHeight: _largeLineHeight,
     caret: Size(10, 25),
     caretGap: 6,
     signSize: .large,
@@ -73,6 +76,7 @@ class FieldMeasures {
   );
 
   static const _bodyLineHeight = 1.55;
+  static const _largeLineHeight = 1.3;
 
   /// Of the frame around one line.
   final double height;
@@ -89,7 +93,7 @@ class FieldMeasures {
   final double underLabel;
 
   /// Of what is typed; null for that of the body text.
-  final double? typeSize;
+  final OsmlTypeSize? typeSize;
   final double lineHeight;
 
   /// Of the hint and the note, which are in the size of the body text.

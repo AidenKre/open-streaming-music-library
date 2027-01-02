@@ -2,14 +2,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .album import Album
-from .artist import Artist
+from .change_stream import ChangeStreamAnswer
 from .client_track import ClientTrack
-
-
-class GetTracksResponse(BaseModel):
-    data: list[ClientTrack]
-    nextCursor: str | None = None
 
 
 class ChangeEntry(BaseModel):
@@ -35,7 +29,7 @@ class ChangeEntry(BaseModel):
         return self
 
 
-class GetChangesResponse(BaseModel):
+class GetChangesResponse(ChangeStreamAnswer):
     changes: list[ChangeEntry]
     # Stream revision to request next when the raw page filled and the client should
     # probe again; ``None`` once the client has caught up.
@@ -45,28 +39,10 @@ class GetChangesResponse(BaseModel):
     latestRevision: int
 
 
-class GetArtistsResponse(BaseModel):
-    data: list[Artist]
-    nextCursor: str | None = None
-
-
-class GetAlbumsResponse(BaseModel):
-    data: list[Album]
-    nextCursor: str | None = None
-
-
-class GetSearchResponse(BaseModel):
-    tracks: list[ClientTrack] = []
-    artists: list[Artist] = []
-    albums: list[Album] = []
-
-
 class WarmRequest(BaseModel):
-    session_id: str | None = None
-    current_index: int = Field(ge=0)
     quality: str
     track_uuids: list[str]
-    # How many uuids (from current_index) to warm. Defaults to the server's
+    # How many of the uuids to warm, from the first. Defaults to the server's
     # prefetch_lookahead window (the queue look-ahead use case). The
     # download-driven path passes the full batch length so every queued
     # download is warmed, not just the first look-ahead window.
@@ -120,6 +96,7 @@ class ConversionCapabilities(BaseModel):
 
 class ServerInfo(BaseModel):
     instance_id: str
+    breaking_change_count: int
 
 
 class HistoryCapabilities(BaseModel):

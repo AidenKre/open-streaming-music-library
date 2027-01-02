@@ -104,6 +104,7 @@ REGISTRY = {
     "fts_albums": Entry(OWNED_THROUGH, parent="albums", fts_rowid=True),
     "app_settings": Entry(SERVER_WIDE),
     "revision_counter": Entry(SERVER_WIDE),
+    "start_marks": Entry(SERVER_WIDE),
     "cover_arts": Entry(SERVER_WIDE),
 }
 

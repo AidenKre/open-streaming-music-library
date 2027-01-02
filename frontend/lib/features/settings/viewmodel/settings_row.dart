@@ -40,7 +40,8 @@ sealed class SettingsRow {
   /// before the control; null when it does.
   final String? compactSubtitle;
 
-  /// Words that a search finds the row by, beside its title.
+  /// Words that a search finds the row by, beside its title, its subtitles and
+  /// the name of its section.
   final List<String> keywords;
 }
 
@@ -192,4 +193,22 @@ final class ValueRow extends SettingsRow {
   /// Leads to more about the value; null for none. On a wide layout it stands
   /// at the end of the row, else as a row of its own below.
   final LinkRow? link;
+}
+
+/// The server this device is signed in to, and whether it is reached.
+final class ServerRow extends SettingsRow {
+  const ServerRow({
+    required this.id,
+    required super.title,
+    super.keywords,
+    required this.address,
+    required this.isOnline,
+  });
+
+  @override
+  final String id;
+
+  /// What a person knows the server by; null when it is not known.
+  final String? address;
+  final bool isOnline;
 }

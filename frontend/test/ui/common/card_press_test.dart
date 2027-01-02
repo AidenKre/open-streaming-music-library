@@ -169,7 +169,9 @@ void _dimmedTests(TileKind kind) {
 
 void _menuTests(TileKind kind) {
   testWidgets('every way to the menu of the ${kind.name} card gives the id and '
-      'where the whole card stands on the screen', (tester) async {
+      'where it was asked for: the pointer, the button or the card', (
+    tester,
+  ) async {
     final reports = RowReports();
     await showTile(
       tester,
@@ -185,13 +187,11 @@ void _menuTests(TileKind kind) {
       (place.left, place.top, place.width),
       (464, 120, kind.widthOn(.wide)),
     );
-    for (final (index, anchor) in reports.anchors.indexed) {
-      expect(
-        anchor,
-        rectMoreOrLessEquals(place, epsilon: 0.1),
-        reason: '$index: ${reports.all[index]}',
-      );
-    }
+    expectMenuAnchors(
+      tester,
+      reports,
+      pressed: placeOf(tester, kind.sampleName).center,
+    );
   });
 
   testWidgets('the ${kind.name} card of a page that wants no menu button has '

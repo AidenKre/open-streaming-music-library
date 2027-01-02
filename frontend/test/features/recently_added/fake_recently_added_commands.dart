@@ -41,7 +41,7 @@ class FakeRecentlyAddedCommands implements RecentlyAddedCommands {
   void pressShuffleAll() => calls.add('shuffle all');
 
   @override
-  void pressRefresh() => calls.add('refresh');
+  Future<void> pressRefresh() async => calls.add('refresh');
 
   @override
   void pressSettings() => calls.add('settings');

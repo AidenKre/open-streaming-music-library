@@ -3,6 +3,9 @@ import 'package:flutter/widgets.dart';
 import 'cut_paper.dart';
 import 'osml_theme.dart';
 import 'reason_line.dart';
+import 'text_scale_cap.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// The content of a frame or slab: [words] with [mark] before their first line
 /// and [reason] below them. It is at least 38 pixels high.
@@ -16,7 +19,7 @@ class MenuLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final body = context.osml.type(.body);
-    final scale = MediaQuery.textScalerOf(context).scale;
+    final scaler = MediaQuery.textScalerOf(context);
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 38),
@@ -28,8 +31,8 @@ class MenuLine extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
-                width: 22 + scale(24),
-                height: scale(body.fontSize!) * body.height!,
+                width: 22 + 24 * textScaleOf(context),
+                height: scaler.scale(body.fontSize!) * body.height!,
                 child: OverflowBox(maxHeight: double.infinity, child: mark),
               ),
               Expanded(
@@ -55,9 +58,6 @@ class MenuLine extends StatelessWidget {
 /// [child].
 class HotGround extends StatelessWidget {
   const HotGround({super.key, required this.isHot, required this.child});
-
-  /// Of the words on it, in a list of such rows.
-  static const wordWeight = FontWeight(650);
 
   final bool isHot;
   final Widget child;
