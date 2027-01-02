@@ -513,10 +513,8 @@ void main() {
     });
     tearDown(() => h.db.close());
 
-    Future<void> base() => _syncLibrary(h);
-
     test('new tracks, in two pages, are found', () async {
-      await base();
+      await _syncLibrary(h);
       await _expectMatchesRebuild(
         h.db,
         when: 'after the first sync',
@@ -531,7 +529,7 @@ void main() {
 
     test('retitled, re-arted, re-albumed and moved tracks; a repeated '
         'unchanged track; the same change twice; a deleted track', () async {
-      await base();
+      await _syncLibrary(h);
       const t1Green = _T(
         't1',
         title: 'Green Sun',
@@ -611,25 +609,10 @@ void main() {
       expect(await _trackHits(h.db, 'green'), ['t1']);
     });
 
-    test('a page of deletions only: the emptied artist and album leave their '
-        'indexes', () async {
-      await base();
-      await h.sync([
-        [const _Del('t6')],
-      ]);
-      await _expectMatchesRebuild(
-        h.db,
-        when: 'after Nina lost her only track',
-        probes: _probes,
-      );
-      expect(await _artistHits(h.db, 'nina'), isEmpty);
-      expect(await _trackHits(h.db, 'solo'), isEmpty);
-    });
-
     test('a deleted track, a new one taking its rowid, an upsert then a '
         'delete and a delete then an upsert in one page; null and empty '
         'values', () async {
-      await base();
+      await _syncLibrary(h);
       // t6 has the highest rowid; a new track inserted after its delete in
       // the same page reuses it.
       await h.sync([
@@ -1216,6 +1199,12 @@ void _emptiedParentTests() {
       expect(await _artistHits(h.db, 'ella'), isEmpty);
       expect(await _albumHits(h.db, 'songbook'), isEmpty);
       expect(await _artistHits(h.db, 'sarah'), [5]);
+      expect(await _trackHits(h.db, 'blue'), ['t1', 't3']);
+      await _expectMatchesRebuild(
+        h.db,
+        when: 'after the move',
+        probes: _probes,
+      );
 
       await h.sync([
         [const _Del('t6')],
@@ -1224,9 +1213,10 @@ void _emptiedParentTests() {
       expect(artists, {2, 3, 5});
       expect(albums, {20, 31, 50});
       expect(await _artistHits(h.db, 'nina'), isEmpty);
+      expect(await _trackHits(h.db, 'solo'), isEmpty);
       await _expectMatchesRebuild(
         h.db,
-        when: 'after the parents emptied',
+        when: 'after the deletion',
         probes: _probes,
       );
     });
