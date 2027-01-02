@@ -101,6 +101,8 @@ final _single = infoState(
     'year': 2019,
     'date': null,
   },
+  trackTotal: null,
+  discTotal: null,
   facts: const GetInfoFacts(
     codec: 'FLAC',
     bitrateKbps: 940,
@@ -187,8 +189,6 @@ void _narrowTests() {
   });
 }
 
-/// Of the fields that the approved page has, those before the two numbers: the
-/// server gives these a longer name.
 void _expectFields(WidgetTester tester, Size window) {
   final approved = approvedGetInfoForms.singleWhere(
     (form) => form.screen == window,
@@ -196,8 +196,7 @@ void _expectFields(WidgetTester tester, Size window) {
   for (final (:frame, :label, :text) in [
     for (final field in approved.fields)
       if (field.label case final label?)
-        if (label != 'Track' && label != 'Disc')
-          (frame: field.frame, label: label, text: field.text),
+        (frame: field.frame, label: label, text: field.text),
   ]) {
     final field = fieldLabelled(label);
     expect(
@@ -219,7 +218,7 @@ void _expectCompactHead(WidgetTester tester) {
 
 /// The approved page has one row in the place of three.
 void _expectWide(WidgetTester tester) {
-  const moreRows = 80.0;
+  const moreRows = 40.0;
   expectButtonsAt(tester, const {
     'Back': Rect.fromLTWH(40, 72, 103.6, 44),
     'Cancel': Rect.fromLTWH(972, 130, 120, 44),
@@ -232,7 +231,6 @@ void _expectWide(WidgetTester tester) {
     'INFO': Offset(662, 190),
     'Codec': Offset(662, 234),
     'FLAC': Offset(1180, 234),
-    'Path': Offset(662, 474 + moreRows),
     'Convert this track to another format.': Offset(664, 534 + moreRows),
     'Update master file on server': Offset(664, 601 + moreRows),
     'Rewrites the tags in the master file on the server; it may move': Offset(
@@ -272,9 +270,8 @@ void _scrolledTests() {
       prepare: () => _scrollToEnd(tester),
       expectDrawn: (_) {
         // The approved page has one row in the place of three, and no row for
-        // the channels, the size, the device and the path. The device takes two
-        // lines.
-        const moreRows = 6 * 36.0 + 10;
+        // the channels, the size and the device. The device takes two lines.
+        const moreRows = 5 * 36.0 + 10;
         expect(_belowInfo(tester, 'Codec'), closeTo(42, 3));
         expect(_belowInfo(tester, 'Bitrate'), closeTo(78, 3));
         expect(
@@ -302,9 +299,9 @@ void _scrolledTests() {
 
 void _factTests() {
   for (final (name, state, rows) in [
-    ('unknown', infoState(facts: unknownFacts), 7),
+    ('unknown', infoState(facts: unknownFacts), 6),
     ('downloaded', infoState(facts: downloadedFacts), 9),
-    ('no_convert', infoState(offersConvert: false), 9),
+    ('no_convert', infoState(offersConvert: false), 8),
   ]) {
     testWidgets('the facts of a page in the state $name', (tester) async {
       await _draw(

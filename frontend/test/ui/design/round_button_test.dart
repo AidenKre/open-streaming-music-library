@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/round_button.dart';
@@ -6,6 +7,7 @@ import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
+import '../../helpers/tints.dart';
 import '../../helpers/typed_parts.dart';
 import 'print_piece.dart';
 
@@ -18,6 +20,7 @@ void main() {
   _onTests();
   _openTests();
   _signTests();
+  _heldTests();
   _speakerTests();
   _ringTests();
 }
@@ -133,6 +136,36 @@ Future<(Set<String>, Size)> _shown(
     ),
   ]);
   return (typedIn(tester, _button).split('').toSet(), tester.getSize(_button));
+}
+
+void _heldTests() {
+  testWidgets('a held round button is tinted up to its ring, also where it is '
+      'given more room', (tester) async {
+    for (final (size, room, ring) in const [
+      (RoundButtonSize.miniPlayer, Size(44, 44), 26.0),
+      (RoundButtonSize.small, Size(46, 44), 28.0),
+      (RoundButtonSize.regular, Size(48, 48), 36.0),
+    ]) {
+      await showPressables(tester, [
+        SizedBox.fromSize(
+          size: room,
+          child: RoundButton(
+            sign: .previous,
+            label: 'Start',
+            size: size,
+            onTap: () {},
+          ),
+        ),
+      ]);
+
+      final finger = await tester.startGesture(tester.getCenter(_button));
+      await tester.pump(kPressTimeout);
+
+      expect(tintsIn(tester, _button), [Size.square(ring)], reason: size.name);
+      await finger.cancel();
+      await tester.pump();
+    }
+  });
 }
 
 void _signTests() {

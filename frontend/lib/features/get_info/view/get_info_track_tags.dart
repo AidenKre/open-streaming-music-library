@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/get_info/view/get_info_single_note.dart';
+import 'package:frontend/features/get_info/view/get_info_words.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/ui/common/tag_form.dart';
 import 'package:frontend/ui/design/section.dart';
@@ -42,8 +43,8 @@ class TrackTags extends StatelessWidget {
       const SizedBox(height: 8),
       TagForm(
         subject: track.track.uuidId,
-        fields: state.tags,
-        stored: state.stored,
+        fields: trackTagFields(state.tags),
+        stored: trackTagValues(state),
         edit: state.edit,
         onChanged: commands.changeTag,
         compact: _compactLines,

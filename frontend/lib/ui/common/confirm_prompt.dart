@@ -9,6 +9,7 @@ import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// The question of a [ConfirmPrompt], as a dialog over the page.
 ///
@@ -181,9 +182,7 @@ class _Warning extends StatelessWidget {
           Flexible(
             child: ConstrainedBox(
               // Short lines, so that it reads as a remark beside the body.
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.textScalerOf(context).scale(250),
-              ),
+              constraints: BoxConstraints(maxWidth: 250 * textScaleOf(context)),
               child: Text(
                 words,
                 style: style.copyWith(

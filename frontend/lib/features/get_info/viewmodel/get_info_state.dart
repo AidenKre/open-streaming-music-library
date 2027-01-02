@@ -88,6 +88,8 @@ final class GetInfoState extends GetInfoEditState {
     required this.title,
     required this.isSingle,
     required this.facts,
+    required this.trackTotal,
+    required this.discTotal,
     required super.tags,
     required super.stored,
     required super.edit,
@@ -108,8 +110,21 @@ final class GetInfoState extends GetInfoEditState {
 
   final GetInfoFacts facts;
 
+  /// How many tracks the disc of the track has, and how many discs its album
+  /// has. Null where that is not known, and where the number of the track is
+  /// above it.
+  final int? trackTotal;
+  final int? discTotal;
+
   @override
-  List<Object?> get fields => [...super.fields, title, isSingle, facts];
+  List<Object?> get fields => [
+    ...super.fields,
+    title,
+    isSingle,
+    facts,
+    trackTotal,
+    discTotal,
+  ];
 }
 
 /// What is known of the audio and the files of a track, and cannot be edited.
@@ -156,8 +171,8 @@ final class GetInfoFacts extends ValueEqual {
   /// '320 kbps'). Null too when there is none.
   final String? deviceQuality;
 
-  /// Where the download is, or what stands for none.
-  final String path;
+  /// Where the file of the download is. Null when there is none.
+  final String? path;
 
   @override
   List<Object?> get fields => [

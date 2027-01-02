@@ -7,6 +7,7 @@ import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/pressed_ground.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/slab.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 /// The name of the queue with the number of its tracks, which is left out when
@@ -44,7 +45,7 @@ class FrameTabs extends StatelessWidget {
         for (final tab in ShellTab.values)
           Expanded(
             child: SizedBox(
-              height: 44 * max(1, MediaQuery.textScalerOf(context).scale(1)),
+              height: 44 * max(1, textScaleOf(context)),
               child: _Tab(
                 sign: _signOf(tab),
                 name: _nameOf(tab),
@@ -89,7 +90,7 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final scale = textScaleOf(context);
     return Pressable(
       onTap: onPress,
       builder: (context, states) => Semantics(

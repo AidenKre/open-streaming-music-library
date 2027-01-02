@@ -1,4 +1,5 @@
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
+import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/device_time_text.dart';
@@ -12,6 +13,37 @@ import 'package:frontend/models/ui/collection_facts.dart';
 typedef FactLine = (String, String);
 
 const _unknown = 'Unknown';
+
+/// The tags of a track as its page names them: the numbers by 'Track' and
+/// 'Disc' alone.
+List<FieldDescriptor> trackTagFields(List<FieldDescriptor> tags) => [
+  for (final tag in tags)
+    switch (_placeNames[tag.key]) {
+      null => tag,
+      final name => FieldDescriptor(
+        key: tag.key,
+        label: name,
+        valueType: tag.valueType,
+        editable: tag.editable,
+      ),
+    },
+];
+
+const _placeNames = {'track_number': 'Track', 'disc_number': 'Disc'};
+
+/// What the fields of a track show: until the page is edited, each number with
+/// its total, as '2 of 11', where that is known.
+Map<String, Object?> trackTagValues(GetInfoState state) => {
+  ...state.stored,
+  if (!state.isEditing) ...{
+    if (state.trackTotal case final total?)
+      'track_number': _numberOf(state.stored['track_number'], total),
+    if (state.discTotal case final total?)
+      'disc_number': _numberOf(state.stored['disc_number'], total),
+  },
+};
+
+String _numberOf(Object? number, int total) => '$number of $total';
 
 /// Of a track. 'Size' is that of the file on the server; the size of a download
 /// stands with 'On this device'. A size and a bit depth that are not known have
@@ -29,7 +61,7 @@ List<FactLine> trackFactLines(GetInfoFacts facts, {required bool isSingle}) => [
   ('Channels', _known(facts.channels, _channelsText)),
   if (facts.serverBytes case final bytes?) ('Size', formatBytesBriefly(bytes)),
   ('On this device', _deviceText(facts)),
-  ('Path', facts.path),
+  if (facts.path case final path?) ('Path', path),
 ];
 
 /// Of an album or an artist. A total that is not known has no line.

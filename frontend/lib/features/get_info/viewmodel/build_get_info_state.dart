@@ -4,6 +4,7 @@ import 'package:frontend/features/get_info/viewmodel/get_info_state.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/track_names.dart';
+import 'package:frontend/models/ui/collection_info.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/quality_presets.dart';
@@ -24,6 +25,14 @@ GetInfoState buildGetInfoState(GetInfoReading reading, TagEditing editing) {
     title: trackTitleOrUnknown(valueOf('title') as String?),
     isSingle: !namesAlbum(track.album),
     facts: _factsOf(track),
+    trackTotal: _totalFor(
+      valueOf('track_number') as int?,
+      _tracksOnDisc(reading.album, valueOf('disc_number') as int?),
+    ),
+    discTotal: _totalFor(
+      valueOf('disc_number') as int?,
+      reading.album?.facts.discCount,
+    ),
     tags: tags,
     stored: stored,
     edit: edit,
@@ -36,6 +45,18 @@ GetInfoState buildGetInfoState(GetInfoReading reading, TagEditing editing) {
     offersConvert: reading.offersConvert,
   );
 }
+
+/// Numbers begin again on each disc, and a track without a disc number is on
+/// the first.
+int? _tracksOnDisc(AlbumInfo? album, int? disc) => album?.editedTracks
+    .where((track) => (track.discNumber ?? 1) == (disc ?? 1))
+    .length;
+
+/// [total] where [number] can be one of so many.
+int? _totalFor(int? number, int? total) =>
+    number != null && total != null && number >= 1 && number <= total
+    ? total
+    : null;
 
 GetInfoFacts _factsOf(TrackUI track) => GetInfoFacts(
   codec: AudioCodecFamily.labelOf(track.codec),

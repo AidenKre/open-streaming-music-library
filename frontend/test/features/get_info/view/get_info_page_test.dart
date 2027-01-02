@@ -22,6 +22,8 @@ void main() {
 
   _factTests();
   _viewOnlyTests();
+  _restTests();
+  _placeTests();
   _editTests();
   _turnTests();
   _savingTests();
@@ -58,7 +60,6 @@ void _factTests() {
       ('Duration', 'Unknown'),
       ('Channels', 'Unknown'),
       ('On this device', 'Streamed, not downloaded'),
-      ('Path', '—'),
     ]);
   });
 
@@ -131,7 +132,6 @@ void _viewOnlyTests() {
     expect(shownIn(tester, fieldLabelled('Album')), 'Salt and Signal');
     expect(_form(tester).isReadOnly, isTrue);
     expect(buttonNamed('Save'), findsNothing);
-    expect(_canPress(tester, 'Cancel'), isFalse);
 
     await tester.tap(buttonNamed('Edit'));
     expect(commands.calls, ['edit']);
@@ -142,7 +142,7 @@ void _viewOnlyTests() {
   ) async {
     for (final width in const [390.0, 1280.0]) {
       await showInfo(tester, infoState(tags: const []), width: width);
-      expect(factsOn(tester), hasLength(9));
+      expect(factsOn(tester), hasLength(8));
       expect(buttonNamed('Edit'), findsNothing);
       expect(buttonNamed('Cancel'), findsNothing);
       expect(find.bySemanticsLabel('Metadata'), findsNothing);
@@ -254,13 +254,48 @@ void _fileWriteTests() {
       expect(commands.calls, ['writes the file: ${!isOn}']);
     }
   });
+}
 
-  testWidgets('a page that is not edited shows the switch on a wide layout '
-      'only, and it cannot be turned', (tester) async {
+void _restTests() {
+  testWidgets('while nothing is edited Cancel and the switch of a wide page '
+      'are drawn as ones that can be used', (tester) async {
     await showInfo(tester, infoState());
+    expect(_canPress(tester, 'Cancel'), isTrue);
     expect(find.byType(Switch), findsNothing);
+
     await showInfo(tester, infoState(), width: 1280);
-    expect(tester.widget<Switch>(find.byType(Switch)).enabled, isFalse);
+    expect(_canPress(tester, 'Cancel'), isTrue);
+    expect(tester.widget<Switch>(find.byType(Switch)).enabled, isTrue);
+  });
+}
+
+void _placeTests() {
+  testWidgets('Track and Disc read with their totals until the page is edited, '
+      'and hold the bare number while it is', (tester) async {
+    List<String> shown() => [
+      for (final label in const ['Track', 'Disc'])
+        shownIn(tester, fieldLabelled(label)),
+    ];
+
+    await showInfo(tester, infoState());
+    expect(shown(), ['2 of 11', '1 of 1']);
+
+    await showInfo(tester, infoState(edit: const {}));
+    expect(shown(), ['2', '1']);
+
+    await showInfo(
+      tester,
+      infoState(edit: const {'track_number': 7}, isSaving: true),
+    );
+    expect(shown(), ['7', '1']);
+
+    await showInfo(tester, infoState(trackTotal: null, discTotal: 2));
+    expect(shown(), ['2', '1 of 2']);
+  });
+
+  testWidgets('a track that is only streamed has no Path row', (tester) async {
+    await showInfo(tester, infoState());
+    expect(factsOn(tester).last.$1, 'On this device');
   });
 }
 
@@ -341,7 +376,7 @@ void _singleTests() {
       isOnDevice: false,
       deviceBytes: null,
       deviceQuality: null,
-      path: '—',
+      path: null,
     );
     for (final (facts, quality) in [
       (streamedFacts, 'FLAC · 16 bit · 44.1 kHz'),

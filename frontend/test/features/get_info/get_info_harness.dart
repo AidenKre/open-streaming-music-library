@@ -172,7 +172,11 @@ abstract class GetInfoEditHarness<S extends GetInfoEditState>
 
 /// The page of the track [uuid], by default 'Noon' by The Band.
 class GetInfoHarness extends GetInfoEditHarness<GetInfoState> {
-  GetInfoHarness._({required super.offline, required super.info});
+  GetInfoHarness._({
+    required super.offline,
+    required super.info,
+    required super.otherTracks,
+  });
 
   /// Not listened to yet. [info] is what the server says can be done; with null
   /// the app asks for it by itself.
@@ -180,8 +184,13 @@ class GetInfoHarness extends GetInfoEditHarness<GetInfoState> {
     String uuid = 'a',
     bool offline = false,
     FutureOr<AppInfo>? info = editingServer,
+    List<SeedTrack> otherTracks = const [],
   }) async {
-    final harness = GetInfoHarness._(offline: offline, info: info);
+    final harness = GetInfoHarness._(
+      offline: offline,
+      info: info,
+      otherTracks: otherTracks,
+    );
     await harness.start();
     harness.opened = await harness.track(uuid);
     return harness;

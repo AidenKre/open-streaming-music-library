@@ -6,7 +6,7 @@ import 'package:frontend/ui/design/page_header.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// Cancel, and right of it Edit, or Save in its place while the page is edited.
-/// There are none where the tags cannot be edited.
+/// Until then Cancel looks as ever, and a press changes nothing. There are none where the tags cannot be edited.
 class GetInfoEditButtons {
   const GetInfoEditButtons(this._state, this._commands);
 
@@ -42,7 +42,7 @@ class GetInfoEditButtons {
 
   Button get _cancel => Button(
     label: 'Cancel',
-    enabled: _state.isEditing && !_state.isSaving,
+    enabled: !_state.isSaving,
     onTap: _commands.pressCancel,
   );
 

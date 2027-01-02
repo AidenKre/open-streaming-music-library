@@ -113,10 +113,15 @@ class RoundButton extends StatelessWidget {
         button: true,
         toggled: isOn,
         expanded: isOpen,
-        child: PressedGround(
-          isPressed: states.contains(WidgetState.pressed),
-          shape: BoxShape.circle,
-          child: _signInRing(context),
+        // No larger than the ring, also where the room for it is.
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: PressedGround(
+            isPressed: states.contains(WidgetState.pressed),
+            shape: BoxShape.circle,
+            child: _signInRing(context),
+          ),
         ),
       ),
     ),

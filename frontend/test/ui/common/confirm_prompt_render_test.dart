@@ -1,16 +1,19 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/design/dialog.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
+import '../../helpers/uneven_text_scaler.dart';
 import '../design/covered_page_sample.dart';
 import '../design/panel_stage.dart';
 import '../design/sample_pictures.dart';
@@ -19,6 +22,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _renderTests();
+  _largeTextRenderTests();
 }
 
 void _drop() {}
@@ -118,4 +122,42 @@ Future<void> _ask(
 
   expect(tester.takeException(), isNull, reason: reason);
   expect(find.byType(Dialog), findsOneWidget, reason: reason);
+}
+
+void _largeTextRenderTests() {
+  testWidgets('a question with large system text, where large letters grow '
+      'less', (tester) async {
+    final prompt = _scenes['destructive']!.prompt;
+    final cover = sampleCover();
+    await captureRenders(
+      tester,
+      page: 'confirm_prompt_dark',
+      state: 'uneven_text',
+      widths: [wideWindow.width],
+      height: wideWindow.height,
+      builder: (_) => MediaQuery(
+        data: MediaQueryData(
+          size: wideWindow,
+          textScaler: const UnevenTextScaler(),
+        ),
+        child: osmlApp(
+          OsmlTokens.dark,
+          SampleFrame(window: wideWindow, page: albumOnWide, cover: cover),
+        ),
+      ),
+      beforeCapture: (tester) async {
+        await _ask(tester, prompt, reason: 'uneven text');
+        final warning = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.text(prompt.warning!),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(
+          warning.constraints.maxWidth,
+          moreOrLessEquals(300, epsilon: 0.1),
+        );
+      },
+    );
+  });
 }

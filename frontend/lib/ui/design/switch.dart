@@ -1,7 +1,9 @@
 import 'package:flutter/widgets.dart';
 
+import 'button.dart';
 import 'osml_theme.dart';
 import 'pressable.dart';
+import 'pressed_ground.dart';
 import 'reason_line.dart';
 import 'sign.dart';
 import 'text_scale_cap.dart';
@@ -23,8 +25,10 @@ const _secondPrintOpacity = 0.8;
 /// Turns one thing on or off: at the left a tick box and its word, '[√] On' or
 /// '[ ] Off'. It is equally large in both, so its box stays where it is.
 ///
-/// It shows what [isOn] says, and a press only reports. A screen reader finds
-/// a switch named [label] that is on or off.
+/// It shows what [isOn] says, and a press only reports. While it is pressed it
+/// is tinted. One that cannot be changed has a faint box, and a fainter word
+/// than one that can. A screen reader finds a switch named [label] that is on
+/// or off.
 class Switch extends StatelessWidget {
   const Switch({
     super.key,
@@ -62,11 +66,19 @@ class Switch extends StatelessWidget {
           Pressable(
             enabled: canChange,
             onTap: () => onChanged(!isOn),
-            builder: (_, _) => Semantics(
+            builder: (_, states) => Semantics(
               label: label,
               toggled: isOn,
               excludeSemantics: true,
-              child: _BoxAndWord(isOn: isOn, canChange: canChange),
+              child: PressedGround(
+                isPressed: states.contains(WidgetState.pressed),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: Button.leastSize.height,
+                  ),
+                  child: _BoxAndWord(isOn: isOn, canChange: canChange),
+                ),
+              ),
             ),
           ),
           if (reason != null) ReasonLine(reason),
@@ -91,7 +103,13 @@ class _BoxAndWord extends StatelessWidget {
     } else {
       frameInk = isOn ? .firstInk : .borderStrong;
     }
-    final ink = osml.color(isOn && canChange ? .text : .textMuted);
+    final OsmlColor wordInk;
+    if (isOn) {
+      wordInk = canChange ? .text : .textMuted;
+    } else {
+      wordInk = canChange ? .textMuted : .textDisabled;
+    }
+    final ink = osml.color(wordInk);
 
     final frameStyle = osml
         .type(.body)

@@ -78,7 +78,8 @@ class ConvertBelowSentence extends StatelessWidget {
 }
 
 /// Whether a save rewrites the [files] on the server too, with what that means.
-/// It can be turned while the page is edited and no save runs.
+/// It is disabled while a save runs. Until the page is edited it looks as ever,
+/// and a press changes nothing.
 class FileWriteSwitch extends StatelessWidget {
   const FileWriteSwitch(
     this.state,
@@ -131,7 +132,7 @@ class FileWriteSwitch extends StatelessWidget {
                   child: Switch(
                     label: name,
                     isOn: state.writesFile,
-                    enabled: state.isEditing && !state.isSaving,
+                    enabled: !state.isSaving,
                     onChanged: (isOn) =>
                         commands.setWritesFile(writesFile: isOn),
                   ),

@@ -37,7 +37,7 @@ const streamedFacts = GetInfoFacts(
   isOnDevice: false,
   deviceBytes: null,
   deviceQuality: null,
-  path: '—',
+  path: null,
 );
 
 /// As [streamedFacts], with a download.
@@ -66,7 +66,7 @@ const unknownFacts = GetInfoFacts(
   isOnDevice: false,
   deviceBytes: null,
   deviceQuality: null,
-  path: '—',
+  path: null,
 );
 
 /// A page that shows [facts] and [stored], and is edited where [edit] is given.
@@ -81,6 +81,8 @@ GetInfoState infoState({
   bool writesFile = false,
   bool offersConvert = true,
   bool isSingle = false,
+  int? trackTotal = 11,
+  int? discTotal = 1,
 }) {
   var changes = const MetadataEdit.empty();
   edit?.forEach((key, value) => changes = changes.set(key, value));
@@ -90,6 +92,8 @@ GetInfoState infoState({
     title: trackTitleOrUnknown(stored['title'] as String?),
     isSingle: isSingle,
     facts: facts,
+    trackTotal: trackTotal,
+    discTotal: discTotal,
     tags: tags,
     stored: stored,
     edit: changes,

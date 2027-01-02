@@ -1,10 +1,13 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/switch.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
+import '../../helpers/tints.dart';
 import '../../helpers/typed_parts.dart';
 
 const _reason = 'The server decides this. Ask the person who runs it.';
@@ -32,6 +35,8 @@ void main() {
   _stateTests();
   _changeTests();
   _unchangeableTests();
+  _inkTests();
+  _heldTests();
   _sizeTests();
 }
 
@@ -162,6 +167,52 @@ void _unchangeableTests() {
     expect(reason.height, greaterThan(40));
     expect(reason.expandToInclude(box), box);
     expect(tester.takeException(), isNull);
+  });
+}
+
+void _inkTests() {
+  testWidgets('a switch has other inks on and off, and again when it cannot be '
+      'changed', (tester) async {
+    for (final (isOn, enabled, lockedBecause, box, word) in [
+      (true, true, null, OsmlColor.firstInk, OsmlColor.text),
+      (false, true, null, OsmlColor.borderStrong, OsmlColor.textMuted),
+      (true, false, null, OsmlColor.border, OsmlColor.textMuted),
+      (false, false, null, OsmlColor.border, OsmlColor.textDisabled),
+      (false, true, _reason, OsmlColor.border, OsmlColor.textDisabled),
+    ]) {
+      await showPressables(tester, [
+        _rediscover(isOn: isOn, enabled: enabled, lockedBecause: lockedBecause),
+      ]);
+
+      // The box and the word stand in the first row, above the reason.
+      final inks = textStylesIn(
+        tester,
+        find.descendant(of: _switch, matching: find.byType(Row)).first,
+      ).map((style) => style.color).toList();
+      final reason = 'on: $isOn, enabled: $enabled, locked: $lockedBecause';
+      expect(inks.first, OsmlTokens.dark.color(box), reason: reason);
+      expect(inks.last, OsmlTokens.dark.color(word), reason: reason);
+    }
+  });
+}
+
+void _heldTests() {
+  testWidgets('a switch is tinted while it is held, and one that cannot be '
+      'changed is not', (tester) async {
+    for (final enabled in [true, false]) {
+      await showPressables(tester, [
+        _rediscover(isOn: false, enabled: enabled),
+      ]);
+      expect(tintsIn(tester, _switch), isEmpty);
+
+      final finger = await tester.startGesture(tester.getCenter(_switch));
+      await tester.pump(kPressTimeout);
+      expect(tintsIn(tester, _switch), hasLength(enabled ? 1 : 0));
+
+      await finger.cancel();
+      await tester.pump();
+      expect(tintsIn(tester, _switch), isEmpty);
+    }
   });
 }
 

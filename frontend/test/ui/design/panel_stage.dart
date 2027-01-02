@@ -117,34 +117,43 @@ class PanelStage {
     ClearHeights? heights = compactBar,
     OsmlTokens tokens = OsmlTokens.dark,
     Color ground = const Color(0xFF000000),
+    TextScaler? textScaler,
   }) async {
     _tester.view.devicePixelRatio = 1;
     _tester.view.physicalSize = window;
     addTearDown(_tester.view.reset);
     final page = ColoredBox(color: ground, child: _page);
-    await _tester.pumpWidget(
-      RepaintBoundary(
-        key: UniqueKey(),
-        child: Focus(
-          canRequestFocus: false,
-          onKeyEvent: _noteUnusedKey,
-          child: osmlApp(
-            tokens,
-            ValueListenableBuilder(
-              valueListenable: _hasFrame,
-              builder: (_, hasFrame, _) => switch (heights) {
-                _ when !hasFrame => const SizedBox.expand(),
-                null => page,
-                final heights => PanelFrame(
-                  heights: heights,
-                  page: page,
-                  bar: ColoredBox(color: ground, child: _barOf(heights)),
-                ),
-              },
-            ),
+    final app = RepaintBoundary(
+      key: UniqueKey(),
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: _noteUnusedKey,
+        child: osmlApp(
+          tokens,
+          ValueListenableBuilder(
+            valueListenable: _hasFrame,
+            builder: (_, hasFrame, _) => switch (heights) {
+              _ when !hasFrame => const SizedBox.expand(),
+              null => page,
+              final heights => PanelFrame(
+                heights: heights,
+                page: page,
+                bar: ColoredBox(color: ground, child: _barOf(heights)),
+              ),
+            },
           ),
         ),
       ),
+    );
+    await _tester.pumpWidget(
+      textScaler == null
+          ? app
+          : MediaQuery(
+              data: MediaQueryData.fromView(
+                _tester.view,
+              ).copyWith(textScaler: textScaler),
+              child: app,
+            ),
     );
     await _tester.pumpAndSettle();
     await focus('opener');

@@ -12,12 +12,14 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/library_seed.dart';
 import '../../helpers/short_timers.dart';
 import 'get_info_harness.dart';
 
 void main() {
   _tagTests();
   _factTests();
+  _totalTests();
   _convertTests();
   _goneTests();
   _notDrawnTests();
@@ -186,9 +188,63 @@ void _factTests() {
         isOnDevice: false,
         deviceBytes: null,
         deviceQuality: null,
-        path: '—',
+        path: null,
       ),
     );
+  });
+}
+
+/// A track of the album 'Double', which has the ID 20.
+SeedTrack _onDouble(String uuid, {required int number, required int? disc}) =>
+    SeedTrack(
+      uuid: uuid,
+      title: uuid,
+      artistId: 7,
+      artist: 'The Band',
+      albumId: 20,
+      album: 'Double',
+      trackNumber: number,
+      discNumber: disc,
+    );
+
+void _totalTests() {
+  Future<GetInfoState> opened(
+    String uuid,
+    List<SeedTrack> tracks,
+    bool Function(GetInfoState state) isRead,
+  ) async {
+    final h = await GetInfoHarness.create(uuid: uuid, otherTracks: tracks);
+    await h.open();
+    return h.shows(isRead);
+  }
+
+  test('the total of a track number counts the tracks of its disc, and that '
+      'of a disc number the discs of the album', () async {
+    final tracks = [
+      _onDouble('one', number: 1, disc: 1),
+      _onDouble('two', number: 2, disc: 1),
+      _onDouble('three', number: 3, disc: 1),
+      _onDouble('four', number: 1, disc: 2),
+      _onDouble('five', number: 2, disc: 2),
+    ];
+    for (final (uuid, trackTotal) in [('two', 3), ('five', 2)]) {
+      final state = await opened(uuid, tracks, (s) => s.trackTotal != null);
+      expect((state.trackTotal, state.discTotal), (trackTotal, 2));
+    }
+  });
+
+  test('a total that is not known, or is below the number, is none', () async {
+    final unknownDisc = await opened('two', [
+      _onDouble('one', number: 1, disc: null),
+      _onDouble('two', number: 2, disc: 1),
+    ], (s) => s.trackTotal != null);
+    expect((unknownDisc.trackTotal, unknownDisc.discTotal), (2, null));
+
+    final beyond = await opened('far', [
+      _onDouble('far', number: 9, disc: 1),
+      _onDouble('near', number: 1, disc: 1),
+    ], (s) => s.discTotal != null);
+    expect((beyond.trackTotal, beyond.discTotal), (null, 1));
   });
 }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
+import '../../helpers/uneven_text_scaler.dart';
 import '../design/panel_stage.dart';
 import '../design/print_piece.dart' show linesOf;
 
@@ -30,6 +32,7 @@ void main() {
   _marginTests();
   _warningTests();
   _warningInSightTests();
+  _largeTextTests();
   _emphasisTests();
   _focusTests();
   _areaTests();
@@ -352,6 +355,26 @@ void _marginTests() {
       );
       await asking.press('Cancel');
     }
+  });
+}
+
+void _largeTextTests() {
+  testWidgets('the lines of a warning grow with the text as the parts beside '
+      'it do, also where large letters grow less', (tester) async {
+    const words =
+        'Removed from the server and from every device for good, with '
+        'each download of it.';
+    final asking = _Asking(tester);
+    await asking.stage.show(
+      window: const Size(1280, 800),
+      textScaler: const UnevenTextScaler(),
+    );
+    await asking.ask(asking.prompt(warning: words));
+
+    final warning = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text(words), matching: find.byType(RichText)),
+    );
+    expect(warning.constraints.maxWidth, moreOrLessEquals(300, epsilon: 0.1));
   });
 }
 

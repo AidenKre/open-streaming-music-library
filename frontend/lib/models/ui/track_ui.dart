@@ -81,10 +81,10 @@ class TrackUI {
     return revision > staleDismissedAtRevision!;
   }
 
-  /// [filePath] as shown to the user (a damaged copy keeps its path), or '—'
+  /// [filePath] as shown to the user (a damaged copy keeps its path); null
   /// when the track has no local file. Features show this and never read the
   /// path.
-  String get localPathLabel => filePath ?? '\u2014';
+  String? get localPathLabel => filePath;
 
   /// The current value of the editable field [key] (a key of
   /// `defaultEditableTrackFields`); null for an unknown key.

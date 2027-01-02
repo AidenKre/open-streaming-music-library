@@ -45,6 +45,8 @@ ScenarioScreen _screen(
   items,
   (ref) => ref.read(getInfoCommandsProvider(_nightDrive)),
   stepsOf,
+  // The page reads its album for the totals of its numbers.
+  overrides: ScenarioCollections().overrides,
 );
 
 /// As [_screen], for the page of an album or an artist.
