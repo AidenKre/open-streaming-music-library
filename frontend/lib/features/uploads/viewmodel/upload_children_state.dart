@@ -30,7 +30,7 @@ class UploadChildrenState extends ValueEqual {
   /// read; null once every file is listed.
   final LoadStatus? nextPage;
 
-  /// "3 valid · 1 failed · …"; null until every file is listed.
+  /// "3 files · 2 imported · …"; null until every file is listed.
   final String? countsText;
 
   /// Whether Review tags is on.
