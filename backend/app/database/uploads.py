@@ -95,7 +95,6 @@ _UPLOAD_TRANSITION_FIELDS = frozenset(
 # Item states a worker holds (a transfer or a validation): cancelling one sets
 # the durable flag.
 _LEASED_STATES = frozenset({"receiving", "validating"})
-_RESUMABLE_STATES = ("prepared", "moved")  # the journal states a commit is continued from
 # One bound placeholder per ended state (``app.core.upload_states``), for ``state [NOT] IN (…)``.
 _ENDED_MARKS = ", ".join("?" * len(ENDED_STATES))
 # Spelled out, not bound: SQLite uses the partial indexes idx_upload_items_ended_* only for a
@@ -2524,37 +2523,6 @@ class UploadsPart(DatabaseCore):
                 (owner, owner, key, key),
             ).fetchall()
         return [dict(row) for row in rows]
-
-    def list_upload_commit_journals_to_resume(
-        self, states: tuple = _RESUMABLE_STATES
-    ) -> list[dict]:
-        """Startup: every owner's commit journal in ``states`` (default still
-        ``prepared`` or ``moved``)."""
-        allowed = {"committing", "prepared", "moved"}
-        if not states or not set(states) <= allowed:
-            raise ValueError("states must be among " + ", ".join(sorted(allowed)))
-        with self._connection() as conn:
-            rows = conn.execute(
-                "SELECT * FROM upload_commit_journal"
-                " WHERE state IN (SELECT value FROM json_each(?))"
-                " ORDER BY created_at, operation_uuid",
-                (json.dumps(list(states)),),
-            ).fetchall()
-        return [dict(row) for row in rows]
-
-    def get_upload_commit_journal_to_resume(
-        self, *, owner_id: int, operation_uuid: str
-    ) -> dict | None:
-        """The owner's journal of this operation while it can be resumed, else None."""
-        owner = _require_owner(owner_id)
-        key = str(uuid.UUID(str(operation_uuid)))
-        with self._connection() as conn:
-            row = conn.execute(
-                "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?"
-                " AND state IN (SELECT value FROM json_each(?))",
-                (owner, key, json.dumps(_RESUMABLE_STATES)),
-            ).fetchone()
-        return None if row is None else dict(row)
 
     def list_finished_upload_commit_journals(
         self, *, updated_before: int | None = None

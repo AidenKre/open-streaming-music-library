@@ -1,4 +1,5 @@
-"""The import queue: which ``committing`` journal an importer claims next.
+"""The import queue: which ``committing`` journal an importer claims next, and
+the reads of the journals a commit is continued from.
 
 A user's commit is interactive (``decided_by = 'user'``) and a server-made one is
 bulk (``'server'``). The claim takes users in turn and, for each, the first row of
@@ -8,12 +9,16 @@ bulk (``'server'``). The claim takes users in turn and, for each, the first row 
 It imports the shared core and nothing from ``app.services``.
 """
 
+import json
 import sqlite3
+import uuid
 from collections.abc import Callable
 
 from app.core import job_runtime
+from app.core.owner import _require_owner
 from app.database.core import DatabaseCore, _age
 
+_RESUMABLE_STATES = ("prepared", "moved")  # the journal states a commit is continued from
 _DECIDED_BY = {"interactive": ("user",), "bulk": ("server",), None: ("user", "server")}
 
 
@@ -209,3 +214,34 @@ class ImportQueuePart(DatabaseCore):
         with self._connection() as conn:
             waiting, oldest = conn.execute(self._UPLOAD_IMPORT_BACKLOG_SQL, (boot_id,)).fetchone()
         return waiting, _age(now, oldest)
+
+    def list_upload_commit_journals_to_resume(
+        self, states: tuple = _RESUMABLE_STATES
+    ) -> list[dict]:
+        """Startup: every owner's commit journal in ``states`` (default still
+        ``prepared`` or ``moved``)."""
+        allowed = {"committing", *_RESUMABLE_STATES}
+        if not states or not set(states) <= allowed:
+            raise ValueError("states must be among " + ", ".join(sorted(allowed)))
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM upload_commit_journal"
+                " WHERE state IN (SELECT value FROM json_each(?))"
+                " ORDER BY created_at, operation_uuid",
+                (json.dumps(list(states)),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_upload_commit_journal_to_resume(
+        self, *, owner_id: int, operation_uuid: str
+    ) -> dict | None:
+        """The owner's journal of this operation while it can be resumed, else None."""
+        owner = _require_owner(owner_id)
+        key = str(uuid.UUID(str(operation_uuid)))
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?"
+                " AND state IN (SELECT value FROM json_each(?))",
+                (owner, key, json.dumps(_RESUMABLE_STATES)),
+            ).fetchone()
+        return None if row is None else dict(row)
