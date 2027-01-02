@@ -5,11 +5,14 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
+import 'package:frontend/features/get_info/viewmodel/build_get_info_state.dart';
+import 'package:frontend/features/get_info/viewmodel/get_info_reading.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/metadata_edit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/library_seed.dart';
@@ -251,6 +254,50 @@ void _totalTests() {
       _onDouble('near', number: 1, disc: 1),
     ], (s) => s.discTotal != null);
     expect((beyond.trackTotal, beyond.discTotal), (null, 1));
+  });
+
+  test(
+    'a track that arrives on the disc raises the total of an open page',
+    () async {
+      final h = await GetInfoHarness.create(
+        uuid: 'one',
+        otherTracks: [_onDouble('one', number: 1, disc: 1)],
+      );
+      await h.open();
+      await h.shows((s) => s.trackTotal == 1);
+
+      await h.syncNew(_onDouble('two', number: 2, disc: 1), revision: 100);
+
+      expect((await h.shows((s) => s.trackTotal != 1)).trackTotal, 2);
+    },
+  );
+
+  test('a stored disc number that the library does not have yet decides which '
+      'tracks are counted', () async {
+    final h = await GetInfoHarness.create(
+      uuid: 'two',
+      otherTracks: [
+        _onDouble('one', number: 1, disc: 1),
+        _onDouble('two', number: 2, disc: 1),
+        _onDouble('three', number: 3, disc: 1),
+        _onDouble('four', number: 1, disc: 2),
+        _onDouble('five', number: 2, disc: 2),
+      ],
+    );
+    await h.open();
+    await h.shows((s) => s.trackTotal != null);
+
+    final state =
+        buildGetInfoState(h.container.read(getInfoReadingProvider(h.opened)), (
+          isEditing: false,
+          edit: const MetadataEdit.empty(),
+          justSaved: const MetadataEdit.empty().set('disc_number', 2),
+          writesFile: null,
+          isSaving: false,
+          suggestions: null,
+        ));
+
+    expect(state.trackTotal, 2);
   });
 }
 

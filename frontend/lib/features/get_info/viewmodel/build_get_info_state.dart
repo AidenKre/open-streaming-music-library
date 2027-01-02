@@ -46,11 +46,13 @@ GetInfoState buildGetInfoState(GetInfoReading reading, TagEditing editing) {
   );
 }
 
-/// Numbers begin again on each disc, and a track without a disc number is on
-/// the first.
-int? _tracksOnDisc(AlbumInfo? album, int? disc) => album?.editedTracks
-    .where((track) => (track.discNumber ?? 1) == (disc ?? 1))
-    .length;
+/// Numbers begin again on each disc.
+int? _tracksOnDisc(AlbumInfo? album, int? discNumber) {
+  final disc = TrackUI.discOf(discNumber);
+  return album?.editedTracks
+      .where((track) => TrackUI.discOf(track.discNumber) == disc)
+      .length;
+}
 
 /// [total] where [number] can be one of so many.
 int? _totalFor(int? number, int? total) =>

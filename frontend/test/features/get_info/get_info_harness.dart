@@ -205,6 +205,12 @@ class GetInfoHarness extends GetInfoEditHarness<GetInfoState> {
   GetInfoCommands get commands =>
       container.read(getInfoCommandsProvider(opened));
 
+  /// A sync brings [track], which another device added.
+  Future<void> syncNew(SeedTrack track, {required int revision}) async =>
+      syncEntries(db, await seedTestBinding(db), [
+        seedTrackEntry(track, revision: revision),
+      ]);
+
   /// Another device gives the track 'a' [title], and a sync brings that.
   Future<void> syncTitle(String title, {required int revision}) async =>
       syncEntries(db, await seedTestBinding(db), [

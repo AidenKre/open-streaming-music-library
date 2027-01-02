@@ -44,7 +44,7 @@ String? placeInAlbum(TrackUI track, AlbumSummary? summary) {
   if (number == null || summary == null || summary.album.isSingleGrouping) {
     return null;
   }
-  final isOnFirstDisc = (track.discNumber ?? 1) == 1;
+  final isOnFirstDisc = TrackUI.discOf(track.discNumber) == 1;
   final count = summary.trackCount;
   if (!isOnFirstDisc || number < 1 || number > count) return null;
   return 'Track $number of $count';

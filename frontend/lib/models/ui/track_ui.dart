@@ -81,6 +81,10 @@ class TrackUI {
     return revision > staleDismissedAtRevision!;
   }
 
+  /// The disc of a track with [discNumber]: one without a number is on the
+  /// first.
+  static int discOf(int? discNumber) => discNumber ?? 1;
+
   /// [filePath] as shown to the user (a damaged copy keeps its path); null
   /// when the track has no local file. Features show this and never read the
   /// path.

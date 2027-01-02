@@ -111,8 +111,8 @@ final class GetInfoState extends GetInfoEditState {
   final GetInfoFacts facts;
 
   /// How many tracks the disc of the track has, and how many discs its album
-  /// has. Null where that is not known, and where the number of the track is
-  /// above it.
+  /// has. Each is null where it or the track's number for it is not known, and
+  /// where that number cannot be one of so many.
   final int? trackTotal;
   final int? discTotal;
 

@@ -20,6 +20,14 @@ class FieldDescriptor {
     this.editable = true,
   });
 
+  /// This field under another label.
+  FieldDescriptor labelled(String label) => FieldDescriptor(
+    key: key,
+    label: label,
+    valueType: valueType,
+    editable: editable,
+  );
+
   factory FieldDescriptor.fromJson(Map<String, dynamic> json) {
     return FieldDescriptor(
       key: json['key'] as String,

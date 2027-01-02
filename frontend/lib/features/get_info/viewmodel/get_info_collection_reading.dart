@@ -96,13 +96,7 @@ List<FieldDescriptor> _tagsOf(
   ],
   ArtistScope() => [
     for (final tag in trackTags)
-      if (tag.key == 'artist')
-        FieldDescriptor(
-          key: tag.key,
-          label: 'Name',
-          valueType: tag.valueType,
-          editable: tag.editable,
-        ),
+      if (tag.key == 'artist') tag.labelled('Name'),
   ],
 };
 

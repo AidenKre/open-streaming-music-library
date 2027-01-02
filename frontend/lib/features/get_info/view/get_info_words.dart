@@ -20,12 +20,7 @@ List<FieldDescriptor> trackTagFields(List<FieldDescriptor> tags) => [
   for (final tag in tags)
     switch (_placeNames[tag.key]) {
       null => tag,
-      final name => FieldDescriptor(
-        key: tag.key,
-        label: name,
-        valueType: tag.valueType,
-        editable: tag.editable,
-      ),
+      final name => tag.labelled(name),
     },
 ];
 

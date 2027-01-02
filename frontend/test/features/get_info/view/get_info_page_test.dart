@@ -23,7 +23,7 @@ void main() {
   _factTests();
   _viewOnlyTests();
   _restTests();
-  _placeTests();
+  _numberAndPathTests();
   _editTests();
   _turnTests();
   _savingTests();
@@ -269,7 +269,7 @@ void _restTests() {
   });
 }
 
-void _placeTests() {
+void _numberAndPathTests() {
   testWidgets('Track and Disc read with their totals until the page is edited, '
       'and hold the bare number while it is', (tester) async {
     List<String> shown() => [
