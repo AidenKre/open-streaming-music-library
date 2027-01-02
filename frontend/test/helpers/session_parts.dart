@@ -73,15 +73,21 @@ class ClearPrefsWipe implements LocalResettable {
   }
 }
 
-/// The real preferences, except that the mark of a started reset cannot be
-/// removed (the platform answers false): the wipe ran, the mark stays.
-class MarkerKeepingPrefs extends Fake implements SharedPreferences {
-  MarkerKeepingPrefs(this._real);
+/// The real preferences, except that removing [refuse] is refused (the
+/// platform answers false, or throws when [throws]). Records every key asked
+/// to be removed.
+class RefusingRemovePrefs extends Fake implements SharedPreferences {
+  RefusingRemovePrefs(this._real, {required this.refuse, this.throws = false});
   final SharedPreferences _real;
+  final String refuse;
+  final bool throws;
+  final removed = <String>[];
   @override
   Object? get(String key) => _real.get(key);
   @override
   bool? getBool(String key) => _real.getBool(key);
+  @override
+  bool containsKey(String key) => _real.containsKey(key);
   @override
   Future<bool> setBool(String key, bool value) => _real.setBool(key, value);
   @override
@@ -92,10 +98,11 @@ class MarkerKeepingPrefs extends Fake implements SharedPreferences {
   @override
   Set<String> getKeys() => _real.getKeys();
   @override
-  bool containsKey(String key) => _real.containsKey(key);
-  @override
-  Future<bool> remove(String key) async =>
-      key == LocalResetService.resetPendingKey ? false : _real.remove(key);
+  Future<bool> remove(String key) async {
+    removed.add(key);
+    if (key == refuse && throws) throw StateError('platform channel failed');
+    return key == refuse ? false : _real.remove(key);
+  }
 }
 
 /// A database (its own, in memory) whose wipe throws [error]. Its closing is

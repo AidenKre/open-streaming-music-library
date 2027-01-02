@@ -78,6 +78,12 @@ class _FailingDeleteStore extends FakeKeychainStore {
   Future<void> delete() async => throw StateError('keychain locked');
 }
 
+const _stopThenWipe = [ResetFailureKind.stop, ResetFailureKind.wipe];
+
+/// Preferences that keep the mark of a started reset.
+RefusingRemovePrefs _markerKeeping(SharedPreferences prefs) =>
+    RefusingRemovePrefs(prefs, refuse: LocalResetService.resetPendingKey);
+
 void main() {
   late AppDatabase db;
   late ControlledGate controlled;
@@ -161,7 +167,7 @@ void main() {
         ),
         if (result == _Result.marker)
           sharedPreferencesProvider.overrideWith(
-            (_) async => MarkerKeepingPrefs(prefs),
+            (_) async => _markerKeeping(prefs),
           ),
         if (result == _Result.aborted)
           serverBindingRepositoryProvider.overrideWithValue(
@@ -474,7 +480,7 @@ void main() {
         );
         expect(error, isA<LocalResetException>());
         expect((error! as LocalResetException).failures.map((f) => f.step), [
-          'ServerBindingRepository',
+          '$ServerBindingRepository',
         ]);
         expect(await store.read(), isNull);
       },
@@ -486,7 +492,7 @@ void main() {
         repository: _FailingRotate(db),
       );
       final failures = (error! as LocalResetException).failures;
-      expect(failures.map((f) => f.kind.name), ['stop', 'wipe']);
+      expect(failures.map((f) => f.kind), _stopThenWipe);
     });
 
     test('the credential delete failed: throws', () async {
@@ -494,7 +500,7 @@ void main() {
       final error = await signOut(_Result.clean);
       expect(error, isA<LocalResetException>());
       expect((error! as LocalResetException).failures.map((f) => f.step), [
-        'CredentialStore',
+        '$CredentialStore',
       ]);
     });
   });

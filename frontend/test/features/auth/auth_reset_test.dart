@@ -62,6 +62,18 @@ void _outcomeTests() {
         'Reset incomplete',
         'Some local data could not be cleared.',
       ),
+      'a reset mark that could not be cleared': (
+        [
+          LocalResetFailure(
+            LocalResetService,
+            StateError('mark'),
+            StackTrace.empty,
+            kind: ResetFailureKind.marker,
+          ),
+        ],
+        'Reset incomplete',
+        'Some local data could not be cleared.',
+      ),
       'downloads left and another failure': (
         [_wipe(const DownloadsLeftByReset(2)), _wipe(StateError('wipe'))],
         'Reset incomplete',

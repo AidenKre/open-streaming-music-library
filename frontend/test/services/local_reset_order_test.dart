@@ -17,7 +17,7 @@ import '../helpers/test_offline.dart';
 final _log = <String>[];
 
 class _Offline extends TestOffline {
-  _Offline() : super(true);
+  _Offline(super.initial);
   @override
   void cancelOfflinePolling() {
     _log.add('health check cancelled');
@@ -42,15 +42,19 @@ RecordingWipe _brokenStep(String name) =>
 ProviderContainer _scope(
   List<LocalResettable> steps, {
   SharedPreferences? preferences,
+  bool offline = true,
+  Future<void> Function()? whileStopping,
 }) {
   final db = testDatabase();
   return testContainer(
     db: db,
     overrides: [
-      offlineModeProvider.overrideWith(_Offline.new),
+      offlineModeProvider.overrideWith(() => _Offline(offline)),
       serverBindingRepositoryProvider.overrideWithValue(_Binding(db)),
       ...sessionOverrides(
-        quiescables: [RecordingQuiescable('playback', _log)],
+        quiescables: [
+          RecordingQuiescable('playback', _log, onQuiesce: whileStopping),
+        ],
         resettables: steps,
       ),
       if (preferences != null)
@@ -99,24 +103,56 @@ void _healthCheck() {
         'health check cancelled',
         'fence',
         'quiesce:playback',
+        'health check cancelled',
         'wipe:rows',
       ]);
     },
   );
 
+  test('a health check that a failed request started while work stopped is '
+      'cancelled before the wipe', () async {
+    late final ProviderContainer c;
+    c = _scope(
+      [_step('rows')],
+      offline: false,
+      whileStopping: () async {
+        c.read(offlineModeProvider.notifier).enterOffline();
+        _log.add('request failed');
+      },
+    );
+
+    await c.read(localResetServiceProvider).reset();
+
+    expect(
+      _log,
+      containsAllInOrder([
+        'request failed',
+        'health check cancelled',
+        'wipe:rows',
+      ]),
+    );
+    expect(c.read(offlineModeProvider), isTrue);
+  });
+
   test('finishing a pending reset cancels it first too', () async {
     await _scope([
       _step('rows'),
     ]).read(localResetServiceProvider).completePendingReset();
-    expect(_log, ['health check cancelled', 'fence', 'wipe:rows']);
+    expect(_log, [
+      'health check cancelled',
+      'fence',
+      'health check cancelled',
+      'wipe:rows',
+    ]);
   });
 }
 
 void _keptMark() {
   test('a mark that could not be cleared is its own kind of failure, in the '
       'session log too', () async {
-    final preferences = MarkerKeepingPrefs(
+    final preferences = RefusingRemovePrefs(
       await SharedPreferences.getInstance(),
+      refuse: LocalResetService.resetPendingKey,
     );
     final c = _scope([_step('rows')], preferences: preferences);
 

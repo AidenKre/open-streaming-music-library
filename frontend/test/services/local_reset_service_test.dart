@@ -380,7 +380,7 @@ void main() {
     test('the preferences step keeps the reset marker and fails on a key it '
         'cannot remove', () async {
       final fresh = await _freshPreferences();
-      final refusing = _RefusingRemovePrefs(fresh, refuse: 'audioVolume');
+      final refusing = RefusingRemovePrefs(fresh, refuse: 'audioVolume');
       final c = scopeWith(preferences: refusing);
       final error = await c
           .read(localResetServiceProvider)
@@ -411,7 +411,7 @@ void main() {
           final first = fresh.getKeys().firstWhere(
             (k) => k != LocalResetService.resetPendingKey,
           );
-          final refusing = _RefusingRemovePrefs(
+          final refusing = RefusingRemovePrefs(
             fresh,
             refuse: first,
             throws: throws,
@@ -442,7 +442,7 @@ void main() {
     test('a clean wipe: the preferences step leaves the reset marker; only '
         'the end of the wipe removes it', () async {
       final fresh = await _freshPreferences();
-      final recording = _RefusingRemovePrefs(fresh, refuse: '');
+      final recording = RefusingRemovePrefs(fresh, refuse: '');
       final c = scopeWith(preferences: recording);
       await c.read(localResetServiceProvider).reset();
       expect(
@@ -717,38 +717,6 @@ void main() {
       expect(e.databaseKept, isFalse);
     });
   });
-}
-
-/// The real preferences, except that removing [refuse] is refused (the
-/// platform answers false, or throws when [throws]). Records every key asked
-/// to be removed.
-class _RefusingRemovePrefs implements SharedPreferences {
-  _RefusingRemovePrefs(this._real, {required this.refuse, this.throws = false});
-  final SharedPreferences _real;
-  final String refuse;
-  final bool throws;
-  final removed = <String>[];
-  @override
-  Object? get(String key) => _real.get(key);
-  @override
-  bool? getBool(String key) => _real.getBool(key);
-  @override
-  bool containsKey(String key) => _real.containsKey(key);
-  @override
-  Future<bool> setBool(String key, bool value) => _real.setBool(key, value);
-  @override
-  String? getString(String key) => _real.getString(key);
-  @override
-  Set<String> getKeys() => _real.getKeys();
-  @override
-  Future<bool> remove(String key) async {
-    removed.add(key);
-    if (key == refuse && throws) throw StateError('platform channel failed');
-    return key == refuse ? false : _real.remove(key);
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// The real preferences, except that saving the reset marker is refused

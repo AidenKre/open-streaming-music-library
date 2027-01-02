@@ -613,7 +613,7 @@ void main() {
       expect(error, isA<LocalResetException>());
       expect(
         (error! as LocalResetException).failures.map((f) => f.step),
-        contains('CredentialStore'),
+        contains('$CredentialStore'),
       );
       expect(_events, contains('rotate'));
       expect(

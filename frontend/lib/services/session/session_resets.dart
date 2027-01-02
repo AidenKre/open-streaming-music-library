@@ -228,8 +228,8 @@ abstract final class ResetIncompleteNotice {
   }
 }
 
-/// A held sign-in that could not be saved after its confirmed reset: its own
-/// failure, never a wipe step's.
+/// A held sign-in that could not be saved after its confirmed reset. Its class
+/// tells it from a step of the wipe that failed.
 final class SignInNotSavedFailure extends LocalResetFailure {
   SignInNotSavedFailure(Object error, StackTrace stackTrace)
     : super(SessionService, error, stackTrace);

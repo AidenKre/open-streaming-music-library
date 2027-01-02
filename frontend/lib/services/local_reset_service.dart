@@ -43,9 +43,10 @@ import 'package:riverpod/riverpod.dart';
 ///     [localQuiescablesProvider] participants, in list order, stop timers
 ///     and settle in-flight work. Failures and timeouts are reported but
 ///     never block the wipe: the fence already protects the new store.
-///  3. **Wipe**: the [localResettablesProvider] steps, in list order, each
-///     inside its own try/catch so a failure in one subsystem cannot strand
-///     the rest in a half-reset state.
+///  3. **Wipe**: the health check is cancelled again, then the
+///     [localResettablesProvider] steps run in list order, each inside its own
+///     try/catch so a failure in one subsystem cannot strand the rest in a
+///     half-reset state.
 ///
 /// A durable `resetPending` flag is saved before the fence and cleared only
 /// once every wipe step succeeded. A reset the app was killed in, or whose
@@ -277,13 +278,16 @@ class LocalResetService {
     }
   }
 
-  /// What a reset does before its first await. The health check is cancelled
-  /// and offline mode kept: going online would start a sync and the paused
-  /// downloads in the middle of the reset.
+  /// What a reset does before its first await.
   void _begin() {
     _generation++;
-    _ref.read(offlineModeProvider.notifier).cancelOfflinePolling();
+    _cancelHealthCheck();
   }
+
+  /// Offline mode is kept: going online would start a sync and the paused
+  /// downloads in the middle of the reset.
+  void _cancelHealthCheck() =>
+      _ref.read(offlineModeProvider.notifier).cancelOfflinePolling();
 
   /// The fence: deletes the binding row. A database of another schema
   /// version cannot be written, so its file is deleted instead
@@ -337,6 +341,8 @@ class LocalResetService {
   /// succeeded. A marker that can't be cleared is reported (else a later
   /// launch would wipe the next session).
   Future<void> _wipe(List<LocalResetFailure> failures) async {
+    // A request that failed since the reset began may have started a new one.
+    _cancelHealthCheck();
     var wiped = true;
     for (final r in _ref.read(localResettablesProvider)) {
       try {
@@ -386,9 +392,7 @@ enum ResetFailureKind {
   marker,
 }
 
-/// One subsystem's failure during [LocalResetService.reset]. Kept as a
-/// distinct type so callers can introspect which steps failed without
-/// parsing strings.
+/// One failed step of a reset or a log-out.
 class LocalResetFailure {
   LocalResetFailure(
     Type subsystem,

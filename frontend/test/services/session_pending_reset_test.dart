@@ -42,13 +42,9 @@ class _MarkerUnreadablePrefs implements SharedPreferences {
   _MarkerUnreadablePrefs(this._real);
   final SharedPreferences _real;
   @override
-  Object? get(String key) => key == LocalResetService.resetPendingKey
-      ? throw StateError(_raw)
-      : _real.get(key);
+  Object? get(String key) => _real.get(key);
   @override
-  bool? getBool(String key) => key == LocalResetService.resetPendingKey
-      ? throw StateError(_raw)
-      : _real.getBool(key);
+  bool? getBool(String key) => _real.getBool(key);
   @override
   Future<bool> setBool(String key, bool value) => _real.setBool(key, value);
   @override
@@ -166,7 +162,10 @@ void main() {
           ),
         if (markerKept)
           sharedPreferencesProvider.overrideWith(
-            (_) async => MarkerKeepingPrefs(prefs),
+            (_) async => RefusingRemovePrefs(
+              prefs,
+              refuse: LocalResetService.resetPendingKey,
+            ),
           ),
         if (repository != null)
           serverBindingRepositoryProvider.overrideWithValue(repository),
