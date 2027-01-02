@@ -75,7 +75,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('later phases append entry points without editing Home', (
+  testWidgets('a feature appends entry points without editing Home', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -115,8 +115,8 @@ void main() {
     ('Downloaded', DownloadedTracksPage),
   ]) {
     testWidgets('$label opens its browse page (offline too)', (tester) async {
-      await tester.pumpWidget(harness.wrap(const HomePage(), offline: true));
-      await tester.pump();
+      await tester.pumpWidget(harness.wrapSignedIn(null, offline: true));
+      await tester.pumpAndSettle();
       // The entry card ('Downloaded' is also the Home chip's label).
       await tester.tap(find.byKey(ValueKey('entry.${label.toLowerCase()}')));
       await tester.pumpAndSettle();

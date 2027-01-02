@@ -16,6 +16,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, Protocol
 
+from app.core.api_errors import operation_conflict
 from app.core.byte_sizes import format_bytes, over_by
 from app.core.invariant import not_none
 from app.core.keyset_cursor import (
@@ -52,11 +53,11 @@ from app.models.uploads import (
 )
 from app.services import upload_commit, upload_journal, upload_zip
 from app.services.duplicate_detection import DuplicateReport, TrackRef
+from app.services.lost_tracks import gone_among, gone_tracks
 from app.services.path_sanitize import assert_within
-from app.services.storage_ledger import InsufficientStorage
+from app.services.storage_ledger import StorageLimitExceeded
 from app.services.upload_errors import (
     UploadError,
-    operation_conflict,
     upload_archive_children_held,
     upload_batch_expired,
     upload_batch_not_found,
@@ -128,7 +129,7 @@ def _staged_key(item_uuid: str) -> str:
 class _PageLookups:
     """What the matches of a page of items name, read from the caller's library in two queries
     for the whole page (the staged items with their batch, then the tracks by UUID), so a ref the
-    caller cannot see reads as unavailable and the cost does not grow with the matches."""
+    caller cannot see reads as unavailable and the queries do not grow with the matches."""
 
     def __init__(self, library: "Library", rows: list[dict]) -> None:
         self.reports: dict[str, DuplicateReport | None] = {}
@@ -165,6 +166,7 @@ class _PageLookups:
             if s["state"] == "imported" and s["result_track_uuid"] is not None
         )
         self.tracks = library.upload_page_tracks(sorted(track_uuids)) if track_uuids else {}
+        self.gone = gone_among(library, {u: t["file_path"] for u, t in self.tracks.items()})
 
 
 def _duplicate_check(lookups: _PageLookups, row: dict) -> DuplicateCheckOut | None:
@@ -195,8 +197,8 @@ def _library_track_match(lookups: _PageLookups, uuid_id: str, **base: object) ->
     """One library-track match entry, enriched through the caller's library (a
     track the caller cannot see reads ``available: false``)."""
     found = lookups.tracks.get(uuid_id)
-    if found is not None and found["pending_deletion"]:
-        found = None  # a track being deleted reads like a deleted one
+    if found is not None and (found["pending_deletion"] or uuid_id in lookups.gone):
+        found = None  # a track being deleted or without its file reads like a deleted one
     summary = None
     if found is not None:
         summary = DuplicateTrackSummary(
@@ -426,14 +428,11 @@ def allocate(
         needed = sum(item.byte_length for item in request.items)
         if used + needed > usage.limit_bytes:
             raise upload_storage_refused(
-                InsufficientStorage(
-                    "storage_limit_exceeded",
-                    "This upload would take your library past its storage limit.",
+                StorageLimitExceeded(
                     needed=needed,
-                    available=max(0, usage.limit_bytes - used),
                     limit=usage.limit_bytes,
                     used=used,
-                    sizes_unknown=usage.sizes_unknown,
+                    sizes_unknown=not_none(usage.sizes_unknown, "the unknown sizes"),
                 )
             )
 
@@ -443,7 +442,7 @@ def allocate(
         )
     except OperationConflict as exc:
         raise operation_conflict(
-            "This upload batch ID was already used for a different request."
+            UploadError, "This upload batch ID was already used for a different request."
         ) from exc
     except UploadItemsInUse as exc:
         raise UploadError(
@@ -589,6 +588,7 @@ def resolve_duplicate(
     """Close a review_ready or duplicate_conflict item as a duplicate of one of
     its live library matches (reported, or retained by the conflict)."""
     chosen = str(request.existing_track_uuid)
+    gone = gone_tracks(library, [chosen])
 
     def decide(
         row: dict, is_live: Callable[[str], bool], imported_track_of: Callable[[str], str | None]
@@ -621,7 +621,7 @@ def resolve_duplicate(
         retained = _stored_conflicts(row)
         if retained is not None:
             kinds.update(dict.fromkeys(retained, "exact"))  # exact wins
-        if chosen not in kinds or not is_live(chosen):
+        if chosen not in kinds or chosen in gone or not is_live(chosen):
             raise upload_duplicate_match_unavailable()
         return chosen, kinds[chosen]
 
@@ -635,7 +635,7 @@ def resolve_duplicate(
             now=now,
         )
     except OperationConflict as exc:
-        raise operation_conflict() from exc
+        raise operation_conflict(UploadError) from exc
     if outcome == "not_found":
         raise upload_item_not_found()
     if outcome == "resolved":
@@ -738,25 +738,42 @@ def commit(
     return status, item_out(row, library)
 
 
-def open_preview(library: "Library", item_uuid: str, uploads_root: Path) -> tuple[BinaryIO, str]:
-    """Open the staged source of the caller's own review_ready item for a preview.
-    Returns ``(handle, mime)``. Everything that is not servable (no such item,
-    another state, a path outside the tree, a missing file, unreadable
-    metadata) is the same ``upload_item_not_found``: never a path."""
+def review_source(library: "Library", item_uuid: str, uploads_root: Path) -> tuple[Path, dict]:
+    """The staged source of the caller's own review_ready item and its detected
+    metadata, with a usable ``mime``. Everything that is not servable (no such item,
+    another state, a path outside the tree, a missing file, unreadable metadata) is
+    the same ``upload_item_not_found``: never a path."""
     stored = library.get_upload_preview(item_uuid)
     if stored is None or stored["source_path"] is None or stored["detected_metadata"] is None:
         raise upload_item_not_found()
     try:
-        mime = json.loads(stored["detected_metadata"])["mime"]
+        detected = json.loads(stored["detected_metadata"])
+        mime = detected["mime"]
         if not isinstance(mime, str) or not mime:
             raise ValueError("no mime")
         path = Path(stored["source_path"])
         assert_within(path, owner_dir(uploads_root, library.owner_id))
-        return open(path, "rb"), mime
-    # Reason: Any failure to open the preview is answered as not found, with no detail.
+        if not path.is_file():
+            raise FileNotFoundError
+        return path, detected
+    # Reason: Any failure to find the source is answered as not found, with no detail.
     except Exception as exc:  # noqa: BLE001
-        logger.warning("upload preview unavailable: %s", type(exc).__name__)
-        raise upload_item_not_found() from None
+        raise _source_unavailable(exc) from None
+
+
+def _source_unavailable(error: Exception) -> UploadError:
+    logger.warning("upload source unavailable: %s", type(error).__name__)
+    return upload_item_not_found()
+
+
+def open_preview(library: "Library", item_uuid: str, uploads_root: Path) -> tuple[BinaryIO, str]:
+    """``(handle, mime)`` of the caller's own review_ready item. A file that cannot be
+    opened is not servable either."""
+    path, detected = review_source(library, item_uuid, uploads_root)
+    try:
+        return open(path, "rb"), detected["mime"]
+    except OSError as exc:
+        raise _source_unavailable(exc) from None
 
 
 def upload_usage(

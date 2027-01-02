@@ -13,11 +13,11 @@ from typing import NoReturn
 import pytest
 
 from app.models.track import Track
+from app.models.write_mode import WriteMode
 from app.services import master_replace
 from app.services import metadata as metadata_mod
 from app.services import track_editor as track_editor_mod
 from app.services.file_ops import MoveResult
-from app.services.track_edit import WriteMode
 from app.services.track_editor import TrackEditor, reconcile_journal
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
@@ -175,7 +175,7 @@ def test_a_forced_case_only_relocate_never_deletes_the_new_master(
     case-only spelling and the move were allowed, the committed relocate must not
     unlink the source when it is the same file as the new master."""
     library, _audio, db, track = _world(ci_tmp, "metallica", "Album", ("metallica", "Album"))
-    monkeypatch.setattr(track_editor_mod, "_another_spelling_of", lambda dest, source: False)
+    monkeypatch.setattr(track_editor_mod, "is_another_spelling_of", lambda dest, source: False)
 
     def unchecked_move(file_path: Path, destination_path: Path) -> MoveResult:
         destination_path.parent.mkdir(parents=True, exist_ok=True)
