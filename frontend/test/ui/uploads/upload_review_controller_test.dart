@@ -2077,13 +2077,13 @@ void main() {
     final exact = duplicateCheckJson(matches: [libraryMatchJson('t-1')]);
     final fingerprint = duplicateCheckJson(
       matches: [
-        libraryMatchJson('fp-low', kind: 'fingerprint', score: 0.6),
         libraryMatchJson(
           'fp-best',
           kind: 'fingerprint',
           band: 'strong',
           score: 0.9,
         ),
+        libraryMatchJson('fp-low', kind: 'fingerprint', score: 0.6),
       ],
     );
 
