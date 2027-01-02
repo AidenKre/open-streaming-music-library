@@ -232,6 +232,15 @@ def test_one_measurement_writes_the_sheets_format(db: Database, folder_now: floa
     }
 
 
+def test_an_import_folder_with_nothing_waiting_stores_an_unknown_age(db: Database) -> None:
+    Backlog(db)
+    monitor = make_monitor(db, FakePool(), ManualClock(now=1_000_000), watchers=[FakeWatcher()])
+
+    monitor.run_step()
+
+    assert stored(db)["sources"]["import_folder"] == {"bulk": {"waiting": 0, "oldest_age_s": None}}
+
+
 def test_identity_is_left_out_while_its_worker_is_off(db: Database) -> None:
     backlog = Backlog(db)
     backlog.identity = {"pending": 9, "exact": 9, "fingerprint": 0, "match": 0}
