@@ -4,8 +4,10 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/providers/providers.dart' show libraryTrackProvider;
+import 'package:frontend/providers/providers.dart'
+    show TrackSyncState, libraryTrackProvider;
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 
@@ -294,7 +296,7 @@ void _statusTests() {
     }
   });
 
-  test('a server that is blocked says why, and offers Try again once it is '
+  test('a server that is blocked says why, and the files are read once it is '
       'not', () async {
     final h = UploadReviewHarness(files: [file('u1')]);
     h.review.snapshotError = noConnection;
@@ -378,23 +380,31 @@ void _reconnectTests() {
         return h.container.pump();
       }
 
-      int reads() =>
-          h.review.calls.where((call) => call.startsWith('snapshot')).length;
+      int reads(UploadReviewHarness of) =>
+          of.review.calls.where((call) => call.startsWith('snapshot')).length;
 
       await connection(UploadsAvailability.offline);
       h.review.snapshotError = noConnection;
       await h.opens();
       h.review.snapshotError = null;
       await connection(UploadsAvailability.cachedOnly);
-      expect(reads(), 1);
+      expect(reads(h), 1);
 
       await connection(UploadsAvailability.available);
       await h.showsFile('u1');
-      expect(reads(), 2);
+      expect(reads(h), 2);
 
       await connection(UploadsAvailability.offline);
       await connection(UploadsAvailability.available);
-      expect(reads(), 2);
+      expect(reads(h), 2);
+
+      // It failed with the connection there, which therefore cannot come back.
+      final refused = UploadReviewHarness(files: [file('u1')]);
+      refused.review.snapshotError = apiError(503, 'busy');
+      await refused.opens();
+      refused.sync.set(const TrackSyncState(library: SyncFailedLine()));
+      await refused.shows((state) => state.syncLine.isFailure);
+      expect(reads(refused), 1);
     });
   });
 }
