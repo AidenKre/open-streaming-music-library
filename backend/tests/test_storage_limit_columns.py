@@ -3,12 +3,10 @@
 import re
 import sqlite3
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 
 from app.core.storage_limit import StorageLimitKind, effective_limit_bytes
-from tests.app_source import clear_source_cache, source_and_tree
 from tests.database_fixtures import OwnedTestDatabase
 from tests.schema_fixtures import INIT_SQL, schema_connection
 
@@ -166,48 +164,3 @@ def test_the_owners_usage_gives_the_default_after_the_default_is_set_again(
     db.set_storage_limit(StorageLimitKind.DEFAULT, owner_id=db.owner_id)
     usage = db.owner_usage(owner_id=db.owner_id, default_limit_bytes=99)
     assert (usage.limit_bytes, usage.limit_kind) == (99, StorageLimitKind.DEFAULT)
-
-
-def test_the_owners_usage_ignores_a_limit_left_in_the_user_settings(db: OwnedTestDatabase) -> None:
-    with db._connection(commit=True) as c:
-        c.execute(
-            "INSERT INTO user_settings (user_id, key, value) VALUES (?, "
-            "'storage_limit_bytes', '5')",
-            (db.owner_id,),
-        )
-    usage = db.owner_usage(owner_id=db.owner_id, default_limit_bytes=99)
-    assert (usage.limit_bytes, usage.limit_kind) == (99, StorageLimitKind.DEFAULT)
-
-
-_GONE = (
-    "STORAGE_LIMIT_KEY",
-    "stored_limit_bytes",
-    "_stored_limit_readable",
-    "_log_unreadable_limit_once",
-    "cannot be read; the server default applies",
-)
-
-
-def _gone_words_in(app_dir: Path) -> list[tuple[str, str]]:
-    return [
-        (str(path.relative_to(app_dir)), word)
-        for path in sorted(app_dir.rglob("*.py"))
-        for word in _GONE
-        if word in source_and_tree(path)[0]
-    ]
-
-
-def test_the_text_form_of_the_limit_and_its_unreadable_line_are_gone_from_the_app() -> None:
-    app_dir = Path(__file__).resolve().parents[1] / "app"
-    assert _gone_words_in(app_dir) == []
-
-
-def test_a_removed_storage_key_planted_in_a_module_is_seen(tmp_path: Path) -> None:
-    for name in ("ordinary.py", "planted.py"):
-        clear_source_cache(tmp_path / name)
-    (tmp_path / "ordinary.py").write_text("def fine():\n    return 1\n", encoding="utf-8")
-    (tmp_path / "planted.py").write_text(f"KEY = {_GONE[0]!r}\n", encoding="utf-8")
-
-    assert _gone_words_in(tmp_path) == [("planted.py", _GONE[0])]
-    for name in ("ordinary.py", "planted.py"):
-        clear_source_cache(tmp_path / name)

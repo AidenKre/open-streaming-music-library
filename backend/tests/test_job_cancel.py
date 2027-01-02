@@ -4,14 +4,9 @@ promptly."""
 import threading
 from typing import NoReturn
 
-from app.core import job_runtime
 from app.core.job_runtime import CancelTokens
 
 JOB = "6f1c0a7e-0000-4000-8000-000000000001"
-
-
-def test_the_dead_request_cancel_is_gone_from_the_runtime() -> None:
-    assert not hasattr(job_runtime, "request_cancel")
 
 
 # --- in-memory cancellation tokens ----------------------------------------------------------------

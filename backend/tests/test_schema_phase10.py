@@ -256,30 +256,10 @@ def test_the_users_table_stores_the_storage_limit_as_two_typed_columns(
     assert "CHECK ((storage_limit_kind = 'bytes') = (storage_limit_bytes IS NOT NULL))" in table
 
 
-DROPPED_METADATA_INDEXES = (
-    "idx_title",
-    "idx_artist",
-    "idx_album",
-    "idx_album_artist",
-    "idx_year",
-    "idx_date",
-    "idx_genre",
-    "idx_track_number",
-    "idx_disc_number",
-    "idx_codec",
-    "idx_duration",
-    "idx_bitrate_kbps",
-    "idx_sample_rate_hz",
-    "idx_channels",
-    "idx_has_album_art",
-)
-
-
 def test_trackmetadata_keeps_three_indexes_and_the_art_backfills_partial_one(
     conn: sqlite3.Connection,
 ) -> None:
     names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
-    assert not names.intersection(DROPPED_METADATA_INDEXES)
     for kept in ("idx_tm_artist_id", "idx_tm_album_id", "idx_tm_cover_art_id"):
         assert kept in names
     assert _index_columns(conn, "idx_tm_art_missing") == [

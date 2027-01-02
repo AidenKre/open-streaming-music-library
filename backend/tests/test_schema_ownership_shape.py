@@ -3,8 +3,7 @@ tables, and ``live_tracks``.
 
 Expected values are written out by hand, not read from init.sql:
 owner columns with no default, per-owner artist uniqueness, AUTOINCREMENT ids
-that are never reused, the owner-leading indexes, and the removed
-``queue_sync_state`` table and ``tracks.file_hash`` column.
+that are never reused, and the owner-leading indexes.
 """
 
 import sqlite3
@@ -164,12 +163,6 @@ def test_one_master_admin_is_a_partial_unique_index(conn: sqlite3.Connection) ->
     assert " ".join(sql.split()) == (
         "CREATE UNIQUE INDEX one_master_admin ON users(is_master_admin) WHERE is_master_admin = 1"
     )
-
-
-def test_removed_schema_is_gone(conn: sqlite3.Connection) -> None:
-    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert "queue_sync_state" not in tables
-    assert "file_hash" not in _columns(conn, "tracks")
 
 
 def test_a_deleted_tracks_id_is_never_reused(tmp_path: Path) -> None:

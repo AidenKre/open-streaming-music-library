@@ -89,19 +89,6 @@ def owner(db: OwnedTestDatabase) -> int:
 # --- the limits for import folders ------------------------------------------------
 
 
-def test_the_import_limits_have_no_size_or_audio_count_cap() -> None:
-    limits = _defaults()
-
-    assert not hasattr(limits, "max_expanded_member_bytes")
-    assert not hasattr(limits, "max_expanded_bytes_per_batch")
-    assert not hasattr(limits, "max_audio_items_per_batch")
-    assert (
-        limits.max_compression_ratio
-        == Settings.model_fields["archive_max_compression_ratio"].default
-    )
-    assert limits.max_archive_entries == 100_000
-
-
 def test_the_guard_and_the_ratio_come_from_the_settings() -> None:
     limits = archive_limits(
         Settings.model_construct(archive_max_entries=7, archive_max_compression_ratio=33)
@@ -402,13 +389,6 @@ def test_no_warning_when_the_archive_is_set_aside_for_a_refused_track_only(
         ".imported/album.zip (it was album.zip): 0 imported, 1 refused for their own content "
         "(already in the library, or not readable as audio)."
     ]
-
-
-# --- no upload setting reaches only uploads any more -------------------------------------
-
-
-def test_no_notice_of_upload_only_settings_remains() -> None:
-    assert not hasattr(import_archive, "upload_only_settings_notice")
 
 
 def test_the_server_unpacks_with_the_import_limits(

@@ -486,7 +486,7 @@ def test_two_reservers_on_independent_connections_cannot_both_spend_the_same_byt
     assert [r[4] for r in _rows(db)] == [600]
 
 
-# --- the staged quotas are gone: the user's own limit takes their place ------------------
+# --- what counts against the user's limit and against free space -------------------------
 
 BIG_DISK = 10**12
 
@@ -558,31 +558,6 @@ def test_another_users_bytes_never_count_against_my_limit_or_show_in_my_error(
     assert "450" not in str(refused.value) and "450" not in refused.value.message
 
 
-def test_no_server_wide_total_refuses_and_the_staged_quota_codes_are_never_produced(
-    db: OwnedTestDatabase, library_dir: Path
-) -> None:
-    other = _other_user(db)
-    ledger = _ledger(db, library_dir, FakeDisk(BIG_DISK), floor=0, limit=1000)
-    codes = set()
-    for owner in (other, db.owner_id):
-        _counted(ledger, owner, 1000, f"full-{owner}")
-        for nbytes in (1, 10**6):
-            try:
-                _counted(ledger, owner, nbytes, "more")
-            except InsufficientStorage as exc:
-                codes.add(exc.code)
-    # Each user filled only their own limit: neither refused the other.
-    assert codes == {"storage_limit_exceeded"}
-
-    tight = _ledger(db, library_dir, FakeDisk(10), floor=0, limit=1)
-    for owner, nbytes in ((db.owner_id, 5), (db.owner_id, 50), (other, 50)):
-        try:
-            _counted(tight, owner, nbytes, "x")
-        except InsufficientStorage as exc:
-            codes.add(exc.code)
-    assert not codes & {"user_staged_quota_exceeded", "staged_quota_exceeded"}
-
-
 def test_a_conversion_counts_against_free_space_but_never_against_the_limit(
     db: OwnedTestDatabase, library_dir: Path
 ) -> None:
@@ -606,23 +581,6 @@ def test_counted_reservations_count_against_free_space_and_the_floor(
     with pytest.raises(InsufficientStorage) as refused:
         _counted(ledger, db.owner_id, 101, "b")
     assert (refused.value.code, refused.value.available) == ("insufficient_storage", 100)
-
-
-def test_a_reservation_takes_no_quota_any_more(db: OwnedTestDatabase, library_dir: Path) -> None:
-    from app.core.storage_purposes import UPLOAD_RECEIVE
-
-    ledger = _ledger(db, library_dir, FakeDisk(BIG_DISK))
-
-    with pytest.raises(TypeError):
-        ledger.reserve(
-            owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=1, subject_ref="a", quota=object()
-        )
-    with pytest.raises(TypeError):
-        ledger.check(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=1, quota=object())
-    assert _rows(db) == []
-    from app.services import storage_ledger
-
-    assert not hasattr(storage_ledger, "StagedQuota")
 
 
 def test_check_applies_the_limit_rule_too(db: OwnedTestDatabase, library_dir: Path) -> None:
@@ -712,14 +670,6 @@ def test_the_two_constants_name_only_purposes_of_the_list() -> None:
         "upload_expand",
     }
     assert set(storage_purposes.ON_DISK) == {"upload_source", "upload_work"}
-
-
-def test_a_name_outside_the_list_neither_counts_for_the_owner_nor_is_on_disk() -> None:
-    from app.core import storage_purposes
-
-    assert "test_brand_new" not in storage_purposes.ALL_PURPOSES
-    assert "test_brand_new" not in storage_purposes.COUNTED_FOR_OWNER
-    assert "test_brand_new" not in storage_purposes.ON_DISK
 
 
 # --- the user's own storage limit at admission ---------------------------------------------

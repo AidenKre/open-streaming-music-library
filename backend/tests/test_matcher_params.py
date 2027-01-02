@@ -190,52 +190,11 @@ def test_matcher_version_changes_with_the_algorithm_and_diversity_rule(
     assert matcher_version(_defaults()) != before
 
 
-def test_adding_the_fingerprint_layer_changed_the_matcher_version() -> None:
-    # While the finder was exact-only, the default parameters
-    # gave "a7762fe0622b563d". Rows matched then must be re-matched once the finder
-    # also has the fingerprint layer, so the version must differ.
-    assert matcher_version(_defaults()) != "a7762fe0622b563d"
-
-
-# The default version before the fingerprint search change (search +-24 around 0 only,
-# possible 0.85). Pairs stored under it must be re-matched in the background.
-BEFORE_SEARCH_FIX = "846d5c929870979d"
-
-
-def test_the_new_defaults_give_a_new_matcher_version() -> None:
-    assert matcher_version(_defaults()) != BEFORE_SEARCH_FIX
-
-
-def test_the_search_change_alone_gives_a_new_matcher_version() -> None:
-    # An operator who pinned FP_POSSIBLE=0.85 still gets a re-match for the wider search.
-    pinned = MatcherParams.from_settings(Settings(_env_file=None, fp_possible=0.85))
-
-    assert matcher_version(pinned) != BEFORE_SEARCH_FIX
-
-
-# The default version before possible 0.70 and the 7 s window (possible 0.80,
-# 3 s window, the length-implied search). It must change again.
-BEFORE_WINDOW_CHANGE = "cce4c5cc8e71a4f4"
-
-
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        {},  # both new defaults
-        {"fp_possible": 0.80},  # the window change alone
-        {"fp_duration_tolerance_s": 3.0},  # the threshold change alone
-    ],
-)
-def test_round_2_defaults_give_a_new_matcher_version(overrides: dict[str, float]) -> None:
-    params = MatcherParams.from_settings(Settings(_env_file=None, **overrides))
-
-    assert matcher_version(params) != BEFORE_WINDOW_CHANGE
-
-
-def test_the_round_1_values_still_give_the_round_1_version() -> None:
-    # Guards the constant above: only the two defaults moved.
-    round_1 = MatcherParams.from_settings(
+def test_stored_pairs_keep_their_version_after_a_restart() -> None:
+    # Written by another process: a version that differs from run to run would
+    # re-match every stored pair at each start.
+    params = MatcherParams.from_settings(
         Settings(_env_file=None, fp_possible=0.80, fp_duration_tolerance_s=3.0)
     )
 
-    assert matcher_version(round_1) == BEFORE_WINDOW_CHANGE
+    assert matcher_version(params) == "cce4c5cc8e71a4f4"

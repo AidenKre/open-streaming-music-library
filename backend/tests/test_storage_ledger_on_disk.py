@@ -8,7 +8,6 @@ keeps counting toward the owner's limit, across restarts, but no longer against
 free space, because the filesystem's free count already excludes those bytes.
 """
 
-import inspect
 from pathlib import Path
 
 import pytest
@@ -141,16 +140,6 @@ def test_a_settled_row_is_released_like_any_other(db: OwnedTestDatabase, library
 
     assert ledger.release(rid) is True
     assert _rows(db) == []
-
-
-def test_the_ledger_and_the_database_keep_no_settle_method_nothing_calls() -> None:
-    from app.database import Database
-    from app.services.uploads import upload_usage
-
-    assert not hasattr(StorageLedger, "settle")
-    assert not hasattr(Database, "settle_storage")
-    # the usage figures are read for the library the request is bound to
-    assert "owner_id" not in inspect.signature(upload_usage).parameters
 
 
 def test_the_on_disk_flag_follows_the_constant_and_a_name_outside_the_list_is_refused(

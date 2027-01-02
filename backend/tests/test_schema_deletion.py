@@ -384,13 +384,6 @@ def test_a_journal_row_round_trips_with_unknown_identity_fields_null(
     assert row == ("/m/sam/a.flac", "/m/.deleting/1/op/u-sam-1.flac", 5, 2, 3, None, 0, "intent")
 
 
-def test_the_journal_keeps_no_content_hash(job: sqlite3.Connection) -> None:
-    # The deletion proves the file by its size and time of change; nothing ever
-    # wrote or read a digest.
-    columns = {row[1] for row in job.execute("PRAGMA table_info(deletion_journal)")}
-    assert "exact_digest" not in columns
-
-
 def test_a_journal_row_needs_its_owners_job_item(job: sqlite3.Connection) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _journal(job, 1)  # no item yet

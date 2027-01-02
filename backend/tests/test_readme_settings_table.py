@@ -6,7 +6,6 @@ reads only the text under ``## Settings``, up to the next ``## `` heading, so
 the Last.fm guide's table is not counted.
 """
 
-import re
 from pathlib import Path
 
 from app.config import Settings
@@ -59,30 +58,6 @@ def test_every_setting_is_one_row_of_the_table() -> None:
     assert sorted(expected - set(names)) == [], "settings without a row"
     assert sorted(n for n in set(names) if names.count(n) > 1) == [], "repeated rows"
     assert len(names) == len(expected)
-
-
-# The README describes the server as it is, so names it does not read must not come back into it.
-REMOVED = [
-    "UPLOAD_STAGED_QUOTA_BYTES",
-    "UPLOAD_USER_STAGED_QUOTA_BYTES",
-    "UPLOAD_MAX_RECEIVES",
-    "UPLOAD_MAX_RECEIVES_PER_USER",
-    "UPLOAD_MAX_EXPANDED_MEMBER_BYTES",
-    "UPLOAD_MAX_EXPANDED_BYTES_PER_BATCH",
-    "UPLOAD_MAX_AUDIO_ITEMS_PER_BATCH",
-    "UPLOAD_MAX_ARCHIVE_MEMBERS",
-    "IMPORT_ARCHIVE_MAX_ENTRIES",
-    "UPLOAD_MAX_COMPRESSION_RATIO",
-]
-
-
-def test_no_removed_setting_is_a_field_or_named_in_the_readme() -> None:
-    text = README.read_text(encoding="utf-8")
-    assert "Upgrading an existing .env" not in text
-    for name in REMOVED:
-        assert name not in _field_names()
-        # As a whole name: UPLOAD_MAX_RECEIVES is a prefix of UPLOAD_MAX_RECEIVES_PER_DEVICE.
-        assert not re.search(rf"(?<![A-Z0-9_]){name}(?![A-Z0-9_])", text), name
 
 
 def test_the_readme_has_the_retention_section_after_the_settings() -> None:

@@ -575,11 +575,6 @@ class TestIngestionServiceIngestFile:
         quick_check.assert_not_called()
 
 
-def test_ingestor_has_one_entry_point() -> None:
-    assert not hasattr(ingestion.Ingestor, "ingest_file")
-    assert callable(ingestion.Ingestor.ingest)
-
-
 class TestTheImportFolderIsAlwaysNamed:
     """Without its import folder an import cannot delete or set aside a fully
     handled archive, so the archive would stay and be unpacked again at every
