@@ -148,7 +148,7 @@ void main() {
   _codecTests();
 }
 
-PlaybackAvailability _read(LibraryScope scope) =>
+PlaybackAvailability _read(ItemScope scope) =>
     _container.read(playbackAvailabilityProvider(scope));
 
 /// The counts that are asked for in one turn are read at its end.
@@ -173,12 +173,12 @@ Future<void> _finishDownload() async {
 }
 
 /// Keeps the auto-dispose family element alive and lets it settle.
-Future<PlaybackAvailability> _settle(LibraryScope scope) async {
+Future<PlaybackAvailability> _settle(ItemScope scope) async {
   _cards.add(_container.listen(playbackAvailabilityProvider(scope), (_, _) {}));
   final counts = switch (scope) {
     AlbumScope(:final albumId) => albumDownloadCountsProvider(albumId),
     ArtistScope(:final artistId) => artistDownloadCountsProvider(artistId),
-    _ => null,
+    TrackScope() => null,
   };
   if (counts != null) {
     final sub = _container.listen(counts, (_, _) {});
@@ -655,7 +655,10 @@ void _scopeTests() {
     final byUuid = {for (final t in tracks) t.uuidId: t};
     expect((await _settle(TrackScope(byUuid['a']!))).canPlay, isTrue);
     expect((await _settle(TrackScope(byUuid['c']!))).canPlay, isFalse);
-    final mixed = await _settle(TracksScope([byUuid['a']!, byUuid['c']!]));
+    final mixed = _container.read(codecSupportProvider).availabilityOf([
+      byUuid['a']!,
+      byUuid['c']!,
+    ], offline: true);
     expect(mixed.coverage, LocalCoverage.partial);
     // No count query is needed for rows.
     expect([..._db.countedAlbums, ..._db.countedArtists], isEmpty);

@@ -195,7 +195,7 @@ void _onceTests() {
     'that nothing was queued',
     () async {
       final q = await _Questions.create();
-      q.actions.downloadResult = (queued: 0, underWay: 0);
+      q.actions.downloadResult = (_) => (queued: 0, underWay: 0);
       final answer = q.commands.askQuality(_once);
       q.commands.chooseQuality('192');
       expect(await answer, QualityAnswer.done);

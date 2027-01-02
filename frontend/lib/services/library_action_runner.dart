@@ -144,33 +144,27 @@ class LibraryActionRunner {
           : await actions.downloadAtQuality(scope, quality),
       failure: failed,
     );
-    return wentThrough && _tellDownload(scope, result, failure: failed);
+    return wentThrough && _tellDownload(result, failure: failed);
   }
 
-  /// Whether the tracks of [scope] are queued, loading or on the device.
-  bool _tellDownload(
-    LibraryScope scope,
-    DownloadResult? result, {
-    required String failure,
-  }) {
+  /// Whether the tracks asked for are queued, loading or on the device.
+  bool _tellDownload(DownloadResult? result, {required String failure}) {
     _effects.showToast(
-      ToastMessage(
-        result == null ? failure : downloadResultMessage(scope, result),
-      ),
+      ToastMessage(result == null ? failure : downloadResultMessage(result)),
     );
     return result != null;
   }
 
   /// As [download], for the tracks that [read] gives, in the default quality.
   Future<bool> downloadPicked(Future<List<TrackUI>> Function() read) async {
-    var scope = const TracksScope([]);
-    final failure = downloadFailedMessage(scope);
+    final failure = downloadFailedMessage(const TracksScope([]));
     DownloadResult? result;
-    final wentThrough = await runOrTell((actions) async {
-      scope = TracksScope(await read());
-      result = await actions.download(scope);
-    }, failure: failure);
-    return wentThrough && _tellDownload(scope, result, failure: failure);
+    final wentThrough = await runOrTell(
+      (actions) async =>
+          result = await actions.download(TracksScope(await read())),
+      failure: failure,
+    );
+    return wentThrough && _tellDownload(result, failure: failure);
   }
 
   /// Asks before the [count] downloads of [scope] are deleted from this device,

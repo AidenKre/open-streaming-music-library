@@ -500,14 +500,17 @@ void _downloadedOnlyTests() {
 void _pickedListTests() {
   group('Play on a picked list', () {
     /// The picked tracks in the order named, as the library shows them now.
-    Future<TracksScope> picked(List<String> uuids) async {
+    Future<List<TrackUI>> picked(List<String> uuids) async {
       final all = await container
           .read(browseRepositoryProvider)
           .getTracksForScope(artist, offline: false);
-      return TracksScope([
+      return [
         for (final uuid in uuids) all.firstWhere((t) => t.uuidId == uuid),
-      ]);
+      ];
     }
+
+    Future<PlaybackOutcome> play(List<String> uuids) =>
+        actions().startPicked(PickedStart.play, () => picked(uuids));
 
     test('queues the list as given while the player shuffles; an empty list '
         'is refused and leaves that queue', () async {
@@ -516,7 +519,7 @@ void _pickedListTests() {
         shuffleOn: true,
         repeatMode: QueueRepeatMode.all,
       );
-      final outcome = await actions().play(await picked(['n2', 'a1', 'n1']));
+      final outcome = await play(['n2', 'a1', 'n1']);
 
       expect(outcome, isA<Accepted>());
       final sessionId = (outcome as Accepted).sessionId;
@@ -532,10 +535,9 @@ void _pickedListTests() {
       expect(session.sourceType, 'selection');
       expect((session.sourceArtistId, session.sourceAlbumId), (null, null));
 
-      final admitted = player.requestRevision;
-      expect(await actions().play(const TracksScope([])), isA<RejectedEmpty>());
-      expect(player.requestRevision, admitted, reason: 'nothing superseded');
+      expect(await play([]), isA<RejectedEmpty>());
       expect(player.activated, [sessionId]);
+      expect(await db.select(db.queueSessions).get(), hasLength(1));
     });
 
     test('offline it queues only the downloaded tracks, in the order given, '
@@ -544,23 +546,17 @@ void _pickedListTests() {
       await download('n1');
       await download('n2');
 
-      expect(
-        await actions().play(await picked(['n2', 'a1', 'n1'])),
-        isA<Accepted>(),
-      );
+      expect(await play(['n2', 'a1', 'n1']), isA<Accepted>());
       expect(await playOrder(player.activated.single), ['n2', 'n1']);
 
-      expect(
-        await actions().play(await picked(['a1'])),
-        isA<RejectedUnplayableOffline>(),
-      );
+      expect(await play(['a1']), isA<RejectedUnplayableOffline>());
       expect(player.activated, hasLength(1));
     });
 
     test('of two tracks records no click, of one a click on it', () async {
       await start(reconciled: true);
-      expect(await actions().play(await picked(['n1', 'a1'])), isA<Accepted>());
-      expect(await actions().play(await picked(['n2'])), isA<Accepted>());
+      expect(await play(['n1', 'a1']), isA<Accepted>());
+      expect(await play(['n2']), isA<Accepted>());
 
       // Clicks are stored in the order they were accepted, so one of the
       // first list would be the first to arrive.
@@ -577,7 +573,7 @@ void _pickedListTests() {
     test('a single track plays as a picked list of one, with a click on '
         'it', () async {
       await start(reconciled: true, shuffleOn: true);
-      final track = (await picked(['a1'])).tracks.single;
+      final track = (await picked(['a1'])).single;
       expect(await actions().play(TrackScope(track)), isA<Accepted>());
 
       final snapshot = await container

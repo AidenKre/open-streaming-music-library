@@ -26,8 +26,16 @@ class FakeLibraryActions implements LibraryActionControls {
   /// the error of this.
   Future<void>? startGate;
 
-  /// What a download answers.
-  DownloadResult? downloadResult = (queued: 1, underWay: 0);
+  /// What a download of a scope answers: that all its tracks are queued, where
+  /// an album and an artist have two.
+  DownloadResult? Function(LibraryScope scope) downloadResult = (scope) => (
+    queued: switch (scope) {
+      TrackScope() => 1,
+      TracksScope(:final tracks) => tracks.length,
+      CollectionScope() => 2,
+    },
+    underWay: 0,
+  );
 
   /// What a download or a delete waits for after it was recorded.
   Future<void>? downloadGate;
@@ -116,7 +124,7 @@ class FakeLibraryActions implements LibraryActionControls {
   @override
   Future<DownloadResult?> download(LibraryScope scope) async {
     await _downloadAction('download ${describe(scope)}');
-    return downloadResult;
+    return downloadResult(scope);
   }
 
   @override
@@ -125,7 +133,7 @@ class FakeLibraryActions implements LibraryActionControls {
     String quality,
   ) async {
     await _downloadAction('downloadAtQuality ${describe(scope)} $quality');
-    return downloadResult;
+    return downloadResult(scope);
   }
 
   @override

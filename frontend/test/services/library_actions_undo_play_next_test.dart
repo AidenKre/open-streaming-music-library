@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/toast_message.dart';
-import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
@@ -13,9 +12,6 @@ final _runnerProvider = Provider.autoDispose(
   (ref) => LibraryActionRunner(() => ref, onBusy: (_) {}),
 );
 
-Future<LibraryScope> _tracks(RunningQueue queue, List<String> uuids) async =>
-    TracksScope([for (final uuid in uuids) await queue.fixture.track(uuid)]);
-
 void main() {
   _toastTests();
   _failureTests();
@@ -27,9 +23,14 @@ void _toastTests() {
       'gone', () async {
     final queue = await RunningQueue.create(['a', 'b', 'x', 'y']);
     await queue.start(['a', 'b'], at: 'a');
-    final scope = await _tracks(queue, ['x', 'y']);
+    final picked = [
+      for (final uuid in ['x', 'y']) await queue.fixture.track(uuid),
+    ];
     final page = queue.container.listen(_runnerProvider, (_, _) {});
-    await page.read().run((actions) => actions.playNext(scope));
+    await page.read().run(
+      (actions) =>
+          actions.startPicked(PickedStart.playNext, () async => picked),
+    );
     page.close();
     await queue.container.pump();
     expect(queue.container.exists(_runnerProvider), isFalse);

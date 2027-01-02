@@ -555,13 +555,8 @@ const removeFromQueueFailedMessage =
 
 /// Shown when a Download went through. What it queued waits its turn, so none
 /// may have started yet.
-String downloadResultMessage(LibraryScope scope, DownloadResult result) =>
-    switch (result) {
-      (queued: > 0, underWay: _) =>
-        scope is TrackScope ? 'Download queued.' : 'Downloads queued.',
-      (queued: _, underWay: > 0) => 'Already downloading.',
-      _ => 'Already on this device.',
-    };
+String downloadResultMessage(DownloadResult result) =>
+    throw UnimplementedError();
 
 /// Shown when a library menu's Download did not go through. It
 /// fails only on a local fault of unknown cause, or when the library has none

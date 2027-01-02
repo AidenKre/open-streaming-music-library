@@ -105,6 +105,7 @@ void main() {
   _busyTests();
   _tryAgainTests();
   _downloadTests();
+  _queuedNumberTests();
   _pickedDownloadTests();
   _pickedDeleteTests();
   _endedTests();
@@ -274,6 +275,27 @@ void _tryAgainTests() {
   });
 }
 
+void _queuedNumberTests() {
+  test('one queued track is told as one download and two as several, of picked '
+      'tracks as of an album', () async {
+    await _runner.downloadPicked(() async => [track('a')]);
+    await _runner.downloadPicked(() async => [track('a'), track('b')]);
+    for (final missing in [1, 2]) {
+      _actions.downloadResult = (_) => (queued: missing, underWay: 0);
+      await _runner.download(_album);
+      await _runner.download(_album, quality: '128');
+    }
+    expect(_toastTexts(), const [
+      ('Download queued.', null),
+      ('Downloads queued.', null),
+      ('Download queued.', null),
+      ('Download queued.', null),
+      ('Downloads queued.', null),
+      ('Downloads queued.', null),
+    ]);
+  });
+}
+
 void _pickedDownloadTests() {
   test('picked tracks are downloaded once: what is pressed while they are read '
       'or queued is ignored', () async {
@@ -296,7 +318,7 @@ void _pickedDownloadTests() {
       isFalse,
     );
     expect(_actions.calls, isEmpty);
-    _actions.downloadResult = null;
+    _actions.downloadResult = (_) => null;
     expect(await _runner.downloadPicked(() async => []), isFalse);
     expect(_toastTexts(), [
       ("Couldn't queue the downloads.", null),
@@ -337,7 +359,7 @@ void _downloadTests() {
       ((queued: 0, underWay: 0), 'Already on this device.', true),
       (null, "Couldn't queue the downloads.", false),
     ]) {
-      _actions.downloadResult = result;
+      _actions.downloadResult = (_) => result;
       for (final quality in [null, '128']) {
         expect(await _runner.download(_album, quality: quality), isThere);
         expect(queuedToasts(_container).last, ToastMessage(message));

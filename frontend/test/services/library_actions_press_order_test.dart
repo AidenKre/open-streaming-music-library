@@ -6,6 +6,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
@@ -24,13 +25,20 @@ const _album = AlbumScope(artistId: 1, albumId: 10);
 const _artist = ArtistScope(artistId: 3);
 
 typedef _Action =
-    Future<PlaybackOutcome> Function(LibraryActionControls, LibraryScope);
+    Future<PlaybackOutcome> Function(LibraryActionControls, ItemScope);
 
 final _actions = <String, _Action>{
   'Play': (actions, scope) => actions.play(scope),
   'Shuffle': (actions, scope) => actions.shuffle(scope as CollectionScope),
   'Play next': (actions, scope) => actions.playNext(scope),
   'Add to queue': (actions, scope) => actions.addToQueue(scope),
+};
+
+/// How each of [_actions] starts picked tracks. Shuffle does not.
+const _pickedStarts = {
+  'Play': PickedStart.play,
+  'Play next': PickedStart.playNext,
+  'Add to queue': PickedStart.addToQueue,
 };
 
 void main() {
@@ -57,8 +65,12 @@ late GatedSelects _gate;
 extension on RunningQueue {
   LibraryActionControls get actions => container.read(libraryActionsProvider);
 
-  Future<TracksScope> pick(List<String> uuids) async =>
-      TracksScope([for (final uuid in uuids) await fixture.track(uuid)]);
+  Future<List<TrackUI>> pick(List<String> uuids) async => [
+    for (final uuid in uuids) await fixture.track(uuid),
+  ];
+
+  Future<PlaybackOutcome> startPicked(PickedStart start, List<String> uuids) =>
+      actions.startPicked(start, () => pick(uuids));
 
   /// The queue in play order as one text, then the playing track.
   Future<(String, String?)> now() async =>
@@ -68,7 +80,7 @@ extension on RunningQueue {
   /// meanwhile and lets the read go on. Gives how the press ended.
   Future<PlaybackOutcome> whileRead(
     _Action action,
-    LibraryScope scope,
+    ItemScope scope,
     Future<Object?> Function() newer,
   ) async {
     _gate.armAt(_gate.selects + 1);
@@ -120,13 +132,14 @@ void _newerRequestTests() {
       });
     });
 
-    if (name == 'Shuffle') continue;
+    final start = _pickedStarts[name];
+    if (start == null) continue;
     test('another Play stands while an older $name of picked tracks is '
         'prepared', () async {
       final queue = await _playingQueue(held: 'server_binding');
       final older = await queue.whileRead(
-        action,
-        await queue.pick(['h', 'a']),
+        (_, _) => queue.startPicked(start, ['h', 'a']),
+        _album,
         () => queue.start(['d', 'c'], at: 'c'),
       );
       expect(older, isA<Superseded>());
@@ -170,17 +183,11 @@ void _pickedTests() {
     ]) {
       final queue = await _playingQueue();
       await queue.start(['c', 'e'], at: 'c');
-      expect(
-        await queue.actions.startPicked(start, () async => const []),
-        isA<RejectedEmpty>(),
-      );
+      expect(await queue.startPicked(start, []), isA<RejectedEmpty>());
       // Behind a track queued before, 'next' and 'end' are two places.
-      await queue.actions.addToQueue(await queue.pick(['d']));
+      await queue.startPicked(PickedStart.addToQueue, ['d']);
       expect(await queue.now(), ('cde', 'c'));
-      final outcome = await queue.actions.startPicked(
-        start,
-        () async => (await queue.pick(['h', 'a'])).tracks,
-      );
+      final outcome = await queue.startPicked(start, ['h', 'a']);
       await queue.settled();
       expect(outcome, isA<Accepted>());
       expect(await queue.now(), queued, reason: start.name);
@@ -204,7 +211,7 @@ void _orderTests() {
     final only = await another.whileRead(
       _actions['Play']!,
       _album,
-      () => another.actions.play(const TracksScope([])),
+      () => another.actions.playFromList([], 0, source: searchQueueSource),
     );
     expect(only, isA<Accepted>());
     expect(await another.now(), ('ba', 'b'));
@@ -285,23 +292,17 @@ PlayList _listOf(List<String> uuids) =>
     PlayList(uuids, 0, const ListSource('search'));
 
 void _offlineTests() {
-  for (final name in ['Play', 'Play next', 'Add to queue']) {
+  for (final MapEntry(key: name, value: start) in _pickedStarts.entries) {
     test('offline $name of picked tracks without a downloaded one gives the '
         'offline reason, of none the other one', () async {
       final queue = await _playingQueue();
       await queue.download('c');
       queue.goOffline();
-      Future<String?> messageOf(LibraryScope scope) async =>
-          playbackOutcomeMessage(await _actions[name]!(queue.actions, scope));
+      Future<String?> messageOf(List<String> uuids) async =>
+          playbackOutcomeMessage(await queue.startPicked(start, uuids));
 
-      expect(
-        await messageOf(await queue.pick(['a', 'b'])),
-        'Nothing here plays offline.',
-      );
-      expect(
-        await messageOf(const TracksScope([])),
-        'Nothing to play here right now.',
-      );
+      expect(await messageOf(['a', 'b']), 'Nothing here plays offline.');
+      expect(await messageOf([]), 'Nothing to play here right now.');
       expect(await queue.now(), ('ce', 'e'));
     });
   }
@@ -330,8 +331,9 @@ void _logTests() {
     final runner = queue.container.read(_runnerProvider);
 
     queue.failNextTitleRead();
-    final pick = await queue.pick(['h']);
-    final failed = await runner.run((actions) => actions.playNext(pick));
+    final failed = await runner.run(
+      (_) => queue.startPicked(PickedStart.playNext, ['h']),
+    );
     expect(queue.failures.errors, [(failed! as Failed).error]);
     expect('${queue.failures.errors.single}', contains('track read refused'));
 
@@ -347,10 +349,10 @@ void _logTests() {
       'the log', () async {
     final queue = await _playingQueue();
     queue.failNextTitleRead();
-    final failed = await queue.actions.playNext(await queue.pick(['h']));
+    final failed = await queue.startPicked(PickedStart.playNext, ['h']);
     expect(queue.failures.errors, [(failed as Failed).error]);
 
-    await queue.actions.play(const TracksScope([]));
+    await queue.startPicked(PickedStart.play, []);
     await queue.actions.play(const AlbumScope(artistId: 1, albumId: 99));
     await queue.whileRead(
       _actions['Play']!,
