@@ -52,6 +52,14 @@ void _runTests() {
         'the page',
       ],
     ),
+    (
+      'edit_rename',
+      [
+        'the page',
+        'Rename this artist?: Decide later, Discard rename, Rename artist',
+        'Edits to review: Close',
+      ],
+    ),
   ]) {
     testWidgets('the scripted run "$name" shows the sheet at each step', (
       tester,

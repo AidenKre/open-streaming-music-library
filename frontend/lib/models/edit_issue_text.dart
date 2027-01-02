@@ -12,11 +12,14 @@ const editIssuesFailedMessage = "Couldn't load your edits.";
 
 const mergeQuestionTitle = 'Merge two artists?';
 
-/// The name of the sheet that asks [question].
-String editQuestionName(EditQuestion question) => switch (question) {
-  EditConflict() => 'Edit conflict',
-  MergeQuestion() => mergeQuestionTitle,
-};
+/// The name of the sheet that asks [question]. [mergesNothing]: no other artist
+/// has the new name of a rename any more.
+String editQuestionName(EditQuestion question, {required bool mergesNothing}) =>
+    switch (question) {
+      EditConflict() => 'Edit conflict',
+      MergeQuestion() when mergesNothing => 'Rename this artist?',
+      MergeQuestion() => mergeQuestionTitle,
+    };
 
 /// What the person is asked about [question].
 String editQuestionText(EditQuestion question) => switch (question) {

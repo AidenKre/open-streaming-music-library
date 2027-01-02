@@ -39,7 +39,10 @@ class EditIssuesSheet extends ConsumerWidget {
     final commands = ref.watch(editIssuesCommandsProvider);
     return switch (state) {
       EditIssuesState(:final asked?) => Sheet(
-        name: editQuestionName(asked),
+        name: editQuestionName(
+          asked,
+          mergesNothing: state.merge is MergeNotNeeded,
+        ),
         width: .medium,
         buttons: _answers(asked, state.merge, commands),
         child: EditQuestionText(

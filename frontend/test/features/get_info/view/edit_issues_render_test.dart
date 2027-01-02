@@ -18,6 +18,7 @@ void main() {
 
   _approvedTests();
   _stateTests();
+  _renameTests();
 }
 
 Future<void> _draw(
@@ -112,4 +113,20 @@ void _stateTests() {
       );
     });
   }
+}
+
+void _renameTests() {
+  testWidgets('a rename that merges nothing any more is drawn as a rename', (
+    tester,
+  ) async {
+    await _draw(
+      tester,
+      issueSamples['merge_not_needed']!,
+      name: 'merge_not_needed',
+      expectDrawn: (_) => expect(
+        tester.widget<Sheet>(find.byType(Sheet)).name,
+        'Rename this artist?',
+      ),
+    );
+  });
 }

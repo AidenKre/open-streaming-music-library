@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/artist_merge_preview.dart';
@@ -120,11 +121,13 @@ class ScenarioEdits implements EditOutbox {
     _answers.add(null);
   }
 
-  /// All tracks of the renamed artist are on one album, which moves.
-  static ArtistMergePreview _mergeOf(MergeQuestion question) {
-    final into = sampleLibrary.artists.firstWhere(
+  /// All tracks of the renamed artist are on one album, which moves. Null when
+  /// no artist has the new name.
+  static ArtistMergePreview? _mergeOf(MergeQuestion question) {
+    final into = sampleLibrary.artists.firstWhereOrNull(
       (artist) => artist.name == question.newName,
     );
+    if (into == null) return null;
     final tracks = sampleLibrary.tracks.where(
       (track) => track.artistId == into.id,
     );

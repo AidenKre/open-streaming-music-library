@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/sheet.dart';
 
 import '../../../ui/design/buttons.dart';
 import '../../../ui/design/panel_stage.dart';
@@ -9,6 +10,7 @@ import 'edit_issues_stage.dart';
 
 void main() {
   _questionTests();
+  _headingTests();
   _listTests();
   _unsavedTests();
   _emptyTests();
@@ -120,6 +122,23 @@ void _questionTests() {
     });
     await tester.tap(buttonNamed('Rename artist'));
     expect(stage.commands.calls, ['merge']);
+  });
+}
+
+void _headingTests() {
+  testWidgets('the heading speaks of merging until nobody has the name any '
+      'more', (tester) async {
+    final stage = EditIssuesStage(tester, issueSamples['merge_loading']!);
+    await stage.open();
+    String heading() => tester.widget<Sheet>(find.byType(Sheet)).name;
+    expect(heading(), 'Merge two artists?');
+
+    await stage.show(issueSamples['merge_unread']!);
+    expect(heading(), 'Merge two artists?');
+
+    await stage.show(issueSamples['merge_not_needed']!);
+    expect(heading(), 'Rename this artist?');
+    expect(find.text('Merge two artists?'), findsNothing);
   });
 }
 

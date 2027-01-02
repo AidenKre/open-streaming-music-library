@@ -34,6 +34,7 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 ///
 /// - `edit_conflict`: one conflict, which is kept, and the empty sheet.
 /// - `edit_issues`: one of each kind, answered one after the other.
+/// - `edit_rename`: a rename whose other artist is gone, which is agreed to.
 List<Scenario> getInfoScenarios() => const [
   Scenario(name: 'get_info_edit', open: _edit),
   Scenario(name: 'get_info_save', open: _save),
@@ -43,6 +44,7 @@ List<Scenario> getInfoScenarios() => const [
   Scenario(name: 'get_info_merge', open: _merge),
   Scenario(name: 'edit_conflict', open: _conflict),
   Scenario(name: 'edit_issues', open: _issues),
+  Scenario(name: 'edit_rename', open: _rename),
 ];
 
 final _nightDrive = TrackScope(sampleLibrary.playing);
@@ -304,6 +306,29 @@ ScenarioScreen _issues() => _screen(
     ),
   ],
 );
+
+ScenarioScreen _rename() => _screen(
+  ScenarioItems(),
+  issues: [
+    MergeQuestion(
+      entryId: 1,
+      name: 'Mira Veld',
+      trackCount: 8,
+      renamed: const ArtistScope(artistId: 900),
+      newName: 'Mira Velde Quartet',
+      question: artistMergeQuestion('Mira Velde Quartet'),
+    ),
+  ],
+  (page) => [
+    page.opensIssues(),
+    page.answers(
+      'Renamed',
+      action: 'press Rename artist',
+      press: (commands) => commands.pressMerge(),
+    ),
+  ],
+);
+
 final _playingAlbum = AlbumScope(
   artistId: sampleLibrary.playing.artistId!,
   albumId: sampleLibrary.playing.albumId!,

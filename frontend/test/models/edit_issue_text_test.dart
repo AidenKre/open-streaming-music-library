@@ -6,6 +6,7 @@ import 'package:frontend/models/library_scope.dart';
 
 void main() {
   _questionTests();
+  _headingTests();
   _messageTests();
   _mergeTests();
 }
@@ -35,7 +36,10 @@ const _merge = MergeQuestion(
 void _questionTests() {
   test('a conflict asks whose version is kept, and a rename that would merge '
       'two artists asks that and never says that the server changed', () {
-    expect(editQuestionName(_conflict()), 'Edit conflict');
+    expect(
+      editQuestionName(_conflict(), mergesNothing: false),
+      'Edit conflict',
+    );
     expect(
       editQuestionText(_conflict()),
       '“Night Drive” changed on the server since you edited it. Keep your '
@@ -43,11 +47,25 @@ void _questionTests() {
       'and take the server version?',
     );
 
-    expect(editQuestionName(_merge), 'Merge two artists?');
+    expect(
+      editQuestionName(_merge, mergesNothing: false),
+      'Merge two artists?',
+    );
     expect(
       editQuestionText(_merge),
       'Another artist is now called Nonet. Renaming would merge the two.',
     );
+  });
+}
+
+void _headingTests() {
+  test('a rename that merges nothing is headed as a rename, and a conflict '
+      'keeps its heading', () {
+    expect(
+      editQuestionName(_merge, mergesNothing: true),
+      'Rename this artist?',
+    );
+    expect(editQuestionName(_conflict(), mergesNothing: true), 'Edit conflict');
   });
 }
 
