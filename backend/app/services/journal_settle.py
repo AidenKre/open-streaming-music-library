@@ -280,13 +280,10 @@ class _Row:
         elif self.usable(O, D):
             self._adopt_file(O)
         else:
-            self._missing()
+            self.phrases.append("the track's file is missing")
             return
         if self.usable(O, self.final) and str(O) != self.final:
             self.compare.append(O)
-
-    def _missing(self) -> None:
-        self.phrases.append("the track's file is missing")
 
     def refuse_redo_over_another_track(self) -> None:
         """Reads only. The staged copy of an in-place row (an edit's, or a conversion's whose
@@ -394,7 +391,7 @@ class _Row:
         elif self.usable(O, D):
             self._adopt_file(O)
         else:
-            self._missing()
+            self.phrases.append("the track's file is missing")
             return
         final = self.final
         if N is not None and str(N) != final:
