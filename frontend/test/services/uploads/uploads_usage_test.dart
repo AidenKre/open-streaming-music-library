@@ -47,40 +47,44 @@ UploadUsage _usage(int libraryBytes) => UploadUsage(
   limit: const SizeLimitNone(),
 );
 
+late FakeUploadsApi api;
+late _FakeManager _manager;
+late StreamController<Map<UploadGroup, int>> counts;
+late ProviderContainer container;
+int reads = 0;
+
+ProviderContainer make({
+  bool disposeAtEnd = true,
+  List<Override> overrides = const [],
+}) => testContainer(
+  overrides: [
+    ...overrides,
+    uploadsApiProvider.overrideWithValue(api),
+    uploadManagerProvider.overrideWithValue(_manager),
+    uploadStateCountsProvider.overrideWith((ref) => counts.stream),
+  ],
+  disposeAtEnd: disposeAtEnd,
+);
+
+/// Makes the fakes of one test anew.
+void _setUpFakes() {
+  reads = 0;
+  api = FakeUploadsApi()
+    ..onUsage = () async {
+      reads++;
+      return _usage(reads);
+    };
+  _manager = _FakeManager();
+  counts = StreamController<Map<UploadGroup, int>>.broadcast();
+  // Teardowns run last-registered first: a test's container and its
+  // subscription go before the stream and the notifier they listen to.
+  addTearDown(_manager.batchesNotifier.dispose);
+  addTearDown(counts.close);
+}
+
 void main() {
-  late FakeUploadsApi api;
-  late _FakeManager manager;
-  late StreamController<Map<UploadGroup, int>> counts;
-  late ProviderContainer container;
-  var reads = 0;
-
-  ProviderContainer make({
-    bool disposeAtEnd = true,
-    List<Override> overrides = const [],
-  }) => testContainer(
-    overrides: [
-      ...overrides,
-      uploadsApiProvider.overrideWithValue(api),
-      uploadManagerProvider.overrideWithValue(manager),
-      uploadStateCountsProvider.overrideWith((ref) => counts.stream),
-    ],
-    disposeAtEnd: disposeAtEnd,
-  );
-
-  setUp(() {
-    reads = 0;
-    api = FakeUploadsApi()
-      ..onUsage = () async {
-        reads++;
-        return _usage(reads);
-      };
-    manager = _FakeManager();
-    counts = StreamController<Map<UploadGroup, int>>.broadcast();
-    // Teardowns run last-registered first: a test's container and its
-    // subscription go before the stream and the notifier they listen to.
-    addTearDown(manager.batchesNotifier.dispose);
-    addTearDown(counts.close);
-  });
+  setUp(_setUpFakes);
+  _changeTests();
 
   test('refresh reads the route and keeps the answer', () async {
     container = make();
@@ -102,21 +106,21 @@ void main() {
     addTearDown(sub.close);
     await tester.pump();
 
-    manager.batchesNotifier.value = {
+    _manager.batchesNotifier.value = {
       'b1': _batch('b1', {'receiving': 1}),
       'old': _batch('old', {'imported': 4}),
     };
     await tester.pump();
     expect(reads, 0, reason: 'a batch still sending, an old one finished');
 
-    manager.batchesNotifier.value = {
+    _manager.batchesNotifier.value = {
       'b1': _batch('b1', {'receiving': 1, 'validating': 1}),
       'old': _batch('old', {'imported': 4}),
     };
     await tester.pump();
     expect(reads, 0, reason: 'still in progress');
 
-    manager.batchesNotifier.value = {
+    _manager.batchesNotifier.value = {
       'b1': _batch('b1', {'imported': 2}),
       'old': _batch('old', {'imported': 4}),
     };
@@ -172,6 +176,25 @@ void main() {
     expect(reads, 1);
   });
 
+  test('a read that cannot be made leaves the last figures', () async {
+    container = make();
+    final sub = container.listen(uploadUsageProvider, (_, _) {});
+    addTearDown(sub.close);
+    final notifier = container.read(uploadUsageProvider.notifier);
+    await notifier.refresh();
+    expect(container.read(uploadUsageProvider)?.libraryBytes, 1);
+
+    api.onUsage = () async => throw const TokenWithheldException();
+    await notifier.refresh();
+    expect(container.read(uploadUsageProvider)?.libraryBytes, 1);
+
+    api.onUsage = () async => throw apiError(503, 'database_busy');
+    await notifier.refresh();
+    expect(container.read(uploadUsageProvider)?.libraryBytes, 1);
+  });
+}
+
+void _changeTests() {
   test(
     'the figures are read again when the server can be reached again',
     () async {
@@ -205,7 +228,7 @@ void main() {
     final sub = container.listen(uploadUsageProvider, (_, _) {});
     addTearDown(sub.close);
     Future<void> say(Map<String, int> held, Map<String, int> running) async {
-      manager.batchesNotifier.value = {
+      _manager.batchesNotifier.value = {
         'held': _batch('held', held),
         'running': _batch('running', running),
       };
@@ -221,22 +244,5 @@ void main() {
 
     await say({'cancelled': 40}, {'validating': 1, 'review_ready': 1});
     expect(reads, 1);
-  });
-
-  test('a read that cannot be made leaves the last figures', () async {
-    container = make();
-    final sub = container.listen(uploadUsageProvider, (_, _) {});
-    addTearDown(sub.close);
-    final notifier = container.read(uploadUsageProvider.notifier);
-    await notifier.refresh();
-    expect(container.read(uploadUsageProvider)?.libraryBytes, 1);
-
-    api.onUsage = () async => throw const TokenWithheldException();
-    await notifier.refresh();
-    expect(container.read(uploadUsageProvider)?.libraryBytes, 1);
-
-    api.onUsage = () async => throw apiError(503, 'database_busy');
-    await notifier.refresh();
-    expect(container.read(uploadUsageProvider)?.libraryBytes, 1);
   });
 }

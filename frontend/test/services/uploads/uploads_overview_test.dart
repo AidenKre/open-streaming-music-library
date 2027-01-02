@@ -1218,9 +1218,7 @@ void main() {
       expect(waitingToCheckText(usage()), isNull);
       expect(waitingToCheckText(null), isNull);
     });
-
-    test('the busy line says that imports wait too, and only while paused '
-        'and files wait', () {
+    test('the busy line only while paused and files wait', () {
       const busy =
           'The server is busy. Files are checked and imported when it is '
           'quieter.';

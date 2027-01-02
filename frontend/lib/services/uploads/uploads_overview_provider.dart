@@ -224,9 +224,10 @@ const usageRefreshInterval = Duration(seconds: 30);
 
 /// The caller's storage use (`GET /tracks/uploads/usage`), kept fresh: read
 /// on [refresh] (the Uploads page asks when it opens), when the server can be
-/// reached again, when the counts of a batch at rest change, and every [usageRefreshInterval] while an item of this device is in
-/// progress. Null until the first read; a read that cannot be made (offline,
-/// the server not verified, an error) leaves the last figures.
+/// reached again, when the counts of a batch at rest change, and every
+/// [usageRefreshInterval] while an item of this device is in progress. Null
+/// until the first read; a read that cannot be made (offline, the server not
+/// verified, an error) leaves the last figures.
 class UploadUsageNotifier extends Notifier<UploadUsage?> {
   Timer? _timer;
   bool _reading = false;

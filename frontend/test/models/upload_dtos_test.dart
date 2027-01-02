@@ -721,28 +721,6 @@ void main() {
   });
 
   group('UploadUsage', () {
-    Map<String, dynamic> usageJson() => {
-      'library_bytes': 203984000000,
-      'library_sizes_unknown': 2,
-      'waiting_bytes': 1200000000,
-      'limit_bytes': 214748364800,
-      'waiting_to_check': 480,
-      'background_paused': false,
-      'queued_bytes': 2147483648,
-      'review_expires_at': 1804000000,
-    };
-
-    test('reads when the files waiting for review expire, unknown when the '
-        'answer gives no time', () {
-      expect(UploadUsage.fromJson(usageJson()).reviewExpiresAt, 1804000000);
-      expect(
-        UploadUsage.fromJson(
-          usageJson()..['review_expires_at'] = null,
-        ).reviewExpiresAt,
-        isNull,
-      );
-    });
-
     test('reads all seven fields', () {
       final usage = UploadUsage.fromJson(usageJson());
 
@@ -826,3 +804,15 @@ void main() {
     });
   });
 }
+
+/// The answer of `GET /tracks/uploads/usage`.
+Map<String, dynamic> usageJson() => {
+  'library_bytes': 203984000000,
+  'library_sizes_unknown': 2,
+  'waiting_bytes': 1200000000,
+  'limit_bytes': 214748364800,
+  'waiting_to_check': 480,
+  'background_paused': false,
+  'queued_bytes': 2147483648,
+  'review_expires_at': 1804000000,
+};

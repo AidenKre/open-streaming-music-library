@@ -136,7 +136,7 @@ void _deadlineTests() {
     h.openPage();
     final noon = DateTime(2027, 3, 14, 12).millisecondsSinceEpoch ~/ 1000;
     UploadUsage expiring(int? at) =>
-        UploadUsage(limit: const SizeLimitUnknown(), reviewExpiresAt: at);
+        UploadUsage.fromJson({'review_expires_at': at});
     await h.showsList((state) => state.rowCount == 0);
 
     h.usage = expiring(noon);
