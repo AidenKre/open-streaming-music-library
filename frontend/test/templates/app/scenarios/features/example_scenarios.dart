@@ -45,7 +45,7 @@ ScenarioScreen _retry() {
       ScenarioStep(
         label: 'Read',
         action: 'try again',
-        run: () async => pressButton(ExamplePage.retryKey),
+        run: () async => pressButton(ExamplePage.stateKey),
       ),
     ],
   );
