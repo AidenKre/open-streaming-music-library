@@ -39,7 +39,6 @@ import 'package:frontend/ui/shell/blocked_server_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
-import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 
 /// Answers every [Destination]: the one place that knows its page. Where there
 /// is no new page yet, the answer is the old one.
@@ -74,7 +73,7 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenRanking() => OpensPage(RankingPage(destination)),
   OpenQueue() => const ShowsTabRoot(ShellTab.queue),
   OpenPlayer() => const OpensPage(PlayerPage()),
-  OpenEditConflict() => _above((above, _) => showEditIssues(above)),
+  OpenEditConflict() => const RunsAction(openEditIssues),
   OpenSettings() => const OpensAboveFrame(SettingsPage()),
   OpenChangeServer() => const OpensAboveFrame(BlockedServerPage()),
   OpenSyncDiagnostics() => const OpensPage(SyncStoragePage()),
@@ -111,8 +110,8 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 /// is closed.
 ///
 /// [context] is below the session host and below the frame's `PageFrameScope`,
-/// whose panel area the item menu and the deletion review open in. [ref]
-/// outlives the actions started here.
+/// whose panel area the item menu, the deletion review and the edits to review
+/// open in. [ref] outlives the actions started here.
 void openDestination(
   BuildContext context,
   WidgetRef ref,

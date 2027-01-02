@@ -213,8 +213,8 @@ void _mergeTests() {
     expect(question.title, 'Merge two artists?');
     expect(
       question.body,
-      'An artist named Quintet already exists. Saving merges the two and moves '
-      '2 albums and 1 single to Quintet. The name changes on 4 tracks, and '
+      'An artist named Quintet already exists. Saving merges the two. 2 '
+      'albums and 1 single move to Quintet. The name changes on 4 tracks, and '
       'Quintet then has 6. The Band is no longer listed.\n\n'
       'Albums that both have are kept, not combined. These get another name:\n'
       '“Morning” becomes “Morning (The Band)”.',

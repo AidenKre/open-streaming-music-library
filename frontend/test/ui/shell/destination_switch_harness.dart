@@ -23,6 +23,7 @@ import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/services/edit_issues.dart';
 import 'package:frontend/services/external_browser.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/conversion_controller.dart';
@@ -31,7 +32,6 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
-import 'package:frontend/ui/edit_controller.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
@@ -224,8 +224,7 @@ class SwitchHarness {
       sessionControlsProvider.overrideWithValue(FakeSessionControls()),
       externalBrowserProvider.overrideWithValue(browser),
       conversionControlsProvider.overrideWithValue(conversions),
-      conflictedEditIssuesProvider.overrideWith((ref) async => <EditIssue>[]),
-      rejectedEditIssuesProvider.overrideWith((ref) async => <EditIssue>[]),
+      editIssuesProvider.overrideWith((ref) => Stream.value(const [])),
       itemMenuStateProvider.overrideWithBuild((_, menu) {
         menus.add(menu.subject);
         return ItemMenuState(

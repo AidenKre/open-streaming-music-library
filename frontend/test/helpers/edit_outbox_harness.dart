@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
+import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -11,6 +12,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/artist_merge_preview.dart';
+import 'package:frontend/services/edit_issues.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 
@@ -199,6 +201,28 @@ class EditOutboxHarness {
     ))!;
   }
 
+  /// Renames [theBand] to 'nonet', which is the name of another artist on
+  /// [server] by the time it is sent: the rename asks whether to merge the two.
+  /// The batch's id.
+  Future<String> renameThatAsks(EditServer server) async {
+    offline = true;
+    final id = await rename(theBand, 'nonet');
+    server.add(
+      const SeedTrack(
+        uuid: 'x',
+        title: 'Nine',
+        artistId: 3,
+        artist: 'Nonet',
+        albumId: 53,
+        album: 'morning',
+      ),
+    );
+    offline = false;
+    await sync();
+    await outbox.flush();
+    return id;
+  }
+
   /// A library sync that brings [tracks] as the server has them, in a change
   /// stream that has got to [revision].
   Future<void> syncTracks(List<SeedTrack> tracks, {int? revision}) async =>
@@ -222,6 +246,14 @@ class EditOutboxHarness {
   /// What the edits wait for, as the person reads it.
   Future<List<String>> waitingSentences() =>
       db.watchEditSentences(PendingEditStatus.pending).first;
+
+  /// The edits that need the person, as they are now.
+  Future<List<EditIssue>> editIssues() {
+    container
+      ..listen(editIssuesProvider, (_, _) {})
+      ..invalidate(editIssuesProvider);
+    return container.read(editIssuesProvider.future);
+  }
 
   /// What a batch asks of each of its tracks: (base, server's revision).
   Future<Map<String, (int?, int?)>> revisionsOf(String batchId) async {

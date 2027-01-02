@@ -70,7 +70,7 @@ void _conflictTest(_App app, _Server server, _Conflicted conflicted) {
       'n': null,
     });
 
-    final open = await h.outbox.watchConflicts().first;
+    final open = (await h.entries()).where((e) => e.status == 'conflicted');
     expect(open, [entry]);
     expect(await h.revisionsOf(entry.batchId!), {
       'b': (1, 2),

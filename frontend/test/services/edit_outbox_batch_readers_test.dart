@@ -3,11 +3,10 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/ui/edit_controller.dart';
 
 import '../helpers/edit_outbox_harness.dart';
-import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
 void main() {
@@ -91,16 +90,14 @@ void _countTests(EditOutboxHarness Function() harness, _SetState set) {
       ),
     );
 
-    final c = h.container;
-    final conflicts = await readTestProvider(c, conflictedEditIssuesProvider);
-    expect([for (final i in conflicts) i.name], ['Morning — The Band']);
-    final rejected = await readTestProvider(c, rejectedEditIssuesProvider);
+    final [conflict, rejected] = await h.editIssues();
+    expect((conflict.name, conflict.artist), ('Morning', 'The Band'));
     expect(
-      [for (final i in rejected) (i.name, i.rejectionReason)],
-      [('The Band', 'Locked.')],
+      (rejected.name, (rejected as RejectedEdit).reason),
+      ('The Band', 'Locked.'),
     );
 
-    await h.outbox.dismissRejected(rejected.single.entryId);
+    await h.outbox.dismissRejected(rejected.entryId);
     expect(
       [for (final e in await h.entries()) e.uuidId ?? e.batchId],
       [album, 's'],

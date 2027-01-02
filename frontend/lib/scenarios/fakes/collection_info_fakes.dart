@@ -45,6 +45,9 @@ class ScenarioCollections implements ArtistMergePreviews {
     return null;
   }
 
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
   static CollectionInfo _infoOf(CollectionScope scope) => switch (scope) {
     AlbumScope(:final albumId) => _albumInfo(albumId),
     ArtistScope(:final artistId) => _artistInfo(artistId),

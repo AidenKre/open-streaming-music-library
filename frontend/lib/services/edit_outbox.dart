@@ -116,7 +116,14 @@ class EditOutbox implements LossReporter {
     sendTrackEdits: _flushTrackEdits,
     onSaving: () => _follower.wake(),
     onFilesSaved: (batchId, saved) => _follower.followFiles(batchId, saved),
+    onTried: _noteTry,
   );
+
+  /// The entries that [retry] waits for, by id.
+  final _retried = <int, Completer<bool>>{};
+
+  void _noteTry(int entryId, {required bool isAnswered}) =>
+      _retried.remove(entryId)?.complete(isAnswered);
 
   late final BatchEditFollower _follower = BatchEditFollower(
     sender: _batches,
@@ -387,9 +394,20 @@ class EditOutbox implements LossReporter {
   /// Sends the edit [entryId], which waits with the server's sentence, again
   /// now. A batch is otherwise not sent again until the next start of the app
   /// or the next edit; the edit of a single track goes with every flush.
-  Future<void> retry(int entryId) {
+  ///
+  /// Ends as soon as that edit was tried, or once all was: false when it could
+  /// not be sent.
+  Future<bool> retry(int entryId) async {
+    if (!ref.mounted) return false;
     _batches.release(entryId);
-    return flush();
+    final tried = (_retried[entryId] ??= Completer<bool>()).future;
+    final sending = flush();
+    await ref.read(serverBindingGateProvider).verdictSettled();
+    if (!_isConnected) {
+      unawaited(sending);
+      return false;
+    }
+    return Future.any([tried, sending.then((_) => false)]);
   }
 
   /// Waits for a verified connection first WITHOUT holding the edit mutex, so
@@ -490,6 +508,8 @@ class EditOutbox implements LossReporter {
       // Leave this row pending and move on, so one stuck track can't block
       // the rest of the outbox.
       developer.log('flush skipped ${row.uuidId}: $e', name: 'EditOutbox');
+    } finally {
+      _noteTry(row.id, isAnswered: false);
     }
     return await db.nextTrackEditToSend(tried) == null
         ? _FlushStep.done
@@ -529,11 +549,13 @@ class EditOutbox implements LossReporter {
           revision: newRevision is int ? newRevision : null,
         ),
       );
+      _noteTry(row.id, isAnswered: true);
       return row.writeMode == EditWriteMode.dbAndMaster.wire &&
           resp['master_written'] == false &&
           resp['master_pending'] == false;
     } on ApiException catch (e) {
       await _recordRefusal(row, e, bindingToken);
+      _noteTry(row.id, isAnswered: editRefusalOf(e).saysWhy);
       return false;
     }
   }
@@ -706,7 +728,7 @@ class EditOutbox implements LossReporter {
     }
   }
 
-  /// Dismiss a rejected edit from the banner/sheet.
+  /// Dismiss a rejected edit that the person has seen.
   Future<void> dismissRejected(int entryId) async {
     final token = await _captureToken();
     // Only while the row is still `rejected`: a sheet can stay open while its
@@ -719,16 +741,6 @@ class EditOutbox implements LossReporter {
       await db.deleteEdit(entryId);
     });
   }
-
-  Stream<List<PendingEdit>> watchConflicts() =>
-      _watchThoseIn(PendingEditStatus.conflicted);
-
-  Stream<List<PendingEdit>> watchRejected() =>
-      _watchThoseIn(PendingEditStatus.rejected);
-
-  Stream<List<PendingEdit>> _watchThoseIn(String status) => (db.select(
-    db.pendingEdits,
-  )..where((t) => t.status.equals(status))).watch();
 
   int? _serverRevisionFrom(ApiException e) {
     final rev = e.details?['current_revision'];
@@ -770,17 +782,6 @@ final editQuestionsProvider = StreamProvider<List<String>>(
       .watch(databaseProvider)
       .watchEditSentences(PendingEditStatus.conflicted),
 );
-
-/// Live list of conflicted edits for the resolution sheet.
-final conflictedEditsProvider = StreamProvider<List<PendingEdit>>((ref) {
-  return ref.watch(editOutboxProvider).watchConflicts();
-});
-
-/// Live list of permanently rejected edits for the banner sheet (visible with
-/// their reason until dismissed).
-final rejectedEditsProvider = StreamProvider<List<PendingEdit>>((ref) {
-  return ref.watch(editOutboxProvider).watchRejected();
-});
 
 /// Live list of the batches the server saves in the background.
 final sentBatchEditsProvider = StreamProvider<List<PendingEdit>>(

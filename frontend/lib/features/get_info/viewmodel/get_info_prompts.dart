@@ -1,6 +1,7 @@
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/edit_issue_text.dart';
 
 /// Asks before a save rewrites [files] files on the server.
 ConfirmPrompt fileWritePrompt({
@@ -30,36 +31,18 @@ ConfirmPrompt mergePrompt(
   required void Function() onConfirm,
   required void Function() onCancel,
 }) {
-  final into = merge.intoName;
-  final changed = countText(merge.changedTracks, '1 track', 'tracks');
-  final moved = [
-    if (merge.movedAlbums > 0)
-      countText(merge.movedAlbums, '1 album', 'albums'),
-    if (merge.movedSingles > 0)
-      countText(merge.movedSingles, '1 single', 'singles'),
-  ];
-  final moves = moved.isEmpty
-      ? ''
-      : ' and moves ${moved.join(' and ')} to $into';
-  final afterwards = formatCount(merge.tracksAfterwards);
-  final renamed = [
-    for (final album in merge.renamedAlbums)
-      '“${album.oldName}” becomes “${album.newName}”.',
-  ];
   return ConfirmPrompt(
-    title: 'Merge two artists?',
+    title: mergeQuestionTitle,
     body: [
-      'An artist named $into already exists. Saving merges the two$moves. The '
-          'name changes on $changed, and $into then has $afterwards. $oldName '
-          'is no longer listed.',
-      if (renamed.isNotEmpty)
+      'An artist named ${merge.intoName} already exists. Saving merges the '
+          'two. ${artistMergeText(oldName, merge)}',
+      if (merge.renamedAlbums.isNotEmpty)
         [
-          'Albums that both have are kept, not combined. These get another '
-              'name:',
-          ...renamed,
+          renamedAlbumsText,
+          ...merge.renamedAlbums.map(renamedAlbumText),
         ].join('\n'),
     ].join('\n\n'),
-    warning: "A merge can't be undone.",
+    warning: mergeCannotBeUndoneText,
     confirmLabel: 'Merge and save',
     onConfirm: onConfirm,
     onCancel: onCancel,

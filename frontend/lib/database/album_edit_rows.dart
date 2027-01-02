@@ -1,5 +1,8 @@
 part of 'database.dart';
 
+/// Ends a transaction that only reads, so nothing it wrote stays.
+class _RollBack implements Exception {}
+
 /// The rows of artists and albums that the queued edits show on: an album's
 /// edit its new name and year, an artist's rename as [_ArtistRenameQueries]
 /// says. Under those edits a named album has the highest year of its tracks.
@@ -25,6 +28,24 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
     if (changed && rebuildParentFts) await rebuildParentFtsIndexes();
     return result;
   });
+
+  /// What [read] finds with every such row as it is without the queued edits.
+  /// The rows are lifted in a transaction that is rolled back, so nothing is
+  /// kept and no search entry is rebuilt. Drift still tells the watchers of
+  /// the tables.
+  Future<T> readWithRowEditsLifted<T>(Future<T> Function() read) async {
+    late final T result;
+    try {
+      await transaction<void>(() async {
+        await _liftRowEdits();
+        result = await read();
+        throw _RollBack();
+      });
+    } on _RollBack {
+      // Thrown only to undo the lifting.
+    }
+    return result;
+  }
 
   /// Returns whether a row showed one.
   Future<bool> _liftRowEdits() async {

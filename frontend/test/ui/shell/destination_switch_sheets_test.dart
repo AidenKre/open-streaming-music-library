@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/deletion_review/view/deletion_review_sheet.dart';
+import 'package:frontend/features/get_info/view/edit_issues_sheet.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
@@ -12,24 +13,11 @@ import '../../helpers/pump_app.dart';
 import 'destination_switch_harness.dart';
 
 void main() {
-  _sheets();
   _itemMenu();
   _deletionReview();
+  _editIssues();
   _opener();
   _flows();
-}
-
-void _sheets() {
-  group('old sheets', () {
-    testWidgets('the edit conflict opens the old review list', (tester) async {
-      final h = await SwitchHarness.pump(tester);
-      await h.open(const OpenEditConflict());
-      expect(h.top, isA<ModalBottomSheetRoute<dynamic>>());
-      await tester.pumpAndSettle();
-      expect(find.text('Nothing to review'), findsOneWidget);
-      await teardownTree(tester);
-    });
-  });
 }
 
 void _itemMenu() {
@@ -73,6 +61,22 @@ void _deletionReview() {
     expect(h.area.close(), isTrue);
     await tester.pumpAndSettle();
     expect(find.byType(DeletionReviewSheet), findsNothing);
+    await teardownTree(tester);
+  });
+}
+
+void _editIssues() {
+  testWidgets('the edit conflict opens the sheet of the edits to review in the '
+      'frame', (tester) async {
+    final h = await SwitchHarness.pump(tester);
+    await h.open(const OpenEditConflict());
+    await tester.pumpAndSettle();
+    expect(find.byType(EditIssuesSheet), findsOneWidget);
+    expect(find.text('Nothing to review'), findsOneWidget);
+
+    expect(h.area.close(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.byType(EditIssuesSheet), findsNothing);
     await teardownTree(tester);
   });
 }
