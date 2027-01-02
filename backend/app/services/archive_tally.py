@@ -8,7 +8,7 @@ class ArchiveTally:
     """What an archive's import counted, from its unpack to its verdict."""
 
     planned: int = 0
-    other_audio: int = 0
+    other_files: int = 0  # files that would be lost with the archive
     in_library: int = 0  # audio files imported, or already in the library byte for byte
     kept: ImportOutcome | None = None  # the first outcome that keeps the archive in its folder
 

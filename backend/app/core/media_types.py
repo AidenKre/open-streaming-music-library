@@ -1,3 +1,4 @@
+from pathlib import PurePath
 from typing import NamedTuple
 
 AUDIO_EXTENSIONS: frozenset[str] = frozenset(
@@ -6,47 +7,6 @@ AUDIO_EXTENSIONS: frozenset[str] = frozenset(
         ".wav",
         ".flac",
         ".m4a",
-    }
-)
-
-# Audio the server does not import yet; an import-folder archive holding any is never deleted.
-OTHER_AUDIO_EXTENSIONS: frozenset[str] = frozenset(
-    {
-        ".ogg",
-        ".oga",
-        ".opus",
-        ".aiff",
-        ".aif",
-        ".aifc",
-        ".aac",
-        ".wma",
-        ".alac",
-        ".ape",
-        ".wv",
-        ".mka",
-        ".dsf",
-        ".dff",
-        ".mpc",
-        ".m4b",
-        ".mp2",
-        ".caf",
-        ".amr",
-        ".au",
-        ".tta",
-        ".mp4",
-        ".m4r",
-        ".webm",
-        ".ac3",
-        ".dts",
-        ".spx",
-        ".mid",
-        ".midi",
-        ".shn",
-        ".aax",
-        ".mod",
-        ".xm",
-        ".it",
-        ".s3m",
     }
 )
 
@@ -115,6 +75,33 @@ COVER_ART_TYPES: dict[str, PictureType] = {
 
 COVER_ART_MIME: dict[str, str] = {kind.extension: kind.mime for kind in COVER_ART_TYPES.values()}
 
+# Pictures, cue sheets, texts, playlists and checksums: worth nothing without the songs beside them.
+_EXPENDABLE_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        *COVER_ART_MIME,
+        ".jpeg",
+        ".tif",
+        ".heic",
+        ".avif",
+        ".cue",
+        ".txt",
+        ".nfo",
+        ".log",
+        ".lrc",
+        ".m3u",
+        ".m3u8",
+        ".pls",
+        ".sfv",
+        ".md5",
+        ".ffp",
+        ".sha1",
+        ".sha256",
+    }
+)
+
+# What Windows and macOS add to folders by themselves, in lower case.
+_EXPENDABLE_NAMES: frozenset[str] = frozenset({"thumbs.db", "desktop.ini", ".ds_store"})
+
 LOSSLESS_CODECS: frozenset[str] = frozenset(
     {
         "flac",
@@ -140,3 +127,10 @@ def is_lossless(codec: str) -> bool:
 
 def is_lossy(codec: str) -> bool:
     return codec in LOSSY_CODECS
+
+
+def is_expendable(file_name: str) -> bool:
+    """Whether the file may go once the songs it came with are in the library. A kind that is
+    not known is not expendable."""
+    name = file_name.lower()
+    return name in _EXPENDABLE_NAMES or PurePath(name).suffix in _EXPENDABLE_EXTENSIONS

@@ -117,6 +117,8 @@ def test_only_files_worth_nothing_without_the_songs_are_deleted_with_the_archive
             "Album/front.png",
             "Album/scan.tif",
             "Album/scan.tiff",
+            "Album/photo.heic",
+            "Album/photo.avif",
             "Album/disc.webp",
             "Album/logo.gif",
             "Album/inlay.bmp",

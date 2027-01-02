@@ -154,7 +154,7 @@ class Ingestor:
         self.ctx = ctx
         self.organize_function = ctx.organize_function
         self._archives = ctx.archives
-        # archive path -> (identity, imported, other_audio, planned): its songs are in, only its
+        # archive path -> (identity, imported, other_files, planned): its songs are in, only its
         # set-aside failed, for a reason that may pass.
         self._set_aside_due: dict = {}
         # A kept archive's songs that have a final answer (by their place): not offered again.
@@ -251,7 +251,7 @@ class Ingestor:
     def _ingest_archive(self, file_path: Path, imported_dir: Path) -> ImportOutcome:
         """Unpacks the archive's planned audio files and imports each. An archive
         whose every audio file is in the library is deleted; one with a refused
-        track, no audio, or audio the server does not import is set aside in
+        track, no audio, or a file that would be lost with it is set aside in
         ``imported_dir``."""
         shortcut = self._set_aside_if_due(file_path, imported_dir)
         if shortcut is not None:
@@ -327,7 +327,7 @@ class Ingestor:
                     expected=identity,
                 ) as unpacked:
                     copying.close()  # the copy has ended: the unpack slot is free again
-                    tally.planned, tally.other_audio = len(unpacked.files), unpacked.other_audio
+                    tally.planned, tally.other_files = len(unpacked.files), unpacked.other_files
                     if file_identity(file_path) != identity:
                         return ImportOutcome.CHANGED
                     if self._import_members(unpacked, identity, slot, tally):
@@ -416,12 +416,11 @@ class Ingestor:
         self._answered.pop(identity, None)
         if file_identity(file_path) != identity:
             return ImportOutcome.CHANGED
-        # Delete when every audio file is in the library; otherwise set aside.
         in_library = tally.in_library
-        if in_library > 0 and in_library == tally.planned and tally.other_audio == 0:
+        if in_library > 0 and in_library == tally.planned and tally.other_files == 0:
             return self._delete_archive(file_path, imported_dir.parent, identity, in_library)
         return self._set_aside(
-            file_path, imported_dir, identity, in_library, tally.other_audio, tally.planned
+            file_path, imported_dir, identity, in_library, tally.other_files, tally.planned
         )
 
     def _set_aside(
@@ -430,7 +429,7 @@ class Ingestor:
         imported_dir: Path,
         identity: FileIdentity,
         in_library: int,
-        other_audio: int,
+        other_files: int,
         planned: int,
     ) -> ImportOutcome:
         owner = self._archives.owner_id
@@ -460,18 +459,19 @@ class Ingestor:
                     e.reason,
                     promise=True,
                 )
-                self._set_aside_due[file_path] = (identity, in_library, other_audio, planned)
+                self._set_aside_due[file_path] = (identity, in_library, other_files, planned)
             return ImportOutcome.MOVE_FAILED
         folder = imported_dir.parent
-        if other_audio > 0:
+        if other_files > 0:
             operator_logger.warning(
                 "An archive in an import folder of user %s was kept as %s (it was %s): %s imported,"
-                " %s in a format the server cannot import.",
+                " %d refused for their own content, %s that would be lost with it.",
                 owner,
                 _in_folder(target, folder),
                 _in_folder(file_path, folder),
-                _songs(in_library),
-                _songs(other_audio),
+                _counted(in_library, "song"),
+                planned - in_library,
+                _counted(other_files, "other file"),
             )
         elif planned == 0:
             operator_logger.info(
@@ -668,8 +668,8 @@ def _in_folder(path: Path, folder: Path) -> str:
         return path.name
 
 
-def _songs(n: int) -> str:
-    return "1 song" if n == 1 else f"{n} songs"
+def _counted(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
 # One probe-and-move at a time: the POSIX rename replaces an existing file, so

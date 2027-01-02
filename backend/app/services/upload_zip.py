@@ -27,7 +27,7 @@ from app.core.disk_blocks import block_size, disk_cost
 from app.core.disk_full import is_disk_full
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelToken
-from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS, OTHER_AUDIO_EXTENSIONS
+from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS, is_expendable
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database.database import Database
 from app.services import upload_errors as errors
@@ -161,12 +161,11 @@ unpack_slots = UnpackSlots()
 
 @dataclass(frozen=True)
 class ArchiveLimits:
-    """The one rule for an uploaded ZIP and an import-folder archive:
-    only the bomb guards, the entry count and the compression ratio. No size or
-    audio-count cap. ``central_directory_bytes_per_member`` bounds the ZIP
-    central directory read before ``ZipFile`` parses it, per allowed entry: at
-    100,000 entries that is about 100 MiB, and it still fits names of several
-    hundred characters."""
+    """The one rule for an uploaded ZIP and an import-folder archive: only the bomb guards, the
+    entry count and the compression ratio. No size or audio-count cap.
+    ``central_directory_bytes_per_member`` bounds the ZIP central directory read before
+    ``ZipFile`` parses it, per allowed entry: at 100,000 entries that is about 100 MiB, and it
+    still fits names of several hundred characters."""
 
     max_archive_entries: int
     max_compression_ratio: int
@@ -200,7 +199,6 @@ class ArchivePlan:
     # Audio candidates only, in central-directory (infolist) / entry order.
     members: tuple[Member, ...]
     skipped: int  # non-audio regular files (ignored, counted)
-    other_audio: int = 0  # of those, audio the server does not import (is_other_audio)
     other_files: int = 0  # of those, files lost with a deleted archive (is_lost_with_archive)
 
 
@@ -245,19 +243,23 @@ def _zip_read_errors() -> Iterator[None]:
         raise ValidationFailed(errors.upload_archive_invalid()) from None
 
 
-def inspect_archive(path: str | os.PathLike[str] | BinaryIO, limits: ArchiveLimits) -> ArchivePlan:
-    """``path`` is a path, or a binary file already open (it is read, not closed)."""
+def inspect_archive(
+    path: str | os.PathLike[str] | BinaryIO, limits: ArchiveLimits, *, skip_nested: bool = False
+) -> ArchivePlan:
+    """``path`` is a path, or a binary file already open (it is read, not closed).
+    ``skip_nested``: an archive inside is a skipped entry, not a reason to refuse."""
     with (
         _zip_read_errors(),
         open(path, "rb") if isinstance(path, (str, os.PathLike)) else nullcontext(path) as fp,
         _bounded_zip(fp, limits) as zf,
     ):
-        return plan_zip(zf, fp, limits)
+        return plan_zip(zf, fp, limits, skip_nested=skip_nested)
 
 
-def plan_zip(zf: zipfile.ZipFile, fp: BinaryIO, limits: ArchiveLimits) -> ArchivePlan:
-    """The plan of the archive ``zf`` is open on, read
-    from ``fp``; one parse of the central directory."""
+def plan_zip(
+    zf: zipfile.ZipFile, fp: BinaryIO, limits: ArchiveLimits, *, skip_nested: bool = False
+) -> ArchivePlan:
+    """The plan of the archive ``zf`` is open on ``fp``; one parse of the central directory."""
     cap = limits.max_archive_entries
     with _zip_read_errors():
         infos = zf.infolist()
@@ -267,7 +269,7 @@ def plan_zip(zf: zipfile.ZipFile, fp: BinaryIO, limits: ArchiveLimits) -> Archiv
 
     seen: set[str] = set()
     candidates: list[Member] = []
-    skipped = other_audio = 0
+    skipped = other_files = 0
     for index, info in enumerate(infos):
         mode = info.external_attr >> 16
         kind = stat.S_IFMT(mode) if mode else 0
@@ -279,12 +281,12 @@ def plan_zip(zf: zipfile.ZipFile, fp: BinaryIO, limits: ArchiveLimits) -> Archiv
             compressed=info.compress_size,
             limits=limits,
             seen=seen,
-            refused=_zip_refusal(info, kind),
+            refused=_zip_refusal(info, kind, skip_nested=skip_nested),
         )
         if name is None:
             if not is_dir:
                 skipped += 1
-                other_audio += is_other_audio(info.filename)
+                other_files += is_lost_with_archive(info.filename)
             continue
         candidates.append(Member(index, name, info.file_size, info.compress_size))
 
@@ -292,10 +294,12 @@ def plan_zip(zf: zipfile.ZipFile, fp: BinaryIO, limits: ArchiveLimits) -> Archiv
     # or RAR too (an overlapped ZIP points many entries at one copy).
     if sum(m.declared_bytes for m in candidates) > ratio_budget(limits, size):
         raise ValidationFailed(errors.upload_archive_ratio_exceeded())
-    return ArchivePlan(tuple(candidates), skipped, other_audio)
+    return ArchivePlan(tuple(candidates), skipped, other_files)
 
 
-def _zip_refusal(info: zipfile.ZipInfo, kind: int) -> errors.UploadError | None:
+def _zip_refusal(
+    info: zipfile.ZipInfo, kind: int, *, skip_nested: bool
+) -> errors.UploadError | None:
     """The ZIP-only reasons to refuse a member (an UploadError), or None."""
     if kind and kind not in (stat.S_IFREG, stat.S_IFDIR):
         return errors.upload_archive_unsafe_member()
@@ -303,6 +307,8 @@ def _zip_refusal(info: zipfile.ZipInfo, kind: int) -> errors.UploadError | None:
         return errors.upload_archive_encrypted()
     if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
         return errors.upload_archive_unsupported_compression()
+    if not skip_nested and info.filename.lower().endswith(tuple(ARCHIVE_EXTENSIONS)):
+        return errors.upload_archive_nested()
     return None
 
 
@@ -316,17 +322,14 @@ def check_member(
     seen: set[str],
     refused: errors.UploadError | None = None,
 ) -> str | None:
-    """The per-member rules every archive format shares (one inspection for
-    uploads and import folders). Raises ``ValidationFailed``
-    for an unsafe path, a case-insensitive duplicate (``seen`` collects the
-    folded names), a nested archive, or an audio member over the ratio cap. Returns the
-    normalized name of an audio candidate, or None for a directory
-    or a skipped entry (the caller counts the skipped ones).
+    """The per-member rules every archive format shares, in uploads and import folders. Raises
+    ``ValidationFailed`` for an unsafe path, a case-insensitive duplicate (``seen`` collects the
+    folded names) or an audio member over the ratio cap. Returns the normalized name of an audio
+    candidate, or None for a directory or a skipped entry (the caller counts the skipped ones).
 
-    ``refused`` is the format's own refusal for this entry (an UploadError),
-    raised after the path checks so every format reports in the same order.
-    ``compressed`` is None when the format has no per-entry compressed size;
-    its caller then checks the ratio for the whole archive."""
+    ``refused`` is the format's own refusal for this entry, raised after the path checks so
+    every format reports in the same order. ``compressed`` is None when the format has no
+    per-entry compressed size; its caller then checks the ratio for the whole archive."""
     name = name.replace("\\", "/")
     parts = name.split("/")
     if name.startswith("/") or _DRIVE.match(name) or ".." in parts:
@@ -339,9 +342,6 @@ def check_member(
     seen.add(folded)
     if refused is not None:
         raise ValidationFailed(refused)
-    lower = name.lower()
-    if any(lower.endswith(ext) for ext in ARCHIVE_EXTENSIONS):
-        raise ValidationFailed(errors.upload_archive_nested())
     if is_dir:
         return None
     suffix, helper = _suffix_and_helper(parts)
@@ -360,18 +360,11 @@ def _suffix_and_helper(parts: list[str]) -> tuple[str, bool]:
     return suffix, bool(parts and parts[0] == "__MACOSX") or base.startswith("._")
 
 
-def is_other_audio(name: str) -> bool:
-    """A skipped regular entry holding audio the server does not import (not
-    a macOS helper): an import-folder archive holding one is never deleted."""
-    parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".")]
-    suffix, helper = _suffix_and_helper(parts)
-    return not helper and suffix in OTHER_AUDIO_EXTENSIONS
-
-
 def is_lost_with_archive(name: str) -> bool:
-    """Whether deleting an import-folder archive loses this skipped entry: any file but those
-    worth nothing without the songs and the macOS helpers."""
-    raise NotImplementedError
+    """Whether deleting an import-folder archive would lose this skipped regular entry."""
+    parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".")]
+    _, helper = _suffix_and_helper(parts)
+    return not (helper or is_expendable(parts[-1] if parts else ""))
 
 
 def copy_member(

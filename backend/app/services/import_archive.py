@@ -2,8 +2,8 @@
 import folder gets the same inspection as an uploaded ZIP before anything is
 extracted. A ZIP goes through ``upload_zip.inspect_archive`` itself; tar,
 tar.gz and RAR are listed by libarchive, headers only, and every entry goes
-through the same ``upload_zip.check_member`` rules. The extension decides the
-reader: a file whose real format differs from its name is invalid.
+through the same ``upload_zip.check_member`` rules, but an archive inside it is skipped, not
+refused. The extension decides the reader: a file whose real format differs is invalid.
 
 The limits are those of uploaded ZIPs: ``ArchiveLimits`` has no size or
 audio-count cap, only the bomb guards (compression ratio, entry count) and the
@@ -64,7 +64,7 @@ from app.services.upload_zip import (
     check_member,
     copy_declared_member,
     inspect_archive,
-    is_other_audio,
+    is_lost_with_archive,
 )
 from app.services.waiting_work import RoomNeeded
 
@@ -169,15 +169,15 @@ def inspect(
     should_stop: _Stop = None,
     walked: _TarWalk | None = None,
 ) -> ArchivePlan:
-    """The archive's plan (its audio members, the count of skipped entries),
-    or ``ValidationFailed``: for a ZIP the refusals of an uploaded ZIP, plus
-    the whole-archive ratio over its audio entries.
+    """The archive's plan (its audio members, the counts of skipped entries), or
+    ``ValidationFailed``: for a ZIP the refusals of an uploaded ZIP but the one of a nested
+    archive, plus the whole-archive ratio over its audio entries.
     ``source`` is a path, or a binary file already open (read, not closed).
     ``should_stop()`` abandons a tar walk or a listing with ``ArchiveStopped``.
     ``walked``: the tar header walk already done for this file (not walked again)."""
     name = _name(source)
     if name.endswith(".zip"):
-        plan = inspect_archive(source, limits)
+        plan = inspect_archive(source, limits, skip_nested=True)
         # Each member passed its own ratio; the whole archive gets the rule of a
         # tar or RAR too (an overlapped ZIP points many entries at one copy).
         declared = sum(m.declared_bytes for m in plan.members)
@@ -342,7 +342,7 @@ def _list(
             raise walked.error
     seen: set[str] = set()
     candidates: list[Member] = []
-    skipped = other_audio = declared_total = names = 0
+    skipped = other_files = declared_total = names = 0
     os.lseek(f.fileno(), 0, os.SEEK_SET)
     with libarchive.fd_reader(
         f.fileno(), format_name=reader.format_name, filter_name=reader.filter_name
@@ -378,9 +378,9 @@ def _list(
                 candidates.append(Member(index, name, declared, size))
             elif not entry.isdir:
                 skipped += 1
-                other_audio += is_other_audio(entry.pathname)
+                other_files += is_lost_with_archive(entry.pathname)
         _check_reader(archive, reader)  # also an archive without entries
-    return ArchivePlan(tuple(candidates), skipped, other_audio)
+    return ArchivePlan(tuple(candidates), skipped, other_files)
 
 
 def _check_reader(archive: ArchiveRead, reader: _Reader) -> None:
@@ -400,7 +400,6 @@ REFUSAL_CODES = frozenset(
         "encrypted",
         "unsupported_compression",
         "duplicate_names",
-        "nested",
         "too_many_members",
         "ratio_exceeded",
     }
@@ -477,7 +476,7 @@ class ArchiveChanged(Exception):
 class Unpacked:
     folder: Path
     files: tuple[Path, ...]  # the audio entries, in plan order (one per planned member)
-    other_audio: int = 0  # skipped entries with audio the server does not import
+    other_files: int = 0  # skipped entries that would be lost with the archive
 
 
 @functools.cache
@@ -592,12 +591,12 @@ class ArchiveUnpacker:
         if code is not None:
             raise ArchiveRefused(code, remembered=True)
         # The caller holds an unpack slot around this copy (``unpack_slot``).
-        folder, files, other_audio = self._unpack(
+        folder, files, other_files = self._unpack(
             archive, expected, limits, workspace_dir, should_stop
         )
         try:
             self._refused.pop(archive, None)
-            yield Unpacked(folder, files, other_audio)
+            yield Unpacked(folder, files, other_files)
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
@@ -609,7 +608,7 @@ class ArchiveUnpacker:
         workspace_dir: Path,
         should_stop: Callable[[], bool],
     ) -> tuple[Path, tuple[Path, ...], int]:
-        """Inspect, reserve, copy: ``(folder, files, other_audio)``. The
+        """Inspect, reserve, copy: ``(folder, files, other_files)``. The
         reservation covers the copy only and is released when it ends: once
         the bytes are on disk the free space shows them, so holding it through
         the import would count them twice. On failure the folder is removed
@@ -683,7 +682,7 @@ class ArchiveUnpacker:
             finally:
                 if reservation is not None:
                     not_none(self._ledger, "the ledger").release_or_leave(reservation)
-        return folder, files, plan.other_audio
+        return folder, files, plan.other_files
 
     def _room(self, workspace_dir: Path, nbytes: int) -> RoomNeeded:
         """A later attempt needs the estimate above the ledger's floor (0 without one: tests)."""
