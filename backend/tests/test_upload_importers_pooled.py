@@ -21,7 +21,6 @@ from app.database import Database, core
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.ffmpeg_runner import FfmpegProcessRegistry
 from app.services.upload_commit import UploadCommitWorker, _KeptImport
-from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from app.services.work_pool import (
     BUSY_RETRY_S,
     WIDE_DECODE_SLOTS,
@@ -34,7 +33,7 @@ from app.services.work_pool import (
 from tests.conftest import ConfigureApp, OpenAppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
-from tests.pool_rig import no_room_question, spy_pool_condition
+from tests.pool_rig import spy_pool_condition
 from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import (
     NOW,
@@ -1080,11 +1079,7 @@ def test_a_handed_back_import_raises_the_import_source_to_its_level(
         handed.append(prepared["operation_uuid"])
         return "error" if len(handed) == 1 else publish(prepared)
 
-    waiting = WaitingWork(clock=lambda: 0.0, reader=no_room_question)
-    now = [float(NOW + 5)]
-    worker = setup.worker(
-        db, music, clock=lambda: now[0], after_prepared=publisher, waiting_work=waiting
-    )
+    worker = setup.worker(db, music, after_prepared=publisher)
     waits_of(worker)
     setup.level.refresh()
 
@@ -1095,7 +1090,7 @@ def test_a_handed_back_import_raises_the_import_source_to_its_level(
     assert setup.level.current() is None  # nothing due while it waits on the list
     continuations = continuations_of(worker)
 
-    waiting.pass_due(LOOK_INTERVAL_S)
+    hand_back(worker)
 
     assert setup.level.current() is WorkLevel.INTERACTIVE
     worker.run_step()
@@ -1120,14 +1115,7 @@ def test_a_kept_import_whose_lookup_fails_waits_on_the_list_again_untold(
     db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     mine = commit_of(db, music, meta=LOSSY)
-    waiting = WaitingWork(clock=lambda: 0.0, reader=no_room_question)
-    worker = make_commit_worker(
-        db,
-        music,
-        clock=lambda: float(NOW + 5),
-        after_prepared=lambda prepared: "error",
-        waiting_work=waiting,
-    )
+    worker = make_commit_worker(db, music, after_prepared=lambda prepared: "error")
     key = (mine["owner_id"], mine["op"])
     line = (
         f"An upload's import of user {mine['owner_id']} could not be finished now;"
@@ -1136,7 +1124,7 @@ def test_a_kept_import_whose_lookup_fails_waits_on_the_list_again_untold(
 
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
         assert worker.process_one() == "error"
-        waiting.pass_due(LOOK_INTERVAL_S)  # the list hands it back
+        hand_back(worker)
         assert worker.held_work_level() == "interactive"
         lookups = failing_lookups(db)
 

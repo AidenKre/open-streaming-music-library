@@ -23,6 +23,7 @@ from app.core.operator_log import operator_logger
 from app.core.permission_refusal import ENTER_FOLDER, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database import Database
+from app.database.import_queue import RESUMABLE_JOURNAL_STATES
 from app.database.operation_receipts import OperationConflict
 from app.database.upload_typed_tags import reviewed_fields
 from app.library import folder_entry_refusal, is_plain_folder_name
@@ -102,7 +103,7 @@ SEAM_POINTS = (
     "after_prepared_journal",
 )
 
-_ACTIVE_JOURNAL_STATES = ("committing", "prepared", "moved")
+_ACTIVE_JOURNAL_STATES = ("committing", *RESUMABLE_JOURNAL_STATES)
 
 
 def accept(

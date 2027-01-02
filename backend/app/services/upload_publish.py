@@ -27,6 +27,7 @@ from app.core.publish_facts import FoundOnDisk
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database import Database
 from app.database.core import CoverArtGone
+from app.database.import_queue import RESUMABLE_JOURNAL_STATES
 from app.library import library_root
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -157,7 +158,7 @@ class UploadPublisher:
         is touched."""
         prepared = dict(prepared)  # art re-registration updates this copy
         state = prepared.get("state")
-        if state not in ("prepared", "moved"):
+        if state not in RESUMABLE_JOURNAL_STATES:
             return "error"
         owner = prepared["owner_id"]
         progress = {"final": None, "work_removed": False}  # what this run placed

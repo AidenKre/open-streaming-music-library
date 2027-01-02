@@ -40,13 +40,6 @@ from tests.upload_publish_fixtures import (
 from tests.upload_validation_fixtures import item_row
 
 
-@pytest.fixture
-def music(tmp_path: Path) -> Path:
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
-
-
 def _linked_prepared(db: OwnedTestDatabase, music: Path) -> tuple[dict, Path, Path]:
     """A ``prepared`` journal whose final name is already the work file's own
     link: a crash after the link whose startup ``moved`` mark did not happen."""

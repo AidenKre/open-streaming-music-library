@@ -18,7 +18,7 @@ from app.core import job_runtime
 from app.core.owner import _require_owner
 from app.database.core import DatabaseCore, _age
 
-_RESUMABLE_STATES = ("prepared", "moved")  # the journal states a commit is continued from
+RESUMABLE_JOURNAL_STATES = ("prepared", "moved")  # the journal states a commit is continued from
 _DECIDED_BY = {"interactive": ("user",), "bulk": ("server",), None: ("user", "server")}
 
 
@@ -216,11 +216,11 @@ class ImportQueuePart(DatabaseCore):
         return waiting, _age(now, oldest)
 
     def list_upload_commit_journals_to_resume(
-        self, states: tuple = _RESUMABLE_STATES
+        self, states: tuple = RESUMABLE_JOURNAL_STATES
     ) -> list[dict]:
-        """Startup: every owner's commit journal in ``states`` (default still
-        ``prepared`` or ``moved``)."""
-        allowed = {"committing", *_RESUMABLE_STATES}
+        """Startup: every owner's commit journal in ``states`` (default: those a
+        commit is continued from)."""
+        allowed = {"committing", *RESUMABLE_JOURNAL_STATES}
         if not states or not set(states) <= allowed:
             raise ValueError("states must be among " + ", ".join(sorted(allowed)))
         with self._connection() as conn:
@@ -242,6 +242,6 @@ class ImportQueuePart(DatabaseCore):
             row = conn.execute(
                 "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?"
                 " AND state IN (SELECT value FROM json_each(?))",
-                (owner, key, json.dumps(_RESUMABLE_STATES)),
+                (owner, key, json.dumps(RESUMABLE_JOURNAL_STATES)),
             ).fetchone()
         return None if row is None else dict(row)

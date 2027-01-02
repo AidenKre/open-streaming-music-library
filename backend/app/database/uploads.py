@@ -34,6 +34,7 @@ from app.database.core import (
     DatabaseCore,
     tag_match_key,
 )
+from app.database.import_queue import RESUMABLE_JOURNAL_STATES
 from app.database.operation_receipts import Replay as OpReplay
 from app.database.upload_acknowledgements import record_acknowledgements_in
 from app.database.upload_typed_tags import keep_typed_tags_in
@@ -1958,8 +1959,9 @@ class UploadsPart(DatabaseCore):
         with self._connection(commit=True, immediate=True) as conn:
             row = conn.execute(
                 "SELECT item_uuid, state FROM upload_commit_journal"
-                " WHERE owner_id = ? AND operation_uuid = ? AND state IN ('prepared', 'moved')",
-                (owner, key),
+                " WHERE owner_id = ? AND operation_uuid = ?"
+                " AND state IN (SELECT value FROM json_each(?))",
+                (owner, key, json.dumps(RESUMABLE_JOURNAL_STATES)),
             ).fetchone()
             if row is None:
                 return None
@@ -2007,8 +2009,9 @@ class UploadsPart(DatabaseCore):
         with self._connection(commit=True, immediate=True) as conn:
             row = conn.execute(
                 "SELECT item_uuid, state FROM upload_commit_journal"
-                " WHERE owner_id = ? AND operation_uuid = ? AND state IN ('prepared', 'moved')",
-                (owner, key),
+                " WHERE owner_id = ? AND operation_uuid = ?"
+                " AND state IN (SELECT value FROM json_each(?))",
+                (owner, key, json.dumps(RESUMABLE_JOURNAL_STATES)),
             ).fetchone()
             if row is None:
                 return False

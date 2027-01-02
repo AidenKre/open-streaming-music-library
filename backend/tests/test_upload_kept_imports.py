@@ -25,13 +25,6 @@ from tests.upload_commit_fixtures import (
 from tests.upload_publish_fixtures import prepared_commit
 
 
-@pytest.fixture
-def music(tmp_path: Path) -> Path:
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
-
-
 def test_an_importer_without_a_list_of_waiting_work_cannot_be_built(
     db: OwnedTestDatabase, music: Path
 ) -> None:
