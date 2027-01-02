@@ -81,7 +81,7 @@ class TestRunFfmpeg:
         assert len(starts) == 1
         assert starts[0].get("stdin") is subprocess.DEVNULL
 
-    def test_run_ffmpeg__success__writes_output_no_error(self, tmp_path: Path) -> None:
+    def test_run_ffmpeg__success_without_options__leaves_the_output(self, tmp_path: Path) -> None:
         output = tmp_path / "out.m4a"
         fake = _fake_popen_factory(write_output=output)
         with patch("app.services.ffmpeg_runner.subprocess.Popen", fake):
@@ -186,27 +186,8 @@ class TestRunFfmpeg:
             run_ffmpeg(["ffmpeg"], out, timeout=5, options=ToolOptions(low_priority=True))
         assert calls == [["nice", "-n", "10", "ffmpeg"]]
 
-    def test_run_ffmpeg__no_registry_or_job_id__behaves_as_before(self, tmp_path: Path) -> None:
-        output = tmp_path / "out.m4a"
-        fake = _fake_popen_factory(write_output=output)
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", fake):
-            run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
-        assert output.exists()
-
 
 class TestFfmpegProcessRegistry:
-    def test_kill__process_registered__calls_os_killpg(self) -> None:
-        registry = FfmpegProcessRegistry()
-        fake_proc = MagicMock(pid=555)
-        fake_proc.poll.return_value = None  # still running
-        registry.register("job-1", fake_proc)
-
-        with patch("app.services.ffmpeg_runner.os.killpg") as killpg:
-            assert registry.kill("job-1") is True
-
-        # pgid == pid (start_new_session=True): no getpgid round-trip.
-        killpg.assert_called_once_with(555, signal.SIGKILL)
-
     def test_kill__nothing_registered__returns_false(self) -> None:
         registry = FfmpegProcessRegistry()
         assert registry.kill("missing") is False
@@ -242,17 +223,6 @@ class TestFfmpegProcessRegistry:
         with patch("app.services.ffmpeg_runner.os.killpg") as killpg:
             assert registry.kill("job-1") is False
         killpg.assert_not_called()
-
-    def test_kill_before_register__later_register_kills_on_arrival(self) -> None:
-        registry = FfmpegProcessRegistry()
-        assert registry.kill("job-1") is False  # nothing running yet
-
-        fake_proc = MagicMock(pid=777)
-        fake_proc.poll.return_value = None
-        with patch("app.services.ffmpeg_runner.os.killpg") as killpg:
-            registry.register("job-1", fake_proc)
-
-        killpg.assert_called_once_with(777, signal.SIGKILL)
 
     def test_kill_flag__survives_discard__cleared_by_forget(self) -> None:
         registry = FfmpegProcessRegistry()

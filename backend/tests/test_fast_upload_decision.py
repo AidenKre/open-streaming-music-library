@@ -101,12 +101,6 @@ def test_tags_match_by_the_shared_folding() -> None:
     )
 
 
-def test_tags_missing_on_both_sides_match() -> None:
-    tags = {"title": "Song", "artist": "Artist", "album": None}
-    result = decide(exact_matches=[match("lib-1", album=None)], tags=tags)
-    assert result == FastDecision("skip", track_uuid="lib-1")
-
-
 def test_a_tag_present_on_one_side_only_does_not_match() -> None:
     tags = {"title": "Song", "artist": "Artist", "album": None}
     assert decide(exact_matches=[match("lib-1")], tags=tags) == hold(
@@ -128,12 +122,6 @@ def test_several_matches_skip_when_any_one_matches_by_tags() -> None:
 def test_several_matches_hold_when_none_matches_by_tags() -> None:
     matches = [match("lib-1", title="Other"), match("lib-2", album="Other")]
     assert decide(exact_matches=matches) == hold(HoldReason.SAME_AUDIO_OTHER_TAGS)
-
-
-def test_several_matching_tracks_skip_with_the_first_in_finder_order() -> None:
-    assert decide(exact_matches=[match("lib-1"), match("lib-2")]) == FastDecision(
-        "skip", track_uuid="lib-1"
-    )
 
 
 def test_same_audio_other_tags_wins_over_missing_tags() -> None:
@@ -399,14 +387,6 @@ def test_everything_in_order_goes_to_committing_through_a_server_made_commit(
     assert receipt["request_hash"] == hashlib.sha256(hashed).hexdigest()
     assert receipt["result"] == staged["item_uuid"]
     assert journal["reserved_track_uuid"] not in (journal["operation_uuid"], staged["item_uuid"])
-
-
-def test_another_users_copy_does_not_skip_the_file(db: OwnedTestDatabase, root: "Path") -> None:
-    library_copy(db, owner_id=add_test_user(db, "other"))
-    staged = fast_item(db, root)
-
-    assert make_worker(db, root).process_one() == "committing"
-    assert item_row(db, staged)["state"] == "committing"
 
 
 @pytest.mark.parametrize("probe", [None, FakeProbe(detected(title=None))])

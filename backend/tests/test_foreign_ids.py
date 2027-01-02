@@ -1,8 +1,8 @@
-"""Another user's IDs look absent through every route.
+"""Lists and windows that take no single ID still hold only the caller's rows.
 
+Routes that are handed another user's ID are in ``test_foreign_id_matrix.py``.
 These tests send no credentials: every request acts as the master admin (``current_library``).
-The other user exists only as rows a test creates, which is enough to prove
-that each route reads through the caller's ``Library``.
+The other user exists only as rows a test creates.
 """
 
 import uuid
@@ -58,80 +58,7 @@ def two_users(app_client: AppClient, tmp_path: Path) -> TwoUsers:
     return app_client, mine, theirs
 
 
-# ── single-resource routes: 404 ──────────────────────────────────────────────
-
-
-def test_get_track_of_another_user_is_404(two_users: TwoUsers) -> None:
-    client, _, theirs = two_users
-
-    assert client.get(f"/tracks/{theirs.uuid_id}").status_code == 404
-
-
-def test_stream_of_another_user_is_404(two_users: TwoUsers) -> None:
-    client, _, theirs = two_users
-
-    r = client.get(f"/tracks/{theirs.uuid_id}/stream", params={"quality": "original"})
-
-    assert r.status_code == 404
-
-
-def test_post_job_for_another_users_track_is_404_and_queues_nothing(two_users: TwoUsers) -> None:
-    client, _, theirs = two_users
-
-    r = client.post(
-        "/jobs",
-        json={
-            "type": "conversion",
-            "uuid_id": theirs.uuid_id,
-            "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
-            "base_revision": theirs.revision,
-        },
-    )
-
-    assert r.status_code == 404, r.text
-    assert sql_rows(client, "SELECT id FROM conversion_jobs") == []
-
-
-def test_master_patch_of_another_users_track_is_404_and_changes_nothing(
-    two_users: TwoUsers,
-) -> None:
-    client, _, theirs = two_users
-
-    r = client.patch(
-        f"/tracks/{theirs.uuid_id}",
-        json={
-            "base_revision": theirs.revision,
-            "title": "Stolen",
-            "write_mode": "db_and_master",
-        },
-    )
-
-    assert r.status_code == 404, r.text
-    assert sql_rows(
-        client, "SELECT title FROM trackmetadata WHERE uuid_id = ?", (theirs.uuid_id,)
-    ) == [("Lucky",)]
-
-
-# ── edits, warming and changes: only the caller's rows ──────────────────────
-
-
-def test_db_only_patch_of_another_users_track_is_404_and_changes_nothing(
-    two_users: TwoUsers,
-) -> None:
-    client, _, theirs = two_users
-
-    r = client.patch(
-        f"/tracks/{theirs.uuid_id}",
-        json={
-            "base_revision": theirs.revision,
-            "title": "Stolen",
-        },
-    )
-
-    assert r.status_code == 404, r.text
-    assert sql_rows(
-        client, "SELECT title FROM trackmetadata WHERE uuid_id = ?", (theirs.uuid_id,)
-    ) == [("Lucky",)]
+# ── warming and changes: only the caller's rows ─────────────────────────────
 
 
 def test_default_quality_warming_iterates_only_the_admins_tracks(two_users: TwoUsers) -> None:
@@ -173,21 +100,6 @@ def _sam_library(client: AppClient) -> Library:
     return Library(db, sam)
 
 
-def test_posting_another_users_event_id_is_the_existing_409_even_when_identical(
-    two_users: TwoUsers,
-) -> None:
-    client, _, _ = two_users
-    theirs = _history_event()
-    _sam_library(client).insert_history_events([HistoryEvent(**theirs)])
-
-    r = client.post("/history", json={"events": [theirs]})
-
-    assert r.status_code == 409, r.text
-    detail = r.json()["detail"]
-    assert detail["error"] == "history_event_conflict"
-    assert detail["conflicting_event_uuids"] == [theirs["event_uuid"]]
-
-
 def test_history_changes_list_only_the_callers_events(two_users: TwoUsers) -> None:
     client, _, _ = two_users
     mine = _history_event()
@@ -200,52 +112,18 @@ def test_history_changes_list_only_the_callers_events(two_users: TwoUsers) -> No
     assert body["latestRevision"] == body["events"][0]["revision"]
 
 
-# ── jobs ─────────────────────────────────────────────────────────────────────
-
-
-def _sam_job(client: AppClient, theirs: Track) -> int:
-    return _sam_library(client).insert_conversion_job(theirs.uuid_id, "aac", "m4a", 192)
-
-
-def test_job_lists_show_only_the_callers_jobs(two_users: TwoUsers) -> None:
-    client, mine, theirs = two_users
-    my_job = client.app.state.admin_library.insert_conversion_job(mine.uuid_id, "aac", "m4a", 192)
-    _sam_job(client, theirs)
-
-    everything = client.get("/jobs").json()["data"]
-    by_foreign_uuid = client.get("/jobs", params={"uuid_id": theirs.uuid_id})
-
-    assert [j["job_id"] for j in everything] == [my_job]
-    assert (by_foreign_uuid.status_code, by_foreign_uuid.json()["data"]) == (200, [])
-
-
-def test_cancelling_another_users_job_answers_cancelled_false_and_leaves_it(
-    two_users: TwoUsers,
-) -> None:
-    client, _, theirs = two_users
-    their_job = _sam_job(client, theirs)
-
-    r = client.delete(f"/jobs/{their_job}")
-
-    assert (r.status_code, r.json()) == (200, {"cancelled": False})
-    assert sql_rows(client, "SELECT status FROM conversion_jobs WHERE id = ?", (their_job,)) == [
-        ("queued",)
-    ]
-
-
 # ── warm ─────────────────────────────────────────────────────────────────────
 
 
 class _RecordingCoordinator:
     """Stands in for the encoder: records what warm enqueues."""
 
-    def __init__(self, outcome: PrefetchOutcome) -> None:
-        self.outcome = outcome
+    def __init__(self) -> None:
         self.enqueued: list[str] = []
 
     def enqueue_prefetch(self, uuids: list[str], quality: str) -> list[PrefetchOutcome]:
         self.enqueued.extend(uuids)
-        return [self.outcome for _ in uuids]
+        return [PrefetchOutcome.QUEUED for _ in uuids]
 
     def shutdown(self) -> None:
         pass
@@ -262,25 +140,9 @@ def _warm(client: AppClient, uuids: list[str], **body: int) -> httpx.Response:
     )
 
 
-@pytest.mark.parametrize("outcome", [PrefetchOutcome.QUEUED, PrefetchOutcome.ALREADY_CACHED])
-def test_warm_drops_foreign_and_unknown_uuids_uncounted(
-    two_users: TwoUsers, outcome: PrefetchOutcome
-) -> None:
-    client, mine, theirs = two_users
-    coordinator = _RecordingCoordinator(outcome)
-    client.app.state.encoder_coordinator = coordinator
-
-    r = _warm(client, [theirs.uuid_id, mine.uuid_id, "no-such-track"], count=3)
-
-    assert r.status_code == 200
-    body = r.json()
-    assert coordinator.enqueued == [mine.uuid_id]
-    assert body["prefetch_queued"] + body["prefetch_skipped"] == 1
-
-
 def test_warm_filters_the_requested_window_not_the_whole_list(two_users: TwoUsers) -> None:
     client, mine, theirs = two_users
-    coordinator = _RecordingCoordinator(PrefetchOutcome.QUEUED)
+    coordinator = _RecordingCoordinator()
     client.app.state.encoder_coordinator = coordinator
 
     body = _warm(client, [theirs.uuid_id, mine.uuid_id], count=1).json()

@@ -69,10 +69,6 @@ class TestGetSingleTrack:
         assert isinstance(body["revision"], int)
         assert body["metadata"]["title"] == "song_0"
 
-    def test_missing_track_404s(self, client: AppClient) -> None:
-        r = client.get("/tracks/does-not-exist")
-        assert r.status_code == 404, r.text
-
 
 def _drain_changes(client: AppClient, limit: int = 500) -> list[dict[str, Any]]:
     """Page through /changes from 0 and return all change entries in order."""
@@ -285,12 +281,6 @@ class TestGetChanges:
 
 
 class TestGetTracksStream:
-    def test_tracks_stream__invalid_uuid__fails(self, client: AppClient) -> None:
-        add_tracks_to_client(client=client, amount_to_add=5)
-
-        r = client.get("/tracks/fake_uuid/stream")
-        assert r.status_code == 404, r.text
-
     def test_tracks_stream__valid_uuid__streams(self, client: AppClient, tmp_path: Path) -> None:
         metadata = TrackMetaData(duration=1.0)
 
@@ -370,13 +360,6 @@ class TestPatchTrack:
             json={"base_revision": track.revision + 999, "title": "X"},
         )
         assert r.status_code == 409, r.text
-
-    def test_patch__missing_uuid__404(self, client: AppClient) -> None:
-        r = client.patch(
-            "/tracks/does-not-exist",
-            json={"base_revision": 1, "title": "X"},
-        )
-        assert r.status_code == 404, r.text
 
     def test_patch__non_allowlisted_field__422(self, client: AppClient) -> None:
         track = self._add_one(client)

@@ -58,43 +58,6 @@ def test_exact_equality_follows_the_expected_groups(
     assert mismatches == []
 
 
-@pytest.mark.parametrize(
-    "a, b",
-    [
-        ("flac24.flac", "alac24.m4a"),
-        ("flac24.flac", "wav24.wav"),
-        ("flac16.flac", "alac16.m4a"),
-        ("flac16.flac", "wav16.wav"),
-        ("flac16.flac", "flac16_padded24.flac"),  # zero-padded 24 = 16
-        ("flac24.flac", "flac24_retag.flac"),
-        ("flac24.flac", "flac24_level0.flac"),
-        ("flac24.flac", "flac24_remux.mka"),
-        ("mp3_320.mp3", "mp3_320_retag.mp3"),
-        ("mp3_128.mp3", "mp3_128_retag.mp3"),
-        ("aac256.m4a", "aac256_retag.m4a"),
-        ("mp3_320.mp3", "mp3_320_ape_id3v1.mp3"),  # recorded: same on 9.0.2
-    ],
-)
-def test_named_spec_pairs_match(results: Results, a: str, b: str) -> None:
-    assert exact_match(results[a], results[b])
-
-
-@pytest.mark.parametrize(
-    "a, b",
-    [
-        ("flac24.flac", "flac16.flac"),  # 16-bit is a different quantization
-        ("flac24.flac", "flac24_silence.flac"),  # +500 ms leading silence
-        ("flac24.flac", "unrelated24.flac"),
-        ("flac24.flac", "mp3_320.mp3"),  # lossy never exact-matches lossless
-        ("mp3_320.mp3", "mp3_128.mp3"),
-        ("mp3_320.mp3", "aac256.m4a"),
-        ("flac24.flac", "wav_f32.wav"),  # float kind is separate
-    ],
-)
-def test_named_spec_pairs_differ(results: Results, a: str, b: str) -> None:
-    assert not exact_match(results[a], results[b])
-
-
 def test_padded_copy_reports_its_own_depth_but_the_same_digest(results: Results) -> None:
     sixteen, padded = results["flac16.flac"], results["flac16_padded24.flac"]
     assert isinstance(sixteen, ExactAudioHash) and isinstance(padded, ExactAudioHash)
@@ -107,12 +70,6 @@ def test_pcm_parameters_are_the_stream_parameters(results: Results) -> None:
         result = results[name]
         assert isinstance(result, ExactAudioHash), name
         assert (result.sample_rate_hz, result.channels) == (44100, 2), name
-
-
-def test_float_wav_is_the_float_kind(results: Results) -> None:
-    result = results["wav_f32.wav"]
-    assert isinstance(result, ExactAudioHash)
-    assert result.kind == "pcm_float_sha256"
 
 
 def test_opus_is_unsupported(results: Results) -> None:

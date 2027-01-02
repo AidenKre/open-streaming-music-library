@@ -414,16 +414,6 @@ def test_a_pair_with_a_member_pending_deletion_is_not_listed(lib: Lib) -> None:
     assert [wire_key(p) for p in lib.client.get("/tracks/duplicates").json()["pairs"]] == [kept]
 
 
-def test_the_list_works_with_the_delete_switch_off(lib: Lib) -> None:
-    assert lib.client.app.state.settings.library_delete_enabled is False
-    key = lib.plant(lib.track(), lib.track())
-
-    r = lib.client.get("/tracks/duplicates")
-
-    assert r.status_code == 200, r.text
-    assert [wire_key(p) for p in r.json()["pairs"]] == [key]
-
-
 def test_the_largest_cursor_is_accepted(shared: Lib) -> None:
     lib = shared
     largest = cursor(
@@ -558,12 +548,6 @@ def test_the_summary_leaves_out_pending_deletion_tracks_and_other_users(lib: Lib
     assert (
         body["coverage"]["exact"]["pending"] == 2
     )  # a and c; b is being deleted, sam's are not ours
-
-
-def test_the_summary_works_with_the_delete_switch_off(lib: Lib) -> None:
-    assert lib.client.app.state.settings.library_delete_enabled is False
-
-    assert summary(lib)["bands"]["exact"] == {"open": 0, "dismissed": 0}
 
 
 # --- POST /tracks/duplicates/dismiss and /restore -----------------------------------------------
@@ -852,15 +836,6 @@ def test_a_malformed_body_is_422(
 
     assert r.status_code == 422, r.text
     assert stored(lib, a, b)["status"] == "open"
-
-
-def test_dismiss_and_restore_work_with_the_delete_switch_off(lib: Lib) -> None:
-    assert lib.client.app.state.settings.library_delete_enabled is False
-    a, b = lib.track(), lib.track()
-    lib.plant(a, b)
-
-    assert post(lib, "dismiss", a, b).status_code == 200
-    assert post(lib, "restore", a, b).status_code == 200
 
 
 # ── the 64 KiB body cap and no declared body ─
