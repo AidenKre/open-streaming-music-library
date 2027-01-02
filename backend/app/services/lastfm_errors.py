@@ -39,7 +39,7 @@ def lastfm_too_soon(*, retry_after_s: int) -> LastfmError:
         "lastfm_too_soon",
         "You started a Last.fm connection a moment ago. Wait a little and try again.",
         retryable=True,
-        headers={"Retry-After": str(retry_after_s)},
+        retry_after_s=retry_after_s,
     )
 
 

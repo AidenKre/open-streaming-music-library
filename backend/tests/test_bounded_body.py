@@ -299,7 +299,7 @@ def test_a_client_that_goes_away_while_a_json_body_is_read_ends_quietly(
     ]
 
 
-# ── the routes that share one of the two caps ────────────────────────────────
+# ── the caps of the history, upload, duplicate and deletion routes ───────────
 
 _ITEM = f"/tracks/uploads/items/{SAMPLE_ID}"
 SHARED_CAP_ROUTES = {
