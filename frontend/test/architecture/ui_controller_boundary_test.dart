@@ -107,7 +107,10 @@ void _boundaryTests() {
   });
 
   test('every view is found, and the controllers are not views', () {
-    expect(_views, containsAll(['ui/startup_gate.dart', 'ui/login_page.dart']));
+    expect(
+      _views,
+      containsAll(['ui/settings_page.dart', 'ui/search_page.dart']),
+    );
     expect(_views, isNot(contains('ui/session_controller.dart')));
   });
 

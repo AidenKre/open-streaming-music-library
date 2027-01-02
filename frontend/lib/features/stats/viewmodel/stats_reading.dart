@@ -1,4 +1,5 @@
-import 'package:frontend/features/stats/viewmodel/stats_state.dart';
+import 'package:frontend/features/stats/viewmodel/current_entities.dart';
+import 'package:frontend/features/stats/viewmodel/listen_dates.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_item.dart';
@@ -78,8 +79,8 @@ final statsReadingProvider = Provider.autoDispose
             ? const {}
             : ref
                       .watch(
-                        _listenDatesProvider((
-                          snapshot: snapshot,
+                        listenDatesProvider((
+                          token: snapshot.token,
                           range: pickerRange,
                         )),
                       )
@@ -100,10 +101,9 @@ Map<ItemKind, List<StatsItem>> _watchItems(Ref ref, StatsSnapshot snapshot) {
     bool Function(T entity)? canPlay,
   }) => [
     for (final RankedEntry<T>(:entity, :listeningSeconds, :qualifiedPlays)
-        in _shown(entries))
+        in entries)
       () {
-        // Until the library has been asked, the item is the one just ranked.
-        final now = current == null ? entity : current.currentOf(entity) as T?;
+        final now = currentOrRanked(current, entity);
         return (
           item: itemOf(now ?? entity),
           seconds: listeningSeconds,
@@ -126,35 +126,12 @@ Map<ItemKind, List<StatsItem>> _watchItems(Ref ref, StatsSnapshot snapshot) {
   };
 }
 
-Iterable<RankedEntry<T>> _shown<T>(List<RankedEntry<T>> entries) =>
-    entries.take(StatsTopList.length);
-
 final _currentItemsProvider = StreamProvider.autoDispose
     .family<CurrentStatsEntities, StatsSnapshot>((ref, snapshot) {
       final stats = snapshot.stats;
-      return ref
-          .watch(listeningStatsRepositoryProvider)
-          .watchCurrent(
-            trackUuids: [
-              for (final entry in _shown(stats.topTracks)) entry.entity.uuidId,
-            ],
-            artistIds: [
-              for (final entry in _shown(stats.topArtists)) entry.entity.id,
-            ],
-            albumIds: [
-              for (final entry in _shown(stats.topAlbums)) entry.entity.id,
-            ],
-          );
+      return watchCurrentOf(ref.watch(listeningStatsRepositoryProvider), [
+        for (final entry in stats.topTracks) entry.entity,
+        for (final entry in stats.topArtists) entry.entity,
+        for (final entry in stats.topAlbums) entry.entity,
+      ]);
     });
-
-/// Of the same listens as the numbers of the snapshot.
-final _listenDatesProvider = FutureProvider.autoDispose
-    .family<Set<DateTime>, ({StatsSnapshot snapshot, StatsRange range})>(
-      (ref, asked) => ref
-          .watch(listeningStatsRepositoryProvider)
-          .datesWithListens(
-            asked.range,
-            asked.snapshot.token.boundaryLocalId,
-            asked.snapshot.token.capturedNowUtcMs,
-          ),
-    );

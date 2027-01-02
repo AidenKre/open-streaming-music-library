@@ -24,14 +24,22 @@ class StatsControls extends StatelessWidget {
     super.key,
     required this.measures,
     required this.buttonsKey,
+    this.hasLineInHeader = false,
   });
 
-  final StatsState state;
-  final StatsCommands commands;
+  final PeriodState state;
+  final PeriodCommands commands;
   final StatsMeasures measures;
 
   /// Of the buttons of the period, wherever they stand.
   final Key buttonsKey;
+
+  /// Whether the header of a wide page has a line below its title, which takes
+  /// part of the room above the frames.
+  final bool hasLineInHeader;
+
+  /// The room above the frames of a wide page below such a line.
+  static const _aboveFramesBelowLine = 17.0;
 
   /// The room below the buttons where they stand above the frames.
   static const _belowRaisedButtons = 12.0;
@@ -88,7 +96,11 @@ class StatsControls extends StatelessWidget {
           crossAxisAlignment: .stretch,
           children: [
             ConstrainedBox(
-              constraints: BoxConstraints(minHeight: measures.aboveFrames),
+              constraints: BoxConstraints(
+                minHeight: hasLineInHeader
+                    ? _aboveFramesBelowLine
+                    : measures.aboveFrames,
+              ),
               child: Column(
                 mainAxisAlignment: .end,
                 crossAxisAlignment: .stretch,

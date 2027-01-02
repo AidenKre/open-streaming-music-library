@@ -11,7 +11,11 @@ import 'package:frontend/features/auth/view/sign_in_page.dart';
 /// The pages before the app is open: what the state of the session calls for,
 /// over rain.
 class AuthPages extends ConsumerWidget {
-  const AuthPages({super.key});
+  const AuthPages({super.key, this.onBack});
+
+  /// Leaves the answers to a blocked server, where they stand above the app;
+  /// null where nothing is to go back to.
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -45,7 +49,7 @@ class AuthPages extends ConsumerWidget {
         message: 'Ending the session on this device.',
       ),
       final AuthResetIncomplete page => resetIncompletePage(page, commands),
-      final AuthBlocked page => blockedPage(page, commands),
+      final AuthBlocked page => blockedPage(page, commands, onBack: onBack),
       AuthLive() => const SizedBox.shrink(),
     };
     return AuthGround(

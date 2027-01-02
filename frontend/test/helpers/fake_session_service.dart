@@ -6,6 +6,16 @@ import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/session_service.dart';
 
+/// Two uploads that never reached the server, and nothing else unsent.
+const twoUnsentUploads = LogoutLosses(
+  unsentUploads: 2,
+  reviewDrafts: 0,
+  unsentReviews: 0,
+  unsentCancels: 0,
+  unsentDeletions: 0,
+  unconfirmedDeletions: 0,
+);
+
 /// A scripted [SessionService] for controller and widget tests. It
 /// implements the interface and shares no code with the real class: every
 /// answer comes from the fields below, and nothing is read, stored or sent.
@@ -98,6 +108,7 @@ class FakeSessionService implements SessionService {
     if (signInThrows != null) {
       Error.throwWithStackTrace(signInThrows!, StackTrace.current);
     }
+    if (outcome is SignInSucceeded) onRebuild?.call();
     return outcome;
   }
 
@@ -174,12 +185,14 @@ class FakeSessionService implements SessionService {
     if (logoutError != null) {
       Error.throwWithStackTrace(logoutError!, StackTrace.current);
     }
+    onRebuild?.call();
   }
 
   @override
   Future<void> reloadSession() async {
     calls.add('reloadSession');
     reloads++;
+    onRebuild?.call();
   }
 
   @override
@@ -224,6 +237,10 @@ class FakeSessionService implements SessionService {
   Completer<void>? syncGate;
   int activations = 0;
   int unauthorized = 0;
+
+  /// Run when the model would build the app's providers anew: at a log-out, a
+  /// reload and a sign-in that succeeded.
+  void Function()? onRebuild;
 
   @override
   ValueListenable<ServerBlockedReason> get serverBlocked => blocked;

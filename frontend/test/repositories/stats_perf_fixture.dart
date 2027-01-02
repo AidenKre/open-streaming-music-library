@@ -2,21 +2,6 @@
 // independent oracle. The generator and the oracle share nothing with the
 // code under test: their own PRNG, their own reading of the statistic rules
 // in plain Dart, no production SQL fragment.
-//
-// Evidence recorded 2026-11-12 (macOS, debug-mode `flutter test`, in-memory
-// Drift, machine shared with other runs: load average 6.5–7.3 on 12 cores;
-// medians of 3; timings vary up to tenfold under load, so no test asserts
-// them):
-//   load 30 days 74 ms, this UTC year 243 ms, all time 807 ms;
-//   ranking page 1 (all time): tracks 134 ms, artists 182 ms, albums 231 ms.
-//   All time per statement: totals ~170 ms (walks every play row: it also
-//   counts future rows), each of the three rankings 170–230 ms (correlated
-//   catalog lookups per row), buckets ~45 ms, hydration 0 ms.
-//   Plans: every history_events read is SEARCH … idx_history_events_kind_
-//   occurred (kind=? AND occurred_at>? AND occurred_at<?), totals (kind=?);
-//   no SCAN. The candidate index (kind, entity_type, occurred_at,
-//   entity_ref), created in the test DB only: SQLite uses it, no measurable
-//   gain (all time 724 vs 807 ms, within noise), so it is not added.
 import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 
@@ -266,9 +251,6 @@ class PerfFixture {
     var q = 0;
     final uniq = <String>{};
     final days = <int>{};
-    var uMicros = 0;
-    var uQ = 0;
-    var future = 0;
     final trackRank = <String, List<int>>{};
     final artistRank = <int, List<int>>{};
     final albumRank = <int, List<int>>{};
@@ -279,7 +261,6 @@ class PerfFixture {
       final inWindow =
           (startMs == null || e.at >= startMs) && e.at < countedEnd;
       if (s > _oracleMaxSeconds) continue;
-      if (e.at >= perfNowMs) future++;
       if (!inWindow) continue;
       final len = e.length;
       final threshold = len != null && len > 0 && len.isFinite
@@ -295,8 +276,6 @@ class PerfFixture {
       days.add(e.at ~/ _dayMs);
       final track = _byUuid[e.ref];
       if (track == null) {
-        uMicros += m;
-        if (qualified) uQ++;
         continue;
       }
       _add(trackRank, track.uuid, m, qualified);
@@ -315,9 +294,6 @@ class PerfFixture {
       qualifiedPlays: q,
       uniqueTracks: uniq.length,
       activeDays: days.length,
-      unavailableMicros: uMicros,
-      unavailableQualified: uQ,
-      futureCount: future,
       tracks: _rank(trackRank),
       artists: _rank(artistRank),
       albums: _rank(albumRank),
@@ -345,9 +321,6 @@ class PerfExpect {
     required this.qualifiedPlays,
     required this.uniqueTracks,
     required this.activeDays,
-    required this.unavailableMicros,
-    required this.unavailableQualified,
-    required this.futureCount,
     required this.tracks,
     required this.artists,
     required this.albums,
@@ -356,9 +329,6 @@ class PerfExpect {
   final int qualifiedPlays;
   final int uniqueTracks;
   final int activeDays;
-  final int unavailableMicros;
-  final int unavailableQualified;
-  final int futureCount;
 
   /// Full rankings: (key, micros, qualified), rank order.
   final List<(String, int, int)> tracks;
