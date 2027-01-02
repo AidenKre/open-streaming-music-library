@@ -38,10 +38,12 @@ def put_back_tags(source: Path, dest: Path, edited: Collection[str]) -> None:
 @dataclass(frozen=True)
 class _Tag:
     kind: bytes
-    """The atom or frame that ffmpeg writes for it."""
+    """Its atom or frame; a genre by number and a date of an old version count as the
+    one ffmpeg writes for them."""
 
-    name: str
-    """What a free-form tag is called; empty for any other."""
+    read_as: str
+    """The name ffmpeg reads it by where ``kind`` does not say it: that of a free-form
+    tag, or of a field ffmpeg writes under another kind. Empty for any other."""
 
     raw: bytes
 
@@ -51,14 +53,14 @@ def _left_out(
 ) -> bytes:
     """The tags of ``old`` that ``new`` lacks. ffmpeg takes a free-form tag with the name
     of a field for that field, so an edit of the field is an edit of that tag too."""
-    present = {(tag.kind, tag.name) for tag in new}
+    present = {(tag.kind, tag.read_as) for tag in new}
     edited_kinds = {kinds[field] for field in edited}
     return b"".join(
         tag.raw
         for tag in old
-        if (tag.kind, tag.name) not in present
+        if (tag.kind, tag.read_as) not in present
         and tag.kind not in edited_kinds
-        and tag.name.lower() not in edited
+        and tag.read_as.lower() not in edited
     )
 
 
@@ -217,6 +219,8 @@ _FRAME_KINDS = {
 }
 # The year, the day and the time of version 2.3 are written as one date.
 _DATE_PARTS = frozenset({b"TYER", b"TDAT", b"TIME"})
+# A release time: ffmpeg reads it as the date and writes the date as TDRC.
+_ALSO_READ_AS = {b"TDRL": "date"}
 # The frames of version 2.2 by their names of today. Left out: CRM and LNK, whose
 # bodies are others today.
 _NAMES_SINCE_2_2 = dict(
@@ -327,8 +331,8 @@ def _frames(body: bytes, version: int, size_bits: int, every_frame: int = 0) -> 
             content = _picture_of_today(content)
         form |= every_frame
         raw = name + _seven_bit_size(len(content)) + bytes([status, form]) + content
-        free_form = _description(content, form) if name == b"TXXX" else ""
-        yield _Tag(b"TDRC" if name in _DATE_PARTS else name, free_form, raw)
+        read_as = _description(content, form) if name == b"TXXX" else _ALSO_READ_AS.get(name, "")
+        yield _Tag(b"TDRC" if name in _DATE_PARTS else name, read_as, raw)
         at += header_bytes + size
 
 

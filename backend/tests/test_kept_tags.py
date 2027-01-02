@@ -218,6 +218,14 @@ def test_a_tag_with_the_short_names_of_old_files_comes_back_under_its_name_of_to
     assert after == id3(*came_back, *kept)
 
 
+def test_a_picture_of_an_old_file_comes_back_with_its_type_of_today(tmp_path: Path) -> None:
+    old = id3(frame(b"PIC", b"\0PNG\3\0png", 2), version=2)
+
+    after = put_back(tmp_path, old, id3(TITLE_FRAME), "title")
+
+    assert after == id3(frame(b"APIC", b"\0image/png\0\3\0png"), TITLE_FRAME)
+
+
 def test_the_marks_of_a_tag_are_written_where_the_new_version_has_them(tmp_path: Path) -> None:
     # "Throw away when the file changes" is the first bit in 2.3 and the second in 2.4.
     marked = id3(frame(b"POPM", STARS, 3, b"\x80\0"), version=3)
@@ -256,6 +264,7 @@ OLD_FRAMES = {
         frame(b"TDAT", b"\x000305", 3),
         frame(b"TIME", b"\x001200", 3),
         frame(b"TDRC", b"\x001999", 3),
+        frame(b"TDRL", b"\x001999", 3),
     ),
     "genre": (
         frame(b"TCON", b"\0Rock", 3),
