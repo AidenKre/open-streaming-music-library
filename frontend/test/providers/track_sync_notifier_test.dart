@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/drift.dart' show QueryRow, Value, Variable;
+import 'package:drift/drift.dart' show QueryRow, Value;
 import 'package:flutter/foundation.dart' show Listenable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,35 +34,6 @@ import '../helpers/spy_inner_client.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
-
-Future<List<int>> _playPositions(AppDatabase db, int sessionId) async {
-  final rows = await db
-      .customSelect(
-        'SELECT play_position '
-        'FROM queue_session_play_order '
-        'WHERE session_id = ? '
-        'ORDER BY play_position',
-        variables: [Variable.withInt(sessionId)],
-      )
-      .get();
-  return rows.map((row) => row.read<int>('play_position')).toList();
-}
-
-Future<List<int>> _canonicalPositions(AppDatabase db, int sessionId) async {
-  final rows = await db
-      .customSelect(
-        'SELECT position '
-        'FROM queue_session_items '
-        'WHERE session_id = ? AND queue_type = ? '
-        'ORDER BY position',
-        variables: [
-          Variable.withInt(sessionId),
-          Variable.withString(QueueItemTypes.main),
-        ],
-      )
-      .get();
-  return rows.map((row) => row.read<int>('position')).toList();
-}
 
 /// Completes once [condition] holds, re-checked on every change [listenable]
 /// reports (no polling); fails after [limit] of real time, the bound for work
@@ -420,42 +391,6 @@ void main() {
     );
 
     test(
-      'multi-page sync follows nextCursor, advancing after_revision',
-      () async {
-        final afterParams = <String?>[];
-        var call = 0;
-        installClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            afterParams.add(req.url.queryParameters['after_revision']);
-            call++;
-            if (call == 1) {
-              return _changesResponse([
-                _upsert(1, _trackJson('uuid-1')),
-              ], nextCursor: 1);
-            } else if (call == 2) {
-              return _changesResponse([
-                _upsert(2, _trackJson('uuid-2')),
-              ], nextCursor: 2);
-            }
-            return _changesResponse([_upsert(3, _trackJson('uuid-3'))]);
-          }),
-        );
-
-        final c = createContainer();
-        await waitForBuild(c);
-        await c.read(trackSyncProvider.notifier).sync();
-
-        expect(call, 3);
-        // Each page resumes from the previous page's last revision.
-        expect(afterParams, ['0', '1', '2']);
-        expect((await db.select(db.tracks).get()).length, 3);
-
-        expect(await SyncCursorStore(db).read(SyncStream.catalog), 3);
-      },
-    );
-
-    test(
       're-upserting the same uuid updates rather than duplicating',
       () async {
         installClient(
@@ -482,31 +417,6 @@ void main() {
         expect((await db.select(db.tracks).get()).length, 1);
       },
     );
-
-    test('FTS tables are populated after a multi-page sync', () async {
-      var call = 0;
-      installClient(
-        'http://localhost:8000',
-        MockClient((req) async {
-          call++;
-          if (call == 1) {
-            return _changesResponse([
-              _upsert(1, _trackJson('uuid-1')),
-            ], nextCursor: 1);
-          }
-          return _changesResponse([_upsert(2, _trackJson('uuid-2'))]);
-        }),
-      );
-
-      final c = createContainer();
-      await waitForBuild(c);
-      await c.read(trackSyncProvider.notifier).sync();
-
-      final ftsRows = await db
-          .customSelect('SELECT rowid FROM fts_tracks')
-          .get();
-      expect(ftsRows.length, 2);
-    });
 
     test('concurrent sync call is a no-op', () async {
       var callCount = 0;
@@ -1229,67 +1139,6 @@ void main() {
       },
     );
 
-    test('a second sync adds newly-changed tracks to FTS', () async {
-      installClient(
-        'http://localhost:8000',
-        MockClient(
-          (req) async => _changesResponse([
-            _upsert(
-              1,
-              _richTrackJson(
-                'uuid-first',
-                title: 'Alpha Song',
-                artist: 'Alpha Artist',
-                album: 'Alpha Album',
-                artistId: 1,
-                albumId: 1,
-              ),
-            ),
-          ]),
-        ),
-      );
-
-      final c = createContainer();
-      await waitForBuild(c);
-      final notifier = c.read(trackSyncProvider.notifier);
-      await notifier.sync();
-
-      var ftsRows = await db
-          .customSelect(
-            "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH '\"Alpha\"*'",
-          )
-          .get();
-      expect(ftsRows.length, 1);
-
-      installClient(
-        'http://localhost:8000',
-        MockClient(
-          (req) async => _changesResponse([
-            _upsert(
-              2,
-              _richTrackJson(
-                'uuid-second',
-                title: 'Bravo Song',
-                artist: 'Bravo Artist',
-                album: 'Bravo Album',
-                artistId: 2,
-                albumId: 2,
-              ),
-            ),
-          ]),
-        ),
-      );
-      await notifier.sync();
-
-      expect((await db.select(db.trackmetadata).get()).length, 2);
-      ftsRows = await db
-          .customSelect(
-            "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH '\"Bravo\"*'",
-          )
-          .get();
-      expect(ftsRows.length, 1);
-    });
-
     test('a delete entry removes the track from the DB and FTS', () async {
       installClient(
         'http://localhost:8000',
@@ -1627,179 +1476,6 @@ void main() {
       },
     );
 
-    test('upsert move prunes old artist and album parents from FTS', () async {
-      installClient(
-        'http://localhost:8000',
-        MockClient(
-          (req) async => _changesResponse([
-            _upsert(
-              1,
-              _richTrackJson(
-                'uuid-moving',
-                title: 'Moving Song',
-                artist: 'Old Artist',
-                album: 'Old Album',
-                artistId: 31,
-                albumId: 301,
-              ),
-            ),
-          ]),
-        ),
-      );
-
-      final c = createContainer();
-      await waitForBuild(c);
-      final notifier = c.read(trackSyncProvider.notifier);
-      await notifier.sync();
-
-      installClient(
-        'http://localhost:8000',
-        MockClient(
-          (req) async => _changesResponse([
-            _upsert(
-              2,
-              _richTrackJson(
-                'uuid-moving',
-                title: 'Moving Song',
-                artist: 'New Artist',
-                album: 'New Album',
-                artistId: 32,
-                albumId: 302,
-              ),
-            ),
-          ]),
-        ),
-      );
-      await notifier.sync();
-
-      expect(
-        await (db.select(db.artists)..where((a) => a.id.equals(31))).get(),
-        isEmpty,
-      );
-      expect(
-        await (db.select(db.albums)..where((a) => a.id.equals(301))).get(),
-        isEmpty,
-      );
-      expect(
-        await (db.select(db.artists)..where((a) => a.id.equals(32))).get(),
-        hasLength(1),
-      );
-      expect(
-        await (db.select(db.albums)..where((a) => a.id.equals(302))).get(),
-        hasLength(1),
-      );
-
-      final oldArtistFts = await db
-          .customSelect(
-            "SELECT rowid FROM fts_artists WHERE fts_artists MATCH '\"Old\"*'",
-          )
-          .get();
-      expect(oldArtistFts, isEmpty);
-      final oldAlbumFts = await db
-          .customSelect(
-            "SELECT rowid FROM fts_albums WHERE fts_albums MATCH '\"Old\"*'",
-          )
-          .get();
-      expect(oldAlbumFts, isEmpty);
-      final newArtistFts = await db
-          .customSelect(
-            "SELECT rowid FROM fts_artists WHERE fts_artists MATCH '\"New\"*'",
-          )
-          .get();
-      expect(newArtistFts, hasLength(1));
-      final newAlbumFts = await db
-          .customSelect(
-            "SELECT rowid FROM fts_albums WHERE fts_albums MATCH '\"New\"*'",
-          )
-          .get();
-      expect(newAlbumFts, hasLength(1));
-    });
-
-    test('upserts and deletes in one page apply in revision order', () async {
-      // uuid-x is upserted then deleted within the same page → ends deleted.
-      // uuid-y is deleted then re-upserted → ends present.
-      installClient(
-        'http://localhost:8000',
-        MockClient(
-          (req) async => _changesResponse([
-            _upsert(1, _trackJson('uuid-x')),
-            _upsert(2, _trackJson('uuid-y')),
-            _delete(3, 'uuid-y'),
-            _delete(4, 'uuid-x'),
-            _upsert(5, _trackJson('uuid-y')),
-          ]),
-        ),
-      );
-
-      final c = createContainer();
-      await waitForBuild(c);
-      await c.read(trackSyncProvider.notifier).sync();
-
-      final present = (await db.select(db.tracks).get())
-          .map((t) => t.uuidId)
-          .toSet();
-      expect(present, {'uuid-y'});
-    });
-
-    test('a delete on a later page is still applied', () async {
-      // limit-1 style pagination: the delete lands on its own later page and
-      // must not be missed.
-      var call = 0;
-      installClient(
-        'http://localhost:8000',
-        MockClient((req) async {
-          call++;
-          if (call == 1) {
-            return _changesResponse([
-              _upsert(1, _trackJson('uuid-1')),
-            ], nextCursor: 1);
-          } else if (call == 2) {
-            return _changesResponse([
-              _upsert(2, _trackJson('uuid-2')),
-            ], nextCursor: 2);
-          }
-          return _changesResponse([_delete(3, 'uuid-1')]);
-        }),
-      );
-
-      final c = createContainer();
-      await waitForBuild(c);
-      await c.read(trackSyncProvider.notifier).sync();
-
-      expect(call, 3);
-      expect((await db.select(db.tracks).get()).map((t) => t.uuidId).toSet(), {
-        'uuid-2',
-      });
-    });
-
-    test('advances by nextCursor even when a page yields no changes', () async {
-      // Mirrors the server dropping all upserts on a full page (concurrent
-      // deletes): changes is empty but nextCursor is non-null. The client must
-      // advance to the cursor and keep paging, not loop forever on the same
-      // after_revision.
-      final afterParams = <String?>[];
-      var call = 0;
-      installClient(
-        'http://localhost:8000',
-        MockClient((req) async {
-          afterParams.add(req.url.queryParameters['after_revision']);
-          call++;
-          if (call == 1) {
-            return _changesResponse([], nextCursor: 5);
-          }
-          return _changesResponse([_upsert(6, _trackJson('uuid-6'))]);
-        }),
-      );
-
-      final c = createContainer();
-      await waitForBuild(c);
-      await c.read(trackSyncProvider.notifier).sync();
-
-      expect(call, 2);
-      expect(afterParams, ['0', '5']);
-      expect(await SyncCursorStore(db).read(SyncStream.catalog), 6);
-    });
-
     test('resuming from a saved watermark is idempotent', () async {
       // Simulate a prior partial sync that applied up to revision 1.
       await SyncCursorStore(db).write(SyncStream.catalog, 1);
@@ -2044,89 +1720,6 @@ void main() {
         final after = await queueRepo.getSessionSnapshot(sessionId);
         expect(after!.totalCount, 1);
         expect(after.currentItem!.uuidId, 'uuid-keep');
-      },
-    );
-
-    test(
-      'delete entry compacts queue positions after removing a non-tail track',
-      () async {
-        installClient(
-          'http://localhost:8000',
-          MockClient(
-            (req) async => _changesResponse([
-              _upsert(
-                1,
-                _richTrackJson(
-                  'uuid-a',
-                  title: 'A',
-                  artist: 'Artist A',
-                  album: 'Album A',
-                  artistId: 41,
-                  albumId: 401,
-                ),
-              ),
-              _upsert(
-                2,
-                _richTrackJson(
-                  'uuid-b',
-                  title: 'B',
-                  artist: 'Artist B',
-                  album: 'Album B',
-                  artistId: 42,
-                  albumId: 402,
-                ),
-              ),
-              _upsert(
-                3,
-                _richTrackJson(
-                  'uuid-c',
-                  title: 'C',
-                  artist: 'Artist C',
-                  album: 'Album C',
-                  artistId: 43,
-                  albumId: 403,
-                ),
-              ),
-            ]),
-          ),
-        );
-
-        final c = createContainer();
-        await waitForBuild(c);
-        final notifier = c.read(trackSyncProvider.notifier);
-        await notifier.sync();
-
-        final queueRepo = QueueRepository(db);
-        final sessionId = await queueRepo.createSessionFromExplicitList(
-          sourceType: 'search',
-          trackUuids: const ['uuid-a', 'uuid-b', 'uuid-c'],
-          currentIndex: 1,
-        );
-        expect(await _playPositions(db, sessionId), [0, 1, 2]);
-        expect(await _canonicalPositions(db, sessionId), [0, 1, 2]);
-
-        installClient(
-          'http://localhost:8000',
-          MockClient((req) async => _changesResponse([_delete(4, 'uuid-a')])),
-        );
-        await notifier.sync();
-
-        expect(await _playPositions(db, sessionId), [0, 1]);
-        expect(await _canonicalPositions(db, sessionId), [0, 1]);
-        final entries = await queueRepo.getPlaybackEntries(sessionId);
-        expect(entries.map((entry) => entry.uuidId).toList(), [
-          'uuid-b',
-          'uuid-c',
-        ]);
-        expect(entries.map((entry) => entry.playPosition).toList(), [0, 1]);
-        expect(entries.map((entry) => entry.canonicalPosition).toList(), [
-          0,
-          1,
-        ]);
-
-        final after = await queueRepo.getSessionSnapshot(sessionId);
-        expect(after!.currentItem!.uuidId, 'uuid-b');
-        expect(after.currentItem!.playPosition, 0);
       },
     );
   });

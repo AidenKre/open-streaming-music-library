@@ -513,10 +513,7 @@ void main() {
     });
     tearDown(() => h.db.close());
 
-    Future<void> base() => h.sync([
-      [_Up(t1), _Up(t2), _Up(t3)],
-      [_Up(t4), _Up(t5), _Up(t6)],
-    ]);
+    Future<void> base() => _syncLibrary(h);
 
     test('new tracks, in two pages, are found', () async {
       await base();
@@ -612,34 +609,6 @@ void main() {
         probes: _probes,
       );
       expect(await _trackHits(h.db, 'green'), ['t1']);
-    });
-
-    test('an artist left with no tracks leaves the artist index', () async {
-      await base();
-      await h.sync([
-        [
-          _Up(
-            const _T(
-              't1',
-              title: 'Blue Moon',
-              artist: 'Sarah Vaughan',
-              album: 'Sassy',
-              artistId: 5,
-              albumId: 50,
-            ),
-          ),
-          _Del('t3'),
-        ],
-      ]);
-      await _expectMatchesRebuild(
-        h.db,
-        when: 'after Ella lost her tracks',
-        probes: _probes,
-      );
-      expect(await _artistHits(h.db, 'ella'), isEmpty);
-      expect(await _albumHits(h.db, 'songbook'), isEmpty);
-      expect(await _artistHits(h.db, 'sarah'), [5]);
-      expect(await _trackHits(h.db, 'blue'), ['t1']);
     });
 
     test('a page of deletions only: the emptied artist and album leave their '
@@ -1206,9 +1175,55 @@ void main() {
   });
 }
 
+Future<void> _syncLibrary(_Harness h) => h.sync([
+  [_Up(t1), _Up(t2), _Up(t3)],
+  [_Up(t4), _Up(t5), _Up(t6)],
+]);
+
 void _singleSyncTests() {
+  _emptiedParentTests();
   _refetchTests();
   _unspacedScriptTests();
+}
+
+void _emptiedParentTests() {
+  group('parents left with no track', () {
+    test('an artist and an album left with no tracks leave their tables and '
+        'the search', () async {
+      final h = _Harness.recorded();
+      await h.init();
+      addTearDown(h.db.close);
+      await _syncLibrary(h);
+      await h.sync([
+        [
+          _Up(
+            const _T(
+              't1',
+              title: 'Blue Moon',
+              artist: 'Sarah Vaughan',
+              album: 'Sassy',
+              artistId: 5,
+              albumId: 50,
+            ),
+          ),
+          _Del('t3'),
+        ],
+      ]);
+      await _expectMatchesRebuild(
+        h.db,
+        when: 'after Ella lost her tracks',
+        probes: _probes,
+      );
+      final artists = await h.db.select(h.db.artists).get();
+      final albums = await h.db.select(h.db.albums).get();
+      expect({for (final a in artists) a.id}, {2, 3, 4, 5});
+      expect({for (final a in albums) a.id}, {20, 31, 40, 50});
+      expect(await _artistHits(h.db, 'ella'), isEmpty);
+      expect(await _albumHits(h.db, 'songbook'), isEmpty);
+      expect(await _artistHits(h.db, 'sarah'), [5]);
+      expect(await _trackHits(h.db, 'blue'), ['t1']);
+    });
+  });
 }
 
 void _refetchTests() {
