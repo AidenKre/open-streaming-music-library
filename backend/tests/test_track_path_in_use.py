@@ -1,11 +1,12 @@
-"""``Database.track_path_in_use``: is a path some track's master?
+"""Which track holds a name: ``Database.track_path_in_use`` and
+``Database.track_identities_in_folder``.
 
-Journal recovery asks this before it deletes a file, so it must answer "yes"
-for every spelling the filesystem treats as the same name. APFS (macOS) folds
-Unicode case and ignores the NFC/NFD difference, and ingest paths are not
-normalised, so ``Élan/…`` and ``élan/…``, or ``Café`` spelled with one code
-point or two, name the same file. On a case-sensitive filesystem the answer is
-then more careful than it needs to be, which is the safe direction.
+The server asks before it deletes a file, so both must find a track under every
+spelling the filesystem treats as the same name. APFS (macOS) folds Unicode case
+and ignores the difference between composed and decomposed letters, and ingest
+paths are not normalised, so ``Élan`` and ``élan`` name the same file. On a
+case-sensitive filesystem the answer is then more careful than it needs to be,
+which is the safe direction.
 """
 
 from pathlib import Path
@@ -15,49 +16,82 @@ import pytest
 from app.database import ANY_OWNER
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from tests.owned_database import add_test_user
+from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.track_editor_fixtures import _add_track, _db
 
-NFC_CAFE = "Café"
-NFD_CAFE = "Café"
+# (the name as a track stores it, the name as it is asked for). Escapes stand
+# where two spellings look alike on the screen.
+SAME_NAME = {
+    "case of ASCII letters": ("Art", "ART"),
+    "case of an accented letter": ("Élan", "élan"),
+    "accent stored composed": ("Caf\u00e9", "Cafe\u0301"),
+    "accent stored decomposed": ("Cafe\u0301", "Caf\u00e9"),
+    "sharp s stored": ("Straße", "STRASSE"),
+    "sharp s asked": ("STRASSE", "straße"),
+    "n after an apostrophe": ("\u0149", "\u02bcN"),
+    "j with caron": ("\u01f0", "J\u030c"),
+    "ffi ligature": ("\ufb03", "FFI"),
+    "dotted capital I": ("\u0130", "i\u0307"),
+    "Greek letter with two marks": ("\u0390", "\u0399\u0308\u0301"),
+    "Greek two marks as one sign": ("\u0390", "\u0399\u0344"),
+    "Hangul syllables and their letters": (
+        "\ud55c\uae00",
+        "\u1112\u1161\u11ab\u1100\u1173\u11af",
+    ),
+    "two marks in the other order": ("a\u0323\u0302", "a\u0302\u0323"),
+    "letter with two marks stored composed": ("\u1ead", "A\u0302\u0323"),
+    "a mark at the start": ("\u0301rt", "\u0301RT"),
+    "full-width letter": ("\uff21", "\uff41"),
+    "spaces at the edges": (" lead ", " LEAD "),
+    "dots at the edges": ("..x.", "..X."),
+}
+
+DIFFERENT_NAME = {
+    "an accent is not a case": ("Caf\u00e9", "Cafe"),
+    "an accent on the first letter": ("Élan", "Elan"),
+    "an accent on the last letter": ("Arte", "Art\u00e9"),
+    "one character more": ("Art", "Art2"),
+    "a mark at the start": ("\u0301rt", "rt"),
+    "a full-width letter is not ASCII": ("\uff21", "A"),
+    "a space at the start": (" lead", "lead"),
+    "a space at the end": ("trail ", "trail"),
+    "dots at the start": ("..x", "x"),
+    "a dot inside": ("a.b", "ab"),
+}
 
 
-@pytest.mark.parametrize(
-    "stored,asked",
-    [
-        ("Élan", "élan"),  # non-ASCII case
-        ("élan", "ÉLAN"),
-        (NFC_CAFE, NFD_CAFE),  # composed vs decomposed
-        (NFD_CAFE, NFC_CAFE),
-        ("STRASSE", "straße"),  # full case folding (ß)
-        ("Art", "art"),  # ASCII case, as before
-        ("\u0390", "\u0399\u0308\u0301"),  # canonical caseless: NFC before casefold is not enough
-    ],
-)
-def test_another_spelling_of_a_tracks_master_is_in_use(
-    tmp_path: Path, stored: str, asked: str
+def _folder(name: str) -> str:
+    return f"/music/owner/{name}"
+
+
+def _song(name: str) -> str:
+    """A file called ``name`` in a folder called ``name``."""
+    return f"{_folder(name)}/{name}.flac"
+
+
+def _tracks_in(db: OwnedTestDatabase, name: str) -> list[str]:
+    rows = db.track_identities_in_folder(_folder(name), owner_id=ANY_OWNER)
+    return [row["uuid_id"] for row in rows]
+
+
+@pytest.mark.parametrize("stored,asked", SAME_NAME.values(), ids=SAME_NAME.keys())
+def test_both_questions_find_a_track_under_another_spelling(
+    db: OwnedTestDatabase, stored: str, asked: str
 ) -> None:
-    db = _db(tmp_path)
-    _add_track(db, tmp_path / "owner" / stored / "song.m4a", "B", "Art")
+    track = _add_track(db, _song(stored), "B", "Art")
 
-    assert db.track_path_in_use(str(tmp_path / "owner" / asked / "song.m4a"), owner_id=ANY_OWNER)
+    assert db.track_path_in_use(_song(asked), owner_id=ANY_OWNER)
+    assert _tracks_in(db, asked) == [track.uuid_id]
 
 
-@pytest.mark.parametrize(
-    "stored,asked",
-    [
-        (NFC_CAFE, "Cafe"),  # an accent is not a case
-        ("Élan", "Elan"),
-        ("Art", "Art2"),
-    ],
-)
-def test_a_different_name_is_not_in_use(tmp_path: Path, stored: str, asked: str) -> None:
-    db = _db(tmp_path)
-    _add_track(db, tmp_path / "owner" / stored / "song.m4a", "B", "Art")
+@pytest.mark.parametrize("stored,asked", DIFFERENT_NAME.values(), ids=DIFFERENT_NAME.keys())
+def test_neither_question_takes_a_different_name_for_a_tracks(
+    db: OwnedTestDatabase, stored: str, asked: str
+) -> None:
+    _add_track(db, _song(stored), "B", "Art")
 
-    assert not db.track_path_in_use(
-        str(tmp_path / "owner" / asked / "song.m4a"), owner_id=ANY_OWNER
-    )
+    assert not db.track_path_in_use(_song(asked), owner_id=ANY_OWNER)
+    assert _tracks_in(db, asked) == []
 
 
 def test_the_excluded_track_is_excluded_under_every_spelling(tmp_path: Path) -> None:
@@ -100,3 +134,6 @@ def test_a_named_owner_sees_only_its_own_tracks(tmp_path: Path) -> None:
     assert not db.track_path_in_use(theirs, owner_id=db.owner_id)
     assert db.track_path_in_use(mine, owner_id=ANY_OWNER)
     assert db.track_path_in_use(theirs, owner_id=ANY_OWNER)
+    folder = str(Path(theirs).parent)
+    assert db.track_identities_in_folder(folder, owner_id=db.owner_id) == []
+    assert len(db.track_identities_in_folder(folder, owner_id=other)) == 1
