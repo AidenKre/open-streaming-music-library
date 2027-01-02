@@ -8,11 +8,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/uploads_api.dart' show uploadsApiProvider;
 import 'package:frontend/database/database.dart'
     show AppDatabase, UploadIntentsCompanion;
 import 'package:frontend/models/dto/upload_dtos.dart'
-    show UploadBatch, UploadTally, UploadUsage;
+    show UploadBatch, UploadTally;
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/upload_group.dart';
 import 'package:frontend/models/upload_item_state.dart';
@@ -29,9 +28,8 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
 import '../../helpers/fake_session_service.dart';
-import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/query_probes.dart' show RowCounter;
-import '../../helpers/run_async_until.dart' show waitForEmission, withinTime;
+import '../../helpers/run_async_until.dart' show waitForEmission;
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart' show testContainer;
 import '../../helpers/test_database.dart' show testDatabase;
@@ -754,51 +752,6 @@ void main() {
           reason:
               'nothing changed in the first write, so nothing was read for it',
         );
-      },
-    );
-  });
-
-  group('the storage line', () {
-    test(
-      'is read when the last local upload ends, before any timer tick',
-      () async {
-        final usageRead = Completer<void>();
-        var reads = 0;
-        final api = FakeUploadsApi()
-          ..onUsage = () async {
-            reads++;
-            if (!usageRead.isCompleted) usageRead.complete();
-            return UploadUsage(
-              libraryBytes: 1,
-              librarySizesUnknown: 0,
-              waitingBytes: 0,
-              waitingToCheck: 0,
-              limit: const SizeLimitNone(),
-            );
-          };
-        final c = testContainer(
-          overrides: [
-            uploadsApiProvider.overrideWithValue(api),
-            uploadStateCountsProvider.overrideWith((ref) => stateCounts.stream),
-            uploadManagerProvider.overrideWithValue(manager),
-          ],
-        );
-        final sub = c.listen(uploadUsageProvider, (_, _) {});
-        addTearDown(sub.close);
-        await stateCountsListened.future;
-
-        stateCounts.add(groupsByState({.transferring: 1}));
-        await pumpEventQueue();
-        expect(reads, 0, reason: 'work started: nothing is read before a tick');
-
-        // No batch changed and the timer was never advanced.
-        stateCounts.add(groupsByState({.imported: 1}));
-        await withinTime(
-          usageRead.future,
-          limit: const Duration(seconds: 2),
-          reason: 'a read of the usage after the last local upload ended',
-        );
-        expect(reads, 1);
       },
     );
   });

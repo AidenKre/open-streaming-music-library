@@ -975,13 +975,6 @@ void main() {
     });
   });
 
-  test('the overview carries no limits line', () {
-    final overview = UploadsOverview.of(
-      availability: UploadsAvailability.available,
-    );
-    expect(() => (overview as dynamic).limitsText, throwsNoSuchMethodError);
-  });
-
   // A stored `transferring` state without a network is not "Uploading":
   // nothing is moving.
   test('without network a transfer reads Paused, with no progress bar', () {

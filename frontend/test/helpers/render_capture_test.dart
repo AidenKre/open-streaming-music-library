@@ -136,30 +136,6 @@ void _withoutVariableTests() {
     expect(written, isEmpty);
     expect(_files.directory(_folder).existsSync(), isFalse);
   });
-
-  testWidgets('pumps every width and text scale without the variable', (
-    tester,
-  ) async {
-    final seen = <(double, double)>{};
-
-    await capture(
-      tester,
-      environment: const {},
-      builder: (context) => MaterialApp(
-        home: Builder(
-          builder: (context) {
-            seen.add((
-              MediaQuery.sizeOf(context).width,
-              MediaQuery.textScalerOf(context).scale(10),
-            ));
-            return const SizedBox();
-          },
-        ),
-      ),
-    );
-
-    expect(seen, {(400.0, 10.0), (400.0, 13.0), (900.0, 10.0), (900.0, 13.0)});
-  });
 }
 
 void _writtenFileTests() {

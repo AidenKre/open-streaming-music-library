@@ -140,6 +140,7 @@ void main() {
 
       counts.add(groupsByState({.imported: 1}));
       await tester.pump();
+      expect(reads, 4, reason: 'read when the last work ends, not at a tick');
       await tester.pump(usageRefreshInterval * 4);
       expect(
         reads,

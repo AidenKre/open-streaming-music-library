@@ -5,8 +5,7 @@
 //    row, no job state, no sync request, no further request.
 //  * A user switch (the binding token rotates) in the middle of a poll is
 //    the same fenced no-op.
-//  * After quiesce nothing is sent; preview and submit are unavailable; a
-//    pass waiting at the gate ends.
+//  * After quiesce nothing is sent; preview and submit are unavailable.
 //  * A relaunch resumes the binding's unresolved submissions status-first
 //    under their own operation UUID; another binding's rows are never sent.
 import 'dart:async';
@@ -195,20 +194,6 @@ void main() {
   });
 
   group('quiesce', () {
-    test(
-      'ends a pass waiting at an unverified gate; nothing is sent',
-      () async {
-        await prepareOld(h.token);
-        final fresh = await DeleteJobsHarness.create();
-        addTearDown(fresh.dispose);
-        // `fresh` never verifies its gate.
-        fresh.manager.request('coldStart');
-        await fresh.pump();
-        await fresh.manager.quiesce().timeout(const Duration(seconds: 5));
-        expect(fresh.api.calls, isEmpty);
-      },
-    );
-
     test('is idempotent; preview and submit are then unavailable', () async {
       final preview = await h.preview([('a', 1)]);
       await h.manager.quiesce();

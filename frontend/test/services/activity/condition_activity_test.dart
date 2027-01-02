@@ -5,6 +5,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/upload_item_state.dart';
+import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/activity/activity_registration.dart';
 
 import '../../helpers/activity_fakes.dart';
@@ -27,7 +28,24 @@ typedef _Case = ({
   ActivityItem item,
 });
 
-final List<_Case> _connectionCases = [
+/// The table of conditions: how each of [kind] starts and ends. A job has
+/// none.
+List<_Case> _casesOf(ActivityKind kind) => switch (kind) {
+  ActivityKind.upload ||
+  ActivityKind.deletion ||
+  ActivityKind.conversion ||
+  ActivityKind.download ||
+  ActivityKind.batchEdit => const [],
+  ActivityKind.offline => _offlineCases,
+  ActivityKind.serverBlocked => _blockedCases,
+  ActivityKind.librarySync => _syncCases,
+  ActivityKind.staleDownloads => _staleCases,
+  ActivityKind.editsToAnswer => _answerCases,
+  ActivityKind.waitingEdits => _waitingCases,
+  ActivityKind.possibleDuplicates => _duplicateCases,
+};
+
+final List<_Case> _offlineCases = [
   (
     name: 'offline',
     hold: (fakes, _) => fakes.conditions
@@ -45,6 +63,9 @@ final List<_Case> _connectionCases = [
       isWork: false,
     ),
   ),
+];
+
+final List<_Case> _blockedCases = [
   (
     name: 'signed out',
     hold: (fakes, _) =>
@@ -79,6 +100,9 @@ final List<_Case> _connectionCases = [
       isWork: false,
     ),
   ),
+];
+
+final List<_Case> _syncCases = [
   (
     name: 'a restored server',
     hold: (fakes, _) => fakes.conditions.sync(const ServerRestoredLine()),
@@ -131,7 +155,7 @@ final List<_Case> _connectionCases = [
   ),
 ];
 
-final List<_Case> _workLeftCases = [
+final List<_Case> _staleCases = [
   (
     name: 'stale downloads',
     hold: (fakes, _) => fakes.conditions.staleDownloads = 2,
@@ -148,6 +172,9 @@ final List<_Case> _workLeftCases = [
       isWork: false,
     ),
   ),
+];
+
+final List<_Case> _answerCases = [
   (
     name: 'edits to answer',
     hold: (fakes, _) => fakes.conditions.edits(conflicted: 2, rejected: 3),
@@ -183,6 +210,9 @@ final List<_Case> _workLeftCases = [
       count: 3,
     ),
   ),
+];
+
+final List<_Case> _waitingCases = [
   (
     name: 'waiting edits',
     hold: (fakes, _) => fakes.conditions.edits(pending: 1),
@@ -214,6 +244,9 @@ final List<_Case> _workLeftCases = [
       isWork: false,
     ),
   ),
+];
+
+final List<_Case> _duplicateCases = [
   for (final (count, title) in [
     (1, '1 upload is a possible duplicate'),
     (1200, '1,200 uploads are possible duplicates'),
@@ -246,21 +279,25 @@ List<ActivityItem> _reports(ProviderContainer container) => [
 ];
 
 void _conditionTests() {
-  group('a condition is reported while it holds, and not after', () {
+  group('a condition is listed while it holds, and as over after', () {
     for (final (:name, :hold, :end, :item) in [
-      ..._connectionCases,
-      ..._workLeftCases,
+      for (final kind in ActivityKind.values) ..._casesOf(kind),
     ]) {
-      test(name, () {
+      test(name, () async {
         final fakes = ActivityFakes();
         final container = fakes.container();
-        expect(_reports(container), isEmpty);
+        container.listen(activityFeedProvider, (_, _) {});
+        expect(container.read(activityFeedProvider), isEmpty);
 
         hold(fakes, container);
-        expect(_reports(container), [item]);
+        await container.pump();
+        expect(container.read(activityFeedProvider), [item]);
 
         end(fakes, container);
-        expect(_reports(container), isEmpty);
+        await container.pump();
+        expect(container.read(activityFeedProvider), [
+          item.flagged(cleared: true, dismissedFromBanner: false),
+        ]);
       });
     }
   });

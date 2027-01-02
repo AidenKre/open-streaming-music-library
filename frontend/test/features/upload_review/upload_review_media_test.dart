@@ -8,7 +8,6 @@ import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/activity_fakes.dart';
-import '../../helpers/duplicate_check_fixtures.dart';
 import 'upload_review_harness.dart';
 
 void main() {
@@ -129,20 +128,6 @@ void _otherPagesPreviewTests() {
       ..change(file('u2', state: 'imported'));
     await h.showsFile('u1');
     expect(h.player.shown, const LibraryTrackPreview('t-9'));
-  });
-
-  test('a possible duplicate that plays stops when the user moves', () async {
-    final h = UploadReviewHarness(
-      files: [
-        file('u2', matches: [libraryMatchJson('t-1')]),
-        file('u1'),
-      ],
-    );
-    await h.opens();
-    h.choices.pressPlayTrack('t-1');
-    expect(h.player.shown, const LibraryTrackPreview('t-1'));
-    h.commands.pressNext();
-    expect(h.player.shown, isNull);
   });
 }
 

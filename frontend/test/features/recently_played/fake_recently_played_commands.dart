@@ -9,13 +9,7 @@ import 'package:frontend/models/media_kind.dart';
 class FakeRecentlyPlayedCommands implements RecentlyPlayedCommands {
   final calls = <String>[];
 
-  /// The place given with each command that opens a menu, in order.
-  final anchors = <Rect>[];
-
-  void _menu(String call, Rect anchor) {
-    anchors.add(anchor);
-    calls.add('$call $anchor');
-  }
+  void _menu(String call, Rect anchor) => calls.add('$call $anchor');
 
   @override
   void takeSnapshot() => calls.add('take snapshot');

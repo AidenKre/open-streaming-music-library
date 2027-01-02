@@ -81,9 +81,8 @@ void _offTests() {
       for (final label in ['Play Ann', 'Shuffle Ann']) {
         await tester.tap(spokenPart(label), warnIfMissed: false);
         await tester.pump();
-        expect(commands.calls, isNot(contains(contains('artist'))));
+        expect(commands.calls, isEmpty);
       }
-      commands.calls.clear();
       await tester.tap(spokenPart('Shuffle Bo'));
       expect(commands.calls, ['shuffle artist a']);
 

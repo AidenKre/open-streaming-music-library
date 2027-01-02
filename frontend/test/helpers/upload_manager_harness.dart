@@ -165,24 +165,6 @@ class ManualTimers {
   }
 }
 
-/// A file source that records every read of its content.
-class _CountingSource extends FileUploadSource {
-  _CountingSource(FileUploadSource from, this._reads)
-    : super(
-        path: from.path,
-        displayName: from.displayName,
-        length: from.length,
-        mtimeMs: from.mtimeMs,
-      );
-  final List<String> _reads;
-
-  @override
-  Stream<List<int>> openRead() {
-    _reads.add(path);
-    return super.openRead();
-  }
-}
-
 /// A file held in the harness's memory: [UploadHarness.file].
 class _HarnessFile extends FileUploadSource {
   _HarnessFile(
@@ -306,17 +288,6 @@ class UploadHarness {
   /// Default: Linux, where a relaunch resumes a folder run by itself.
   Capabilities capabilities = linuxDevice;
 
-  /// The paths whose content the preparation read, when [countingOpen] is
-  /// [openWalked] (the transfers' reads go through [openSource] and are not
-  /// counted here).
-  final contentReads = <String>[];
-
-  /// Opens as `FileUploadSource.open` (with the modification time) and
-  /// returns a source that records each read of its content in
-  /// [contentReads].
-  Future<FileUploadSource> countingOpen(String path) async =>
-      _CountingSource(await FileUploadSource.open(path), contentReads);
-
   /// Runs once after a pass has listed the unresolved submissions and before
   /// it sends them (null: nothing).
   Future<void> Function()? afterUnresolvedListed;
@@ -324,11 +295,7 @@ class UploadHarness {
   /// The device setting Import without review, as the manager reads it.
   bool importWithoutReview = false;
 
-  /// The server's unfinished deletion jobs, as the manager's pruning reads
-  /// them (null: the list could not be read).
-  Set<String>? unfinishedDeletionJobs;
-
-  /// Completes once a pruning pass has asked for [unfinishedDeletionJobs]
+  /// Completes once a pruning pass has asked for the unfinished deletion jobs
   /// and returned: the first pass after the manager starts has ended.
   Future<void> get prunePassEnded => _prunePassEnded.future;
   final _prunePassEnded = Completer<void>();
@@ -371,7 +338,8 @@ class UploadHarness {
       scheduleMicrotask(() {
         if (!_prunePassEnded.isCompleted) _prunePassEnded.complete();
       });
-      return unfinishedDeletionJobs;
+      // The list could not be read.
+      return null;
     },
     shortcut: shortcut,
     known: known,

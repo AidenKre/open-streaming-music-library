@@ -325,7 +325,7 @@ void _hoverTests() {
         await tester.tap(_inHovered(label).first, warnIfMissed: false);
         await tester.pump();
       }
-      expect(commands.calls, isNot(contains(contains('row action'))));
+      expect(commands.calls, isEmpty);
 
       await changeLibrary(
         tester,
