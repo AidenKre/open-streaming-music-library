@@ -1,9 +1,11 @@
 """The inventory of ``Database`` methods by owner scope.
 
 - Every public ``Database`` method is classified. Owned methods take a
-  required keyword-only ``owner_id`` (omitting it is a ``TypeError``), and a
-  ``Library`` exposes exactly the owned set.
+  required keyword-only ``owner_id`` (omitting it is a ``TypeError``). They are
+  the ones a ``Library`` offers (``app.library.OWNED_METHODS``) and
+  ``OWNED_NOT_ON_A_LIBRARY``.
 - ``ANY_OWNER`` appears only at the documented by-UUID worker sites.
+- The raw ``Database`` is used only at the documented sites.
 
 A method added later must be classified here; an unclassified one fails.
 """
@@ -21,130 +23,14 @@ from app.database import ANY_OWNER
 from app.database.database import Database
 from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo, JournalRow
 from app.database.tracks import SIZE_UNCHANGED
-from app.library import Library
+from app.library import OWNED_METHODS, Library
 from app.models.history import HistoryEvent
 from app.models.track import Track
 from tests.app_source import source_and_tree
-from tests.conftest import ConfigureApp
 from tests.database_fixtures import OwnedTestDatabase, make_db
 from tests.rows import track_of
 
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
-
-# Owned data: tracks, edits, delete, changes, tombstones, history, jobs,
-# journal, user settings.
-OWNED = {
-    "add_track",
-    "insert_conversion_job",
-    "insert_journal_entries",
-    "insert_history_events",
-    "seed_user_setting",
-    "get_track_by_uuid",
-    "apply_track_metadata_edit",
-    "apply_batch_metadata_edit",
-    # The batch edit's receipt and checks, read before any file is copied.
-    "plan_batch_edit",
-    # Its background job and its status.
-    "has_unended_batch_edit",
-    "accept_batch_edit",
-    "get_batch_edit",
-    "unfinished_batch_files",
-    "get_track_file_path",
-    "get_track_file",
-    # Journal recovery: is a path some track's master (ANY_OWNER from recovery).
-    "track_path_in_use",
-    # The tracks (and stored exact hashes) whose master lies in one library
-    # folder; the import's name-clash test (ANY_OWNER from make_pipeline).
-    "track_identities_in_folder",
-    # The admin tool's library check: the master paths of one owner's live tracks.
-    "live_track_paths",
-    "get_all_track_uuids",
-    "get_changes",
-    "get_history_changes",
-    "get_conversion_job",
-    "list_conversion_jobs_with_status",
-    "list_conversion_jobs",
-    "mark_conversion_job_running",
-    "mark_conversion_job_failed",
-    "requeue_conversion_job",
-    "mark_conversion_job_cancelled",
-    "complete_conversion_job",
-    # A same-file conversion whose final swap was refused is taken back.
-    "undo_inplace_conversion",
-    # A same-file conversion whose swap the next start finished or ended.
-    "settle_swapped_conversion_job",
-    "bump_track_revision",
-    "refresh_track_audio_properties",
-    "refresh_same_audio_file",
-    "list_journal_entries",
-    "get_journal_entry",
-    "has_journal_entry_for_uuid",
-    "staged_master_copy",
-    "delete_journal_entry",
-    "get_tracks_missing_cover_art",
-    "update_track_cover_art_id",
-    "mark_cover_art_unusable",
-    "get_user_setting",
-    "set_user_setting",
-    "set_storage_limit",
-    "filter_owned_track_uuids",
-    "owns_cover_art",
-    "get_owned_cover_art",  # the /cover_art lookup, behind owns_cover_art
-    "mark_audio_identity_stale",
-    "write_conversion_identity",
-    "get_audio_identity",
-    # The candidate-store API (no endpoint).
-    "set_duplicate_candidate_status",
-    "get_identity_coverage_summary",
-    "owner_usage",
-    "upload_usage_figures",
-    # Which uploaded files the caller's library already knows.
-    "known_uploaded_files",
-    # The duplicates API's reads.
-    "list_duplicate_candidates",
-    "count_duplicate_candidates",
-    # The reader-side pending-deletion predicate (open_track_source).
-    "is_pending_deletion",
-    # The upload API, reached only through the caller's Library.
-    "allocate_upload_batch",
-    "get_upload_batch",
-    "upload_batch_exists",
-    "list_upload_items",
-    "get_upload_item",
-    "list_upload_batches",
-    # The streamed receipt.
-    "begin_upload_receipt",
-    "complete_upload_receipt",
-    "end_upload_receipt",
-    "record_upload_progress",
-    "cancel_upload_item",
-    # A cancel gives a validated source back.
-    "get_upload_item_source_path",
-    # A Retry of a failed archive gives its failed children's sources back first.
-    "list_upload_children",
-    "list_upload_children_holding_sources",
-    "release_removed_upload_source",
-    "retry_upload_item",
-    "accept_upload_commit",
-    "resolve_upload_duplicate",
-    "get_upload_preview",
-    # The items page resolves its matches in two queries.
-    "upload_page_tracks",
-    "upload_page_staged_items",
-    # The deletion preview, jobs and receipts API.
-    "get_deletion_preview_facts",
-    "create_deletion_job",
-    "get_deletion_job",
-    "list_deletion_jobs",
-    # The Last.fm connection and outbox rows behind the routes.
-    "get_lastfm_connection",
-    "store_lastfm_pending_token",
-    "clear_lastfm_pending_token",
-    "bind_lastfm_session",
-    "enable_lastfm_scrobbling",
-    "disconnect_lastfm",
-    "get_lastfm_outbox_summary",
-}
 
 # Owned methods a Library does not offer: no request and no service acting for
 # one owner calls them. Start-up recovery does, on the Database, naming the
@@ -157,6 +43,8 @@ OWNED_NOT_ON_A_LIBRARY = {
     "owner_usage",
     "set_storage_limit",
 }
+
+OWNED = OWNED_METHODS | OWNED_NOT_ON_A_LIBRARY
 
 # Server-wide: no owner, plus the users table.
 SERVER_WIDE = {
@@ -537,19 +425,12 @@ def test_a_library_exposes_exactly_the_owned_methods(db: OwnedTestDatabase) -> N
     """All of them but the ones named in ``OWNED_NOT_ON_A_LIBRARY``."""
     library = Library(db, db.owner_id)
 
-    assert OWNED_NOT_ON_A_LIBRARY <= OWNED
-    for name in OWNED - OWNED_NOT_ON_A_LIBRARY:
+    assert not OWNED_NOT_ON_A_LIBRARY & OWNED_METHODS
+    for name in OWNED_METHODS:
         assert callable(getattr(library, name)), name
     for name in (_public_methods() - OWNED) | OWNED_NOT_ON_A_LIBRARY:
         with pytest.raises(AttributeError):
             getattr(library, name)
-
-
-def test_the_librarys_allow_list_names_only_methods_the_database_has() -> None:
-    """A name left on the list after its method is gone would hide that."""
-    from app.library import OWNED_METHODS
-
-    assert OWNED_METHODS == OWNED - OWNED_NOT_ON_A_LIBRARY
 
 
 def _track() -> Track:
@@ -758,9 +639,10 @@ UNBOUND_DATABASE_SITES: set[tuple[str, str]] = {
 }
 
 
-def _attribute_sites(*names: str) -> set[tuple[str, str]]:
+def _attribute_sites(*names: str, but_on: tuple[str, ...] = ()) -> set[tuple[str, str]]:
     """Every (path under app/, enclosing function) that reads an attribute
-    called one of ``names``, or mentions one in a ``getattr``-style string."""
+    called one of ``names``, or mentions one in a ``getattr``-style string.
+    An attribute of an expression written as in ``but_on`` does not count."""
     sites = set()
     for path in sorted(APP_DIR.rglob("*.py")):
         relative = path.relative_to(APP_DIR).as_posix()
@@ -772,9 +654,11 @@ def _attribute_sites(*names: str) -> set[tuple[str, str]]:
                         sites.add((relative, f"{scope}.{child.name}" if scope else child.name))
                     visit(child, f"{scope}.{child.name}" if scope else child.name)
                     continue
-                if (isinstance(child, ast.Attribute) and child.attr in names) or (
-                    isinstance(child, ast.Constant) and child.value in names
-                ):
+                if (
+                    isinstance(child, ast.Attribute)
+                    and child.attr in names
+                    and ast.unparse(child.value) not in but_on
+                ) or (isinstance(child, ast.Constant) and child.value in names):
                     sites.add((relative, scope or "<module>"))
                 visit(child, scope)
 
@@ -784,9 +668,8 @@ def _attribute_sites(*names: str) -> set[tuple[str, str]]:
 
 def test_the_unbound_database_is_taken_from_a_library_only_at_the_documented_sites() -> None:
     """A Library binds every call to its owner; ``unbound_database`` is the one
-    way around that. The route guard below reads only an endpoint's own source,
-    so a helper could hand a request's Library on: this test reads every module
-    of the server instead."""
+    way around that. A helper can be handed a request's Library, so every module
+    of the server is read."""
     assert _attribute_sites("unbound_database") == UNBOUND_DATABASE_SITES
 
 
@@ -794,31 +677,34 @@ def test_nothing_outside_the_library_reads_its_private_database() -> None:
     assert {site for site in _attribute_sites("_db") if site[0] != "library.py"} == set()
 
 
-# Routes that may read the raw Database: only server-wide facts.
-# register, login: the users and auth_sessions tables (server-wide),
-# never owned data. logout, me: the caller's own auth_sessions row and
-# users row (server-wide), never owned data. (get_app_info reads the server
-# identity cached at start-up, app.state.server_instance_id.)
-DATABASE_ROUTES = {"register", "login", "logout", "me"}
+# Where the raw Database is taken from the server's state (or put there), as
+# (path under app/, enclosing function). In a request only server-wide facts are
+# read from it, and ``current_library`` binds it to the caller.
+RAW_DATABASE_SITES: set[tuple[str, str]] = {
+    ("library.py", "current_library"),
+    # The session lookup that says who the caller is.
+    ("auth/middleware.py", "_authenticate"),
+    # The users and auth_sessions rows: the caller's own, or the ones a sign-in makes.
+    ("routers/auth.py", "register"),
+    ("routers/auth.py", "login"),
+    ("routers/auth.py", "logout"),
+    ("routers/auth.py", "me"),
+    # The marks of the server's starts, for both routes that answer changes.
+    ("routers/start_marks.py", "compare_start_mark"),
+    # Start-up, the background workers and shutdown: no request.
+    ("main.py", "startup_event"),
+    ("main.py", "_open_database"),
+    ("main.py", "_build_upload_checker"),
+    ("main.py", "_build_upload_importer"),
+    ("main.py", "_build_identity_worker"),
+    ("main.py", "_teardown"),
+}
 
 
-def test_no_route_reaches_the_database_directly(configure_app: ConfigureApp) -> None:
-    """No endpoint calls owned Database methods directly. Every
-    route reaches owned data through its ``Library``; the raw ``Database`` is
-    read only by the routes listed above, for server-wide facts."""
-    app = configure_app().app
-    endpoints = {
-        route.endpoint.__name__: route.endpoint
-        for route in app.routes
-        if getattr(route, "endpoint", None) is not None
-        and getattr(route.endpoint, "__module__", "").startswith("app.")
-    }
-    assert {"get_changes", "post_history", "get_jobs"} <= set(endpoints)
+def test_the_raw_database_is_used_only_at_the_documented_sites() -> None:
+    """Read from the code's structure in every module, so a dependency or a
+    helper counts like a route. ``self.database`` and ``self.ctx.database`` are
+    what an object was handed, and ``database/`` is the Database itself."""
+    sites = _attribute_sites("database", but_on=("self", "self.ctx"))
 
-    reaching = {
-        name
-        for name, endpoint in endpoints.items()
-        if "state.database" in inspect.getsource(endpoint)
-    }
-
-    assert reaching == DATABASE_ROUTES
+    assert {s for s in sites if not s[0].startswith("database/")} == RAW_DATABASE_SITES
