@@ -64,9 +64,11 @@ class PlayedLists {
       ),
       readPage: (token, after, limit) =>
           _pager.page(token, after, limit, withPlays: withPlays),
-      watchRows: (token, rows) => _pager.watchLoaded(token, [
-        for (final row in rows) row.ref,
-      ], withPlays: withPlays),
+      watchRows: (token, loaded) => _pager.watchLoaded(
+        token,
+        () => [for (final row in loaded()) row.ref],
+        withPlays: withPlays,
+      ),
       onExpired: renew,
     );
   }

@@ -17,8 +17,8 @@ typedef _Fetch = ({
 });
 typedef _RowWatch = ({
   HistorySnapshotToken token,
-  List<String> rows,
-  StreamController<List<String>> changes,
+  List<String> Function() loaded,
+  StreamController<WatchedRows<String>> changes,
 });
 
 HistorySnapshotToken _token(int boundary) => HistorySnapshotToken(
@@ -62,10 +62,10 @@ class _Owner {
       ));
       return fetches.last.answer.future;
     },
-    watchRows: (token, rows) {
+    watchRows: (token, loaded) {
       rowWatches.add((
         token: token,
-        rows: [...rows],
+        loaded: loaded,
         changes: StreamController(),
       ));
       return rowWatches.last.changes.stream;
@@ -109,8 +109,9 @@ class _Owner {
     return pumpEventQueue();
   }
 
+  /// [watch] read all rows that are loaded, and they are [rows] now.
   Future<void> change(_RowWatch watch, List<String> rows) {
-    watch.changes.add(rows);
+    watch.changes.add((of: watch.loaded().length, rows: rows));
     return pumpEventQueue();
   }
 
@@ -126,6 +127,7 @@ class _Owner {
 void main() {
   _pagingTests();
   _rowTests();
+  _laterPageTests();
   _pauseTests();
   _retryTests();
   _refreshTests();
@@ -179,12 +181,11 @@ void _rowTests() {
       () async {
         final owner = _Owner();
         await owner.loadThree();
-        final [first, second] = owner.rowWatches;
-        expect(first.changes.hasListener, isFalse);
-        expect(second.token, _token(5));
-        expect(second.rows, ['a', 'b', 'c']);
+        final watch = owner.rowWatches.single;
+        expect(watch.token, _token(5));
+        expect(watch.loaded(), ['a', 'b', 'c']);
 
-        await owner.change(second, ['a', 'C']);
+        await owner.change(watch, ['a', 'C']);
         expect(owner.pager.rows, ['a', 'C']);
         expect(owner.pager.hasMore, isTrue);
         owner.pager.loadMore();
@@ -205,25 +206,58 @@ void _rowTests() {
   });
 }
 
+void _laterPageTests() {
+  group('a further page', () {
+    test(
+      'ten of them are followed by the one watch of the first page',
+      () async {
+        final owner = _Owner()..pager.startOn(_token(5));
+        await owner.answer(['0'], 0);
+        for (var page = 1; page <= 10; page++) {
+          owner.pager.loadMore();
+          await owner.answer(['$page'], page);
+        }
+        final all = [for (var page = 0; page <= 10; page++) '$page'];
+        expect(owner.rowWatches.single.loaded(), all);
+        expect(owner.pager.rows, all);
+      },
+    );
+
+    test('stays when a read that began before it ends after it', () async {
+      final owner = _Owner()..pager.startOn(_token(5));
+      await owner.answer(['a', 'b'], 2);
+      final watch = owner.rowWatches.single;
+      final asked = watch.loaded().length;
+      owner.pager.loadMore();
+      await owner.answer(['c', 'd'], 4);
+
+      // Of the two it asked for, `a` is gone.
+      watch.changes.add((of: asked, rows: ['B']));
+      await pumpEventQueue();
+      expect(owner.pager.rows, ['B', 'c', 'd']);
+    });
+  });
+}
+
 void _pauseTests() {
   test('while it is paused the rows are not followed, also those of a page '
       'that comes meanwhile', () async {
     final owner = _Owner();
     final pager = owner.pager..startOn(_token(5));
     await owner.answer(['a'], 1);
-    final first = owner.rowWatches.single;
+    final watch = owner.rowWatches.single;
     pager.pause();
-    expect(first.changes.isPaused, isTrue);
+    expect(watch.changes.isPaused, isTrue);
     pager.loadMore();
     await owner.answer(['b'], null);
-    final second = owner.rowWatches.last;
-    expect(second.changes.isPaused, isTrue);
-    await owner.change(second, ['A', 'B']);
+    expect(owner.rowWatches, hasLength(1));
+    expect(watch.changes.isPaused, isTrue);
+    await owner.change(watch, ['A', 'B']);
     expect(pager.rows, ['a', 'b']);
 
     pager.resume();
     await pumpEventQueue();
-    expect(second.changes.isPaused, isFalse);
+    expect(watch.changes.isPaused, isFalse);
     expect(pager.rows, ['A', 'B']);
   });
 }
@@ -359,7 +393,7 @@ void _renewTests() {
       expect(pager.token, _token(8));
       expect(pager.rows, ['n', 'a', 'B']);
       expect(pager.snapshotEpoch, 0);
-      expect(owner.rowWatches[1].changes.hasListener, isFalse);
+      expect(owner.rowWatches.first.changes.hasListener, isFalse);
       expect(owner.rowWatches.last.token, _token(8));
 
       pager.loadMore();

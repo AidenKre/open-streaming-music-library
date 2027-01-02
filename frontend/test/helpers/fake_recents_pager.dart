@@ -74,9 +74,9 @@ class FakePager implements RecentsSnapshotPager {
   }
 
   @override
-  Stream<List<ResolvedRecent>> watchLoaded(
+  Stream<WatchedRows<ResolvedRecent>> watchLoaded(
     HistorySnapshotToken token,
-    List<RecentRef> refs, {
+    List<RecentRef> Function() refs, {
     bool withPlays = false,
   }) => const Stream.empty();
 

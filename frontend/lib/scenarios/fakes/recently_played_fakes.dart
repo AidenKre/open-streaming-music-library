@@ -131,16 +131,20 @@ class ScenarioRecents implements RecentsSnapshotPager {
   }
 
   @override
-  Stream<List<ResolvedRecent>> watchLoaded(
+  Stream<WatchedRows<ResolvedRecent>> watchLoaded(
     HistorySnapshotToken token,
-    List<RecentRef> refs, {
+    List<RecentRef> Function() refs, {
     bool withPlays = false,
-  }) => _watch(token).map(
-    (all) => [
-      for (final recent in all)
-        if (refs.contains(recent.ref)) recent,
-    ],
-  );
+  }) => _watch(token).map((all) {
+    final asked = refs();
+    return (
+      of: asked.length,
+      rows: [
+        for (final recent in all)
+          if (asked.contains(recent.ref)) recent,
+      ],
+    );
+  });
 
   @override
   Stream<SnapshotStaleness> watchFreshness(HistorySnapshotToken token) =>

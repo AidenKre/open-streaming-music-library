@@ -20,9 +20,13 @@ typedef ReadSnapshotPage<R, K> =
       int limit,
     );
 
-/// Gives the loaded [rows] of [token] again each time what they show changes.
+/// Reads the rows of [token] again each time what they show changes: those
+/// that [loaded] gives as the read begins.
 typedef WatchSnapshotRows<R> =
-    Stream<List<R>> Function(HistorySnapshotToken token, List<R> rows);
+    Stream<WatchedRows<R>> Function(
+      HistorySnapshotToken token,
+      List<R> Function() loaded,
+    );
 
 /// The rows of one snapshot of the listening history, read page by page, one
 /// request at a time. Its owner says how they are read and listens to it.
@@ -89,7 +93,7 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
   SnapshotStaleness _notice = SnapshotStaleness.fresh;
 
   StreamSubscription<SnapshotStaleness>? _freshness;
-  StreamSubscription<List<R>>? _rowWatch;
+  StreamSubscription<WatchedRows<R>>? _rowWatch;
   bool _isPaused = false;
 
   /// The snapshot that [rows] are of; null while these are.
@@ -273,6 +277,7 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
         _rows = List.unmodifiable([if (!isFirst) ...?_rows, ...items]);
         _cursor = nextCursor;
         _hasMore = hasMore;
+        if (isFirst) _stopFollowingRows();
         _followRows(token);
         notifyListeners();
         if (wantsMore) loadMore();
@@ -292,14 +297,9 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
     _notice = SnapshotStaleness.fresh;
     unawaited(_freshness?.cancel());
     _freshness = null;
-    final changes = _watchFreshness?.call(token);
-    if (changes == null) return;
-    late final StreamSubscription<SnapshotStaleness> watch;
-    _freshness = watch = changes.listen(
+    _freshness = _watchFreshness?.call(token).listen(
       (value) {
-        if (!identical(watch, _freshness) || expired || value == _notice) {
-          return;
-        }
+        if (expired || value == _notice) return;
         _notice = value;
         notifyListeners();
       },
@@ -308,25 +308,24 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
     );
   }
 
+  /// One watch follows the rows of a snapshot, those of later pages too.
   void _followRows(HistorySnapshotToken token) {
-    unawaited(_rowWatch?.cancel());
-    _rowWatch = null;
-    final rows = _rows;
-    if (rows == null || rows.isEmpty) return;
-    final changes = _watchRows?.call(token, rows);
-    if (changes == null) return;
-    late final StreamSubscription<List<R>> watch;
-    _rowWatch = watch = changes.listen(
-      (rows) {
-        // What a replaced watch still gives is of fewer rows, or of others.
-        if (!identical(watch, _rowWatch)) return;
-        _rows = List.unmodifiable(rows);
+    if (_rowWatch != null || (_rows?.isEmpty ?? true)) return;
+    _rowWatch = _watchRows?.call(token, () => _rows!).listen(
+      (read) {
+        // A page that came during the read stays after the rows it read.
+        _rows = List.unmodifiable([...read.rows, ..._rows!.skip(read.of)]);
         notifyListeners();
       },
       // A failed read leaves the rows as they were.
       onError: (Object _) {},
     );
-    if (_isPaused) watch.pause();
+    if (_isPaused) _rowWatch?.pause();
+  }
+
+  void _stopFollowingRows() {
+    unawaited(_rowWatch?.cancel());
+    _rowWatch = null;
   }
 
   /// Stops following what the rows show, while nobody looks at them.
@@ -346,8 +345,7 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
   void _cancelWatches() {
     unawaited(_freshness?.cancel());
     _freshness = null;
-    unawaited(_rowWatch?.cancel());
-    _rowWatch = null;
+    _stopFollowingRows();
   }
 
   @override

@@ -129,7 +129,10 @@ void _statementTests() {
     for (final read in <Future<List<ResolvedRecent>> Function(bool)>[
       (withPlays) =>
           repo.watchRecent(kind: MediaKind.artists, withPlays: withPlays).first,
-      (withPlays) => repo.watchResolved(refs, withPlays: withPlays).first,
+      (withPlays) => repo
+          .watchResolved(() => refs, withPlays: withPlays)
+          .map((read) => read.rows)
+          .first,
       (withPlays) => repo.page(
         boundaryLocalId: _everyEvent,
         limit: 10,

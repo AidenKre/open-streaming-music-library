@@ -238,6 +238,10 @@ final historySnapshotServiceProvider = Provider<HistorySnapshotService>(
   ),
 );
 
+/// What a watch of loaded rows read: [rows] is what the first [of] of them show
+/// now, without those that are gone.
+typedef WatchedRows<R> = ({int of, List<R> rows});
+
 /// How a token compares with current local history.
 enum SnapshotStaleness {
   /// Nothing relevant changed since capture.

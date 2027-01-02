@@ -99,8 +99,8 @@ void _tokenTests() {
     final loaded = (await _page(pager, token)).items;
     final live = StreamIterator(
       pager
-          .watchLoaded(token, [for (final row in loaded) row.ref])
-          .map((rows) => rows.map(keyOf).toList()),
+          .watchLoaded(token, () => [for (final row in loaded) row.ref])
+          .map((read) => read.rows.map(keyOf).toList()),
     );
     addTearDown(live.cancel);
 
@@ -128,8 +128,8 @@ void _playsTests() {
     expect(playsOf(first.items), [('artist:2', 1)]);
     final live = StreamIterator(
       pager
-          .watchLoaded(old, [first.items.single.ref], withPlays: true)
-          .map(playsOf),
+          .watchLoaded(old, () => [first.items.single.ref], withPlays: true)
+          .map((read) => playsOf(read.rows)),
     );
     addTearDown(live.cancel);
     await live.moveNext();

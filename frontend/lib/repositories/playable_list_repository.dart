@@ -123,6 +123,7 @@ class PlayableListRepository {
         downloaded: false,
       );
     },
+    quietTime: burstQuietTime,
   );
 
   /// Whether [_snapshotTracks] would give a track. It stops at the first rows

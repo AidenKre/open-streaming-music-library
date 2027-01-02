@@ -12,9 +12,11 @@ import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
+import 'package:frontend/services/clock.dart';
 
 /// One deduped recent: an entity and its newest clicked event. Also the
 /// keyset tuple, sorted `(occurredAt DESC, eventUuid DESC, type DESC,
@@ -56,15 +58,23 @@ final class ResolvedRecent {
 }
 
 class RecentlyPlayedRepository {
-  RecentlyPlayedRepository(this._db, this._browse);
+  RecentlyPlayedRepository(
+    this._db,
+    this._browse, {
+    Clock clock = const SystemClock(),
+  }) : _clock = clock;
 
   final AppDatabase _db;
   final BrowseRepository _browse;
+  final Clock _clock;
 
   /// The SQL stage alone: deduped, eligible refs in tuple order, before the
   /// Dart re-validation and hydration; at most [limit], or all when it is null.
+  /// A click stamped after [untilUtcMs], or when that is null after now, does
+  /// not count: an earlier one of the same item stands for it.
   Future<List<RecentRef>> eligibleRefs({
     int? boundaryLocalId,
+    int? untilUtcMs,
     RecentRef? after,
     int? limit,
     bool downloadedOnly = false,
@@ -72,6 +82,7 @@ class RecentlyPlayedRepository {
   }) async {
     final (sql, vars) = _eligibleRefsSql(
       boundaryLocalId: boundaryLocalId,
+      untilUtcMs: untilUtcMs ?? _clock.nowUtcMs(),
       after: after,
       limit: limit,
       downloadedOnly: downloadedOnly,
@@ -105,9 +116,11 @@ class RecentlyPlayedRepository {
   /// transaction. Hydration is batched: one query per kind per round and,
   /// only [withPlays], one for the artists' plays, never one per card. That one
   /// reads the whole play history, so only a caller that shows the plays asks
-  /// for it. Throws [ArgumentError] when [limit] is not positive.
+  /// for it. [untilUtcMs] is that of [eligibleRefs]. Throws [ArgumentError]
+  /// when [limit] is not positive.
   Future<List<ResolvedRecent>> page({
     required int boundaryLocalId,
+    int? untilUtcMs,
     RecentRef? after,
     required int limit,
     bool downloadedOnly = false,
@@ -115,6 +128,7 @@ class RecentlyPlayedRepository {
     bool withPlays = false,
   }) => _read(
     boundaryLocalId: boundaryLocalId,
+    untilUtcMs: untilUtcMs,
     after: after,
     limit: limit,
     downloadedOnly: downloadedOnly,
@@ -138,6 +152,7 @@ class RecentlyPlayedRepository {
   /// reads live history.
   Future<List<ResolvedRecent>> _read({
     int? boundaryLocalId,
+    int? untilUtcMs,
     RecentRef? after,
     required int limit,
     required bool downloadedOnly,
@@ -147,12 +162,14 @@ class RecentlyPlayedRepository {
     if (limit <= 0) throw ArgumentError.value(limit, 'limit', 'must be > 0');
     final binding = await ServerBindingRepository(_db).current();
     final instanceId = binding?.instanceId ?? '';
+    final until = untilUtcMs ?? _clock.nowUtcMs();
     final out = <ResolvedRecent>[];
     var cursor = after;
     while (out.length < limit) {
       final want = limit - out.length;
       final refs = await eligibleRefs(
         boundaryLocalId: boundaryLocalId,
+        untilUtcMs: until,
         after: cursor,
         limit: want,
         downloadedOnly: downloadedOnly,
@@ -285,41 +302,39 @@ class RecentlyPlayedRepository {
     };
   }
 
-  /// Live hydration of exactly [refs], in the given order (See all's loaded
-  /// rows: payloads and download badges update, order never does).
+  /// Live hydration of exactly what [refs] gives as each read begins, in that
+  /// order (See all's loaded rows: payloads and download badges update, order
+  /// never does).
   ///
-  /// Emits on listen and after every change of the tables eligibility reads.
-  /// A ref that no longer passes the SQL eligibility rule (the one
-  /// [eligibleRefs] applies, restricted to these refs) or whose collection ref
-  /// fails the Dart re-check is dropped, and a dropped ref stays dropped for
-  /// the life of this stream: newly eligible rows wait for an explicit Refresh.
-  /// [withPlays] as in [page]; with [boundaryLocalId] they are those of that
-  /// snapshot.
-  Stream<List<ResolvedRecent>> watchResolved(
-    List<RecentRef> refs, {
+  /// Emits on listen and after changes of the tables eligibility reads, a burst
+  /// of them at most once in each [burstQuietTime]. A ref that no longer passes
+  /// the SQL eligibility rule (the one [eligibleRefs] applies, restricted to
+  /// these refs) or whose collection ref fails the Dart re-check is left out;
+  /// it stays out for a caller whose [refs] are the rows it was given. Newly
+  /// eligible rows wait for an explicit Refresh. [withPlays] as in [page]; with
+  /// [boundaryLocalId] they are those of that snapshot.
+  Stream<WatchedRows<ResolvedRecent>> watchResolved(
+    List<RecentRef> Function() refs, {
     bool downloadedOnly = false,
     MediaKind? kind,
     int? boundaryLocalId,
     bool withPlays = false,
-  }) {
-    var live = refs.toList();
-    return watchTables(_db, _readsFrom, () async {
-      final binding = await ServerBindingRepository(_db).current();
-      final eligible = await _eligibleAmong(live, downloadedOnly, kind);
-      final resolved = await _resolve(
-        [
-          for (final r in live)
-            if (eligible.contains((r.type.name, r.ref))) r,
-        ],
-        binding?.instanceId ?? '',
-        downloadedOnly: downloadedOnly,
-        boundaryLocalId: boundaryLocalId,
-        withPlays: withPlays,
-      );
-      live = [for (final r in resolved) r.ref];
-      return resolved;
-    });
-  }
+  }) => watchTables(_db, _readsFrom, () async {
+    final asked = refs();
+    final binding = await ServerBindingRepository(_db).current();
+    final eligible = await _eligibleAmong(asked, downloadedOnly, kind);
+    final resolved = await _resolve(
+      [
+        for (final r in asked)
+          if (eligible.contains((r.type.name, r.ref))) r,
+      ],
+      binding?.instanceId ?? '',
+      downloadedOnly: downloadedOnly,
+      boundaryLocalId: boundaryLocalId,
+      withPlays: withPlays,
+    );
+    return (of: asked.length, rows: resolved);
+  }, quietTime: burstQuietTime);
 
   /// The (type name, ref) pairs among [refs] that pass the SQL eligibility
   /// rule now, the same rule as [eligibleRefs] (not sourced from history).
@@ -349,23 +364,14 @@ class RecentlyPlayedRepository {
   }
 
   /// Whether any clicked entity passes the eligibility rule without the
-  /// download filter: the one SQL stage ([_eligibleRefsSql], limit 1), no
+  /// download filter: the one SQL stage ([eligibleRefs], limit 1), no
   /// hydration. Emits distinct values, re-evaluated on every write to
   /// [_readsFrom].
-  Stream<bool> watchHasEligibleHistory() {
-    final (sql, vars) = _eligibleRefsSql(
-      boundaryLocalId: null,
-      after: null,
-      limit: 1,
-      downloadedOnly: false,
-      kind: null,
-    );
-    return _db
-        .customSelect(sql, variables: vars, readsFrom: _readsFrom)
-        .watch()
-        .map((rows) => rows.isNotEmpty)
-        .distinct();
-  }
+  Stream<bool> watchHasEligibleHistory() => watchTables(
+    _db,
+    _readsFrom,
+    () async => (await eligibleRefs(limit: 1)).isNotEmpty,
+  ).distinct();
 
   /// The live Home stream: the newest [limit] hydrated recents, re-read
   /// whenever any table in [_readsFrom] changes (so a rename, art change,
@@ -404,23 +410,26 @@ const recentsEventKind = HistoryKind.clicked;
 const _afterEveryEvent = (1 << 53) - 1;
 
 /// The deduped, eligible recents query. Dedupe ranks clicked
-/// events per `(entity_type, entity_ref)` after the optional snapshot
-/// boundary. Eligibility is checked before the keyset and LIMIT, so invalid
-/// newest rows never starve valid older ones. Collection refs must carry the
-/// bound instance prefix (computed here, in SQL) and a canonical positive
-/// decimal: the CAST is only an index key, `CAST(id AS TEXT) = id_part`
-/// proves the ref is exactly that id. Every value is bound, never interpolated.
+/// events per `(entity_type, entity_ref)` after the time and the optional
+/// snapshot boundary. Eligibility is checked before the keyset and LIMIT, so
+/// invalid newest rows never starve valid older ones. Collection refs must
+/// carry the bound instance prefix (computed here, in SQL) and a canonical
+/// positive decimal: the CAST is only an index key,
+/// `CAST(id AS TEXT) = id_part` proves the ref is exactly that id. Every value
+/// is bound, never interpolated.
 (String, List<Variable>) _eligibleRefsSql({
   required int? boundaryLocalId,
+  required int untilUtcMs,
   required RecentRef? after,
   required int? limit,
   required bool downloadedOnly,
   required MediaKind? kind,
 }) {
   final vars = <Variable>[];
-  var boundary = '';
+  var boundary = ' AND occurred_at <= ?';
+  vars.add(Variable.withInt(untilUtcMs));
   if (boundaryLocalId != null) {
-    boundary = ' AND local_id <= ?';
+    boundary += ' AND local_id <= ?';
     vars.add(Variable.withInt(boundaryLocalId));
   }
   var afterClause = '';

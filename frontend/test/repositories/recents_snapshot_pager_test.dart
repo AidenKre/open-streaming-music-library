@@ -72,6 +72,7 @@ class RecordingRecents extends RecentlyPlayedRepository {
   @override
   Future<List<ResolvedRecent>> page({
     required int boundaryLocalId,
+    int? untilUtcMs,
     RecentRef? after,
     required int limit,
     bool downloadedOnly = false,
@@ -86,6 +87,7 @@ class RecordingRecents extends RecentlyPlayedRepository {
     ));
     return super.page(
       boundaryLocalId: boundaryLocalId,
+      untilUtcMs: untilUtcMs,
       after: after,
       limit: limit,
       downloadedOnly: downloadedOnly,

@@ -35,6 +35,20 @@ String card(ResolvedRecent r) => switch (r.entity) {
 RecentRef ref(ItemKind type, String ref, int at) =>
     RecentRef(type: type, ref: ref, occurredAt: at, eventUuid: 'ev-$ref');
 
+/// The rows of [watch], asked for as a pager does: what a read left out is not
+/// asked for again.
+Stream<List<ResolvedRecent>> followed(
+  Stream<WatchedRows<ResolvedRecent>> Function(List<RecentRef> Function() refs)
+  watch,
+  List<RecentRef> refs,
+) {
+  var held = refs;
+  return watch(() => held).map((read) {
+    held = [for (final row in read.rows) row.ref];
+    return read.rows;
+  });
+}
+
 class Recorder {
   Recorder(Stream<List<ResolvedRecent>> stream) {
     _sub = stream.listen((v) {
@@ -134,7 +148,7 @@ void main() {
   ];
 
   test('hydrates exactly the given refs in the given order', () async {
-    final rec = Recorder(repo.watchResolved(loaded));
+    final rec = Recorder(followed(repo.watchResolved, loaded));
     await rec.until(all);
     expect(rec.error, isNull);
     await rec.cancel();
@@ -142,7 +156,7 @@ void main() {
 
   test('a rename and a download change update payloads in place, never the '
       'order, and never insert other history', () async {
-    final rec = Recorder(repo.watchResolved(loaded));
+    final rec = Recorder(followed(repo.watchResolved, loaded));
     await rec.until(all);
     await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('a')))
         .write(const TrackmetadataCompanion(title: Value('Renamed')));
@@ -166,7 +180,7 @@ void main() {
   });
 
   test('a deleted entity drops out; the rest keep their order', () async {
-    final rec = Recorder(repo.watchResolved(loaded));
+    final rec = Recorder(followed(repo.watchResolved, loaded));
     await rec.until(all);
     await db.customUpdate(
       "DELETE FROM trackmetadata WHERE uuid_id = 'b'",
@@ -184,7 +198,12 @@ void main() {
     'Downloaded: a row losing its download drops out and stays out after '
     'it is downloaded again; a newly downloaded entity is never inserted',
     () async {
-      final rec = Recorder(repo.watchResolved(loaded, downloadedOnly: true));
+      final rec = Recorder(
+        followed(
+          (refs) => repo.watchResolved(refs, downloadedOnly: true),
+          loaded,
+        ),
+      );
       await rec.until(all);
       await setDownload('a', on: false);
       // Track a and album 1 (its only member) lose membership.
@@ -203,7 +222,7 @@ void main() {
 
   test('a ref that does not resolve at the start is never shown', () async {
     final rec = Recorder(
-      repo.watchResolved([
+      followed(repo.watchResolved, [
         ref(ItemKind.track, 'missing', 600),
         ref(ItemKind.album, 'other:1', 550),
         ...loaded,
@@ -214,7 +233,7 @@ void main() {
   });
 
   test('cancel stops every later read', () async {
-    final rec = Recorder(repo.watchResolved(loaded));
+    final rec = Recorder(followed(repo.watchResolved, loaded));
     await rec.until(all);
     await rec.cancel();
     final count = rec.emissions.length;
@@ -231,7 +250,9 @@ void main() {
       SnapshotFreshness(db),
     );
     final on = await pager.capture(downloadedOnly: true);
-    final rec = Recorder(pager.watchLoaded(on, loaded));
+    final rec = Recorder(
+      followed((refs) => pager.watchLoaded(on, refs), loaded),
+    );
     await rec.until(all);
     await setDownload('b', on: false);
     // Track b and artist 2 (b was its only downloaded member) drop out.
@@ -239,7 +260,9 @@ void main() {
     await rec.cancel();
 
     final off = await pager.capture(downloadedOnly: false);
-    final rec2 = Recorder(pager.watchLoaded(off, loaded));
+    final rec2 = Recorder(
+      followed((refs) => pager.watchLoaded(off, refs), loaded),
+    );
     await rec2.until(['track:b:Song B:0/1', all[1], all[2], all[3]]);
     await rec2.cancel();
   });
@@ -300,10 +323,12 @@ void main() {
               ))
                 card(r),
             ];
+            final clicked = await everyClickedRef();
             final rec = Recorder(
-              repo.watchResolved(
-                await everyClickedRef(),
-                downloadedOnly: downloadedOnly,
+              followed(
+                (refs) =>
+                    repo.watchResolved(refs, downloadedOnly: downloadedOnly),
+                clicked,
               ),
             );
             await rec.until(expected);

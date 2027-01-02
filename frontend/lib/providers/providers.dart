@@ -130,6 +130,7 @@ final recentlyPlayedRepositoryProvider = Provider<RecentlyPlayedRepository>(
   (ref) => RecentlyPlayedRepository(
     ref.read(databaseProvider),
     ref.read(browseRepositoryProvider),
+    clock: ref.read(clockProvider),
   ),
 );
 
