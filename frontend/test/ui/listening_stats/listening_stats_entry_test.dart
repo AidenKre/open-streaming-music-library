@@ -1,17 +1,19 @@
 // The Listening stats entry is a `HomeEntryPoint(listening_stats)` appended
-// to the Home entry-point list (a Home-navigator route; Year in music is
-// pushed from it): it is appended after the four original entries, opens
-// the page on Home's navigator, and the page lists the links other features
-// register (the recap's "Year in music" is one line in that list).
+// to the Home entry-point list: it is appended after the four original entries
+// and opens the statistics page on the Home tab. The old Listening stats page
+// lists the links other features register (the recap's "Year in music" is one
+// line in that list).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
-import 'package:frontend/ui/navigation/library_routes.dart';
 
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
@@ -19,7 +21,7 @@ import '../fake_listening_stats_controls.dart';
 import 'stats_page_harness.dart' show sevenDays;
 
 void main() {
-  test('listening_stats is appended after Phase 4\'s entry points', () {
+  test('listening_stats is appended after the first entry points', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final entries = container.read(homeEntryPointsProvider);
@@ -29,10 +31,10 @@ void main() {
     );
     final stats = entries.last;
     expect(stats.label, 'Listening stats');
-    expect(stats.destination, BrowseDestination.listeningStats);
+    expect(stats.destination, isNull, reason: 'it is no list of the library');
   });
 
-  test('the only page link is 9C.1\'s Year in music', () {
+  test('the only page link is Year in music', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     expect(
@@ -56,18 +58,21 @@ void main() {
       await db.close();
     });
 
-    Widget wrap({List<ListeningStatsLink> links = const []}) => harness.wrap(
-      const HomePage(),
-      overrides: [
-        listeningStatsControllerFactoryProvider.overrideWithValue(() => fake),
-        historyDiagnosticsProvider.overrideWith(
-          (ref) => const Stream<HistoryDiagnostics>.empty(),
-        ),
-        listeningStatsLinksProvider.overrideWithValue(links),
-      ],
-    );
+    Widget wrap({List<ListeningStatsLink> links = const []}) =>
+        harness.wrapSignedIn(
+          const HomePage(),
+          overrides: [
+            listeningStatsControllerFactoryProvider.overrideWithValue(
+              () => fake,
+            ),
+            historyDiagnosticsProvider.overrideWith(
+              (ref) => const Stream<HistoryDiagnostics>.empty(),
+            ),
+            listeningStatsLinksProvider.overrideWithValue(links),
+          ],
+        );
 
-    testWidgets('the entry opens the statistics page on Home\'s navigator', (
+    testWidgets('the entry opens the statistics page on the Home tab', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(800, 1600);
@@ -83,8 +88,8 @@ void main() {
       await tester.tap(entry);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.byType(ListeningStatsPage), findsOneWidget);
-      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byType(StatsPage), findsOneWidget);
+      expect(find.byType(ListeningStatsPage), findsNothing);
       await teardownTree(tester);
     });
 
@@ -108,9 +113,10 @@ void main() {
         ),
       );
       await tester.pump();
-      openBrowse(
-        tester.element(find.byType(HomePage)),
-        BrowseDestination.listeningStats,
+      unawaited(
+        Navigator.of(tester.element(find.byType(HomePage))).push(
+          MaterialPageRoute<void>(builder: (_) => const ListeningStatsPage()),
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
