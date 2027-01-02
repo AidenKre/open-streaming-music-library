@@ -371,7 +371,7 @@ void main() {
               mtimeMs: null,
             ),
           ),
-        ], state: intentStates[i]);
+        ], state: .of(intentStates[i]));
       }
       return r.runId;
     }
@@ -384,7 +384,7 @@ void main() {
 
     test('a cancelled or stopped_at_limit run with an allocated intent is '
         'active', () async {
-      await run(UploadRunState.cancelled, [ServerItemState.allocated]);
+      await run(UploadRunState.cancelled, ['allocated']);
       expect(await h.runs.anyActive(h.token), isTrue);
 
       final h2 = await UploadHarness.create();
@@ -414,44 +414,44 @@ void main() {
             mtimeMs: null,
           ),
         ),
-      ], state: ServerItemState.allocated);
+      ], state: .allocated);
       expect(await h2.runs.anyActive(h2.token), isTrue);
     });
 
     test('a run whose intents are all ended, failed or rejected is not '
         'active', () async {
       await run(UploadRunState.sending, [
-        ServerItemState.imported,
-        ServerItemState.failed,
-        UploadIntentState.rejected,
-        ServerItemState.cancelled,
+        'imported',
+        'failed',
+        'rejected',
+        'cancelled',
       ]);
       expect(await h.runs.anyActive(h.token), isFalse);
     });
 
     test('a file held for review keeps its run active', () async {
-      await run(UploadRunState.sending, [ServerItemState.reviewReady]);
+      await run(UploadRunState.sending, ['review_ready']);
       expect(await h.runs.anyActive(h.token), isTrue);
     });
 
     test('a run waiting for its folder is not active, even with an allocated '
         'intent', () async {
-      await run(UploadRunState.needsFolder, [ServerItemState.allocated]);
+      await run(UploadRunState.needsFolder, ['allocated']);
       expect(await h.runs.anyActive(h.token), isFalse);
     });
 
     test('a done run is never active', () async {
-      await run(UploadRunState.done, [ServerItemState.validating]);
+      await run(UploadRunState.done, ['validating']);
       expect(await h.runs.anyActive(h.token), isFalse);
     });
 
     test('while hidden, a run whose files wait only for the person is not '
         'active', () async {
       await run(UploadRunState.sending, [
-        ServerItemState.reviewReady,
-        ServerItemState.duplicateConflict,
-        UploadIntentState.needsReselect,
-        UploadIntentState.sourceChanged,
+        'review_ready',
+        'duplicate_conflict',
+        'needs_reselect',
+        'source_changed',
       ]);
       expect(await h.runs.anyActiveWhileHidden(h.token), isFalse);
       expect(await h.runs.anyActive(h.token), isTrue);
@@ -461,11 +461,11 @@ void main() {
       'while hidden, one file the server checks keeps the run active',
       () async {
         await run(UploadRunState.sending, [
-          ServerItemState.reviewReady,
-          ServerItemState.duplicateConflict,
-          UploadIntentState.needsReselect,
-          UploadIntentState.sourceChanged,
-          ServerItemState.validating,
+          'review_ready',
+          'duplicate_conflict',
+          'needs_reselect',
+          'source_changed',
+          'validating',
         ]);
         expect(await h.runs.anyActiveWhileHidden(h.token), isTrue);
       },
@@ -502,7 +502,7 @@ void main() {
             mtimeMs: null,
           ),
         ),
-      ], state: ServerItemState.allocated);
+      ], state: .allocated);
       expect(await h2.runs.anyActiveWhileHidden(h2.token), isFalse);
     });
 
@@ -1123,19 +1123,16 @@ void main() {
               mtimeMs: null,
             ),
           ),
-        ], state: state);
+        ], state: .of(state));
 
     test("a ZIP's run is done at expanded and the list is still read while "
         'its files are checked', () async {
       final runId = await sendingRun();
       // The archive is unpacked; its files carry no run.
-      await insert('zip', ServerItemState.expanded, runId: runId);
-      await insert('c-1', ServerItemState.validating);
-      await insert('c-2', ServerItemState.validating);
-      itemStates = {
-        'c-1': ServerItemState.validating,
-        'c-2': ServerItemState.validating,
-      };
+      await insert('zip', 'expanded', runId: runId);
+      await insert('c-1', 'validating');
+      await insert('c-2', 'validating');
+      itemStates = {'c-1': 'validating', 'c-2': 'validating'};
       listed = {
         'b-1': {'expanded': 1, 'validating': 2},
       };
@@ -1155,12 +1152,8 @@ void main() {
         listed = {'b-1': c};
         final imported = c['imported'] ?? 0;
         itemStates = {
-          'c-1': imported >= 1
-              ? ServerItemState.imported
-              : ServerItemState.validating,
-          'c-2': imported >= 2
-              ? ServerItemState.imported
-              : ServerItemState.validating,
+          'c-1': imported >= 1 ? 'imported' : 'validating',
+          'c-2': imported >= 2 ? 'imported' : 'validating',
         };
         h.api.calls.clear();
         await poll();
@@ -1173,8 +1166,8 @@ void main() {
       "a cancel that ends a run's last file is followed by one list read",
       () async {
         final runId = await sendingRun();
-        await insert('i-1', ServerItemState.imported, runId: runId);
-        await insert('i-2', ServerItemState.reviewReady, runId: runId);
+        await insert('i-1', 'imported', runId: runId);
+        await insert('i-2', 'review_ready', runId: runId);
         listed = {
           'b-1': {'imported': 1, 'review_ready': 1},
         };
@@ -1201,11 +1194,11 @@ void main() {
 
     test('a poll whose item read ends a row owes one more list read', () async {
       // A ZIP's file: it carries no run.
-      await insert('c-1', ServerItemState.validating);
+      await insert('c-1', 'validating');
       listed = {
         'b-1': {'validating': 1},
       };
-      itemStates = {'c-1': ServerItemState.validating};
+      itemStates = {'c-1': 'validating'};
       visible.value = true;
       await h.pump();
 
@@ -1213,12 +1206,9 @@ void main() {
       listed = {
         'b-1': {'committing': 1},
       };
-      itemStates = {'c-1': ServerItemState.imported};
+      itemStates = {'c-1': 'imported'};
       await poll();
-      expect(
-        (await h.intents()).single['last_state'],
-        ServerItemState.imported,
-      );
+      expect((await h.intents()).single['last_state'], 'imported');
 
       listed = {
         'b-1': {'imported': 1},
@@ -1232,12 +1222,9 @@ void main() {
     test('a batch on another device is read again only when its summary '
         'changed', () async {
       // Rows another device is still sending: they carry no run here.
-      await insert('o-1', UploadIntentState.onOtherDevice);
-      await insert('o-2', UploadIntentState.onOtherDevice);
-      itemStates = {
-        'o-1': ServerItemState.allocated,
-        'o-2': ServerItemState.allocated,
-      };
+      await insert('o-1', 'on_other_device');
+      await insert('o-2', 'on_other_device');
+      itemStates = {'o-1': 'allocated', 'o-2': 'allocated'};
       listed = {
         'b-1': {'allocated': 2},
       };
@@ -1264,26 +1251,21 @@ void main() {
       listed = {
         'b-1': {'allocated': 1, 'receiving': 1},
       };
-      itemStates = {
-        'o-1': ServerItemState.receiving,
-        'o-2': ServerItemState.allocated,
-      };
+      itemStates = {'o-1': 'receiving', 'o-2': 'allocated'};
       h.api.calls.clear();
       await poll();
       expect(itemReads(), 1, reason: 'changed counts: read once');
       h.api.calls.clear();
       await poll();
       expect(itemReads(), 0);
-      expect((await h.states()).values.toSet(), {
-        UploadIntentState.onOtherDevice,
-      });
+      expect((await h.states()).values.toSet(), {'on_other_device'});
     });
 
     test('a file another device has been sending for minutes keeps the line '
         'up on the batch list alone, and the line lapses a minute after the '
         'count ends', () async {
-      await insert('o-1', UploadIntentState.onOtherDevice);
-      itemStates = {'o-1': ServerItemState.receiving};
+      await insert('o-1', 'on_other_device');
+      itemStates = {'o-1': 'receiving'};
       listed = {
         'b-1': {'receiving': 1},
       };
@@ -1308,7 +1290,7 @@ void main() {
       listed = {
         'b-1': {'allocated': 1},
       };
-      itemStates = {'o-1': ServerItemState.allocated};
+      itemStates = {'o-1': 'allocated'};
       h.clock.advance(const Duration(seconds: 5));
       await poll();
       expect(h.manager.otherDeviceSending.value, {'b-1'});

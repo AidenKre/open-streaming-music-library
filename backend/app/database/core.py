@@ -76,9 +76,9 @@ from app.database.track_paths import (
 )
 from app.database.track_rows import (
     CONVERSION_JOB_COLUMNS,
+    TRACK_SELECT_COLUMNS,
     _row_to_track,
     _track_search_text,
-    _track_select_columns,
     effective_artist,
     tag_match_key,
 )
@@ -92,6 +92,7 @@ __all__ = [
     "FINGERPRINT_NOT_COMPARABLE_STATES",
     "IDENTITY_COLUMNS",
     "STALE_REASONS",
+    "TRACK_SELECT_COLUMNS",
     "AllocationTotals",
     "CoverArtGone",
     "DatabaseConstraintError",
@@ -107,7 +108,6 @@ __all__ = [
     "_is_taken_path",
     "_row_to_track",
     "_track_search_text",
-    "_track_select_columns",
     "effective_artist",
     "tag_match_key",
     "track_path_values",
@@ -249,8 +249,9 @@ class DatabaseCore(StorageRows, LibraryWrites):
         if held is not None:
             held()
 
-    @staticmethod
+    @classmethod
     def _with_operation_in(
+        cls,
         conn: Connection,
         *,
         owner_id: int,
@@ -271,28 +272,50 @@ class DatabaseCore(StorageRows, LibraryWrites):
         owner = _require_owner(owner_id)
         if not conn.in_transaction:
             raise RuntimeError("operation receipts require the caller's write transaction")
+        replay = cls._find_operation_in(
+            conn,
+            owner_id=owner,
+            operation_uuid=operation_uuid,
+            kind=kind,
+            request_model=request_model,
+        )
+        if replay is not None:
+            return replay
+        conn.execute(
+            "INSERT INTO operation_receipts "
+            "(owner_id, operation_uuid, kind, request_hash, created_at, result) "
+            "VALUES (?, ?, ?, ?, ?, NULL)",
+            (owner, str(uuid.UUID(str(operation_uuid))), kind, request_hash(request_model), now),
+        )
+        return OpNew()
+
+    @staticmethod
+    def _find_operation_in(
+        conn: Connection,
+        *,
+        owner_id: int,
+        operation_uuid: str | uuid.UUID,
+        kind: str,
+        request_model: BaseModel,
+    ) -> OpReplay | None:
+        """The receipt of this very request, or None when the operation uuid is
+        unused; ``OperationConflict`` when another request used it."""
         digest = request_hash(request_model)
         key = str(uuid.UUID(str(operation_uuid)))
         row = conn.execute(
-            "SELECT kind, request_hash, result_ref FROM operation_receipts "
+            "SELECT kind, request_hash, result FROM operation_receipts "
             "WHERE owner_id = ? AND operation_uuid = ?",
-            (owner, key),
+            (_require_owner(owner_id), key),
         ).fetchone()
         if row is None:
-            conn.execute(
-                "INSERT INTO operation_receipts "
-                "(owner_id, operation_uuid, kind, request_hash, created_at, result_ref) "
-                "VALUES (?, ?, ?, ?, ?, NULL)",
-                (owner, key, kind, digest, now),
-            )
-            return OpNew()
+            return None
         if row[0] == kind and row[1] == digest:
             return OpReplay(row[2])
         raise OperationConflict(f"operation {key} was already used for a different request")
 
     @staticmethod
     def _set_operation_result_in(
-        conn: Connection, *, owner_id: int, operation_uuid: str | uuid.UUID, result_ref: str
+        conn: Connection, *, owner_id: int, operation_uuid: str | uuid.UUID, result: str
     ) -> None:
         """Store the result of an operation; the caller must hold BEGIN IMMEDIATE."""
         owner = _require_owner(owner_id)
@@ -300,9 +323,8 @@ class DatabaseCore(StorageRows, LibraryWrites):
             raise RuntimeError("operation receipts require the caller's write transaction")
         key = str(uuid.UUID(str(operation_uuid)))
         cur = conn.execute(
-            "UPDATE operation_receipts SET result_ref = ? "
-            "WHERE owner_id = ? AND operation_uuid = ?",
-            (result_ref, owner, key),
+            "UPDATE operation_receipts SET result = ? WHERE owner_id = ? AND operation_uuid = ?",
+            (result, owner, key),
         )
         if cur.rowcount != 1:
             raise LookupError(f"no operation receipt for {operation_uuid}")
@@ -316,20 +338,22 @@ class DatabaseCore(StorageRows, LibraryWrites):
         byte_length: int,
         track_uuid: str,
         now: int,
+        gone: frozenset[str] = frozenset(),
     ) -> None:
         """Remember that the file with this digest and length ended as one of the owner's
         library tracks (``uploaded_files``); never opens or commits a transaction. Two items
         may carry the same bytes: while the first track is live the second changes nothing;
-        a row whose track is pending deletion is taken over by the new track, so the file
-        stays known when the old track's row goes."""
+        a row whose track is pending deletion, or in ``gone`` (its file is lost), is taken over
+        by the new track, so the file stays known when the old track's row goes."""
         conn.execute(
             "INSERT INTO uploaded_files "
             "(owner_id, sha256, byte_length, track_uuid, recorded_at) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT (owner_id, sha256, byte_length) DO UPDATE SET "
             "track_uuid = excluded.track_uuid, recorded_at = excluded.recorded_at "
-            "WHERE NOT EXISTS (SELECT 1 FROM live_tracks l "
+            "WHERE instr(?, uploaded_files.track_uuid) > 0 "
+            "OR NOT EXISTS (SELECT 1 FROM live_tracks l "
             "WHERE l.uuid_id = uploaded_files.track_uuid AND l.owner_id = uploaded_files.owner_id)",
-            (owner_id, sha256, byte_length, track_uuid, now),
+            (owner_id, sha256, byte_length, track_uuid, now, " ".join(gone)),
         )
 
     def make_durable(self, *, timeout: float = 1) -> bool:

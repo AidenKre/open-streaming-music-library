@@ -14,8 +14,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.settle_check import Refresh, make_settle_refresh
-from app.services.track_editor import finish_kept_journal_rows
 from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import SpyWakeup, _identity
 from tests.identity_editor_fixtures import _world as _editor_world
