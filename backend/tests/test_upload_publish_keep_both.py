@@ -15,7 +15,7 @@ from app.services.audio_identity import AudioIdentity, identity_to_columns
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.schema_fixtures import INIT_SQL
-from tests.upload_commit_fixtures import NO_ACKS, NOW, accept, make_commit_worker, ready_item
+from tests.upload_commit_fixtures import NOW, accept, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import frozen_acks, library_track, make_publisher
 from tests.upload_validation_fixtures import exact_for, item_row, new_uuid, print_of, stage_item
 
@@ -173,7 +173,7 @@ def test_only_acknowledgements_that_resolve_under_the_owner_are_stored(
 
 
 def _two_items(
-    db: OwnedTestDatabase, music: Path, *, b_acks_a: bool = True, zip_children: bool = False
+    db: OwnedTestDatabase, music: Path, *, zip_children: bool = False
 ) -> tuple[dict, dict]:
     """Two items with identical audio in one batch; returns (A, B) accepted
     commits (A's created_at the older one). B acknowledges A."""
@@ -201,7 +201,7 @@ def _two_items(
         db,
         b_item,
         created_at=NOW + 1,
-        acks=frozen_acks(staged_items=[a_item["item_uuid"]]) if b_acks_a else NO_ACKS,
+        acks=frozen_acks(staged_items=[a_item["item_uuid"]]),
     )
     return a, b
 

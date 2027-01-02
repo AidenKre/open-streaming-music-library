@@ -373,13 +373,8 @@ def _placed_row(
     work = Path(commit["work"])
     work.write_bytes(content)
     root = library_root(db, music, commit["owner_id"])
-    final = root / "Artist" / f"{commit['track']}.flac"
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]),
-    )
     row = journal(db, commit)
+    final = Path(row["final_path"])
     # as a copy writes it: the temp (made first, with O_EXCL) is this call's
     upload_placement.write_record(
         row, uploads_root=music / ".uploads", library_root=root, temp=True
@@ -669,13 +664,7 @@ def test_a_file_at_the_temp_name_without_a_record_fails_the_copy_and_stays(
     commit = prepared_commit(db, music)
     work = Path(commit["work"])
     work.write_bytes(b"audio-A")
-    root = library_root(db, music, commit["owner_id"])
-    final = root / "Artist" / f"{commit['track']}.flac"
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]),
-    )
+    final = Path(journal(db, commit)["final_path"])
     temp = organizer.temp_name_for(final)
     temp.parent.mkdir(parents=True)
     temp.write_bytes(b"someone else's")

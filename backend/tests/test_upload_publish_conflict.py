@@ -11,7 +11,7 @@ import json
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import TypedDict, Unpack
+from typing import TypedDict
 
 import pytest
 
@@ -64,34 +64,20 @@ class _ArtOptions(TypedDict, total=False):
     art: FakeArt
 
 
-class _WorkerExtras(TypedDict, total=False):
-    idle_poll_s: float
-
-
-class _WorkerArgs(TypedDict, total=False):
-    cover_art: CoverArtManager | FakeCoverArt | None
-    art: bytes | None
-    publisher_cover_art: CoverArtManager | FakeCoverArt | None
-
-
 def worker(
     db: OwnedTestDatabase,
     music: Path,
     *,
     cover_art: CoverArtManager | FakeCoverArt | None = None,
     art: bytes | None = None,
-    publisher_cover_art: CoverArtManager | FakeCoverArt | None = None,
     seam: Callable[[str], None] | None = None,
-    **kwargs: Unpack[_WorkerExtras],
 ) -> UploadCommitWorker:
     """A real commit worker with the publisher; ``art`` (bytes) makes the
     probe report embedded art."""
     cover_art = cover_art or FakeCoverArt()
     extra: _ArtOptions = {"probe": FakeProbe(art_meta()), "art": FakeArt(art)} if art else {}
-    publisher = make_publisher(db, music, cover_art=publisher_cover_art or cover_art, seam=seam)
-    return make_commit_worker(
-        db, music, cover_art=cover_art, after_prepared=publisher, **extra, **kwargs
-    )
+    publisher = make_publisher(db, music, cover_art=cover_art, seam=seam)
+    return make_commit_worker(db, music, cover_art=cover_art, after_prepared=publisher, **extra)
 
 
 def kept(db: OwnedTestDatabase, commit: dict) -> dict:
@@ -185,11 +171,7 @@ def _a_and_b(db: OwnedTestDatabase, music: Path) -> tuple[dict, dict]:
 def _race(
     db: OwnedTestDatabase,
     music: Path,
-    a: dict,
-    b: dict,
     *,
-    a_kwargs: _WorkerArgs | None = None,
-    b_kwargs: _WorkerArgs | None = None,
     also: Callable[[str], None] | None = None,
 ) -> tuple[UploadCommitWorker, list[object]]:
     """A's run, with B's whole commit on an independent Database at A's after_work_unlink."""
@@ -198,18 +180,18 @@ def _race(
 
     def seam(name: str) -> None:
         if name == "after_work_unlink":
-            b_outcomes.append(worker(other, music, **(b_kwargs or _WorkerArgs())).process_one())
+            b_outcomes.append(worker(other, music).process_one())
         if also is not None:
             also(name)
 
-    return worker(db, music, seam=seam, **(a_kwargs or _WorkerArgs())), b_outcomes
+    return worker(db, music, seam=seam), b_outcomes
 
 
 def test_a_conflict_inside_the_transaction_removes_only_this_operations_file(
     db: OwnedTestDatabase, music: Path
 ) -> None:
     a, b = _a_and_b(db, music)
-    a_worker, b_outcomes = _race(db, music, a, b)
+    a_worker, b_outcomes = _race(db, music)
 
     assert a_worker.process_one() == "duplicate_conflict"
 
@@ -328,9 +310,9 @@ def test_a_crash_after_the_conflict_journal_from_preflight(
 def test_a_crash_after_the_conflict_journal_from_the_transaction(
     db: OwnedTestDatabase, music: Path
 ) -> None:
-    a, b = _a_and_b(db, music)
+    a, _ = _a_and_b(db, music)
     crash = RecordingSeam(crash_at="after_conflict_journal")
-    a_worker, _ = _race(db, music, a, b, also=crash)
+    a_worker, _ = _race(db, music, also=crash)
 
     with pytest.raises(SimulatedCrash):
         a_worker.process_one()
@@ -365,7 +347,7 @@ def test_a_final_file_that_a_track_now_names_is_never_removed(
     that path; otherwise the file is left for the startup recovery."""
     from tests.owned_database import add_test_user
 
-    a, b = _a_and_b(db, music)
+    a, _ = _a_and_b(db, music)
     other = add_test_user(db, "bob")
 
     def claim(name: str) -> None:
@@ -377,7 +359,7 @@ def test_a_final_file_that_a_track_now_names_is_never_removed(
                 (new_uuid(), *path_values(journal(db, a)["final_path"]), other),
             )
 
-    a_worker, _ = _race(db, music, a, b, also=claim)
+    a_worker, _ = _race(db, music, also=claim)
 
     assert a_worker.process_one() == "duplicate_conflict"
 

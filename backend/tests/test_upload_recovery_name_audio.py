@@ -54,14 +54,20 @@ def _hp(
     work file gone, ``final_bytes`` at its final name in the owner's library
     root (or at ``final``), no placement record."""
     commit = prepared_commit(db, music)
-    root = library_root(db, music, commit["owner_id"])
-    final = final or root / "Radiohead" / f"Airbag-{commit['track']}.flac"
+    if final is not None:
+        sql(
+            db,
+            "UPDATE upload_commit_journal SET final_path = ?"
+            " WHERE owner_id = ? AND operation_uuid = ?",
+            (str(final), commit["owner_id"], commit["op"]),
+        )
+    final = Path(journal(db, commit)["final_path"])
     sql(
         db,
-        "UPDATE upload_commit_journal SET final_path = ?, digest_check = ?,"
+        "UPDATE upload_commit_journal SET digest_check = ?,"
         " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
         " WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), digest_check, commit["owner_id"], commit["op"]),
+        (digest_check, commit["owner_id"], commit["op"]),
     )
     final.parent.mkdir(parents=True, exist_ok=True)
     if final_bytes is not None:
@@ -403,7 +409,7 @@ def test_a_final_the_server_cannot_open_is_unknown_not_other_audio(
 
 
 def test_a_symlink_loop_above_the_final_is_not_ours_and_never_raises(
-    world: World, db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+    world: World, db: OwnedTestDatabase, music: Path
 ) -> None:
     """Resolving a final whose folder is a symlink loop raises; the
     final cannot be this import's, so the item goes back to review. The folder

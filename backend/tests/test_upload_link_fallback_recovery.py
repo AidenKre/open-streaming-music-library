@@ -31,8 +31,6 @@ from tests.upload_publish_fixtures import library_track, make_publisher, prepare
 from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import item_row
 
-_real_link = os.link
-
 
 @pytest.fixture
 def world(recovery_world: World) -> World:
@@ -61,14 +59,14 @@ def _moved_by_fallback(
     work = Path(commit["work"])
     work.write_bytes(b"audio-A")
     root = library_root(db, music, commit["owner_id"])
-    final = root / "Artist" / f"{commit['track']}.flac"
+    final = Path(journal(db, commit)["final_path"])
     # Startup validation reads the journaled codec (the fixture's metadata has none).
     sql(
         db,
-        "UPDATE upload_commit_journal SET final_path = ?,"
+        "UPDATE upload_commit_journal SET"
         " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
         " WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]),
+        (commit["owner_id"], commit["op"]),
     )
     upload_placement.write_record(
         journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=False
@@ -197,12 +195,12 @@ def test_a_recovered_failure_removes_a_moved_file_its_record_proves(
 
 
 class _FailsFirst:
-    def __init__(self, real: Callable[..., object], times: int = 1) -> None:
-        self.real, self.times, self.calls = real, times, 0
+    def __init__(self, real: Callable[..., object]) -> None:
+        self.real, self.calls = real, 0
 
     def __call__(self, **kwargs: object) -> object:
         self.calls += 1
-        if self.calls <= self.times:
+        if self.calls == 1:
             raise sqlite_error("database is locked")
         return self.real(**kwargs)
 

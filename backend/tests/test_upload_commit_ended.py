@@ -18,7 +18,6 @@ from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import (
     accept,
     journal,
-    library_root,
     make_commit_worker,
     ready_item,
 )
@@ -79,14 +78,9 @@ def test_the_publisher_answers_error_and_touches_nothing_outside_prepared_and_mo
     """Everything else about the journal is a placed, moved operation's (work
     file, final file inside the owner's library), so only the state stops it."""
     commit = prepared_commit(db, music, state=state)
-    final = library_root(db, music, commit["owner_id"]) / "Artist" / "Album" / "01.flac"
+    final = Path(journal(db, commit)["final_path"])
     final.parent.mkdir(parents=True)
     final.write_bytes(b"audio-A")
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]),
-    )
     before = journal(db, commit)
     item_before = item_row(db, commit)
     work = before["work_path"]

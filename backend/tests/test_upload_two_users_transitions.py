@@ -16,7 +16,7 @@ from app.services import upload_commit
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
-from tests.upload_commit_fixtures import journal, library_root, ready_item
+from tests.upload_commit_fixtures import journal, ready_item
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit
 from tests.upload_validation_fixtures import item_row
 
@@ -156,13 +156,6 @@ def committing(db: OwnedTestDatabase, music: Path, pair: list[dict]) -> list[dic
             db,
             "UPDATE upload_items SET state = 'committing' WHERE owner_id = ? AND item_uuid = ?",
             (c["owner_id"], ITEM),
-        )
-        final = library_root(db, music, c["owner_id"]) / f"{c['track']}.flac"
-        sql(
-            db,
-            "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND "
-            "operation_uuid = ?",
-            (str(final), c["owner_id"], c["op"]),
         )
     return commits
 

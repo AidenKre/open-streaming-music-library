@@ -14,7 +14,6 @@ from typing import Any, Unpack
 
 import pytest
 
-from app.services import upload_placement
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
@@ -89,17 +88,11 @@ def _publish(
 
 
 def _after_the_move(
-    db: OwnedTestDatabase, music: Path, commit: dict, effect: Callable[[Path], str]
+    db: OwnedTestDatabase, commit: dict, effect: Callable[[Path], str]
 ) -> tuple[Callable[[str], None], dict[str, Any]]:
-    """The commit's final name moved into a folder of the owner's library, and
-    a seam that runs ``effect`` once the file is placed there, just before the
-    insert's transaction (the copy is found by the guard in that transaction)."""
-    root = upload_placement.owner_library_root(music, db.get_user(commit["owner_id"]))
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(root / "Radiohead" / "OK Computer" / "Airbag.flac"), commit["owner_id"], commit["op"]),
-    )
+    """A seam that runs ``effect`` once the commit's file is placed at its final
+    name, just before the insert's transaction (the copy is found by the guard
+    in that transaction)."""
     seen = {}
 
     def seam(name: str) -> None:
@@ -211,7 +204,7 @@ def test_a_copy_found_after_the_move_with_the_same_tags_is_skipped(
 ) -> None:
     commit = _commit(db, music, decided_by="server")
     seam, seen = _after_the_move(
-        db, music, commit, lambda final: library_copy(db, music, album="OK COMPUTER")
+        db, commit, lambda final: library_copy(db, music, album="OK COMPUTER")
     )
 
     outcome, covers = _publish(db, music, commit, seam)
@@ -244,7 +237,7 @@ def test_a_placed_file_whose_path_a_track_now_names_is_never_removed(
         add_track(db, final, owner_id=add_test_user(db, "bob"))
         return library_copy(db, music)
 
-    seam, seen = _after_the_move(db, music, commit, copy_and_a_track_on_the_path)
+    seam, seen = _after_the_move(db, commit, copy_and_a_track_on_the_path)
 
     outcome, _ = _publish(db, music, commit, seam)
 
@@ -257,9 +250,7 @@ def test_a_copy_found_after_the_move_with_other_tags_is_held_with_its_source(
     db: OwnedTestDatabase, music: Path
 ) -> None:
     commit = _commit(db, music, decided_by="server")
-    seam, seen = _after_the_move(
-        db, music, commit, lambda final: library_copy(db, music, artist="Muse")
-    )
+    seam, seen = _after_the_move(db, commit, lambda final: library_copy(db, music, artist="Muse"))
 
     outcome, covers = _publish(db, music, commit, seam)
 

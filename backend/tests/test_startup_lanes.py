@@ -35,7 +35,7 @@ from tests.conftest import ConfigureApp, OpenAppClient
 from tests.identity_worker_fixtures import sql
 from tests.rows import track_of
 from tests.tool_call_capture import tool_call
-from tests.upload_commit_fixtures import library_root
+from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import prepared_commit
 
 # What ffmpeg 9.1, ffprobe and fpcalc 1.6.2 printed once for these files (an
@@ -209,15 +209,15 @@ def test_every_start_up_tool_call_names_the_startup_lane(
         # An interrupted import: its final file is in the library, its staged
         # work file is gone, and its digest is to be checked.
         commit = prepared_commit(database, music, owner_id=library.owner_id)
-        final = library_root(database, music, commit["owner_id"]) / "Final" / "final.flac"
+        final = Path(journal(database, commit)["final_path"])
         final.parent.mkdir(parents=True, exist_ok=True)
         final.write_bytes(b"audio-A")
         sql(
             database,
-            "UPDATE upload_commit_journal SET final_path = ?, digest_check = 'verified',"
+            "UPDATE upload_commit_journal SET"
             " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
             " WHERE owner_id = ? AND operation_uuid = ?",
-            (str(final), commit["owner_id"], commit["op"]),
+            (commit["owner_id"], commit["op"]),
         )
 
     # The second start runs under the rule, with the real probes and the real

@@ -22,7 +22,7 @@ from app.models.uploads import CommitRequest, ResolveDuplicateOperation, Resolve
 from app.services import upload_commit
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
-from tests.upload_commit_fixtures import accept, journal, library_root
+from tests.upload_commit_fixtures import accept, journal
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit
 from tests.upload_validation_fixtures import BOOT, DEAD_BOOT, detected, stage_item
 
@@ -381,12 +381,6 @@ def _fail_publish(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
 
 def _publish(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     c = _prepared(db, music)
-    final = library_root(db, music, c["owner_id"]) / f"{c['track']}.flac"
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), c["owner_id"], c["op"]),
-    )
     c["work"].write_bytes(c["source"].read_bytes())
     outcome = make_publisher(db, music, clock=lambda: NOW)(journal(db, c))
     assert outcome == "imported", outcome

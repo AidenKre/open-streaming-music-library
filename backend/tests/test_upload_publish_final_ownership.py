@@ -52,21 +52,10 @@ def _linked_prepared(db: OwnedTestDatabase, music: Path) -> tuple[dict, Path, Pa
     commit = prepared_commit(db, music)
     work = Path(commit["work"])
     work.write_bytes(b"audio-A")
-    final = _in_own_library(db, music, commit)
+    final = Path(journal(db, commit)["final_path"])
     final.parent.mkdir(parents=True, exist_ok=True)
     os.link(work, final)
     return commit, work, final
-
-
-def _in_own_library(db: OwnedTestDatabase, music: Path, commit: dict) -> Path:
-    """Journal a final path inside the owner's library root (the fixture's is not)."""
-    final = library_root(db, music, commit["owner_id"]) / "Artist" / f"{commit['track']}.flac"
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]),
-    )
-    return final
 
 
 # ── a preflight conflict on a row whose final is already its own link ──
@@ -111,7 +100,7 @@ def test_a_preflight_conflict_never_removes_a_final_name_that_is_not_its_own_lin
     commit = prepared_commit(db, music)
     work = Path(commit["work"])
     work.write_bytes(b"audio-A")
-    final = _in_own_library(db, music, commit)
+    final = Path(journal(db, commit)["final_path"])
     final.parent.mkdir(parents=True, exist_ok=True)
     final.write_bytes(b"audio-A")  # same bytes, another file: not ours
     library_track(db, music, b"audio-A")

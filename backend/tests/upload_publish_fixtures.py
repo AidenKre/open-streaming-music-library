@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from types import EllipsisType
-from typing import TypedDict, Unpack
+from typing import TypedDict
 
 from app.database.database import Database
 from app.services.audio_identity import AudioIdentity, identity_to_columns
@@ -18,11 +18,11 @@ from tests.upload_commit_fixtures import (
     FakeArt,
     FakeCoverArt,
     accept,
+    library_root,
     ready_item,
     reservations,
 )
 from tests.upload_validation_fixtures import (
-    StageFields,
     detected,
     exact_for,
     new_uuid,
@@ -52,12 +52,6 @@ def frozen_acks(library_tracks: Iterable[str] = (), staged_items: Iterable[str] 
     )
 
 
-class PreparedFields(StageFields, total=False):
-    meta: dict | None
-    identity_columns: dict | None
-    filename: str
-
-
 def prepared_commit(
     db: Database,
     music: Path,
@@ -68,14 +62,11 @@ def prepared_commit(
     content: bytes = b"audio-A",
     state: str = "prepared",
     owner_id: int | None = None,
-    **ready_kwargs: Unpack[PreparedFields],
 ) -> dict:
     """An accepted commit turned into a journal in ``state`` (default prepared)
     carrying the journaled identity (default: the exact hash of ``content``)."""
     if staged is None:
-        staged = ready_item(
-            db, music / ".uploads", content=content, owner_id=owner_id, **ready_kwargs
-        )
+        staged = ready_item(db, music / ".uploads", content=content, owner_id=owner_id)
     if isinstance(acks, dict):
         acks = frozen_acks(acks.get("library_tracks", ()), acks.get("staged_items", ()))
     commit = accept(db, staged, acks=acks or NO_ACKS)
@@ -84,7 +75,8 @@ def prepared_commit(
     )
     columns = identity_to_columns(identity)
     names = list(columns)
-    final = str(music / "lib" / f"{commit['track']}.flac")
+    root = library_root(db, music, commit["owner_id"])
+    final = str(root / "Radiohead" / f"Airbag-{commit['track']}.flac")
     sql(
         db,
         "UPDATE upload_commit_journal SET state = ?, final_path = ?, final_metadata = ?,"
@@ -204,8 +196,6 @@ class RecordingSeam:
 
 
 class PublisherOptions(TypedDict, total=False):
-    uploads_root: Path
-    music_library_dir: Path
     cover_art: FakeCoverArt | CoverArtManager
     identity_signal: object
     fingerprinter_present: bool

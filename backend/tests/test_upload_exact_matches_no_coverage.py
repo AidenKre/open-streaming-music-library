@@ -13,8 +13,7 @@ import pytest
 from app.services import duplicate_detection
 from app.services.audio_identity import ExactAudioHash
 from tests.database_fixtures import OwnedTestDatabase
-from tests.identity_worker_fixtures import sql
-from tests.upload_commit_fixtures import journal, library_root
+from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit, track_row
 from tests.upload_validation_fixtures import item_row
 
@@ -46,12 +45,6 @@ def test_an_acknowledged_match_is_published_without_counting_coverage(
     match = library_track(db, music, b"audio-A")
     commit = prepared_commit(db, music, content=b"audio-A", acks={"library_tracks": [match]})
     Path(commit["work"]).write_bytes(b"audio-A")
-    final = library_root(db, music, commit["owner_id"]) / "Artist" / f"{commit['track']}.flac"
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]),
-    )
 
     assert make_publisher(db, music)(journal(db, commit)) == "imported"
 
@@ -125,12 +118,6 @@ def test_the_publish_runs_one_exact_lookup_per_guard_and_no_fingerprint_or_cover
     match = library_track(db, music, b"audio-A")
     commit = prepared_commit(db, music, content=b"audio-A", acks={"library_tracks": [match]})
     Path(commit["work"]).write_bytes(b"audio-A")
-    final = library_root(db, music, commit["owner_id"]) / "Artist" / f"{commit['track']}.flac"
-    sql(
-        db,
-        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]),
-    )
 
     assert make_publisher(db, music)(journal(db, commit)) == "imported"
 
