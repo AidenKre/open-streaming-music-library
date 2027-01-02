@@ -104,7 +104,10 @@ class DuplicatePairHead extends StatelessWidget {
                     pair.a.title,
                     style: osml
                         .type(.body)
-                        .copyWith(fontWeight: OsmlWeight.strong),
+                        .copyWith(
+                          fontWeight: OsmlWeight.strong,
+                          color: osml.color(.text),
+                        ),
                   ),
                   Text('$_place · ${pair.a.artist}', style: detail),
                   Text(

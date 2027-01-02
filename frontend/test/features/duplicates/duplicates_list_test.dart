@@ -56,10 +56,7 @@ void _pairTests() {
     // An album that is not known on one side is no difference.
     expect(pair.a.differences, isEmpty);
     expect(pair.b.differences, isEmpty);
-    expect(
-      h.state.header,
-      const DuplicatesHeader(scanLine: 'Checked 10 of 10 tracks'),
-    );
+    expect(h.state.header, const DuplicatesHeader());
     expect(h.state.summed, 'z 1 of 1, 0 dismissed');
   });
 }

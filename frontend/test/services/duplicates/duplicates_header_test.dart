@@ -1,11 +1,11 @@
 // The scan-status header's words for each coverage state.
-//  * Scan status comes from /tracks/duplicates/summary, for example
-//    'Checked 12,340 of 50,000 tracks'. With no fingerprinter it says
-//    'Fingerprint tool not installed on the server — only exact copies are
-//    found'. It never shows 'No duplicates' unless no rows are pending or
-//    failed on the layers in use. Tracks that cannot be compared by design
-//    (too short, silent, unsupported) are disclosed as a count, not as an
-//    unfinished scan.
+//  * Scan status comes from /tracks/duplicates/summary, for example 'Checked
+//    12,340 of 50,000 tracks'. With no fingerprinter it says 'Fingerprint
+//    tool not installed on the server — only exact copies are found'. Once
+//    every track is checked the progress goes. It never shows 'No duplicates'
+//    unless no rows are pending or failed on the layers in use. Tracks that
+//    cannot be compared by design (too short, silent, unsupported) are
+//    disclosed as a count, not as an unfinished scan.
 //  * Not comparable by design = exact unsupported, fingerprint too_short +
 //    low_information (+ unavailable when there is no tool). The fingerprint
 //    layer is in use only with a fingerprinter.
@@ -80,13 +80,16 @@ DuplicateSummaryDto summary({
 
 void main() {
   group('with the fingerprint tool', () {
-    test('everything checked and nothing open: No duplicates', () {
-      final h = duplicatesHeader(summary());
-      expect(h.outcome, 'No duplicates');
-      expect(h.toolMissing, isNull);
-      expect(h.scanLine, 'Checked 50,000 of 50,000 tracks');
-      expect(h.notes, isEmpty);
-    });
+    test(
+      'everything checked and nothing open: No duplicates, and no progress',
+      () {
+        final h = duplicatesHeader(summary());
+        expect(h.outcome, 'No duplicates');
+        expect(h.toolMissing, isNull);
+        expect(h.scanLine, isNull);
+        expect(h.notes, isEmpty);
+      },
+    );
 
     test('dismissed pairs alone still allow No duplicates', () {
       expect(duplicatesHeader(summary(dismissed: 5)).outcome, 'No duplicates');

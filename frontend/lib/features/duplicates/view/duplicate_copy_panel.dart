@@ -150,6 +150,7 @@ class DuplicateCopyPanel extends ConsumerWidget {
                     style: osml
                         .type(.title)
                         .copyWith(
+                          color: osml.color(.text),
                           fontSize: osml.typeSize(.copyTitle),
                           fontWeight: OsmlWeight.strong,
                         ),

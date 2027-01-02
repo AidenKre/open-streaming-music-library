@@ -16,12 +16,6 @@ DuplicatesHeader duplicatesHeader(DuplicateSummaryDto summary) {
   final fp = summary.fingerprintCoverage;
   final match = summary.matchCoverage;
 
-  final done = match.current;
-  final pending = match.pending;
-  final scanLine = done == null || pending == null
-      ? null
-      : 'Checked ${formatCount(done)} of ${formatCount(done + pending)} tracks';
-
   final notes = <String>[
     ?_count(
       exact.failed,
@@ -59,13 +53,21 @@ DuplicatesHeader duplicatesHeader(DuplicateSummaryDto summary) {
 
   return DuplicatesHeader(
     toolMissing: inUse ? null : fingerprintToolMissingText,
-    scanLine: scanLine,
+    scanLine: _scanLine(match),
     notes: notes,
     outcome: !complete
         ? null
         : (inUse ? 'No duplicates' : 'No exact copies found'),
   );
 }
+
+/// How far the scan is; null once every track is checked.
+String? _scanLine(MatchCoverageDto match) => switch (match) {
+  MatchCoverageDto(:final current?, :final pending?) when pending > 0 =>
+    'Checked ${formatCount(current)} of ${formatCount(current + pending)} '
+        'tracks',
+  _ => null,
+};
 
 int? _sum(int? a, int? b) => a == null || b == null ? null : a + b;
 

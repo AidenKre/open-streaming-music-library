@@ -119,7 +119,12 @@ class DuplicatesHead extends StatelessWidget {
         ?header?.outcome,
       ])
         Padding(
-          padding: const EdgeInsets.only(left: DuplicatesMeasures.textIndent),
+          padding: EdgeInsets.fromLTRB(
+            DuplicatesMeasures.textIndent,
+            osml.space(.xs),
+            0,
+            osml.space(.xs),
+          ),
           child: Text(
             line,
             style: osml.type(.detail).copyWith(color: osml.color(.textMuted)),

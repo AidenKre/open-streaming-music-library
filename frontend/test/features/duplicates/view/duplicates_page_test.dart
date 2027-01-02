@@ -7,6 +7,7 @@ import 'package:frontend/models/duplicates_header.dart';
 import 'package:frontend/ui/common/value_line.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/round_button.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../ui/design/buttons.dart' show buttonNamed;
@@ -194,6 +195,11 @@ void _listTests() {
       'both widths', (tester) async {
     await showDuplicates(tester, width: compactWindow.width);
     expect(linesReading(tester, 'Pair 1 of 2 · Halcyon Pier'), hasLength(1));
+    expect(
+      tester.widget<Text>(find.text('Glass Harbour')).style?.color,
+      OsmlTokens.dark.color(.text),
+      reason: 'the page has no Material above it that gives texts a colour',
+    );
     expect(linesReading(tester, 'Very likely same recording'), hasLength(1));
 
     await showDuplicates(tester, width: wideWindow.width);

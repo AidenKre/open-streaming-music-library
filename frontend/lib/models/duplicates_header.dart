@@ -12,7 +12,8 @@ final class DuplicatesHeader extends ValueEqual {
   /// That the server has no fingerprint tool; null when it has one.
   final String? toolMissing;
 
-  /// "Checked X of Y tracks"; null when the counts are unknown.
+  /// "Checked X of Y tracks"; null once all are checked, and when the counts
+  /// are unknown.
   final String? scanLine;
 
   /// Tracks that failed, and tracks that can't be compared by design.
