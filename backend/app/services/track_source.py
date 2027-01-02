@@ -378,8 +378,6 @@ def _attempt(
     except SourceChanged:
         return failed(_changed_while_opening()) if final else None
     if result is None:
-        if token.moved():
-            return failed(_changed_while_opening())
         unable = f"Unable to encode track {uuid_id} at quality {quality}"
         return failed(TrackSourceError(500, unable))
 

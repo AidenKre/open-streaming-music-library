@@ -406,9 +406,7 @@ def _pool_and_coordinator(
     tmp_path: Path, seen: list[tuple[int, int]], hard_maximum: int
 ) -> tuple[WorkPool, EncoderCoordinator]:
     pool = _adaptive_pool(hard_maximum, hard_maximum, _SetProbe(0.0))
-    coordinator = make_encoder(
-        tmp_path, transcode_fn=_recording_transcode(pool, seen), workers=4, pool=pool
-    )
+    coordinator = make_encoder(tmp_path, transcode_fn=_recording_transcode(pool, seen), pool=pool)
     return pool, coordinator
 
 

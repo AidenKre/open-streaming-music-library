@@ -85,7 +85,7 @@ class SourceUnavailable(Exception):
 
 
 class SourceChanged(Exception):
-    """The source was replaced or written to while the tool read it. A new encode
+    """The source was replaced or written to while it was prepared. A new encode
     reads it as it is now."""
 
 
@@ -261,7 +261,7 @@ class EncoderCoordinator:
     # Conversions and warm-up run on it; a stream's or
     # prefetch's transcode counts on it as playback.
     pool: WorkPool
-    # Every encode's tool runs in it. Closed by whoever passed it.
+    # Closing it kills every encode's running tool; whoever passed it does that.
     registry: FfmpegProcessRegistry
     warm_up_room: WarmUpRoom
     transcode_fn: TranscodeFn = transcode_to_aac_m4a
@@ -419,7 +419,7 @@ class EncoderCoordinator:
         Raises :class:`SourceUnavailable` when the source file can't be found,
         is a symbolic link or no longer exists, :class:`SourceRefused` when the
         system refuses to open it, and :class:`SourceChanged`; returns ``None``
-        when transcoding fails or an eviction dropped its result.
+        when transcoding fails.
 
         ``source_audio`` is what the caller's own read of the track row says of
         the source; without it the library is asked. A bitrate unknown there is
@@ -473,15 +473,9 @@ class EncoderCoordinator:
             if cached is not None:
                 return EncodeResult(path=cached, bitrate_kbps=bitrate, transcoded=True)
 
-            if generation is not None:
-                # Captured by the caller before it read the row.
-                target_cache = generation.cache
-                expected = generation.generation
-            else:
-                target_cache = self._write_cache(quality, owner_id)
-                # Captured before the source is read: a conversion that replaces
-                # the master and evicts this uuid mid-encode invalidates it.
-                expected = target_cache.generation(uuid_id)
+            # Captured before the source is read: a conversion that replaces the
+            # master and evicts this uuid meanwhile moves it.
+            token = generation or self.capture_generation(uuid_id, quality, owner_id=owner_id)
             source = source_path or self.source_lookup(uuid_id)
             if source is None:
                 raise SourceUnavailable(uuid_id)
@@ -495,22 +489,19 @@ class EncoderCoordinator:
 
             scratch = self._scratch_dir / f"{uuid_lib.uuid4().hex}.m4a"
             signature_before = file_signature(source)
-            if not self._transcode_counted(source, scratch, bitrate, options):
-                if scratch.exists():
-                    scratch.unlink(missing_ok=True)
-                return None
+            encoded = self._transcode_counted(source, scratch, bitrate, options)
             # A source still being copied would be cached as a partial encode.
-            signature_after = file_signature(source)
-            if signature_before is None or signature_before != signature_after:
-                scratch.unlink(missing_ok=True)
-                raise SourceChanged(uuid_id)
-
-            cached_path = target_cache.insert(
-                uuid_id, quality, scratch, expected_generation=expected
-            )
-            if cached_path is None:
-                return None  # encoded from a since-replaced master; the client retries
-            return EncodeResult(path=cached_path, bitrate_kbps=bitrate, transcoded=True)
+            unchanged = signature_before is not None and signature_before == file_signature(source)
+            if encoded and unchanged:
+                stored = token.cache.insert(
+                    uuid_id, quality, scratch, expected_generation=token.generation
+                )
+                if stored is not None:
+                    return EncodeResult(path=stored, bitrate_kbps=bitrate, transcoded=True)
+            scratch.unlink(missing_ok=True)
+            if unchanged and not token.moved():
+                return None
+            raise SourceChanged(uuid_id)
 
     def _sent_as_it_is(
         self,
