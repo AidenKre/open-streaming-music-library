@@ -24,6 +24,7 @@ from app.services import QUALITY_BITRATES_KBPS
 from app.services.lastfm_accounts import lastfm_available
 from app.services.transcoder import SUPPORTED_TARGET_CODECS
 from app.services.upload_limits import effective_upload_limits
+from app.version import BREAKING_CHANGE_COUNT
 
 router = APIRouter()
 
@@ -50,7 +51,10 @@ def get_app_info(request: Request) -> AppInfoResponse:
         for codec in sorted(SUPPORTED_TARGET_CODECS & available_encoders)
     ]
     return AppInfoResponse(
-        server=ServerInfo(instance_id=request.app.state.server_instance_id),
+        server=ServerInfo(
+            instance_id=request.app.state.server_instance_id,
+            breaking_change_count=BREAKING_CHANGE_COUNT,
+        ),
         history=HistoryCapabilities(),
         auth=AuthCapabilities(signup_enabled=request.app.state.settings.osml_signup_enabled),
         uploads=UploadsCapabilities(

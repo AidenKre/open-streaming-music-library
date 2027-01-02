@@ -23,34 +23,22 @@ from app.core.internal_dirs import (
     IMPORT_UNPACK_DIR,
     STAGING,
     UPLOADS,
-    ensure_internal_dirs,
-)
-from app.core.internal_dirs import (
-    is_or_inside as _is_or_inside,
+    internal_dirs,
 )
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelTokens
 from app.core.operator_log import operator_logger
+from app.core.stop_steps import StopSteps
 from app.database import (
     ANY_OWNER,
     Database,
     DatabaseRefused,
     server_database,
 )
-from app.library import Library, library_root
+from app.library import Library
 from app.library_folders import FolderChoice
-from app.routers.app_info import router as app_info_router
-from app.routers.auth import router as auth_router
-from app.routers.catalog import router as catalog_router
-from app.routers.deletions import router as deletions_router
-from app.routers.duplicates import router as duplicates_router
-from app.routers.history import router as history_router
-from app.routers.jobs import router as jobs_router
-from app.routers.lastfm import router as lastfm_router
-from app.routers.streaming import router as streaming_router
+from app.routers.all_routers import ALL_ROUTERS
 from app.routers.tracks import TagEditCounts
-from app.routers.tracks import router as tracks_router
-from app.routers.uploads import router as uploads_router
 from app.services import (
     CoverArtContext,
     CoverArtManager,
@@ -59,6 +47,7 @@ from app.services import (
     EncoderCoordinator,
     FileWatcher,
     audio_identity,
+    batch_edit_recovery,
     deletion_recovery,
     ffmpeg_runner,
     filesystem_check,
@@ -72,6 +61,7 @@ from app.services import (
 )
 from app.services import file_watcher as file_watcher_module
 from app.services import upload_receipt as upload_receipts
+from app.services.batch_edit_worker import batch_edit_workers
 from app.services.conversion import (
     ConversionOrchestrator,
     reconcile_conversion_jobs,
@@ -105,6 +95,7 @@ from app.services.import_folders import (
     prepare_signup_import_folder,
 )
 from app.services.ingestion import IMPORTED_DIR_NAME
+from app.services.journal_finisher import JournalFinisher
 from app.services.lastfm_accounts import build_lastfm_accounts
 from app.services.lastfm_client import LastfmClient
 from app.services.lastfm_outbox import (
@@ -116,7 +107,7 @@ from app.services.lastfm_state import start_lastfm
 from app.services.load_probe import LoadProbe, read_cpu_max
 from app.services.matching_helper import MatchingHelper
 from app.services.metadata import tool_options
-from app.services.organizer import name_attempts
+from app.services.music_disk import check_folders, prepare_music_folder
 from app.services.pipeline import make_pipeline
 from app.services.settle_check import SettleCheck, make_settle_refresh
 from app.services.size_pass import SizePass
@@ -125,23 +116,21 @@ from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import (
     PendingOldMasters,
     TrackEditor,
-    finish_kept_journal_rows,
     reconcile_journal,
 )
 from app.services.track_locks import TrackLocks
 from app.services.track_source import (
+    live_source_audio,
     live_source_path,
     live_track_owner,
 )
 from app.services.transcoder import resolve_default_quality
 from app.services.transfer_count import TransferCount
 from app.services.upload_receipt import ReceiptRuntime
-from app.services.user_delete import (
-    RECORDED_ROOT_KEYS,
-    DeletePaths,
-    resume_user_deletes,
-)
+from app.services.user_delete import start_user_deletes
 from app.services.waiting_work import WaitingWork
+from app.services.warm_up_room import WarmUpRoom
+from app.services.work_budget import base_budget, hard_maximum
 from app.services.work_monitor import BacklogThresholds, WorkMonitor
 from app.services.work_pool import (
     SourceLevel,
@@ -149,8 +138,6 @@ from app.services.work_pool import (
     WorkLevel,
     WorkPool,
     WorkSource,
-    base_budget,
-    hard_maximum,
 )
 from app.services.worker_thread import PoolClock
 
@@ -180,17 +167,8 @@ class _BackgroundWorker(Protocol):
 # The POSIX instance lock (taken in startup_event) lets
 # one process own the data folder; run with --workers 1.
 app = FastAPI(lifespan=lifespan)
-app.include_router(uploads_router)
-app.include_router(deletions_router)
-app.include_router(duplicates_router)
-app.include_router(history_router)
-app.include_router(auth_router)
-app.include_router(lastfm_router)
-app.include_router(catalog_router)
-app.include_router(streaming_router)
-app.include_router(app_info_router)
-app.include_router(tracks_router)
-app.include_router(jobs_router)
+for router in ALL_ROUTERS:
+    app.include_router(router)
 # The auth boundary is the outermost user middleware. Starlette
 # wraps the last-added middleware outermost, so add any future middleware
 # before this line.
@@ -306,8 +284,7 @@ def _startup_recovery_steps(
         finally:
             upload_zip.reconcile_expanded_archives(database, uploads_root)
 
-    # Unresolved, like the deletion worker's executor: journal quarantine paths
-    # are compared as strings built from this root.
+    # Unresolved, like the worker's executor: quarantine paths are strings built from this root.
     deletion_journal, deletion_jobs, deletion_janitor = deletion_recovery.startup_steps(
         database,
         music_library_dir=settings.music_library_dir,
@@ -336,6 +313,7 @@ def _startup_recovery_steps(
         StartupStep("upload validation", upload_validation_reconcile),
         # Non-fatal: unreclaimed items wait for the next start.
         deletion_jobs,
+        batch_edit_recovery.startup_step(database, boot_id=boot_id),
         # After job reclaim (the conversion step fails jobs left running), before
         # any janitor. Non-fatal: a failure only leaves orphaned reservations
         # counted, which makes admission more conservative, never less.
@@ -347,40 +325,6 @@ def _startup_recovery_steps(
     ]
 
 
-def _assert_dirs_non_overlapping(
-    import_dir: Path,
-    user_import_dir: Path,
-    library_dir: Path,
-    app_data_dir: Path,
-) -> None:
-    """Fail startup if any two of import_dir, user_import_dir and
-    music_library_dir are the same or one is nested in the other — otherwise
-    edit staging (under the library) or another tree's files could be
-    re-ingested by an import watcher — or if app_data_dir is, or is inside,
-    one of them (its caches would be ingested, or adopted as a user folder).
-    Other trees inside the data dir are allowed."""
-    trees = [
-        ("import_dir", import_dir),
-        ("user_import_dir", user_import_dir),
-        ("music_library_dir", library_dir),
-    ]
-    pairs = [
-        (name_a, a, name_b, b)
-        for i, (name_a, a) in enumerate(trees)
-        for name_b, b in trees[i + 1 :]
-        if _is_or_inside(a, b) or _is_or_inside(b, a)
-    ]
-    pairs += [
-        ("app_data_dir", app_data_dir, name, tree)
-        for name, tree in trees
-        if _is_or_inside(app_data_dir, tree)
-    ]
-    for name_a, a, name_b, b in pairs:
-        raise RuntimeError(
-            f"{name_a} ({a.resolve()}) and {name_b} ({b.resolve()}) must not overlap"
-        )
-
-
 def startup_event() -> None:
     install_access_log_redaction()
     app.state.database = None
@@ -388,8 +332,6 @@ def startup_event() -> None:
     app.state.admin_user_id = None
     app.state.admin_library = None
     app.state.cover_art_manager = None
-    app.state.organizer = None
-    app.state.ingestor = None
     app.state.file_watcher = None
     app.state.user_file_watcher = None
     app.state.encoded_cache = None
@@ -460,20 +402,19 @@ logger = logging.getLogger(__name__)
 WATCHER_STOP_TIMEOUT_S = 30.0
 
 
-def _stored_bitrate_kbps(library: Library, uuid_id: str) -> int | None:
-    """The admin track's stored bitrate in kbps, or None when unknown."""
-    track = library.get_track_by_uuid(uuid_id)
-    if track is None or track.metadata.bitrate_kbps is None:
-        return None
-    return int(track.metadata.bitrate_kbps)
-
-
 def _startup_locked() -> None:
     # From here no tool process starts without a pool slot or a lane; the
     # startup lane is open until the end of this function.
     ffmpeg_runner.require_held(True)
     encoded_cache_dir = settings.app_data_dir / "encoded_cache"
-    _prepare_folders(encoded_cache_dir)
+    check_folders(settings)
+    # No ffmpeg of this process exists yet, so one writing into these folders is an
+    # orphan. This is the start's only process listing; the conversion sweep and the
+    # encoder's scratch cleanup rely on it.
+    kill_orphaned_ffmpeg(
+        *internal_dirs(settings.music_library_dir), encoded_cache_dir / SCRATCH_DIR_NAME
+    )
+    operator_logger.info("app data dir: %s", settings.app_data_dir)
     uploads_root = settings.music_library_dir.resolve() / UPLOADS
     # Master-file edit orchestration. Staging lives under the library so a
     # staged temp is on the same filesystem as its destination (atomic
@@ -482,19 +423,33 @@ def _startup_locked() -> None:
     database = _open_database()
     _build_shared_services(database, uploads_root, staging_dir)
     default_quality = _build_caches(encoded_cache_dir)
-    start_up_janitor = _recover(database, uploads_root, staging_dir)
+    disk_there = app.state.music_disk_there
+    start_up_janitor = _recover(database, uploads_root, staging_dir) if disk_there else None
 
     # Each goes on app.state before it starts: the teardown
     # of a failed start-up stops what app.state holds.
     _start_work_pool(database)
     _start_encoder(database, default_quality)
     _start_conversions(database, staging_dir)
-    folders_waiting_for_room = _prepare_user_import_folders(database)
-    workspace_root = _prepare_unpack_workspace(database)
 
     # One flag stops both watchers' waits, every ingestor's next member, the
     # settle check and a tag edit's wait for its slot; built with the watcher off too.
     app.state.import_stop = threading.Event()
+    if disk_there:
+        _start_library_work(database, uploads_root, start_up_janitor)
+    # The work monitor: last of the sources it counts, after the workers that drain them.
+    _start_work_monitor(database)
+    _start_lastfm_sender(database)
+    # Start-up is over: a tool on the startup lane is refused from now on.
+    ffmpeg_runner.close_startup_lane()
+
+
+def _start_library_work(
+    database: Database, uploads_root: Path, start_up_janitor: "upload_janitor.UploadJanitor | None"
+) -> None:
+    """Every worker that reads, writes or judges files below the music folder."""
+    folders_waiting_for_room = _prepare_user_import_folders(database)
+    workspace_root = _prepare_unpack_workspace(database)
     _start_cover_art_pass()
     _start_settle_check(database)
     if settings.enable_file_watcher:
@@ -507,46 +462,15 @@ def _startup_locked() -> None:
         _start_upload_janitor(database, uploads_root, start_up_janitor)
     if settings.enable_deletion_worker:
         _start_deletion_worker(database)
+    if settings.enable_batch_edit_worker:
+        _start_batch_edit_workers(database)
+    _start_journal_finisher(database)
     # Last, and outside the watcher block, with its own stop flag.
     _start_identity_workers()
-    # The work monitor: last of the sources it counts, after the workers that drain them.
-    _start_work_monitor(database)
     # The size pass: runs whenever a size is unknown, takes no pool slot.
     size_pass = SizePass(database, settle_check=app.state.settle_check)
     app.state.size_pass = size_pass
     size_pass.start()
-    _start_lastfm_sender(database)
-    # Start-up is over: a tool on the startup lane is refused from now on.
-    ffmpeg_runner.close_startup_lane()
-
-
-def _prepare_folders(encoded_cache_dir: Path) -> None:
-    settings.music_library_dir.mkdir(parents=True, exist_ok=True)
-    settings.import_dir.mkdir(parents=True, exist_ok=True)
-
-    # The watchers ingest anything dropped in import_dir / user_import_dir; edit
-    # staging lives under music_library_dir. If any two of these trees
-    # overlapped, a staged temp could be re-ingested as a new track. Fail fast
-    # rather than corrupt the library.
-    _assert_dirs_non_overlapping(
-        settings.import_dir,
-        settings.user_import_dir,
-        settings.music_library_dir,
-        settings.app_data_dir,
-    )
-    internal_dirs = ensure_internal_dirs(
-        settings.music_library_dir,
-        import_trees=(
-            ("IMPORT_DIR", settings.import_dir),
-            ("USER_IMPORT_DIR", settings.user_import_dir),
-        ),
-    )
-    # No ffmpeg of this process exists yet, so one writing into these folders is an
-    # orphan. This is the start's only process listing; the conversion sweep and the
-    # encoder's scratch cleanup rely on it.
-    kill_orphaned_ffmpeg(*internal_dirs, encoded_cache_dir / SCRATCH_DIR_NAME)
-
-    operator_logger.info("app data dir: %s", settings.app_data_dir)
 
 
 def _open_database() -> Database:
@@ -554,11 +478,10 @@ def _open_database() -> Database:
     database.context.database_path.parent.mkdir(parents=True, exist_ok=True)
     if database.initialize() is not True:
         raise RuntimeError("Database initialization failed")
+    app.state.music_disk_there = prepare_music_folder(database, settings)
     app.state.server_instance_id = database.get_server_instance_id()
     app.state.admin_user_id = bootstrap_master_admin(database, settings, env_file=Path(ENV_FILE))
-    for key in RECORDED_ROOT_KEYS:
-        database.set_setting(key, str(Path(getattr(settings, key)).resolve()))
-    resume_user_deletes(database, DeletePaths.from_settings(settings))
+    start_user_deletes(database, settings)
     # Build the dummy hash now so the first unknown-user login is not slower.
     prepare_dummy_hash(settings)
     if settings.osml_insecure_fast_password_hashing:
@@ -569,11 +492,7 @@ def _open_database() -> Database:
             "server; each password is then hashed again with the normal settings "
             "at its user's next sign-in."
         )
-    app.state.admin_library = Library(
-        database,
-        app.state.admin_user_id,
-        root=library_root(settings.music_library_dir, database.get_user(app.state.admin_user_id)),
-    )
+    app.state.admin_library = Library(database, app.state.admin_user_id)
     app.state.database = database
     # One idle connection for the life of the process, so no call's close is the
     # last one (each would checkpoint the write-ahead log). Opened only once
@@ -588,7 +507,6 @@ def _build_shared_services(database: Database, uploads_root: Path, staging_dir: 
     # lets shutdown kill the ingest hashes.
     app.state.identity_wakeup = IdentityWakeup()
     app.state.identity_registry = FfmpegProcessRegistry()
-    staging_dir.mkdir(parents=True, exist_ok=True)
     app.state.storage_ledger = StorageLedger(
         database,
         path=settings.music_library_dir,
@@ -606,8 +524,8 @@ def _build_shared_services(database: Database, uploads_root: Path, staging_dir: 
         uploads_root=uploads_root,
         boot_id=app.state.boot_id,
     )
-    # Old masters kept after a failed durable point; every runtime journal finisher
-    # (edit, conversion, idle pass) shares this one registry.
+    # Old masters the running server has still to delete; every runtime journal finisher
+    # (edit, conversion, regular pass) shares this one registry.
     app.state.pending_old_masters = PendingOldMasters()
     app.state.track_editor = TrackEditor(
         music_library_dir=settings.music_library_dir,
@@ -639,14 +557,13 @@ def _build_caches(encoded_cache_dir: Path) -> str:
             max_size_bytes=max_cache_bytes,
         )
     )
-    # Unlimited cache for the server's default streaming quality — these files
-    # are never evicted by on-demand traffic.
+    # On-demand traffic never evicts these files; only the free disk space limits them.
     default_cache_dir = settings.app_data_dir / "default_cache"
     default_cache_dir.mkdir(parents=True, exist_ok=True)
     default_cache = EncodedCache(
         ctx=EncodedCacheContext(
             cache_dir=default_cache_dir,
-            max_size_bytes=0,  # unlimited
+            max_size_bytes=0,  # no eviction
         )
     )
     default_quality = resolve_default_quality(
@@ -753,7 +670,7 @@ def _start_work_pool(database: Database) -> None:
 def _start_encoder(database: Database, default_quality: str) -> None:
     # The teardown closes it once every worker was asked to stop.
     app.state.encoder_registry = FfmpegProcessRegistry()
-    encoder_coordinator = EncoderCoordinator(
+    app.state.encoder_coordinator = EncoderCoordinator(
         cache=app.state.encoded_cache,
         source_lookup=lambda uuid_id: live_source_path(database, uuid_id),
         workers=settings.encoded_cache_prefetch_workers or min(4, app.state.work_pool.hard_maximum),
@@ -763,13 +680,12 @@ def _start_encoder(database: Database, default_quality: str) -> None:
         admin_owner_id=app.state.admin_user_id,
         owner_lookup=lambda uuid_id: live_track_owner(database, uuid_id),
         pool=app.state.work_pool,
-        stored_bitrate_lookup=lambda uuid_id: _stored_bitrate_kbps(
-            app.state.admin_library, uuid_id
-        ),
+        stored_audio_lookup=lambda uuid_id: live_source_audio(database, uuid_id),
         registry=app.state.encoder_registry,
+        warm_up_room=WarmUpRoom(settings.pre_encode_free_space_floor_bytes),
     )
-    app.state.encoder_coordinator = encoder_coordinator
-    encoder_coordinator.startup()
+    if app.state.music_disk_there:
+        app.state.encoder_coordinator.startup()
 
 
 def _start_conversions(database: Database, staging_dir: Path) -> None:
@@ -778,13 +694,13 @@ def _start_conversions(database: Database, staging_dir: Path) -> None:
     # targets and POST /jobs' enqueue guard read it: advertised == accepted.
     app.state.available_encoders = probe_available_encoders()
 
-    # Master-type conversion orchestration. Shares the staging dir
-    # and per-uuid TrackLocks with the metadata edit path (``patch_track``),
-    # and the streaming encoder pool.
+    # Master-type conversion orchestration. Shares the staging dir and per-uuid TrackLocks
+    # with the metadata edit path (``patch_track``), and the streaming encoder pool.
     app.state.conversion_orchestrator = ConversionOrchestrator(
         database=database,
         music_library_dir=settings.music_library_dir,
         staging_dir=staging_dir,
+        cover_art_dir=app.state.cover_art_manager.ctx.cover_art_dir,
         track_locks=app.state.track_locks,
         encoder_coordinator=app.state.encoder_coordinator,
         cache=app.state.encoded_cache,
@@ -795,12 +711,12 @@ def _start_conversions(database: Database, staging_dir: Path) -> None:
         pending_old_masters=app.state.pending_old_masters,
         waiting_work=app.state.waiting_work,
     )
-    app.state.conversion_orchestrator.resume_queued()
+    if app.state.music_disk_there:
+        app.state.conversion_orchestrator.resume_queued()
 
 
 def _prepare_user_import_folders(database: Database) -> list[dict]:
     """Answers the users whose import folder could not be made for want of room."""
-    settings.user_import_dir.mkdir(parents=True, exist_ok=True)
     folders_waiting_for_room = ensure_user_import_folders(
         settings.user_import_dir, database.list_user_folders()
     )
@@ -846,7 +762,7 @@ def _start_cover_art_pass() -> None:
     # Cover art a backfill could not store waits in the list and is run again on
     # the pool, until the import stop flag is set; the start-up pass may have left some owed.
     # Its extraction runs under the identity registry, which the teardown closes.
-    app.state.cover_art_pass = app.state.cover_art_manager.wait_when_owed(
+    app.state.cover_art_manager.wait_when_owed(
         waiting_work=app.state.waiting_work,
         pool=app.state.work_pool,
         should_stop=app.state.import_stop.is_set,
@@ -895,7 +811,7 @@ def _start_import_watchers(
         identity_registry=app.state.identity_registry,
         fingerprinter_present=app.state.fingerprinter is not None,
         pool=app.state.work_pool,
-        name_attempts=name_attempts(app.state.work_pool.hard_maximum),
+        track_locks=app.state.track_locks,
     )
     dispatcher = ImportDispatcher(
         user_import_dir=settings.user_import_dir,
@@ -905,15 +821,12 @@ def _start_import_watchers(
     # The dispatcher is the single place per-owner pipelines are built
     # and cached; IMPORT_DIR feeds the master admin's.
     admin = not_none(database.get_user(app.state.admin_user_id), "the master admin's row")
-    organizer, ingestor = dispatcher.pipeline_for(admin)
-
-    app.state.organizer = organizer
-    app.state.ingestor = ingestor
 
     file_watcher = FileWatcher(
         import_dir=settings.import_dir,
         on_file=functools.partial(
-            app.state.ingestor.ingest,
+            dispatcher.ingest_for,
+            admin,
             imported_dir=settings.import_dir / IMPORTED_DIR_NAME,
         ),
         stop_event=import_stop,
@@ -1071,6 +984,29 @@ def _start_deletion_worker(database: Database) -> None:
     deletion_worker.start()
 
 
+def _start_batch_edit_workers(database: Database) -> None:
+    workers = batch_edit_workers(
+        database,
+        track_editor=app.state.track_editor,
+        track_locks=app.state.track_locks,
+        pool=app.state.work_pool,
+        music_library_dir=settings.music_library_dir,
+        boot_id=app.state.boot_id,
+    )
+    _start_workers(app.state, "batch_edit_worker", lambda n: workers[n], len(workers))
+
+
+def _start_journal_finisher(database: Database) -> None:
+    app.state.journal_finisher = JournalFinisher(
+        database,
+        settings.music_library_dir,
+        app.state.track_locks,
+        identity_signal=app.state.identity_wakeup,
+        pending_old_masters=app.state.pending_old_masters,
+    )
+    app.state.journal_finisher.start()
+
+
 def _start_identity_workers() -> None:
     if settings.enable_identity_worker:
         shared = IdentityWorkerShared()
@@ -1210,18 +1146,6 @@ def _build_identity_worker(
     state: State, instance: int, *, shared: IdentityWorkerShared
 ) -> AudioIdentityWorker:
     database = state.database
-    # The journal finisher runs on one instance only.
-    journal_finisher = None
-    if instance == 0:
-        journal_finisher = functools.partial(
-            finish_kept_journal_rows,
-            database,
-            settings.music_library_dir,
-            state.track_locks,
-            identity_signal=state.identity_wakeup,
-            reported=set(),  # each failing row is logged once per process
-            pending_old_masters=state.pending_old_masters,
-        )
     return AudioIdentityWorker(
         database,
         shared=shared,
@@ -1232,7 +1156,6 @@ def _build_identity_worker(
         params=MatcherParams.from_settings(settings),
         matcher_version=default_matcher_version(),
         fingerprinter=state.fingerprinter,
-        journal_finisher=journal_finisher,
         matching_helper=state.matching_helper,
     )
 
@@ -1260,6 +1183,8 @@ _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
     ("work_monitor", None),
     ("lastfm_sender", None),
     ("deletion_worker", None),
+    ("batch_edit_worker", None),
+    ("journal_finisher", None),
     ("upload_janitor_thread", None),
     ("upload_commit_worker", "upload_commit_registry"),
     ("upload_validation_worker", "upload_validation_registry"),
@@ -1267,9 +1192,6 @@ _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
     ("identity_worker", None),
     # Records the sizes that are unknown; it owns no kill registry.
     ("size_pass", None),
-    # The cover art backfill run again on the pool: stopped by the import stop
-    # flag; its extraction's registry is the identity one, closed with it.
-    ("cover_art_pass", None),
 )
 
 
@@ -1307,11 +1229,10 @@ def _request_stop(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]])
                 logger.warning("kill registry close failed: %s", type(e).__name__)
 
 
-def _join(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]]) -> None:
+def _join(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]], deadline: float) -> None:
     # One deadline for all workers: every one was asked to stop first, so each has
     # had the whole time. A worker still running at the deadline is left; the
     # instance lock is kept until it ends.
-    deadline = time.monotonic() + IDENTITY_JOIN_TIMEOUT_S
     for worker, _ in workers:
         try:
             worker.join(timeout=max(0.0, deadline - time.monotonic()))
@@ -1363,17 +1284,8 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
     when a step raised."""
     workers = _background_workers(state)
     leftover_imports: set[Future[Any]] = set()
-    errors: list[Exception] = []
-
-    def step[**P, R](fn: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R | None:
-        try:
-            return fn(*args, **kwargs)
-        # Reason: The rest still stops; the first error is raised at the end.
-        except Exception as e:  # noqa: BLE001
-            if errors:
-                logger.warning("stop step failed: %s", type(e).__name__)
-            errors.append(e)
-            return None
+    unfinished_jobs: set[Future[Any]] = set()
+    step = StopSteps(logger)
 
     try:
         # The encoder pool is asked to stop first (its stop markers sort ahead of
@@ -1410,17 +1322,24 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
             held = getattr(state, name, None)
             if held is not None:
                 step(held.close)
-        leftover_imports = set(step(stop_watchers, watchers, WATCHER_STOP_TIMEOUT_S) or ())
-        _join(workers)
         # Closing the conversion registry kills a running conversion's ffmpeg (it
         # runs in its own session and would outlive this process) and kills on
         # arrival one that starts later; the job's own thread then puts that job
         # back to 'queued', and a job that was only queued stays queued for the next
-        # start. Every job still 'running' is then put back to 'queued' before the
-        # database closes, so the outcome does not depend on which write comes first.
+        # start. A job past its ffmpeg is moving files and is waited for below.
         orchestrator = getattr(state, "conversion_orchestrator", None)
         if orchestrator:
             step(orchestrator.shutdown)
+        leftover_imports = set(step(stop_watchers, watchers, WATCHER_STOP_TIMEOUT_S) or ())
+        deadline = time.monotonic() + IDENTITY_JOIN_TIMEOUT_S
+        _join(workers, deadline)
+        # The pool's jobs get what the workers leave of the one deadline. Every
+        # conversion still 'running' is then put back to 'queued' before the database
+        # closes, so the outcome does not depend on which write comes first.
+        pool = getattr(state, "work_pool", None)
+        if pool is not None:
+            unfinished_jobs = step(pool.unfinished_jobs, deadline - time.monotonic()) or set()
+        if orchestrator:
             step(orchestrator.requeue_running)
         step(_close_lastfm_client_when_sender_ends, state)
         # Last of the stop steps, after everything that was asked to stop, so this
@@ -1429,8 +1348,7 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
         database = getattr(state, "database", None)
         if database is not None:
             step(database.close)
-        if errors:
-            raise errors[0]  # reported once everything was asked to stop
+        step.raise_first()  # reported once everything was asked to stop
     finally:
         # The tool rule off and the startup lane open again, before the lock goes.
         ffmpeg_runner.require_held(False)
@@ -1441,8 +1359,9 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
         finally:
             instance_lock = getattr(state, "instance_lock", None)
             if instance_lock is not None:
-                # Kept while an import or any worker still runs; released after the last.
-                _release_instance_lock(instance_lock, leftover_imports | _still_running(workers))
+                # Kept while an import, worker or pool job runs; released after the last.
+                still = leftover_imports | _still_running(workers) | unfinished_jobs
+                _release_instance_lock(instance_lock, still)
 
 
 def shutdown_event() -> None:
@@ -1452,7 +1371,7 @@ def shutdown_event() -> None:
 
 
 def _release_lock_when_done(instance_lock: InstanceLock, futures: set[Future[Any]]) -> None:
-    """Keep the lock while imports or workers outlive the shutdown
+    """Keep the lock while imports, workers or pool jobs outlive the shutdown
     bound; release it once the last of them ends."""
     if len(futures) == 1:
         operator_logger.warning(

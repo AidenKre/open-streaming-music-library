@@ -17,11 +17,11 @@ from types import ModuleType
 import pytest
 from fastapi import HTTPException
 
-from app.core.api_errors import ApiError
+from app.core.api_errors import ApiError, operation_conflict
 from app.services import deletion_errors, lastfm_errors, upload_errors
 from app.services.deletion_errors import DeletionError
 from app.services.lastfm_errors import LastfmError
-from app.services.storage_ledger import InsufficientStorage
+from app.services.storage_ledger import InsufficientStorage, StorageLimitExceeded
 from app.services.upload_errors import UploadError
 
 
@@ -136,15 +136,7 @@ UPLOAD_ROWS = [
         "storage_limit",
         "upload_storage_refused",
         lambda: upload_errors.upload_storage_refused(
-            InsufficientStorage(
-                "storage_limit_exceeded",
-                "hidden",
-                needed=10,
-                available=3,
-                limit=20,
-                used=17,
-                sizes_unknown=2,
-            )
+            StorageLimitExceeded(needed=10, used=17, limit=20, sizes_unknown=2)
         ),
         413,
         _env(
@@ -192,14 +184,8 @@ UPLOAD_ROWS = [
         "archive_over_limit",
         "upload_archive_over_limit",
         lambda: upload_errors.upload_archive_over_limit(
-            InsufficientStorage(
-                "storage_limit_exceeded",
-                "hidden",
-                needed=40 * 1024**3,
-                available=10 * 1024**3,
-                limit=200 * 1024**3,
-                used=190 * 1024**3,
-                sizes_unknown=0,
+            StorageLimitExceeded(
+                needed=40 * 1024**3, used=190 * 1024**3, limit=200 * 1024**3, sizes_unknown=0
             ),
             unpacked_bytes=40 * 1024**3,
         ),
@@ -471,8 +457,8 @@ UPLOAD_ROWS = [
     ),
     (
         "operation_conflict_default",
-        "operation_conflict",
-        upload_errors.operation_conflict,
+        None,
+        lambda: operation_conflict(UploadError),
         409,
         _env(
             "operation_conflict",
@@ -483,8 +469,8 @@ UPLOAD_ROWS = [
     ),
     (
         "operation_conflict_message",
-        "operation_conflict",
-        lambda: upload_errors.operation_conflict("This batch ID was used."),
+        None,
+        lambda: operation_conflict(UploadError, "This batch ID was used."),
         409,
         _env("operation_conflict", "This batch ID was used.", False),
         None,
@@ -534,6 +520,18 @@ UPLOAD_ROWS = [
         _env(
             "insufficient_storage",
             "The server ran out of disk space while preparing the import.",
+            True,
+        ),
+        None,
+    ),
+    (
+        "cover_unread",
+        "upload_cover_unread",
+        upload_errors.upload_cover_unread,
+        503,
+        _env(
+            "upload_cover_unread",
+            "The server could not read the picture in this file. Try again.",
             True,
         ),
         None,
@@ -748,8 +746,8 @@ DELETION_ROWS = [
     ),
     (
         "operation_conflict",
-        "operation_conflict",
-        deletion_errors.operation_conflict,
+        None,
+        lambda: operation_conflict(DeletionError),
         409,
         _env(
             "operation_conflict",

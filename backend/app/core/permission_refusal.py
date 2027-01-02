@@ -1,10 +1,11 @@
 """The one sentence and the one operator line for a refusal of access by the
 file system on a path inside a user's library.
 
-A person always reads the same sentence, whatever was refused. The operator's
-line names exactly what failed: the user, the path inside the music folder
-(never an absolute path), what the server tried and the system's own words,
-once per path per server start."""
+A person reads the same sentence, whatever was refused, except of an edit that
+may not write to a folder and of a batch edit, which names the track
+(``track_edit_errors``). The operator's line names exactly what failed: the user,
+the path inside the music folder (never an absolute path), what the server tried
+and the system's own words, once per path per server start."""
 
 import os
 import threading
@@ -14,6 +15,7 @@ from fastapi import HTTPException
 
 from app.core.api_errors import api_error
 from app.core.invariant import not_none
+from app.core.log_text import name_in_music_folder
 from app.core.operator_log import operator_logger
 
 PERMISSION_REFUSED_MESSAGE = (
@@ -91,15 +93,6 @@ def read_refusal(path: str | os.PathLike[str]) -> PermissionError | None:
         os.close(fd)
 
 
-def _named_in_music_folder(path: str | os.PathLike[str], root: str | os.PathLike[str]) -> str:
-    """``path`` as it is named inside the music folder, worked out from the
-    names alone, never from the disk. Not yet fit for a log line."""
-    try:
-        return PurePath(path).relative_to(PurePath(root).parent).as_posix()
-    except ValueError:
-        return "(a path outside the music folder)"
-
-
 def _fit_for_a_line(name: str) -> str:
     return "".join("?" if ord(c) < 32 or ord(c) == 127 else c for c in name)
 
@@ -115,7 +108,7 @@ def report_permission_refusal(
     # Admitted by the name as it is: two paths that differ only by a control
     # character are two paths, though a line shows them alike.
     root = not_none(root, "the library folder")
-    name = _named_in_music_folder(path, root)
+    name = name_in_music_folder(path, PurePath(root).parent)
     shown = _fit_for_a_line(name)
     named = _named
     admitted = named.admit((os.fspath(PurePath(root).parent), user_id, name))

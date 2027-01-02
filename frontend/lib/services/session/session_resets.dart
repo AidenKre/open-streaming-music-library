@@ -14,11 +14,6 @@ class _PendingResetCheck {
       'An earlier reset could not finish clearing local data, so no server '
       'can be connected yet. Connecting tries again.';
 
-  /// Connect or sign-in could not read whether an earlier reset is still
-  /// pending.
-  static const settingsUnreadable =
-      "This device's saved settings could not be read.";
-
   /// Finishes an interrupted reset, if there is one: null when
   /// none was pending; [_PendingResetUnknown] when the marker could not be
   /// read (nothing was finished or skipped: the next attempt asks again).
@@ -123,7 +118,7 @@ class _SessionResets {
     for (final f in failure.failures) {
       final kind = aborted ? 'fence' : (f.quiesce ? 'stop' : 'wipe');
       log(
-        'Reset step failed: step=${f.subsystem} kind=$kind '
+        'Reset step failed: step=${f.step} kind=$kind '
         'error=${f.error.runtimeType}',
       );
     }

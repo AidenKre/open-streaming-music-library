@@ -1,12 +1,13 @@
 """Recovery of the edit journal while the server runs, and the facts both recoveries read.
 
 An ``edit_journal`` row records a change of a track's master file that a writer
-(a tag edit, a conversion; ``master_replace``) may not have finished. Two
+(a tag edit, a conversion; ``master_replace``) may not have finished. A
+"relocate" row with only ``new_path`` is instead the note of an import. Two
 recoveries settle such rows, with different rules:
 
 - **Runtime recovery, here** (``reconcile_one``): before the same track's next
-  edit or conversion, under its lock (``finish_track_journal_rows``), and in the
-  idle identity worker (``finish_kept_journal_rows``). It never deletes a
+  edit or conversion, under its lock (``finish_track_journal_rows``), and at the
+  journal finisher's regular pass (``finish_kept_journal_rows``). It never deletes a
   library file (except an old master this process remembered,
   ``PendingOldMasters``, after a durable point) and never places converted
   bytes; a row that needs that waits for start-up (``JournalRecoveryDeferred``).
@@ -21,14 +22,12 @@ a job with, and how it ends it) is in ``journal_settle``. ``file_identity``
 conversion's undo of a refused swap.
 
 ``track_editor.py`` also exports the public names (``PendingOldMasters``,
-``finish_track_journal_rows``, ``finish_kept_journal_rows``,
-``reached_durable_point``, ``JournalOwnershipUnproven``,
-``JournalRecoveryDeferred``).
+``finish_track_journal_rows``, ``reached_durable_point``,
+``JournalOwnershipUnproven``, ``JournalRecoveryDeferred``).
 """
 
 import logging
 import os
-import re
 import stat
 import threading
 from collections.abc import Callable
@@ -38,11 +37,18 @@ from typing import Optional, TypeGuard
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import STAGING
 from app.core.operator_log import operator_logger
+from app.core.permission_refusal import (
+    OPEN_FOR_WRITING,
+    permission_refusal,
+    report_permission_refusal,
+)
 from app.database import ANY_OWNER
 from app.database.database import Database
 from app.library import Library, library_root
 from app.services.file_ops import flush_move, prune_empty_dirs
 from app.services.identity_wakeup import Notifier
+from app.services.journal_lines import kept_row_subject
+from app.services.keyed_locks import LocksBusy
 from app.services.path_sanitize import assert_within
 from app.services.track_locks import TrackLocks
 
@@ -56,9 +62,11 @@ def finish_track_journal_rows(
     music_library_dir: Path,
     identity_signal: Notifier | None,
     pending_old_masters: "PendingOldMasters | None",
-) -> None:
+) -> PermissionError | None:
     """Finish this track's kept journal rows at runtime (``reconcile_one``).
-    The caller holds the track lock; a row that cannot finish stays."""
+    The caller holds the track lock; a row that cannot finish stays. Returns the
+    first refusal of access that kept one."""
+    refusal = None
     for entry in library.list_journal_entries():
         if entry["uuid_id"] != uuid_id:
             continue
@@ -77,6 +85,20 @@ def finish_track_journal_rows(
                 entry["id"],
                 type(e).__name__,
             )
+            refused = permission_refusal(e)
+            if refused is not None:
+                refusal = refusal or refused
+                # Named once per start. The refused file is the old one, whether
+                # it was to be replaced or deleted.
+                database = library.unbound_database
+                report_permission_refusal(
+                    user_id=entry["owner_id"],
+                    root=library_root(music_library_dir, database.get_user(entry["owner_id"])),
+                    path=entry["old_path"],
+                    attempt=OPEN_FOR_WRITING,
+                    exc=refused,
+                )
+    return refusal
 
 
 def reached_durable_point(database: Database, *, wait: bool = True) -> bool:
@@ -166,8 +188,9 @@ def mark_identity_stale(database: Database, entry: dict, identity_signal: Notifi
 
 class PendingOldMasters:
     """Old masters this process kept because the commit that replaced them was not
-    yet durable, keyed by journal row. Runtime recovery deletes one only while the
-    file at its path is still that same file object."""
+    yet durable or their deletion was refused, keyed by journal row. Runtime
+    recovery deletes one only while the file at its path is still that same file
+    object. After a refused deletion its ctime does not count."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -179,6 +202,14 @@ class PendingOldMasters:
             with self._lock:
                 self._files[_row_key(entry)] = identity
 
+    def deletion_refused(self, entry: dict) -> None:
+        """Leave ctime out of this file's identity: the repair of the rights that
+        allows the deletion (chown, chmod) changes it."""
+        with self._lock:
+            identity = self._files.get(_row_key(entry))
+            if identity is not None:
+                self._files[_row_key(entry)] = identity[:4]  # all but ctime
+
     def holds(self, entry: dict) -> bool:
         with self._lock:
             return _row_key(entry) in self._files
@@ -186,7 +217,8 @@ class PendingOldMasters:
     def is_same_file(self, entry: dict, path: str | Path) -> bool:
         with self._lock:
             identity = self._files.get(_row_key(entry))
-        return identity is not None and file_identity(path) == identity
+        found = file_identity(path)
+        return identity is not None and found is not None and found[: len(identity)] == identity
 
     def forget(self, entry: dict) -> None:
         with self._lock:
@@ -213,6 +245,11 @@ class JournalOwnershipUnproven(Exception):
 
 class JournalRecoveryDeferred(Exception):
     """A journal row that only startup recovery may finish; it is kept."""
+
+
+class EarlierChangeRefused(Exception):
+    """An earlier file operation on the track could not be finished because
+    permission is still refused: the edit was not made."""
 
 
 class _ConversionFileUnproven(JournalRecoveryDeferred):
@@ -249,7 +286,11 @@ def _finish_old_master_at_runtime(
                 )
             # Again after the point: an outside change during the checkpoint.
             if pending_old_masters.is_same_file(entry, old_path):
-                Path(old_path).unlink(missing_ok=True)  # a link: only its name
+                try:
+                    Path(old_path).unlink(missing_ok=True)  # a link: only its name
+                except PermissionError:
+                    pending_old_masters.deletion_refused(entry)
+                    raise
                 prune_empty_dirs(Path(old_path).parent, root)
                 return
         pending_old_masters.forget(entry)
@@ -393,7 +434,7 @@ def _reconcile_inplace(
         # next start, which reads the file, may settle the row (every runtime path).
         raise _ConversionFileUnproven(f"journal entry {entry['id']} waits for startup recovery")
     mark_identity_stale(database, entry, identity_signal)
-    database.delete_journal_entry(entry["id"], owner_id=entry["owner_id"])
+    database.delete_journal_entry(entry["id"], owner_id=entry["owner_id"], late_file=not convert)
 
 
 def replay_staged_copy(temp: Path, target: Path) -> None:
@@ -403,22 +444,6 @@ def replay_staged_copy(temp: Path, target: Path) -> None:
     flush_move(target, temp)
 
 
-_TAGGED_JOB_ID_RE = re.compile(r"(\d+)\.tagged\.")
-
-
-def conversion_job_id_of(entry: dict) -> int | None:
-    """The conversion job id in a convert row's staged file name,
-    ``<uuid>.<job_id>.tagged.<ext>`` (conversion's fixed scheme), else None."""
-    if not entry["temp_path"]:
-        return None
-    name = Path(entry["temp_path"]).name
-    prefix = entry["uuid_id"] + "."
-    if not name.startswith(prefix):
-        return None
-    match = _TAGGED_JOB_ID_RE.match(name, len(prefix))
-    return int(match.group(1)) if match is not None else None
-
-
 def _swap_job_failed(database: Database, entry: dict) -> bool:
     """Whether a same-file convert row belongs to a job its own failed swap left
     failed: only startup settles such a row."""
@@ -426,7 +451,7 @@ def _swap_job_failed(database: Database, entry: dict) -> bool:
         return False
     if entry["new_path"] and entry["new_path"] != entry["old_path"]:
         return False
-    job_id = conversion_job_id_of(entry)
+    job_id = entry["conversion_job_id"]
     if job_id is None:
         return False
     job = database.get_conversion_job(job_id, owner_id=entry["owner_id"])
@@ -463,46 +488,45 @@ def finish_kept_journal_rows(
     startup. ``reported`` (a set the caller keeps across passes) logs a row that
     keeps failing once, not on every pass; it is keyed by (id, uuid, created_at),
     and forgets rows that are gone, so it holds only rows still in the journal.
-    A row whose track is pending deletion is left for later.
+    A row whose track is pending deletion is left for later, and so is the note of
+    an import.
     Returns the number of rows finished."""
     finished = 0
     entries = database.list_journal_entries(owner_id=ANY_OWNER)
     if reported is not None:
         reported.intersection_update(_row_key(e) for e in entries)
     for entry in entries:
+        # The note of an import: under way, or the next start finishes it.
+        if entry["intent"] == "relocate" and entry["old_path"] is None:
+            continue
         if _temp_present(entry) and entry["intent"] != "inplace":
             continue
-        lock = track_locks.lock_for(entry["uuid_id"])
-        if not lock.acquire(blocking=False):
-            continue
         try:
-            current = next(
-                (
-                    e
-                    for e in database.list_journal_entries(owner_id=ANY_OWNER)
-                    if e["id"] == entry["id"]
-                ),
-                None,
-            )
-            if current is None or (_temp_present(current) and current["intent"] != "inplace"):
-                continue
-            if database.is_pending_deletion(current["uuid_id"], owner_id=current["owner_id"]):
-                continue
-            reconcile_one(
-                database,
-                current,
-                music_library_dir,
-                identity_signal,
-                pending_old_masters=pending_old_masters,
-            )
-            finished += 1
+            with track_locks.lock_all((entry["uuid_id"],), 0):
+                current = database.get_journal_entry(entry["id"], owner_id=ANY_OWNER)
+                if current is None or (_temp_present(current) and current["intent"] != "inplace"):
+                    continue
+                if database.is_pending_deletion(current["uuid_id"], owner_id=current["owner_id"]):
+                    continue
+                reconcile_one(
+                    database,
+                    current,
+                    music_library_dir,
+                    identity_signal,
+                    pending_old_masters=pending_old_masters,
+                )
+                finished += 1
+        except LocksBusy:
+            continue
         except _ConversionFileUnproven:
             # Kept for the next start, which reads the file; nothing changed here.
             if reported is None or _row_key(entry) not in reported:
                 operator_logger.warning(
-                    "a conversion's unfinished record for one track is kept: the track "
-                    "cannot be edited or converted until the server is next started, "
-                    "and the start settles it when it can read the file"
+                    "a conversion's unfinished record is kept until a start can read the file: %s",
+                    # A same-file conversion: the row's path is the track's file.
+                    kept_row_subject(
+                        database, entry, music_library_dir, track_file=entry["old_path"]
+                    ),
                 )
                 if reported is not None:
                     reported.add(_row_key(entry))
@@ -513,8 +537,6 @@ def finish_kept_journal_rows(
                 )
                 if reported is not None:
                     reported.add(_row_key(entry))
-        finally:
-            lock.release()
     return finished
 
 

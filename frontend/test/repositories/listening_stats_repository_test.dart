@@ -5,13 +5,16 @@ import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
-import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/artist_ui.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/query_probes.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
+import '../helpers/utc_stats.dart';
 import 'catalog_seed.dart';
 import 'history_snapshot_fixtures.dart';
 import 'listening_stats_workbook.dart';
@@ -21,16 +24,94 @@ const _eps = 1e-6;
 /// Rounds to the workbook's comparison precision (1 µs).
 Object _close(double v) => (v * 1e6).round();
 
-/// `YYYY-MM-DD` (day) or `YYYY-MM` (month) of a UTC bucket start.
+/// `YYYY-MM-DD` (day), `YYYY-MM` (month) or `YYYY` of a bucket start in the
+/// zone at offset zero.
 String _label(int ms, StatsBucketUnit unit) {
   final iso = DateTime.fromMillisecondsSinceEpoch(
     ms,
     isUtc: true,
   ).toIso8601String();
-  return unit == StatsBucketUnit.day
-      ? iso.substring(0, 10)
-      : iso.substring(0, 7);
+  return switch (unit) {
+    StatsBucketUnit.year => iso.substring(0, 4),
+    StatsBucketUnit.month => iso.substring(0, 7),
+    StatsBucketUnit.hour || StatsBucketUnit.day => iso.substring(0, 10),
+  };
 }
+
+void _expectChart(ListeningStats s, WorkbookCase c) {
+  expect(s.bucketUnit.name, c.bucketUnit, reason: c.name);
+  expect(
+    [for (final b in s.buckets) _label(b.startUtcMs, s.bucketUnit)],
+    [for (final b in c.buckets) b.$1],
+    reason: c.name,
+  );
+  for (var i = 0; i < s.buckets.length; i++) {
+    expect(
+      s.buckets[i].listeningSeconds,
+      closeTo(c.buckets[i].$2, _eps),
+      reason: '${c.name} ${c.buckets[i].$1}',
+    );
+    if (i > 0) expect(s.buckets[i].startUtcMs, s.buckets[i - 1].endUtcMs);
+  }
+  expect(
+    s.buckets.fold<double>(0, (a, b) => a + b.listeningSeconds),
+    closeTo(c.listeningSeconds, _eps),
+    reason: '${c.name}: the chart holds every counted second',
+  );
+}
+
+/// Ties are broken by id; a track outside the library is in no list.
+void _expectTopLists(ListeningStats s, WorkbookCase c, Workbook workbook) {
+  for (final (key, got) in [
+    (
+      'topTracks',
+      [
+        for (final e in s.topTracks)
+          (e.entity.uuidId as Object, e.listeningSeconds, e.qualifiedPlays),
+      ],
+    ),
+    (
+      'topArtists',
+      [
+        for (final e in s.topArtists)
+          (e.entity.id as Object, e.listeningSeconds, e.qualifiedPlays),
+      ],
+    ),
+    (
+      'topAlbums',
+      [
+        for (final e in s.topAlbums)
+          (e.entity.id as Object, e.listeningSeconds, e.qualifiedPlays),
+      ],
+    ),
+  ]) {
+    final want = c.ranked(key);
+    final reason = '${c.name} $key';
+    expect(
+      [for (final g in got) g.$1],
+      [for (final w in want) w.$1],
+      reason: reason,
+    );
+    for (var i = 0; i < want.length; i++) {
+      expect(got[i].$2, closeTo(want[i].$2, _eps), reason: reason);
+      expect(got[i].$3, want[i].$3, reason: reason);
+    }
+  }
+  for (final e in s.topTracks) {
+    expect(
+      e.entity.title,
+      workbook.trackTitle(e.entity.uuidId),
+      reason: 'hydrated with current metadata',
+    );
+  }
+}
+
+typedef _Attributed = ({
+  ListeningTotals totals,
+  List<RankedEntry<TrackUI>> tracks,
+  List<RankedEntry<ArtistUI>> artists,
+  List<RankedEntry<AlbumUI>> albums,
+});
 
 void main() {
   final workbook = Workbook.load();
@@ -42,116 +123,32 @@ void main() {
     setUp(() async {
       db = testDatabase();
       await workbook.seed(db);
-      repo = ListeningStatsRepository(db, BrowseRepository(db));
+      repo = utcStatsRepository(db);
     });
 
-    Future<ListeningStats> loadCase(WorkbookCase c) =>
-        repo.load(c.range, c.boundary ?? workbook.maxLocalId, c.capturedNowMs);
-
-    for (final c in workbook.cases) {
-      group(c.name, () {
-        test('totals, unavailable subtotal and future diagnostic', () async {
-          final s = await loadCase(c);
-          expect(s.range, c.range);
-          expect(s.capturedNowUtcMs, c.capturedNowMs);
-          expect(s.boundaryLocalId, c.boundary ?? workbook.maxLocalId);
-          expect(s.totals.listeningSeconds, closeTo(c.listeningSeconds, _eps));
-          expect(s.totals.qualifiedPlays, c.qualifiedPlays);
-          expect(s.totals.uniqueTracks, c.uniqueTracks);
-          expect(s.totals.activeDays, c.activeDays);
-          expect(
-            s.unavailable.listeningSeconds,
-            closeTo(c.unavailableSeconds, _eps),
-          );
-          expect(s.unavailable.qualifiedPlays, c.unavailableQualified);
-          expect(s.futureTimestampCount, c.futureTimestampCount);
-        });
-
-        test('buckets: zero-filled, by start, all-time chart capped', () async {
-          final s = await loadCase(c);
-          expect(s.bucketUnit.name, c.bucketUnit);
-          expect(s.chartCapped, c.chartCapped);
-          expect(
-            [for (final b in s.buckets) _label(b.startUtcMs, s.bucketUnit)],
-            [for (final b in c.buckets) b.$1],
-          );
-          for (var i = 0; i < s.buckets.length; i++) {
-            expect(
-              s.buckets[i].listeningSeconds,
-              closeTo(c.buckets[i].$2, _eps),
-              reason: c.buckets[i].$1,
-            );
-            if (i > 0) {
-              expect(s.buckets[i].startUtcMs, s.buckets[i - 1].endUtcMs);
-            }
-          }
-          if (!c.chartCapped) {
-            final sum = s.buckets.fold<double>(
-              0,
-              (a, b) => a + b.listeningSeconds,
-            );
-            expect(
-              sum,
-              closeTo(c.listeningSeconds, _eps),
-              reason: 'an uncapped chart holds every counted second',
-            );
-          }
-        });
-
-        test('top tracks: ranked, ties by uuid, unavailable excluded, '
-            'hydrated through SC-12', () async {
-          final s = await loadCase(c);
-          final want = c.ranked('topTracks');
-          expect(
-            [for (final e in s.topTracks) e.entity.uuidId],
-            [for (final w in want) w.$1],
-          );
-          for (var i = 0; i < want.length; i++) {
-            expect(s.topTracks[i].listeningSeconds, closeTo(want[i].$2, _eps));
-            expect(s.topTracks[i].qualifiedPlays, want[i].$3);
-            expect(
-              s.topTracks[i].entity.title,
-              workbook.trackTitle(want[i].$1 as String),
-              reason: 'hydrated with current metadata',
-            );
-          }
-        });
-
-        test('top artists and albums by current catalog parents', () async {
-          final s = await loadCase(c);
-          for (final (key, got) in [
-            (
-              'topArtists',
-              [
-                for (final e in s.topArtists)
-                  (e.entity.id, e.listeningSeconds, e.qualifiedPlays),
-              ],
-            ),
-            (
-              'topAlbums',
-              [
-                for (final e in s.topAlbums)
-                  (e.entity.id, e.listeningSeconds, e.qualifiedPlays),
-              ],
-            ),
-          ]) {
-            final want = c.ranked(key);
-            expect(
-              [for (final g in got) g.$1],
-              [for (final w in want) w.$1],
-              reason: key,
-            );
-            for (var i = 0; i < want.length; i++) {
-              expect(got[i].$2, closeTo(want[i].$2, _eps), reason: key);
-              expect(got[i].$3, want[i].$3, reason: key);
-            }
-          }
-        });
-      });
-    }
+    test('every case: totals, the zero-filled chart and the '
+        'leading tracks, artists and albums', () async {
+      for (final c in workbook.cases) {
+        final boundary = c.boundary ?? workbook.maxLocalId;
+        final s = await repo.load(c.range, boundary, c.capturedNowMs);
+        expect(s.range, c.range);
+        expect(s.capturedNowUtcMs, c.capturedNowMs);
+        expect(s.boundaryLocalId, boundary);
+        expect(
+          s.totals.listeningSeconds,
+          closeTo(c.listeningSeconds, _eps),
+          reason: c.name,
+        );
+        expect(s.totals.qualifiedPlays, c.qualifiedPlays, reason: c.name);
+        expect(s.totals.uniqueTracks, c.uniqueTracks, reason: c.name);
+        expect(s.totals.activeDays, c.activeDays, reason: c.name);
+        _expectChart(s, c);
+        _expectTopLists(s, c, workbook);
+      }
+    });
   });
 
-  group('ranking precision (review F1)', () {
+  group('ranking precision', () {
     late AppDatabase db;
     late ListeningStatsRepository repo;
     // 2026-01-03T12:00Z.
@@ -159,7 +156,7 @@ void main() {
 
     setUp(() async {
       db = testDatabase();
-      repo = ListeningStatsRepository(db, BrowseRepository(db));
+      repo = utcStatsRepository(db);
       final seed = CatalogSeed(db);
       await seed.artist(1, 'One');
       await seed.artist(2, 'Two');
@@ -192,7 +189,7 @@ void main() {
     test(
       'equal microsecond totals tie, whatever the summation order',
       () async {
-        final s = await repo.load(StatsRange.last7Days, 1 << 40, now);
+        final s = await repo.load(weekOfThirdJanuary, 1 << 40, now);
         expect([for (final e in s.topTracks) e.entity.uuidId], ['t-a', 't-x']);
         expect([for (final e in s.topArtists) e.entity.id], [1, 2]);
         expect([for (final e in s.topAlbums) e.entity.id], [1, 2]);
@@ -207,14 +204,14 @@ void main() {
     late AppDatabase db;
     late GatedSelects gate;
     late ListeningStatsRepository repo;
-    final seven = workbook.cases.firstWhere((c) => c.name == '7 days');
+    final week = workbook.cases.firstWhere((c) => c.name == 'week');
 
     setUp(() async {
       gate = GatedSelects();
       db = testDatabase(interceptor: gate);
       addTearDown(gate.release);
       await workbook.seed(db);
-      repo = ListeningStatsRepository(db, BrowseRepository(db));
+      repo = utcStatsRepository(db);
     });
 
     // Pause load before each of its later SELECTs in turn, so a split
@@ -224,9 +221,9 @@ void main() {
           '(paused at SELECT $at)', () async {
         gate.armAt(gate.selects + at);
         final loading = repo.load(
-          seven.range,
+          week.range,
           workbook.maxLocalId,
-          seven.capturedNowMs,
+          week.capturedNowMs,
         );
         // Past load's last SELECT the gate is never reached: writers then run
         // after load, which proves nothing but must still agree.
@@ -252,7 +249,7 @@ void main() {
               'entity_ref, occurred_at, seconds_played, track_length, '
               "pending_upload) VALUES ('e-new', 'play', 'track', 't-e', ?, "
               '5000, 200, 1)',
-              variables: [Variable.withInt(seven.capturedNowMs - 60000)],
+              variables: [Variable.withInt(week.capturedNowMs - 60000)],
               updates: {db.historyEvents},
             );
           }();
@@ -262,17 +259,13 @@ void main() {
 
           expect(
             s.totals.listeningSeconds,
-            closeTo(seven.listeningSeconds, _eps),
-          );
-          expect(
-            s.unavailable.listeningSeconds,
-            closeTo(seven.unavailableSeconds, _eps),
+            closeTo(week.listeningSeconds, _eps),
           );
           expect(
             s.buckets.fold<double>(0, (a, b) => a + b.listeningSeconds),
-            closeTo(seven.listeningSeconds, _eps),
+            closeTo(week.listeningSeconds, _eps),
           );
-          final want = seven.ranked('topTracks');
+          final want = week.ranked('topTracks');
           expect(
             [for (final e in s.topTracks) e.entity.uuidId],
             [for (final w in want) w.$1],
@@ -285,20 +278,20 @@ void main() {
               for (final e in s.topArtists)
                 (e.entity.id, _close(e.listeningSeconds)),
             ],
-            [for (final w in seven.ranked('topArtists')) (w.$1, _close(w.$2))],
+            [for (final w in week.ranked('topArtists')) (w.$1, _close(w.$2))],
           );
           expect(
             [
               for (final e in s.topAlbums)
                 (e.entity.id, _close(e.listeningSeconds)),
             ],
-            [for (final w in seven.ranked('topAlbums')) (w.$1, _close(w.$2))],
+            [for (final w in week.ranked('topAlbums')) (w.$1, _close(w.$2))],
           );
           // The writers did run, after load.
           final after = await repo.load(
-            seven.range,
+            week.range,
             workbook.maxLocalId,
-            seven.capturedNowMs,
+            week.capturedNowMs,
           );
           expect(
             after.topTracks.map((e) => e.entity.uuidId),
@@ -318,16 +311,48 @@ void main() {
   group('attribution follows the current catalog', () {
     late AppDatabase db;
     late ListeningStatsRepository repo;
-    final year = workbook.cases.firstWhere((c) => c.name == 'chosen year 2025');
+    final year = workbook.cases.firstWhere((c) => c.name == 'year 2025');
 
     setUp(() async {
       db = testDatabase();
       await workbook.seed(db);
-      repo = ListeningStatsRepository(db, BrowseRepository(db));
+      repo = utcStatsRepository(db);
     });
 
-    Future<ListeningStats> load() =>
-        repo.load(year.range, workbook.maxLocalId, year.capturedNowMs);
+    Future<_Attributed> load() async {
+      final boundary = workbook.maxLocalId;
+      final now = year.capturedNowMs;
+      return (
+        totals: (await repo.load(year.range, boundary, now)).totals,
+        tracks: [
+          for (final e in await repo.trackRanking(
+            year.range,
+            boundary,
+            now,
+            limit: 100,
+          ))
+            e.entry,
+        ],
+        artists: [
+          for (final e in await repo.artistRanking(
+            year.range,
+            boundary,
+            now,
+            limit: 100,
+          ))
+            e.entry,
+        ],
+        albums: [
+          for (final e in await repo.albumRanking(
+            year.range,
+            boundary,
+            now,
+            limit: 100,
+          ))
+            e.entry,
+        ],
+      );
+    }
 
     double secondsOf<T>(List<RankedEntry<T>> list, bool Function(T) where) =>
         list
@@ -346,26 +371,18 @@ void main() {
       );
       expect(after.totals.qualifiedPlays, before.totals.qualifiedPlays);
       expect(
-        after.unavailable.listeningSeconds,
-        closeTo(before.unavailable.listeningSeconds - 35, _eps),
+        secondsOf(after.artists, (a) => a.id == 2),
+        closeTo(secondsOf(before.artists, (a) => a.id == 2) + 35, _eps),
       );
       expect(
-        after.unavailable.qualifiedPlays,
-        before.unavailable.qualifiedPlays - 1,
-      );
-      expect(
-        secondsOf(after.topArtists, (a) => a.id == 2),
-        closeTo(secondsOf(before.topArtists, (a) => a.id == 2) + 35, _eps),
-      );
-      expect(
-        secondsOf(after.topAlbums, (a) => a.id == 20),
-        closeTo(secondsOf(before.topAlbums, (a) => a.id == 20) + 35, _eps),
+        secondsOf(after.albums, (a) => a.id == 20),
+        closeTo(secondsOf(before.albums, (a) => a.id == 20) + 35, _eps),
       );
     });
 
     test('a moved track counts under its current album and artist', () async {
       final before = await load();
-      final tA = before.topTracks.firstWhere((e) => e.entity.uuidId == 't-a');
+      final tA = before.tracks.firstWhere((e) => e.entity.uuidId == 't-a');
       // t-a moves from artist 1 / album 10 to artist 2 / album 20.
       await db.customUpdate(
         "UPDATE trackmetadata SET artist_id = 2, album_id = 20 "
@@ -379,32 +396,32 @@ void main() {
         closeTo(before.totals.listeningSeconds, _eps),
       );
       expect(
-        secondsOf(after.topAlbums, (a) => a.id == 20),
+        secondsOf(after.albums, (a) => a.id == 20),
         closeTo(
-          secondsOf(before.topAlbums, (a) => a.id == 20) + tA.listeningSeconds,
+          secondsOf(before.albums, (a) => a.id == 20) + tA.listeningSeconds,
           _eps,
         ),
       );
       expect(
-        secondsOf(after.topAlbums, (a) => a.id == 10),
+        secondsOf(after.albums, (a) => a.id == 10),
         closeTo(
-          secondsOf(before.topAlbums, (a) => a.id == 10) - tA.listeningSeconds,
+          secondsOf(before.albums, (a) => a.id == 10) - tA.listeningSeconds,
           _eps,
         ),
       );
       expect(
-        secondsOf(after.topArtists, (a) => a.id == 1),
+        secondsOf(after.artists, (a) => a.id == 1),
         closeTo(
-          secondsOf(before.topArtists, (a) => a.id == 1) - tA.listeningSeconds,
+          secondsOf(before.artists, (a) => a.id == 1) - tA.listeningSeconds,
           _eps,
         ),
       );
     });
 
-    test('a tombstoned track leaves the rankings and joins the unavailable '
-        'subtotal; never dropped, never zero', () async {
+    test('a tombstoned track leaves the rankings; its time stays in the '
+        'total', () async {
       final before = await load();
-      final tC = before.topTracks.firstWhere((e) => e.entity.uuidId == 't-c');
+      final tC = before.tracks.firstWhere((e) => e.entity.uuidId == 't-c');
       await db.customUpdate(
         "DELETE FROM trackmetadata WHERE uuid_id = 't-c'",
         updates: {db.trackmetadata},
@@ -421,38 +438,24 @@ void main() {
         closeTo(before.totals.listeningSeconds, _eps),
       );
       expect(after.totals.uniqueTracks, before.totals.uniqueTracks);
+      expect(after.tracks.map((e) => e.entity.uuidId), isNot(contains('t-c')));
       expect(
-        after.unavailable.listeningSeconds,
+        secondsOf(after.artists, (a) => a.id == 2),
         closeTo(
-          before.unavailable.listeningSeconds + tC.listeningSeconds,
-          _eps,
-        ),
-      );
-      expect(
-        after.unavailable.qualifiedPlays,
-        before.unavailable.qualifiedPlays + tC.qualifiedPlays,
-      );
-      expect(
-        after.topTracks.map((e) => e.entity.uuidId),
-        isNot(contains('t-c')),
-      );
-      expect(
-        secondsOf(after.topArtists, (a) => a.id == 2),
-        closeTo(
-          secondsOf(before.topArtists, (a) => a.id == 2) - tC.listeningSeconds,
+          secondsOf(before.artists, (a) => a.id == 2) - tC.listeningSeconds,
           _eps,
         ),
       );
     });
   });
 
-  group('what counts as a listen (O4)', () {
+  group('what counts as a listen', () {
     late AppDatabase db;
     late HistoryRepository history;
     late ListeningStatsRepository repo;
     late String token;
 
-    // 2026-01-03T12:00Z; every event below is safely inside 7 days.
+    // 2026-01-03T12:00Z; every event below is safely inside that week.
     const now = 1767441600000;
     const at = now - 3600000;
 
@@ -460,11 +463,11 @@ void main() {
       db = testDatabase();
       token = await seedTestBinding(db);
       history = HistoryRepository(db);
-      repo = ListeningStatsRepository(db, BrowseRepository(db));
+      repo = utcStatsRepository(db);
     });
 
     Future<ListeningTotals> totals() async =>
-        (await repo.load(StatsRange.last7Days, 1 << 40, now)).totals;
+        (await repo.load(weekOfThirdJanuary, 1 << 40, now)).totals;
 
     test('a pending local listen counts once; its ACK and its pulled echo '
         'add nothing', () async {
@@ -550,13 +553,11 @@ void main() {
     });
 
     test('an empty history is real zeros', () async {
-      final s = await repo.load(StatsRange.allTime, 0, now);
+      final s = await repo.load(const LocalAllTimeRange(), 0, now);
       expect(s.totals.listeningSeconds, 0);
       expect(s.totals.qualifiedPlays, 0);
       expect(s.totals.uniqueTracks, 0);
       expect(s.totals.activeDays, 0);
-      expect(s.unavailable.listeningSeconds, 0);
-      expect(s.futureTimestampCount, 0);
     });
   });
 }

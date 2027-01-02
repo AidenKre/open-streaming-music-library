@@ -70,6 +70,7 @@ DECODE_PROGRESS_MAX_STDOUT_BYTES = 1024 * 1024
 FINGERPRINT_DURATION_RULE = "tool>track>decoded-1"
 
 _SHA256_RE = re.compile(r"SHA256=([0-9a-fA-F]{64})")
+_HASH_OUTPUT = ("-f", "hash", "-hash", "sha256", "-")
 
 
 @dataclass(frozen=True)
@@ -131,7 +132,38 @@ def _probe(path: Path, options: ToolOptions) -> tuple[int | None, int | None, in
     return _positive_int(stream.get("sample_rate")), _positive_int(stream.get("channels")), bits
 
 
-_EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+def hash_audio(path: Path, ffmpeg_codec: str, *, options: ToolOptions) -> str:
+    """SHA-256 of the first audio stream as ``ffmpeg_codec`` puts it out (``copy``: its packets,
+    nothing decoded). Raises ``CaptureFailed`` (also for no audio) or the runner's error."""
+    result = run_capture(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            *thread_args(options),
+            *ffmpeg_input_args(options.input_format),
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            "-c:a",
+            ffmpeg_codec,
+            *thread_args(options),
+            *_HASH_OUTPUT,
+        ],
+        timeout_s=scaled_timeout(path),
+        max_stdout_bytes=HASH_MAX_STDOUT_BYTES,
+        options=options,
+    )
+    if result.returncode != 0:
+        raise CaptureFailed(reason_for_exit(result.returncode), result.returncode)
+    match = _SHA256_RE.fullmatch(result.stdout.decode("ascii", errors="replace").strip())
+    if match is None:
+        raise CaptureFailed(REASON_OUTPUT_ERROR, result.returncode)
+    digest = match.group(1).lower()
+    if digest == hashlib.sha256(b"").hexdigest():
+        raise CaptureFailed(REASON_DECODE_ERROR, result.returncode)
+    return digest
 
 
 def compute_exact(
@@ -173,39 +205,7 @@ def compute_exact(
             bits = None
         elif rate is None or channels is None:
             raise CaptureFailed(REASON_PROBE_ERROR)
-        result = run_capture(
-            [
-                "ffmpeg",
-                "-v",
-                "error",
-                *thread_args(options),
-                *ffmpeg_input_args(options.input_format),
-                "-i",
-                str(path),
-                "-map",
-                "0:a:0",
-                "-c:a",
-                ffmpeg_codec,
-                *thread_args(options),
-                "-f",
-                "hash",
-                "-hash",
-                "sha256",
-                "-",
-            ],
-            timeout_s=scaled_timeout(path),
-            max_stdout_bytes=HASH_MAX_STDOUT_BYTES,
-            options=options,
-        )
-        if result.returncode != 0:
-            raise CaptureFailed(reason_for_exit(result.returncode), result.returncode)
-        match = _SHA256_RE.fullmatch(result.stdout.decode("ascii", errors="replace").strip())
-        if match is None:
-            raise CaptureFailed(REASON_OUTPUT_ERROR, result.returncode)
-        digest = match.group(1).lower()
-        if digest == _EMPTY_SHA256:
-            # No audio: nothing to hash, never an identity.
-            raise CaptureFailed(REASON_DECODE_ERROR, result.returncode)
+        digest = hash_audio(path, ffmpeg_codec, options=options)
         return ExactAudioHash(kind, digest, rate, channels, bits)
     # Reason: Any capture failure is mapped to a reason and the hash left unavailable.
     except Exception as e:  # noqa: BLE001
