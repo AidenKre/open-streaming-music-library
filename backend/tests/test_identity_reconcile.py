@@ -1,7 +1,6 @@
 """The startup identity reconcile. Idempotent, non-fatal, bounded on a large library.
 
 It:
-- inserts a pending row (priority 0) for every track that lacks one;
 - resets a ``failed`` exact layer whose ``tool_versions`` differ from the
   current ones (a missing tool is not a version change);
 - resets a ``master_missing`` row (failed or still backing off) whose master
@@ -19,7 +18,6 @@ from app.services.identity_worker import reconcile_audio_identity
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fakes import TOOLS
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
-from tests.owned_database import add_test_user
 from tests.rows import must
 
 
@@ -54,40 +52,6 @@ RESET = {"exact_state": "pending", "attempts": 0, "next_attempt_at": None, "fail
 
 def _pick(row: dict, keys: Iterable[str]) -> dict:
     return {k: row[k] for k in keys}
-
-
-@pytest.mark.parametrize("present, fp_state", [(False, "unavailable"), (True, "pending")])
-def test_a_track_without_a_row_gets_a_pending_one_first_in_line(
-    db: OwnedTestDatabase, present: bool, fp_state: str
-) -> None:
-    other_owner = add_test_user(db, "alex")
-    mine = add_track(db, "/m/a.flac", identity={"_none": True})
-    theirs = add_track(db, "/m/b.flac", owner_id=other_owner, identity={"_none": True})
-
-    _reconcile(db, fingerprinter_present=present)
-
-    for uuid_id in (mine, theirs):
-        row = must(identity(db, uuid_id))
-        assert _pick(
-            row,
-            (
-                "exact_state",
-                "fp_state",
-                "match_state",
-                "priority",
-                "attempts",
-                "next_attempt_at",
-                "exact_digest",
-            ),
-        ) == {
-            "exact_state": "pending",
-            "fp_state": fp_state,
-            "match_state": "pending",
-            "priority": 0,
-            "attempts": 0,
-            "next_attempt_at": None,
-            "exact_digest": None,
-        }
 
 
 def test_existing_rows_are_left_alone(db: OwnedTestDatabase, music: Path) -> None:
@@ -172,7 +136,6 @@ def test_a_missing_master_that_is_back_is_retried(db: OwnedTestDatabase, music: 
 def test_reconcile_run_twice_gives_the_same_rows(db: OwnedTestDatabase, music: Path) -> None:
     back = music / "back.flac"
     back.write_bytes(b"x")
-    add_track(db, "/m/a.flac", identity={"_none": True})
     add_track(db, "/m/b.flac", identity={**FAILED, "tool_versions": "ffmpeg 8.1"})
     add_track(
         db, back, identity={**FAILED, "failure_reason": "master_missing", "tool_versions": TOOLS}
@@ -210,13 +173,12 @@ def test_the_missing_master_sweep_works_in_batches(db: OwnedTestDatabase, music:
 def test_a_reconcile_failure_never_stops_startup(
     db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    add_track(db, "/m/a.flac", identity={"_none": True})
+    add_track(db, "/m/a.flac", identity={**FAILED, "tool_versions": "ffmpeg 8.1"})
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("disk on fire")
 
     for name in (
-        "insert_missing_identity_rows",
         "reset_failed_identity_rows",
         "list_master_missing_identity",
         "reset_master_missing_identity",
@@ -230,7 +192,6 @@ def test_a_reconcile_failure_never_stops_startup(
 @pytest.mark.parametrize(
     "name",
     [
-        "insert_missing_identity_rows",
         "reset_failed_identity_rows",
         "list_master_missing_identity",
         "reset_master_missing_identity",
@@ -243,7 +204,6 @@ def test_the_reconcile_primitives_take_any_owner_only(db: OwnedTestDatabase, nam
     params = inspect.signature(method).parameters
     assert params["owner_id"].kind is inspect.Parameter.KEYWORD_ONLY
     args = {
-        "insert_missing_identity_rows": {"fingerprinter_present": False},
         "reset_failed_identity_rows": {"tool_versions": TOOLS},
         "list_master_missing_identity": {},
         "reset_master_missing_identity": {"uuids": []},

@@ -247,7 +247,6 @@ IDENTITY_WORKER = {
 # maintenance over every owner's identity rows, like the journal reconcile,
 # so it takes ``owner_id=ANY_OWNER`` only.
 IDENTITY_RECONCILE = {
-    "insert_missing_identity_rows",
     "reset_failed_identity_rows",
     "list_master_missing_identity",
     "reset_master_missing_identity",
@@ -258,8 +257,6 @@ IDENTITY_RECONCILE = {
     # The fingerprint transitions (tool appears/disappears, new algorithm).
     "set_fingerprint_availability",
     "requeue_fingerprint_algorithm",
-    # Prints that gave up for an unknown duration, once per duration rule.
-    "requeue_unknown_duration_prints",
 }
 
 # The storage ledger: free space and the staged quota are

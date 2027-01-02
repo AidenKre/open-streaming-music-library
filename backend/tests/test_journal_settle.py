@@ -32,7 +32,6 @@ from typing import NoReturn, TypedDict, Unpack
 
 import pytest
 
-from app.database import ANY_OWNER
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import journal_settle
@@ -1025,7 +1024,6 @@ def test_settle_lines_name_files_only_below_the_music_folder(
 
 def test_an_adopted_copy_is_queued_for_re_hashing(tmp_path: Path) -> None:
     w = world(tmp_path, intent="convert", db_at="O", o=0, n=1, t=0)
-    w.db.insert_missing_identity_rows(fingerprinter_present=False, owner_id=ANY_OWNER)
     [(before,)] = _sql(
         w, "SELECT generation FROM track_audio_identity WHERE uuid_id = ?", (w.uuid,)
     )

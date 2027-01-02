@@ -499,19 +499,16 @@ def test_a_track_deleted_mid_compute_is_dropped_quietly(db: OwnedTestDatabase, m
 
 
 class _ReconcileDatabase(Database):
-    """A database stand-in: the insert of missing rows raises, every other call answers 0."""
+    """A database stand-in: the search for missing masters raises, other calls answer 0."""
 
     def __init__(self) -> None:
         pass
 
-    def insert_missing_identity_rows(self, **kwargs: object) -> NoReturn:
-        raise sqlite_error("database is locked")
-
     def set_fingerprint_availability(self, *args: object, **kwargs: object) -> int:
         return 0
 
-    def list_master_missing_identity(self, **kwargs: object) -> list[tuple[str, str]]:
-        return []
+    def list_master_missing_identity(self, **kwargs: object) -> NoReturn:
+        raise sqlite_error("database is locked")
 
 
 def test_the_reconcile_line_says_failed_or_not_run_instead_of_zero(
@@ -532,7 +529,7 @@ def test_the_reconcile_line_says_failed_or_not_run_instead_of_zero(
         for r in caplog.records
         if r.name == "uvicorn.error" and r.getMessage().startswith("identity reconcile")
     ]
-    assert "rows inserted: failed" in line
+    assert "missing masters back: failed" in line
     assert "rows re-queued for matching: not run" in line
-    assert "0 rows inserted" not in line
+    assert "0 missing masters back" not in line
     assert "0 fingerprint availability changes" in line

@@ -10,6 +10,7 @@ operator lines go there. No line carries a path, a secret or a token.
 
 import logging
 import sqlite3
+import uuid
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from app.database.database import Database, DatabaseContext
 from app.services.fingerprinter import detect_fingerprinter
 from app.services.identity_worker import reconcile_audio_identity
 from tests.identity_worker_fixtures import add_track, make_db
+from tests.owned_database import OwnedTestDatabase
 from tests.schema_fixtures import INIT_SQL
 
 OPERATOR = "uvicorn.error"
@@ -59,19 +61,44 @@ def test_no_upgrade_line_for_a_new_or_current_database(
 # --- the identity startup reconcile ---------------------------------------------------------------
 
 
-def test_the_identity_reconcile_result_is_logged_with_its_counts(
+def _add_tracks(db: OwnedTestDatabase, folder: Path, count: int, **values: object) -> None:
+    for _ in range(count):
+        path = folder / f"Private Song {uuid.uuid4()}.flac"
+        path.write_bytes(b"x")
+        add_track(db, path, identity=values)
+
+
+def test_the_identity_reconcile_line_counts_what_each_step_changed(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     db = make_db(tmp_path)
-    add_track(db, tmp_path / "Private Song.flac", identity={"_none": True})
-    add_track(db, tmp_path / "Other Private Song.flac", identity={"_none": True})
+    tools = "ffmpeg 9.0.2; fpcalc 1.6.2"
+    printed = {"exact_state": "current", "fp_state": "current", "fp_algorithm": "chromaprint-2"}
+    failed = {**printed, "exact_state": "failed", "failure_reason": "decode_error"}
+    # A different number of tracks per step, so no count can stand in for another.
+    _add_tracks(db, tmp_path, 1, exact_state="current", fp_state="unavailable")
+    _add_tracks(db, tmp_path, 2, **{**printed, "fp_algorithm": "chromaprint-1"})
+    _add_tracks(db, tmp_path, 3, **failed, tool_versions="ffmpeg 8.1; fpcalc 1.6.2")
+    _add_tracks(
+        db, tmp_path, 4, **{**failed, "failure_reason": "master_missing"}, tool_versions=tools
+    )
+    _add_tracks(db, tmp_path, 5, **printed, match_state="current")
 
     with caplog.at_level(logging.INFO, logger=OPERATOR):
-        reconcile_audio_identity(db, tool_versions="ffmpeg 9.0.2", fingerprinter_present=False)
+        reconcile_audio_identity(
+            db,
+            tool_versions=tools,
+            fingerprinter_present=True,
+            fingerprint_algorithm="chromaprint-2",
+            matcher_version="m2",
+        )
 
     [line] = [m for m in _operator_lines(caplog) if m.startswith("identity reconcile")]
-    assert "2 rows inserted" in line
-    assert "Private" not in line and str(tmp_path) not in line
+    assert line == (
+        "identity reconcile: 1 fingerprint availability changes, "
+        "2 prints re-queued for a new algorithm, 3 failed rows reset, "
+        "4 missing masters back, 5 rows re-queued for matching, prints reclassified: not run"
+    )
 
 
 # --- a missing fingerprint tool -------------------------------------------------------------------

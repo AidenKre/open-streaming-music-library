@@ -9,11 +9,11 @@ user's decision and are never removed by this rule. A pair of the other kind
 is kept. When the layer becomes ``current`` again, matching recreates the pair.
 """
 
-import sqlite3
 from pathlib import Path
 
 import pytest
 
+from app.database.database import Database
 from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactUnavailable
 from app.services.fingerprinter import FingerprintFailure, RawFingerprint, pack_fingerprint
 from tests.database_fixtures import OwnedTestDatabase
@@ -341,7 +341,7 @@ def test_an_open_exact_pair_survives_an_exact_layer_that_fails(
     assert (row["status"], row["kind"]) == ("open", "exact")
 
 
-# --- the insert and conversion writers (the upload path reaches both) -----------------------
+# --- the conversion writer (the upload path reaches it) --------------------------------------
 
 
 def _unsupported() -> AudioIdentity:
@@ -350,27 +350,9 @@ def _unsupported() -> AudioIdentity:
     )
 
 
-def _write_unsupported_by_insert(conn: sqlite3.Connection, uuid_id: str) -> None:
-    from app.database.database import Database
-
-    Database._insert_audio_identity_in(conn, uuid_id, _unsupported(), fingerprinter_present=False)
-
-
-def _write_unsupported_by_conversion(conn: sqlite3.Connection, uuid_id: str) -> None:
-    from app.database.database import Database
-
-    assert Database._write_conversion_identity_in(
-        conn, uuid_id, _unsupported(), audio_unchanged=False
-    )
-
-
-WRITERS = {"insert": _write_unsupported_by_insert, "conversion": _write_unsupported_by_conversion}
-
-
-@pytest.mark.parametrize("writer", sorted(WRITERS))
 @pytest.mark.parametrize("status,kept", [("open", False), ("dismissed", True)])
-def test_a_writer_that_stores_an_unsupported_exact_layer_drops_only_open_exact_pairs(
-    db: OwnedTestDatabase, music: Path, writer: str, status: str, kept: bool
+def test_a_conversion_that_stores_an_unsupported_exact_layer_drops_only_open_exact_pairs(
+    db: OwnedTestDatabase, music: Path, status: str, kept: bool
 ) -> None:
     x, y = copy(db, music, "x"), copy(db, music, "y")
     drain(make_worker(db, matcher_version=V1))
@@ -378,7 +360,9 @@ def test_a_writer_that_stores_an_unsupported_exact_layer_drops_only_open_exact_p
     sql(db, "UPDATE track_duplicate_candidates SET status = ?", (status,))
 
     with db._connection(commit=True, immediate=True) as conn:
-        WRITERS[writer](conn, y)
+        assert Database._write_conversion_identity_in(
+            conn, y, _unsupported(), audio_unchanged=False
+        )
 
     assert must(identity(db, y))["exact_state"] == "unsupported"
     row = pair(db, x, y)

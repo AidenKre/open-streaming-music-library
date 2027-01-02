@@ -2,7 +2,7 @@
 matrix of starting rows, leaves only legal combinations of the three states
 (``exact_state``, ``fp_state``, ``match_state``). Test only.
 
-The rules are spread over the identity worker and 20 ``UPDATE
+The rules are spread over the identity worker and 19 ``UPDATE
 track_audio_identity`` statements in ``app/database``; this file states them
 once:
 
@@ -52,7 +52,7 @@ from tests.identity_worker_fakes import (
     FakeFingerprinter,
     make_worker,
 )
-from tests.identity_worker_fixtures import DIGEST_A, _insert_track, add_track, make_db, sql
+from tests.identity_worker_fixtures import DIGEST_A, _insert_track, make_db, sql
 from tests.owned_database import OwnedTestDatabase
 from tests.schema_fixtures import INIT_SQL
 
@@ -332,15 +332,6 @@ def _reconcile(*, fingerprinter: bool) -> _Writer:
     return run
 
 
-def _insert_missing(*, fingerprinter: bool) -> _Writer:
-    def run(db: OwnedTestDatabase, uuids: list[str]) -> None:
-        for n in range(2):
-            add_track(db, f"/nowhere/new-{n}.flac", identity={"_none": True})
-        db.insert_missing_identity_rows(fingerprinter_present=fingerprinter, owner_id=ANY_OWNER)
-
-    return run
-
-
 # (name, starting world has a fingerprinter, a fingerprinter afterwards, writer, may claim one)
 WRITERS = [
     *[
@@ -424,13 +415,6 @@ WRITERS = [
         )
         for w in (True, False)
     ],
-    (
-        "requeue_unknown_duration_prints",
-        True,
-        True,
-        lambda db, u: db.requeue_unknown_duration_prints("rule-2", owner_id=ANY_OWNER),
-        False,
-    ),
     *[
         (
             f"reclassify_fingerprints[{w}]",
@@ -473,10 +457,6 @@ WRITERS = [
             ),
             False,
         )
-        for w in (True, False)
-    ],
-    *[
-        (f"insert_missing_identity_rows[{w}]", w, w, _insert_missing(fingerprinter=w), w)
         for w in (True, False)
     ],
     ("reconcile_audio_identity[tool stays]", True, True, _reconcile(fingerprinter=True), True),
@@ -584,7 +564,6 @@ STATEMENTS_BY_METHOD = {
     "set_fingerprint_availability": 3,
     "requeue_fingerprint_algorithm": 1,
     "requeue_matching": 1,
-    "requeue_unknown_duration_prints": 1,
     "reclassify_fingerprints": 3,
     "reset_failed_identity_rows": 3,
     "reset_master_missing_identity": 2,
@@ -614,4 +593,4 @@ def test_every_identity_update_statement_has_a_writer_here() -> None:
                     assert node.name not in found, node.name
                     found[node.name] = count - nested
     assert found == STATEMENTS_BY_METHOD
-    assert sum(found.values()) == 20
+    assert sum(found.values()) == 19

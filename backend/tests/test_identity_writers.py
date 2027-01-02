@@ -206,24 +206,6 @@ def test_no_identity_writes_a_pending_row(db: OwnedTestDatabase) -> None:
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
 
-def test_a_second_insert_bumps_the_generation_and_replaces_the_values(
-    db: OwnedTestDatabase,
-) -> None:
-    uuid_id = _bare_track(db)
-    _insert(db, uuid_id, None)
-    sql_dicts(
-        db,
-        "UPDATE track_audio_identity SET priority = 1, attempts = 2, "
-        "next_attempt_at = 99, match_state = 'current' WHERE uuid_id = ?",
-        (uuid_id,),
-    )
-    _insert(db, uuid_id, _current())
-
-    row = must(_identity(db, uuid_id))
-    assert (row["generation"], row["exact_state"], row["exact_digest"]) == (2, "current", DIGEST)
-    assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
-
-
 def test_the_insert_primitive_never_commits(db: OwnedTestDatabase) -> None:
     """``_<verb>_in`` never opens, commits or closes a connection."""
     uuid_id = _bare_track(db)
