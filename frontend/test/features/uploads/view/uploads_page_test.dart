@@ -396,19 +396,22 @@ void _hiddenPageTests() {
     final stage = UploadsStage();
     final isTabShown = ValueNotifier(true);
     addTearDown(isTabShown.dispose);
-    final navigator = GlobalKey<NavigatorState>();
+    final aboveTabs = GlobalKey<NavigatorState>();
+    final inTab = GlobalKey<NavigatorState>();
     Route<void> route(Widget page) =>
         PageRouteBuilder(pageBuilder: (_, _, _) => page);
+    Widget navigatorOf(GlobalKey<NavigatorState> key, Widget first) =>
+        Navigator(key: key, onGenerateRoute: (_) => route(first));
     await stage.show(
       tester,
-      page: ValueListenableBuilder(
-        valueListenable: isTabShown,
-        builder: (_, isShown, _) => Visibility(
-          visible: isShown,
-          maintainState: true,
-          child: Navigator(
-            key: navigator,
-            onGenerateRoute: (_) => route(const UploadsPage()),
+      page: navigatorOf(
+        aboveTabs,
+        ValueListenableBuilder(
+          valueListenable: isTabShown,
+          builder: (_, isShown, _) => Visibility(
+            visible: isShown,
+            maintainState: true,
+            child: navigatorOf(inTab, const UploadsPage()),
           ),
         ),
       ),
@@ -422,11 +425,13 @@ void _hiddenPageTests() {
     await tester.pump();
     expect(stage.commands.visible, hasLength(1));
 
-    unawaited(navigator.currentState!.push(route(const SizedBox())));
-    await tester.pumpAndSettle();
-    expect(stage.commands.visible, isEmpty);
-    navigator.currentState!.pop();
-    await tester.pumpAndSettle();
-    expect(stage.commands.visible, hasLength(1));
+    for (final navigator in [inTab, aboveTabs]) {
+      unawaited(navigator.currentState!.push(route(const SizedBox())));
+      await tester.pumpAndSettle();
+      expect(stage.commands.visible, isEmpty);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(stage.commands.visible, hasLength(1));
+    }
   });
 }

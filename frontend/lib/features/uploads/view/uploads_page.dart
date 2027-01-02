@@ -54,14 +54,14 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
     });
   }
 
-  /// A hidden tab keeps the page, and so does a page opened over it.
+  /// A hidden tab keeps the page, and so does a page opened over it, also one
+  /// above the tabs. All stop its tickers, as an open panel does.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _commands.setPageVisible(
       this,
-      isVisible:
-          Visibility.of(context) && (ModalRoute.isCurrentOf(context) ?? true),
+      isVisible: TickerMode.valuesOf(context).enabled,
     );
   }
 
