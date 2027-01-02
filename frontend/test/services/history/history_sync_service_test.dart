@@ -29,6 +29,7 @@ import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/history/history_sync_service.dart';
 
 import '../../helpers/fake_history_api.dart';
+import '../../helpers/osml_answers.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 
@@ -929,8 +930,7 @@ void main() {
   // instead of a transient retry; nothing is quarantined or marked failed,
   // every event stays pending.
   group('a 401 parks', () {
-    ApiException unauthorized() =>
-        _http(401, {'code': 'invalid_token', 'message': 'Sign in again.'});
+    ApiException unauthorized() => ApiException(401, invalidTokenBody);
 
     test('on upload: parked, the events stay pending, no pull', () async {
       await repo.insertLocal(token, _event('a'));

@@ -1,6 +1,5 @@
 // The servers this device signed in to: what the list keeps, and that every
 // successful sign-in, and no other, writes it.
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -103,19 +103,12 @@ ProviderContainer _scope({SharedPreferences? preferences}) {
   final transport = MockClient((req) async {
     if (!req.url.path.startsWith('/auth/')) return http.Response('{}', 200);
     if (req.url.path == '/auth/logout') return http.Response('', 204);
-    return http.Response(
-      jsonEncode({
-        'token': 'secret-token',
-        'media_token': 'secret-media',
-        'server_instance_id': _instanceId,
-        'user': {
-          'id': 7,
-          'username': 'alice',
-          'is_admin': false,
-          'is_master_admin': false,
-        },
-      }),
-      _authStatus,
+    return signInAnswer(
+      userId: 7,
+      username: 'alice',
+      instanceId: _instanceId,
+      tokenName: 'secret',
+      status: _authStatus,
     );
   });
   return testContainer(
@@ -284,7 +277,7 @@ void _signInTests() {
       final prefs = _ListUnwritable(await _prefs());
       final c = _scope(preferences: prefs);
       expect(await _signInTo(c, 'https://srv'), isA<SignInSucceeded>());
-      expect((await _store.read())?.sessionToken, 'secret-token');
+      expect((await _store.read())?.sessionToken, 'tok-secret');
       expect(prefs.refused, 1);
     });
   });
@@ -326,7 +319,7 @@ void _resetTests() {
       final c = _scope(preferences: prefs);
       await _holdSwitch(c);
       expect(await c.read(sessionServiceProvider).confirmHeldSignIn(), isNull);
-      expect((await _store.read())?.sessionToken, 'secret-token');
+      expect((await _store.read())?.sessionToken, 'tok-secret');
       expect(
         (await ServerBindingRepository(_db).current())?.instanceId,
         'inst-2',

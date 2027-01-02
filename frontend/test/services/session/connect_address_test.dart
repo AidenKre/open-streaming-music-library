@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/osml_answers.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
@@ -21,11 +22,8 @@ typedef _Server = http.Response Function(http.Request request);
 /// An OSML server whose routes start at [path]; it refuses every sign-in.
 _Server _osml([String path = '']) =>
     (request) => switch (request.url.path.replaceFirst(path, '')) {
-      '' || '/' => http.Response('{"message":"Healthy"}', 200),
-      '/app/info' => http.Response(
-        '{"server":{"instance_id":"inst-1"},"auth":{"version":1}}',
-        200,
-      ),
+      '' || '/' => healthyAnswer(),
+      '/app/info' => appInfoAnswer(instanceId: 'inst-1'),
       '/auth/login' => http.Response('{"detail":"Wrong password."}', 401),
       _ => http.Response('{"detail":"Not Found"}', 404),
     };

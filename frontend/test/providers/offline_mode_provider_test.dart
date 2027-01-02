@@ -9,6 +9,8 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../helpers/osml_answers.dart';
+
 void main() {
   setUp(() {
     final original = OfflineModeNotifier.pollInterval;
@@ -50,7 +52,7 @@ void main() {
         MockClient((_) async {
           polls++;
           await release.future;
-          return http.Response('{"message": "Healthy"}', 200);
+          return healthyAnswer();
         }),
       );
       final container = ProviderContainer(
@@ -84,7 +86,7 @@ void main() {
       MockClient((_) async {
         polls++;
         if (polls == 1) return hung.future;
-        return http.Response('{"message": "Healthy"}', 200);
+        return healthyAnswer();
       }),
     );
     final container = ProviderContainer(
@@ -100,7 +102,7 @@ void main() {
     notifier.enterOffline(); // a new network failure re-arms the poll
     // The re-armed poll fires while the first check still hangs.
     await tester.pump(OfflineModeNotifier.pollInterval * 3);
-    hung.complete(http.Response('{"message": "Healthy"}', 200));
+    hung.complete(healthyAnswer());
     await tester.pump();
 
     // A few more poll intervals: the next poll finds the server healthy.
@@ -117,7 +119,7 @@ void main() {
   testWidgets('a passing health check exits offline mode', (tester) async {
     final api = testApiClient(
       'http://localhost:8000',
-      MockClient((_) async => http.Response('{"message": "Healthy"}', 200)),
+      MockClient((_) async => healthyAnswer()),
     );
     final container = ProviderContainer(
       overrides: [apiClientProvider.overrideWithValue(api)],
@@ -231,8 +233,7 @@ void main() {
       return (container, container.read(offlineModeProvider.notifier));
     }
 
-    Future<http.Response> healthy() async =>
-        http.Response('{"message": "Healthy"}', 200);
+    Future<http.Response> healthy() async => healthyAnswer();
 
     testWidgets('from online: offline, and no health poll runs', (
       tester,

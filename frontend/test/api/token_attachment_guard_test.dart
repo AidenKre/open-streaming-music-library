@@ -52,6 +52,7 @@ import '../architecture/layering_rules.dart' show appSources;
 import '../architecture/source_tree.dart';
 import '../helpers/cover_load.dart';
 import '../helpers/lib_sources.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
@@ -269,6 +270,11 @@ class _NoWarmTimer extends Fake implements QueueWarmService {
   @override
   void dispose() {}
 }
+
+Map<String, Object?> _info(String instanceId) => appInfoBody(
+  instanceId: instanceId,
+  auth: {'version': 1, 'signup_enabled': false},
+);
 
 http.Response _json(Object body, [int status = 200]) => http.Response(
   jsonEncode(body),
@@ -563,7 +569,7 @@ void main() {
 
     test('the identity check fails (unverified)', () async {
       server = (req) async => switch (req.url.path) {
-        '/' || '' => _json({'message': 'Healthy'}),
+        '/' || '' => healthyAnswer(),
         '/app/info' => http.Response('boom', 500),
         _ => _json({}),
       };
@@ -585,11 +591,8 @@ void main() {
 
     test('a different server answers at the saved address', () async {
       server = (req) async => switch (req.url.path) {
-        '/' || '' => _json({'message': 'Healthy'}),
-        '/app/info' => _json({
-          'server': {'instance_id': 'inst-OTHER'},
-          'auth': {'version': 1, 'signup_enabled': false},
-        }),
+        '/' || '' => healthyAnswer(),
+        '/app/info' => _json(_info('inst-OTHER')),
         _ => _json({}),
       };
       final c = scope();
@@ -611,11 +614,8 @@ void main() {
 
     test('verified, but the app is offline', () async {
       server = (req) async => switch (req.url.path) {
-        '/' || '' => _json({'message': 'Healthy'}),
-        '/app/info' => _json({
-          'server': {'instance_id': 'inst-A'},
-          'auth': {'version': 1, 'signup_enabled': false},
-        }),
+        '/' || '' => healthyAnswer(),
+        '/app/info' => _json(_info('inst-A')),
         _ => _json({}),
       };
       final c = scope();
@@ -635,11 +635,8 @@ void main() {
       'control: verified and online, the same senders do carry it',
       () async {
         server = (req) async => switch (req.url.path) {
-          '/' || '' => _json({'message': 'Healthy'}),
-          '/app/info' => _json({
-            'server': {'instance_id': 'inst-A'},
-            'auth': {'version': 1, 'signup_enabled': false},
-          }),
+          '/' || '' => healthyAnswer(),
+          '/app/info' => _json(_info('inst-A')),
           _ => _json({}),
         };
         final c = scope();

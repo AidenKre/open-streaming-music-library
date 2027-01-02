@@ -8,6 +8,7 @@ import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/refusing_remove_prefs.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';

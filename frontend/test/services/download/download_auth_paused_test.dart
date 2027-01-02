@@ -19,6 +19,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../../helpers/download_job.dart';
+import '../../helpers/osml_answers.dart';
 import '../../helpers/test_database.dart';
 
 Future<void> _insertTrack(AppDatabase db, String uuid) async {
@@ -46,7 +47,7 @@ Future<void> _insertTrack(AppDatabase db, String uuid) async {
 }
 
 http.Response _status(int code) => http.Response(
-  '{"detail":{"code":"invalid_token","message":"Sign in again."}}',
+  invalidTokenBody,
   code,
   headers: {'content-type': 'application/json'},
 );

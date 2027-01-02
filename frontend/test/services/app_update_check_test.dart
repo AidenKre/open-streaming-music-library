@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -49,27 +50,21 @@ ProviderContainer _scope({Credentials? credentials}) {
   final transport = MockClient((req) async {
     return switch (req.url.path) {
       '/app/info' => http.Response(
-        jsonEncode({
-          'server': {'instance_id': 'inst-1', 'breaking_change_count': _count},
-          'auth': {'version': 1},
-        }),
+        jsonEncode(
+          appInfoBody(
+            instanceId: 'inst-1',
+            server: {'breaking_change_count': _count},
+            auth: {'version': 1},
+          ),
+        ),
         200,
       ),
-      '/auth/login' => http.Response(
-        jsonEncode({
-          'token': 't',
-          'media_token': 'm',
-          'user': {
-            'id': 1,
-            'username': 'sam',
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-          'server_instance_id': 'inst-1',
-        }),
-        200,
+      '/auth/login' => signInAnswer(
+        userId: 1,
+        username: 'sam',
+        instanceId: 'inst-1',
       ),
-      _ => http.Response('{"message":"Healthy"}', 200),
+      _ => healthyAnswer(),
     };
   });
   return testContainer(

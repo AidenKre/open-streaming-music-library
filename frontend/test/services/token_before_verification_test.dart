@@ -38,6 +38,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/cover_load.dart';
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
@@ -94,6 +95,11 @@ http.Response _json(Object body) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
+Map<String, Object?> _info(String instanceId) => appInfoBody(
+  instanceId: instanceId,
+  auth: {'version': 1, 'signup_enabled': false},
+);
+
 /// A server at the saved URL: healthy, reporting [instanceId]. With [hold],
 /// each identity probe waits for it before answering.
 Future<http.Response> Function(http.Request) _serverWith(
@@ -102,13 +108,10 @@ Future<http.Response> Function(http.Request) _serverWith(
 }) => (req) async {
   switch (req.url.path) {
     case '/' || '':
-      return _json({'message': 'Healthy'});
+      return healthyAnswer();
     case '/app/info':
       await hold?.call();
-      return _json({
-        'server': {'instance_id': instanceId},
-        'auth': {'version': 1, 'signup_enabled': false},
-      });
+      return _json(_info(instanceId));
     default:
       return _json({});
   }
@@ -342,7 +345,7 @@ void main() {
         'request carries the token', () async {
       server = (req) async => req.url.path == '/app/info'
           ? http.Response('boom', 500)
-          : _json({'message': 'Healthy'});
+          : healthyAnswer();
       final c = artScope();
       final covers = c.read(coverArtCacheProvider);
 
@@ -417,7 +420,7 @@ void main() {
         'withheld with its own error and nothing carries the token', () async {
       server = (req) async => req.url.path == '/app/info'
           ? http.Response('boom', 500)
-          : _json({'message': 'Healthy'});
+          : healthyAnswer();
       final c = scope();
       await launch(c);
       await pumpEventQueue(times: 50);
@@ -490,7 +493,7 @@ void main() {
       'unverified', () async {
     server = (req) async => req.url.path == '/app/info'
         ? http.Response('boom', 500)
-        : _json({'message': 'Healthy'});
+        : healthyAnswer();
     final c = scope();
 
     final sub = c.listen(appInfoProvider, (previous, next) {});

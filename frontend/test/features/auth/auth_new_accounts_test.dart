@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/held_timers.dart';
+import '../../helpers/osml_answers.dart';
 import 'auth_harness.dart';
 
 const _closed =
@@ -130,10 +131,12 @@ void _realSessionTests() {
       timers.during(() async {
         final (container, requests) = await realSession(
           (_) => http.Response(
-            jsonEncode({
-              'server': {'instance_id': 'inst-1'},
-              'auth': {'version': 1, 'signup_enabled': false},
-            }),
+            jsonEncode(
+              appInfoBody(
+                instanceId: 'inst-1',
+                auth: {'version': 1, 'signup_enabled': false},
+              ),
+            ),
             200,
           ),
         );

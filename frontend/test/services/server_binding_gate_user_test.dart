@@ -15,10 +15,10 @@ import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
-import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/osml_answers.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
@@ -103,11 +103,7 @@ void main() {
       requests = [];
       final transport = MockClient((req) async {
         requests.add(req.url);
-        return http.Response(
-          '{"server":{"instance_id":"i1"},'
-          '"auth":{"version":1,"signup_enabled":true}}',
-          200,
-        );
+        return appInfoAnswer(instanceId: 'i1');
       });
       return testContainer(
         db: db,

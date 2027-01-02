@@ -28,6 +28,7 @@ import 'package:http/http.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/osml_answers.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/spy_inner_client.dart';
@@ -185,6 +186,12 @@ Response _changesResponse(
 SyncLine _libraryOf(ProviderContainer c) =>
     c.read(trackSyncProvider).value!.library;
 
+Response unauthorized() => Response(
+  invalidTokenBody,
+  401,
+  headers: {'content-type': 'application/json'},
+);
+
 void main() {
   late AppDatabase db;
   late Directory tempDir;
@@ -253,12 +260,6 @@ void main() {
     // gate closed); sync and refreshTrack publish no error, keep the cursor
     // and the track, and the next run waits at the gate.
     group('a 401 waits', () {
-      Response unauthorized() => Response(
-        '{"detail":{"code":"invalid_token","message":"Sign in again."}}',
-        401,
-        headers: {'content-type': 'application/json'},
-      );
-
       test('sync: no error, cursor unchanged, not syncing', () async {
         installClient(
           'http://localhost:8000',
@@ -1052,13 +1053,7 @@ void main() {
         final notifier = await refusedLibrary(c);
         installClient(
           'http://localhost:8000',
-          MockClient(
-            (req) async => Response(
-              '{"detail":{"code":"invalid_token","message":"Sign in again."}}',
-              401,
-              headers: {'content-type': 'application/json'},
-            ),
-          ),
+          MockClient((req) async => unauthorized()),
         );
         await notifier.sync();
         final state = c.read(trackSyncProvider).value!;
@@ -2138,12 +2133,6 @@ void main() {
   group('tombstones committed before a failure '
       'are published', () {
     late int sessionId;
-
-    Response unauthorized() => Response(
-      '{"detail":{"code":"invalid_token","message":"Sign in again."}}',
-      401,
-      headers: {'content-type': 'application/json'},
-    );
 
     Future<TrackSyncNotifier> seedLibrary(ProviderContainer c) async {
       installClient(

@@ -39,6 +39,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/osml_answers.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/taken_history.dart';
@@ -127,19 +128,11 @@ void main() {
     const json = {'content-type': 'application/json'};
     switch ('${req.method} ${req.url.path}') {
       case 'POST /auth/login':
-        return http.Response(
-          jsonEncode({
-            'token': 'tok-new',
-            'media_token': 'med-new',
-            'server_instance_id': 'inst-1',
-            'user': {
-              'id': 7,
-              'username': 'alice',
-              'is_admin': false,
-              'is_master_admin': false,
-            },
-          }),
-          200,
+        return signInAnswer(
+          userId: 7,
+          username: 'alice',
+          instanceId: 'inst-1',
+          tokenName: 'new',
           headers: json,
         );
       case 'POST /auth/logout':
