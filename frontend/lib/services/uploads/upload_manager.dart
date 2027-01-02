@@ -352,8 +352,7 @@ class UploadManager {
     return _prepareRun(token, limits, run, sources, const []);
   }
 
-  /// Walks [path] for audio files. Throws [UploadSourceUnavailable] as the
-  /// walk does, and [UploadsUnavailable] without the server's list of kinds.
+  /// Walks [path]. Throws [UploadsUnavailable] without the server's kinds.
   Future<FolderWalkResult> walkFolder(
     String path, {
     bool Function()? stopped,
@@ -946,11 +945,10 @@ class UploadManager {
   /// not prepared are not added; the files it stored are sent, and it is
   /// `sending` (its line offers Cancel while some are left), or `done` when
   /// none is left. Where the folder can still be read, a `folder` run left
-  /// `preparing` walks it again and its preparation continues; without the
-  /// server's limits and list of kinds, the next pass looks again. Where the
-  /// restart dropped access to the folder, a `folder` run left `preparing`, or
-  /// `sending` or `stopped_at_limit` with files that need their bytes from
-  /// here, waits for the folder to be picked.
+  /// `preparing` walks it again; without the server's limits and kinds, the
+  /// next pass looks again. Where the restart dropped access to the folder, a
+  /// `folder` run left `preparing`, or `sending` or `stopped_at_limit` with
+  /// files that need their bytes from here, waits for the folder to be picked.
   Future<void> _endLostPreparations() =>
       _lostPreparations ??= _withRunsLock(() async {
         try {
