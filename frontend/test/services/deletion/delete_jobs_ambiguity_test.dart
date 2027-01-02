@@ -41,7 +41,7 @@ void main() {
     };
   }
 
-  test('exit proof: a timeout → unconfirmed → GET by the same UUID → '
+  test('a timeout → unconfirmed → GET by the same UUID → '
       'accepted, with no second POST', () async {
     receivedButLost(TimeoutException('lost'));
     await h.submitAll([('a', 1), ('b', 2)]);

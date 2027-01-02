@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:math';
 
+import 'package:frontend/models/queue_repeat_mode.dart';
+import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 /// A proposed forward extension of the window. The playback core applies
@@ -54,6 +56,20 @@ class QueueWindow {
   bool coversQueue(int totalCount) =>
       _start == 0 && nextForwardHydrationPlayPosition >= totalCount;
 
+  /// The engine loops by itself only where that cannot skip positions:
+  /// repeat-all when the window holds the whole queue, which replays the order
+  /// as stored; otherwise the playback core wraps at the end. [totalCount] is
+  /// null when there is no queue to loop.
+  EngineLoopMode loopModeFor(QueueRepeatMode mode, int? totalCount) =>
+      switch (mode) {
+        QueueRepeatMode.off => EngineLoopMode.off,
+        QueueRepeatMode.one => EngineLoopMode.one,
+        QueueRepeatMode.all =>
+          totalCount != null && coversQueue(totalCount)
+              ? EngineLoopMode.all
+              : EngineLoopMode.off,
+      };
+
   void reset() {
     _start = null;
     nextForwardHydrationPlayPosition = 0;
@@ -69,6 +85,19 @@ class QueueWindow {
     _start = start;
     nextForwardHydrationPlayPosition = end;
     _revision++;
+  }
+
+  /// The entries at [playPositions] left the queue and the engine: the places
+  /// behind each of them move up, and the window with them.
+  void followRemoval(List<int> playPositions) {
+    final start = _start;
+    if (start == null) return;
+    int moved(int bound) =>
+        bound - playPositions.where((p) => p < bound).length;
+    replaceWindow(
+      start: moved(start),
+      end: moved(nextForwardHydrationPlayPosition),
+    );
   }
 
   /// Acknowledges an applied extension. Returns false (and changes

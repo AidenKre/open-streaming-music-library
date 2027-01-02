@@ -35,7 +35,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
-from tests.sqlite_helpers import database_path
+from tests.sqlite_helpers import database_path, sqlite_error
 from tests.upload_commit_fixtures import reservations
 from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import BOOT, ReadyFields, item_row, new_uuid, stage_item
@@ -1022,7 +1022,7 @@ def test_a_pass_that_cannot_read_the_grace_expires_nothing_and_does_the_rest(
     expiring = _graced(db, music, clock)
 
     def busy(key: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "read_setting", busy)
     expiring.run_once()

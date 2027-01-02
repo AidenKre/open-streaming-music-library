@@ -104,9 +104,7 @@ def test_art_released_meanwhile_is_resolved_again_from_the_file(world: World, po
     assert art_ids(world.db) == [meta["cover_art_id"]]
 
 
-def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(world: World) -> None:
     """One unreadable row is logged and the rest still recover."""
     bad = world.crash_at("before_link")
     good = world.crash_at("before_link")
@@ -136,7 +134,7 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(
     with TestClient(main.app):
         db_path = main.app.state.database.context.database_path
         owner = main.app.state.admin_user_id
-        root = main.app.state.admin_library.root
+        root = main.settings.music_library_dir / "admin"
     content = b"audio-bytes-for-wiring"
     music = tmp_path / "music"
     item_dir = music / ".uploads" / str(owner) / "b" / "i"
@@ -174,7 +172,7 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(
             )
             conn.execute(
                 "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
-                " created_at, result_ref) VALUES (?, ?, 'upload_commit', ?, 1, ?)",
+                " created_at, result) VALUES (?, ?, 'upload_commit', ?, 1, ?)",
                 (owner, op, "1" * 64, item),
             )
             conn.execute(

@@ -67,7 +67,7 @@ void main() {
   );
 
   // The visible skipped count: counts match the manifest.
-  group('U31-FE-UPL-MGR-B-02 skipped count', () {
+  group('skipped count', () {
     Map<String, dynamic> archive(String uuid, Object? skipped) => {
       ...itemJson(uuid, state: 'expanded', filename: '$uuid.zip'),
       'kind': 'zip',

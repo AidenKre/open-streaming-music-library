@@ -1,30 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/mixins/root_browse_mixin.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
-import 'package:frontend/ui/utils/cover_art_prefetcher.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
-import 'package:frontend/ui/widgets/collection_action_header.dart';
 import 'package:frontend/ui/widgets/downloaded_only_badge.dart';
 import 'package:frontend/ui/widgets/list_status_message.dart';
 
 class AlbumsPage extends ConsumerStatefulWidget {
-  final int? artistId;
-
   /// Browse-all capability: every artist's albums with the Downloaded chip
-  /// and album-only in-page search (`AlbumsBrowsePage`). Requires no
-  /// [artistId]. Otherwise an artist's grid, which has no chip and narrows
-  /// itself to downloads while offline (its existing detail behaviour).
+  /// and album-only in-page search (`AlbumsBrowsePage`). Otherwise a grid
+  /// without a chip, which narrows itself to downloads while offline.
   final bool browseAll;
-  const AlbumsPage({super.key, this.artistId, this.browseAll = false})
-    : assert(!browseAll || artistId == null);
+  const AlbumsPage({super.key, this.browseAll = false});
 
   @override
   ConsumerState<AlbumsPage> createState() => _AlbumsPageState();
@@ -41,7 +35,7 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage>
   @override
   void initState() {
     super.initState();
-    if (widget.browseAll) initRootBrowse(type: SearchType.albums);
+    if (widget.browseAll) initRootBrowse(type: ItemKind.album);
     initPagination();
   }
 
@@ -57,9 +51,8 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage>
   Stream<List<AlbumUI>> watchPage({required int limit}) {
     final repo = ref.read(browseRepositoryProvider);
     return repo.watchAlbums(
-      artistId: widget.artistId,
       limit: limit,
-      // Browse-all: the chip. An artist's grid has no chip; it passes the
+      // Browse-all: the chip. A grid without one passes the
       // observed offline flag and the model narrows it.
       downloadedOnly: filters.downloaded,
       offline: !hasBrowseControls && ref.read(offlineModeProvider),
@@ -72,11 +65,6 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage>
     final isOffline = ref.watch(offlineModeProvider);
     return Column(
       children: [
-        if (!hasBrowseControls && widget.artistId != null)
-          CollectionActionHeader(
-            scope: ArtistScope(artistId: widget.artistId!),
-            empty: paginationLoadedEmpty,
-          ),
         if (hasBrowseControls)
           buildBrowseHeader(hintText: 'Search albums')
         else if (isOffline)
@@ -113,7 +101,8 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage>
   }) {
     return GridView.builder(
       controller: controller,
-      // Ends above the shell's floating bottom chrome.
+      scrollCacheExtent: coverScrollCacheExtent,
+      // Ends above what the frame lays over it.
       padding: ShellChromeInsets.padEnd(context, const EdgeInsets.all(8)),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 200,
@@ -127,15 +116,6 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage>
           return buildPaginationTrailing();
         }
         final album = albums[index];
-        if (index % 6 == 0) {
-          final end = (index + 12).clamp(0, albums.length);
-          final ids = albums
-              .sublist(index, end)
-              .map((a) => a.coverArtId)
-              .whereType<int>()
-              .toList();
-          prefetchCoverArt(ref, ids);
-        }
         return AlbumCard(
           album: album,
           onTap: () => openAlbumDetail(context, album),

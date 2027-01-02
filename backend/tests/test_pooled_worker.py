@@ -25,6 +25,7 @@ from app.services.worker_thread import (
 )
 from tests.conftest import ConfigureApp
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 WAIT_S = 5.0
 
@@ -541,7 +542,7 @@ def test_at_a_hard_maximum_of_one_an_interactive_claim_runs_beside_a_long_bulk_s
 
 
 def _busy() -> sqlite3.OperationalError:
-    return sqlite3.OperationalError("database is locked")
+    return sqlite_error("database is locked")
 
 
 class _BusyShape(_CheckerShape):

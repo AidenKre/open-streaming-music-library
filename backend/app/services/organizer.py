@@ -1,14 +1,10 @@
 import contextlib
-import hashlib
+import functools
 import logging
 import os
-import re
 import stat
-import threading
-import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
-from enum import Enum
 from pathlib import Path
 from typing import Any, Literal
 
@@ -28,13 +24,11 @@ from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 # The file helpers live in file_ops.py and are also importable from here
 # (``organizer.move_file`` ...), together with the folder locks.
 from app.services.file_ops import (  # noqa: F401
-    COPY_BLOCK_BYTES,
     FALLBACK_ERRNOS,
     HardLinkError,
     LinkUnknown,
     OpenedSource,
     _directory_locks,
-    directory_lock_key,
     flush_move,
     is_own_hard_link,
     left_its_path,
@@ -44,8 +38,11 @@ from app.services.file_ops import (  # noqa: F401
     place_no_replace,
     prune_empty_dirs,
     rollback_move,
+    same_bytes,
+    same_file,
     temp_name_for,
 )
+from app.services.folder_tracks import family_number, numbered_name, stored_hash
 from app.services.identity_reasons import is_content_failure
 from app.services.import_outcome import (
     FileSignature,
@@ -55,56 +52,33 @@ from app.services.import_outcome import (
     importing_archive_members,
     tell_operator,
 )
+from app.services.lost_tracks import LossUnknown, LostTrack, LostTracks
 from app.services.metadata import (
     CoverArtTooLarge,
     ProbeUnavailable,
+    confirmed_probe,
     extract_cover_art_bytes,
     get_track_metadata,
+    nfc_text,
     probe_registration,
     probe_unavailable_raises,
     tool_options,
 )
 from app.services.path_sanitize import (
-    _MAX_COMPONENT_LEN,
     PathEscapesRoot,
     UnsafePathComponent,
     assert_within,
-    cut_to_bytes,
     sanitize_file_name,
     sanitize_path_component,
-    utf8_len,
 )
 from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, needs_wide_decode
 
 logger = logging.getLogger(__name__)
+# For why an import ends: a file that is tried again repeats no line written with it.
+_tell_reason = functools.partial(tell_operator, own_logger=logger)
 
 type _Exact = ExactAudioHash | ExactUnavailable | None
 type _Source = OpenedSource | None
-
-# Library paths a file is being moved to in this process, until its row is committed
-# or the move is undone. A file at such a path is not a leftover of an interrupted import.
-_placing_lock = threading.Lock()
-_placing: dict = {}
-
-
-@contextlib.contextmanager
-def _being_placed(path: Path) -> Iterator[None]:
-    key = directory_lock_key(path)
-    with _placing_lock:
-        _placing[key] = _placing.get(key, 0) + 1
-    try:
-        yield
-    finally:
-        with _placing_lock:
-            _placing[key] -= 1
-            if _placing[key] == 0:
-                del _placing[key]
-
-
-def _is_being_placed(path: Path) -> bool:
-    key = directory_lock_key(path)
-    with _placing_lock:
-        return key in _placing
 
 
 def name_attempts(hard_max: int) -> int:
@@ -116,26 +90,6 @@ def name_attempts(hard_max: int) -> int:
     return 2 * max(8, hard_max)
 
 
-def numbered_name(stem: str, n: int, ext: str) -> str:
-    """``"<stem> (n)<ext>"``, the stem cut so the whole name fits the
-    component byte cap."""
-    suffix = f" ({n}){ext}"
-    return cut_to_bytes(stem, _MAX_COMPONENT_LEN - utf8_len(suffix)).rstrip(" .") + suffix
-
-
-def _stored_hash(row: dict | None) -> ExactAudioHash | None:
-    """The exact hash a track row stores, when it is current."""
-    if row is None or row.get("exact_state") != "current" or not row.get("exact_digest"):
-        return None
-    return ExactAudioHash(
-        row["exact_kind"],
-        row["exact_digest"],
-        row["sample_rate_hz"],
-        row["channels"],
-        row["bits_per_sample"],
-    )
-
-
 class _AudioNotReadableNow(Exception):
     """The audio of the file already under a taken name cannot be read now: the
     import is a temporary failure with ``outcome``, retried later."""
@@ -143,23 +97,6 @@ class _AudioNotReadableNow(Exception):
     def __init__(self, outcome: ImportOutcome) -> None:
         super().__init__(outcome.value)
         self.outcome = outcome
-
-
-@dataclass(frozen=True)
-class _Leftover:
-    """A library file with the very same bytes as an archive member and no
-    track row: perhaps what an interrupted import of that member left."""
-
-    path: Path
-
-
-class _Retry(Enum):
-    """_make_leftover_a_track's answers that choose the name again."""
-
-    CHOOSE_AGAIN = "choose_again"
-    # The database refused the leftover's row (TrackPathTaken): the same leftover
-    # chosen again is a duplicate.
-    ROW_REFUSED = "row_refused"
 
 
 @dataclass
@@ -178,41 +115,9 @@ class _Prepared:
     art: _Art
 
 
-def same_bytes(a: Path, b: Path) -> bool:
-    """True when both files hold the same bytes (size first, then SHA-256);
-    False when either is gone. Any other read error (``OSError``) propagates."""
-    try:
-        if os.path.getsize(a) != os.path.getsize(b):
-            return False
-        return _sha256(a) == _sha256(b)
-    except FileNotFoundError:
-        return False
-
-
-def _same_file(a: Path, b: Path) -> bool:
-    """True when ``a`` and ``b`` name one existing file; False when either cannot be examined."""
-    try:
-        return os.path.samefile(a, b)
-    except OSError:
-        return False
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        while block := f.read(COPY_BLOCK_BYTES):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 # The text tags an import stores, NFC-normalised once so an NFD spelling (as
 # macOS tools often write) lands in the same row and folder as the NFC one.
 NFC_TEXT_FIELDS = ("title", "artist", "album", "album_artist", "genre", "date")
-
-
-def nfc_text[T](value: T) -> T | str:
-    """``value`` NFC-normalised when it is a string; anything else unchanged."""
-    return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
 
 
 def nfc_track_metadata(meta: TrackMetaData) -> TrackMetaData:
@@ -225,6 +130,13 @@ def nfc_track_metadata(meta: TrackMetaData) -> TrackMetaData:
 # Only if a song has an artist and an album, it will go somewhere in
 # music_library_dir / artists / album
 # All otherwise, just go in music_library_dir
+
+
+def _take_back(forget: Callable[[], None] | None) -> None:
+    """Remove the note of a move. One that stays names no file and goes at the next start."""
+    if forget is not None:
+        with contextlib.suppress(DatabaseError):
+            forget()
 
 
 def _signature(file_path: Path, source: _Source) -> FileSignature | None:
@@ -266,16 +178,18 @@ class OrganizerContext:
     # hash (Database.track_identities_in_folder rows). None: only the disk is
     # consulted when a library name is taken, and no stored hash is known.
     folder_tracks: Callable[[Path], list[dict]] | None = None
+    # The owner's tracks whose file is gone. None: a file never takes a lost one's place.
+    lost_tracks: LostTracks | None = None
     # Whose import it is (a user id): its cover art is registered for this
     # owner and its log lines name it; None: not known.
     owner_id: int | None = None
     # The rounds of choosing a name after a refused move (``name_attempts``
     # of the pool's hard maximum); 16 where no pool gives one.
     name_attempts: int = 16
-    # Whether a journal names a library path (an upload commit's final path, an
-    # edit journal's paths), of any owner. None: no file under a taken name is
-    # ever made a track in place.
-    path_claimed: Callable[[Path], bool] | None = None
+    # Notes the move of a new track's file, before it is made, so that a start can
+    # finish an import that was cut off; returns what takes the note back. None:
+    # nothing is noted.
+    note_move: Callable[[Track], Callable[[], None]] | None = None
 
     def __post_init__(self) -> None:
         if not self.should_organize_files and self.should_copy_files:
@@ -325,7 +239,6 @@ class Organizer:
         if self.ctx.should_copy_files:
             raise NotImplementedError("Organizer does not support copying yet")
 
-        # The case of organizing and moving (not copying).
         # A loose import file is looked at and moved inside its folder, opened once by the ingest.
         source = opened_source.get()
         if source is not None and source.path != file_path:
@@ -349,23 +262,22 @@ class Organizer:
             other_device = False
         if other_device:
             if importing_archive_members.get():
-                logger.warning(
-                    "could not move a file: MUSIC_LIBRARY_DIR/.import-unpack, "
-                    "where archives are unpacked,"
-                    " and the user's music folder are on different filesystems"
+                places = (
+                    "MUSIC_LIBRARY_DIR/.import-unpack, where archives are unpacked,"
+                    " and the user's music folder"
                 )
             else:
-                logger.warning(
-                    "could not move a file: the import folder and the music library are on "
-                    "different filesystems"
-                )
+                places = "the import folder and the music library"
+            _tell_reason("could not move a file: %s are on different filesystems", places)
             return ImportOutcome.MOVE_FAILED
         try:
             with (
                 probe_unavailable_raises(),
                 tool_options(ToolOptions(registry=self.ctx.probe_registry)),
             ):
-                trackmetadata = get_track_metadata(file_path=file_path)
+                trackmetadata = confirmed_probe(
+                    lambda: get_track_metadata(file_path=file_path), file_path, source
+                )
         except ProbeUnavailable:
             tell_operator(
                 "ffprobe unavailable for %s of user %s", file_path.name, self.ctx.owner_id
@@ -373,8 +285,7 @@ class Organizer:
             return ImportOutcome.TOOL_UNAVAILABLE
 
         if trackmetadata is None or trackmetadata.is_empty():
-            # A file that left its path during the check is an
-            # attempt to redo, not a refusal of its content.
+            # Left its path during the check: an attempt to redo, not a refusal of its content.
             if left_its_path(file_path, source):
                 return ImportOutcome.CHANGED
             operator_logger.warning(
@@ -401,8 +312,7 @@ class Organizer:
             safe_name, trackmetadata, self.ctx.music_library_dir
         )
 
-        # Explicit raise (not assert) so it holds under ``python -O``; checked
-        # before anything touches the disk.
+        # Checked before anything touches the disk.
         assert_within(destination_path, self.ctx.music_library_dir)
 
         # Internal dirs (.staging, .uploads, ...) are never a library home.
@@ -433,20 +343,13 @@ class Organizer:
         # (TrackPathTaken) is handled the same way. Either way the name is chosen again.
         base_path = prepared.destination
         incoming = getattr(identity, "exact", None)
-        refused_leftover: Path | None = None
         for _ in range(self.ctx.name_attempts):
             try:
                 choice = self._choose_destination(base_path, file_path, incoming)
             except DatabaseError as e:
-                logger.warning(
-                    "import failed: the library's tracks could not be read: %s", type(e).__name__
-                )
-                return ImportOutcome.DATABASE_ERROR
+                return self._tracks_not_read(e)
             except _AudioNotReadableNow as e:
-                logger.info(
-                    "import deferred: the audio of the file already under this name "
-                    "cannot be read now"
-                )
+                logger.info("import deferred: the file under this name cannot be checked now")
                 return e.outcome
             except Exception:
                 self._cleanup_cover_art(art)
@@ -456,34 +359,10 @@ class Organizer:
                     "import refused: the same audio is already in the library under this name"
                 )
                 return choice
-            if isinstance(choice, _Leftover):
-                if choice.path == refused_leftover:
-                    # A row of another spelling names it, and the folder's rows do not show it.
-                    logger.info(
-                        "import refused: the same audio is already in the library under this name"
-                    )
-                    return ImportOutcome.DUPLICATE
-                try:
-                    outcome = self._make_leftover_a_track(
-                        choice.path, file_path, prepared.metadata, identity, art
-                    )
-                except DatabaseError as e:
-                    logger.warning(
-                        "import failed: the library's tracks could not be read: %s",
-                        type(e).__name__,
-                    )
-                    return ImportOutcome.DATABASE_ERROR
-                if outcome is _Retry.ROW_REFUSED:
-                    refused_leftover = choice.path
-                    continue
-                if outcome is _Retry.CHOOSE_AGAIN:
-                    continue
-                if outcome is ImportOutcome.DUPLICATE:
-                    logger.info(
-                        "import refused: the same audio is already in the library under this name"
-                    )
-                return outcome
-            placed = self._move_and_add(file_path, choice, source, prepared.metadata, identity, art)
+            if isinstance(choice, LostTrack):
+                placed = self._put_back(choice, file_path, source, prepared, identity)
+            else:
+                placed = self._move_and_add(file_path, choice, source, prepared, identity)
             if placed is None:
                 continue
             if isinstance(placed, ImportOutcome):
@@ -492,121 +371,129 @@ class Organizer:
                 logger.info(
                     "import placed under a numbered name: a different track already uses the name"
                 )
-            if self.ctx.on_imported is not None:
-                self.ctx.on_imported(placed, prepared.before)
+            self._tell_imported(placed, prepared.before)
             return ImportOutcome.IMPORTED
         return ImportOutcome.MOVE_FAILED
+
+    def _put_back(
+        self,
+        lost: LostTrack,
+        file_path: Path,
+        source: _Source,
+        prepared: _Prepared,
+        identity: AudioIdentity | None,
+    ) -> ImportOutcome | None:
+        """Move the file to the place of the track's lost one. None to choose the name
+        again: the track is not lost any more, or its place was just taken."""
+        try:
+            with not_none(self.ctx.lost_tracks, "lost_tracks").held(lost) as still_lost:
+                if not still_lost:
+                    return None
+                placed = self._move_and_add(file_path, lost.path, source, prepared, identity, lost)
+        except LossUnknown as e:
+            tell_operator("import deferred: %s", e)
+            return self._not_now().outcome
+        except DatabaseError as e:
+            return self._tracks_not_read(e)
+        if not isinstance(placed, Track):
+            return placed
+        self._cleanup_cover_art(prepared.art)  # the track keeps the art it has
+        logger.info("import finished in the place of a track's lost file")
+        self._tell_imported(placed, prepared.before)
+        return ImportOutcome.IMPORTED
+
+    def _tell_imported(self, track: Track, signature: FileSignature | None) -> None:
+        if self.ctx.on_imported is not None:
+            self.ctx.on_imported(track, signature)
+
+    @staticmethod
+    def _tracks_not_read(e: DatabaseError) -> ImportOutcome:
+        _tell_reason("import failed: the library's tracks could not be read: %s", type(e).__name__)
+        return ImportOutcome.DATABASE_ERROR
 
     def _move_and_add(
         self,
         file_path: Path,
         destination_path: Path,
         source: _Source,
-        metadata: TrackMetaData,
+        prepared: _Prepared,
         identity: AudioIdentity | None,
-        art: _Art,
+        lost: LostTrack | None = None,
     ) -> Track | ImportOutcome | None:
-        """Move the file to ``destination_path`` and add its track: the track, the
-        outcome that ends the import, or None to choose the name again."""
+        """Move the file to ``destination_path`` and add its track, or give it to the
+        ``lost`` one: the track, the outcome that ends the import, or None to choose
+        the name again."""
+        failed = self._write_through(file_path, source)
+        if failed is not None:
+            return failed
         # Not the very file the ingest checked (a folder on the way swapped for a link): not moved.
         if source is not None and (
             file_identity(source.name, dir_fd=source.folder) != source.identity
             or left_its_path(file_path, source)
         ):
             return ImportOutcome.CHANGED
-        with _being_placed(destination_path):
-            moved = (
-                move_file(file_path=file_path, destination_path=destination_path)
-                if source is None
-                else move_file(
-                    file_path=file_path, destination_path=destination_path, source=source
-                )
-            ).moved
-            if not moved:
-                if not file_path.is_file() or not os.path.lexists(destination_path):
-                    return ImportOutcome.MOVE_FAILED
-                return None
-            if importing_archive_members.get():
-                # The archive may be deleted once its rows
-                # are in: the rename first reaches the disk.
-                flush_move(destination_path, file_path, self.ctx.music_library_dir)
-            track = Track(file_path=destination_path, metadata=metadata, audio_identity=identity)
+        track = Track(
+            file_path=destination_path, metadata=prepared.metadata, audio_identity=identity
+        )
+        forget: Callable[[], None] | None = None
+        if lost is not None:
+            track.uuid_id = lost.uuid_id  # the track is there already: nothing to note
+        elif self.ctx.note_move is not None:
             try:
-                was_added = self._add_track(track, art)
-            except TrackPathTaken:
-                if rollback_move(
-                    destination_path=destination_path, original_path=file_path, source=source
-                ):
-                    return None
-                tell_operator(
-                    "Failed to add track to database after move: %s",
-                    os.path.relpath(destination_path, self.ctx.music_library_dir),
-                )
+                forget = self.ctx.note_move(track)
+            except DatabaseError as e:
+                _tell_reason("import failed: the move was not noted: %s", type(e).__name__)
                 return ImportOutcome.DATABASE_ERROR
-            if not was_added:
-                tell_operator(
-                    "Failed to add track to database after move: %s",
-                    os.path.relpath(destination_path, self.ctx.music_library_dir),
-                )
-                rollback_move(
-                    destination_path=destination_path, original_path=file_path, source=source
-                )
-                return ImportOutcome.DATABASE_ERROR
-        return track
+        moved = (
+            move_file(file_path=file_path, destination_path=destination_path)
+            if source is None
+            else move_file(file_path=file_path, destination_path=destination_path, source=source)
+        ).moved
+        if not moved:
+            _take_back(forget)
+            if not file_path.is_file() or not os.path.lexists(destination_path):
+                return ImportOutcome.MOVE_FAILED
+            return None
+        # The rename reaches the disk before the track is saved.
+        flush_move(destination_path, file_path, self.ctx.music_library_dir)
+        taken = False
+        try:
+            if lost is None:
+                was_added = self._add_track(track, prepared.art)
+            else:
+                was_added = not_none(self.ctx.lost_tracks, "lost_tracks").record_new_file(track)
+        except TrackPathTaken:
+            was_added, taken = False, True
+        if was_added:
+            return track
+        undone = rollback_move(
+            destination_path=destination_path, original_path=file_path, source=source
+        )
+        if undone:
+            # The file is back on the disk before its note goes.
+            flush_move(file_path, destination_path)
+            _take_back(forget)
+            if taken:
+                return None
+        tell_operator(
+            "Failed to add track to database after move: %s",
+            os.path.relpath(destination_path, self.ctx.music_library_dir),
+        )
+        return ImportOutcome.DATABASE_ERROR
 
-    def _make_leftover_a_track(
-        self,
-        path: Path,
-        source: Path,
-        metadata: TrackMetaData,
-        identity: AudioIdentity | None,
-        art: _Art,
-    ) -> ImportOutcome | _Retry:
-        """Make the file an interrupted import of this archive member left at
-        ``path`` (the very same bytes as ``source``, no track row) the member's
-        track, in place. Returns (IMPORTED, DUPLICATE when something else may
-        account for the file, DATABASE_ERROR when the row was not written,
-        or a ``_Retry``). Never moves, renames, writes or removes a file."""
-        if _is_being_placed(path):
-            return ImportOutcome.DUPLICATE
+    def _write_through(self, file_path: Path, source: _Source) -> ImportOutcome | None:
+        """Force a loose file's bytes to the disk; the outcome when that failed. An
+        archive member was flushed as it was unpacked."""
+        if importing_archive_members.get():
+            return None
         try:
-            st = os.lstat(path)
-        except FileNotFoundError:
-            return _Retry.CHOOSE_AGAIN
-        except OSError:
-            return ImportOutcome.DUPLICATE
-        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-            return ImportOutcome.DUPLICATE
-        if not_none(self.ctx.path_claimed, "path_claimed")(path):
-            return ImportOutcome.DUPLICATE
-        # The file may have changed since the folder was read.
-        try:
-            if not same_bytes(source, path):
-                return _Retry.CHOOSE_AGAIN
-        except OSError:
-            return ImportOutcome.DUPLICATE
-        # The kill may have come before the earlier attempt's flush, and the
-        # archive may be deleted once this row is in. A file of another origin
-        # with these very bytes was never flushed by an unpack: its own bytes first.
-        try:
-            fsync_file(path)
-        except OSError:
-            return ImportOutcome.DUPLICATE
-        flush_move(path, path, self.ctx.music_library_dir)
-        signature = file_signature(path)
-        track = Track(file_path=path, metadata=metadata, audio_identity=identity)
-        try:
-            was_added = self._add_track(track, art)
-        except TrackPathTaken:  # a row came to name it: the next choice answers ALREADY_IN
-            return _Retry.ROW_REFUSED
-        if (
-            not was_added
-        ):  # Database.add_track logs its own line; the archive is kept and tried again
-            return ImportOutcome.DATABASE_ERROR
-        logger.info("import finished on the file an interrupted import left under this name")
-        if self.ctx.on_imported is not None:
-            self.ctx.on_imported(track, signature)
-        return ImportOutcome.IMPORTED
+            fsync_file(file_path)
+        except OSError as e:
+            if left_its_path(file_path, source):
+                return ImportOutcome.CHANGED
+            _tell_reason("could not write a file through to the disk: %s", type(e).__name__)
+            return ImportOutcome.MOVE_FAILED
+        return None
 
     def register_in_place(
         self, file_path: Path, metadata: TrackMetaData, identity: AudioIdentity | None = None
@@ -629,7 +516,7 @@ class Organizer:
             return None
         if self.ctx.path_in_use is not None and self.ctx.path_in_use(file_path):
             return None
-        metadata, art = self._register_cover_art(file_path, metadata)
+        metadata, art = self._register_cover_art(file_path, nfc_track_metadata(metadata))
         track = Track(file_path=file_path, metadata=metadata, audio_identity=identity)
         try:
             was_added = self._add_track(track, art)
@@ -657,7 +544,7 @@ class Organizer:
                     art.result = self.ctx.add_cover_art(art.image, self.ctx.owner_id)
                     metadata = metadata.model_copy(update={"cover_art_id": art.result.cover_art_id})
                 except ValueError as e:
-                    operator_logger.warning(
+                    tell_operator(
                         'Art of "%s" of user %s %s; the track is imported without it and '
                         "its art is read again at the next start",
                         escape_unprintable(file_path.name),
@@ -665,14 +552,16 @@ class Organizer:
                         "is too large"
                         if isinstance(e, CoverArtTooManyPixels)
                         else "is not an image this server can read",
+                        own_logger=operator_logger,
                     )
                 except DatabaseError as e:
-                    operator_logger.warning(
+                    tell_operator(
                         'Cover art of "%s" of user %s was not stored (%s); the track is '
                         "imported without it and its art is read again at the next start",
                         escape_unprintable(file_path.name),
                         self.ctx.owner_id,
                         type(e).__name__,
+                        own_logger=operator_logger,
                     )
         return metadata, art
 
@@ -703,18 +592,14 @@ class Organizer:
 
     def _choose_destination(
         self, base: Path, source: Path, incoming: _Exact
-    ) -> Path | Literal[ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN] | _Leftover:
-        """``base`` when the name is free; DUPLICATE when it or any of its
+    ) -> Path | Literal[ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN] | LostTrack:
+        """The track of that name or a numbered one that has lost its file with the
+        same audio; else ``base`` when the name is free; DUPLICATE when it or any of its
         numbered names holds the same audio as ``source`` (ALREADY_IN when that
         file holds the very same bytes and a live track names it; a read error
         answers DUPLICATE); otherwise the next
         numbered name, one above the highest in use (the base counts as 1; gaps
-        are not reused). The folder is listed and its tracks read once.
-        For an archive member (with ``path_claimed`` set), a file of the family
-        with the very same bytes and no row is the candidate an interrupted
-        import may have left: ``_Leftover`` of it when no other entry of the
-        family holds the same audio (that entry's answer wins; a second
-        candidate answers DUPLICATE)."""
+        are not reused). The folder is listed and its tracks read once."""
         folder = base.parent
         try:
             names = os.listdir(folder)
@@ -729,13 +614,14 @@ class Organizer:
         for row in rows:
             row_path = Path(row["file_path"])
             entries = taken.setdefault(_fold_path(row_path.name), [])
-            on_disk = next(
-                (e for e in entries if e[1] is None and _same_file(e[0], row_path)), None
-            )
+            on_disk = next((e for e in entries if e[1] is None and same_file(e[0], row_path)), None)
             if on_disk is not None:
                 on_disk[1] = row
             else:
                 entries.append([row_path, row])
+        lost = self._lost_track(base, incoming, rows)
+        if lost is not None:
+            return lost
         base_key = _fold_path(base.name)
         if base_key not in taken:
             if not os.path.lexists(base):
@@ -743,21 +629,15 @@ class Organizer:
             taken[base_key] = [[base, None]]
 
         stem, ext = os.path.splitext(base.name)
-        numbered = re.compile(r"(.*) \((\d+)\)" + re.escape(_fold_path(ext)), re.DOTALL)
         family = list(taken[base_key])
         highest = 1
         for key, entries in taken.items():
-            match = numbered.fullmatch(key)
-            if match is None or key == base_key:
-                continue
-            n = int(match[2])
-            if _fold_path(numbered_name(stem, n, ext)) == key:
+            n = family_number(base.name, key)
+            if n is not None and key != base_key:
                 family.extend(entries)
                 highest = max(highest, n)
         # A certain duplicate wins over a copy that cannot be read now.
         not_now: _AudioNotReadableNow | None = None
-        candidate: Path | None = None
-        leftovers_count = importing_archive_members.get() and self.ctx.path_claimed is not None
         for existing, row in family:
             try:
                 if self._same_audio(source, incoming, existing, row):
@@ -765,13 +645,8 @@ class Organizer:
                         identical = same_bytes(source, existing)
                     except OSError:
                         identical = False
-                    # A file an interrupted import of this member may have left:
-                    # decided after the rest of the family.
-                    if identical and row is None and leftovers_count and candidate is None:
-                        candidate = existing
-                        continue
                     # Already in only behind a live track: a file with no row
-                    # or a track being deleted is no track of the library.
+                    # or a track an accepted deletion names is no track of the library.
                     live = row is not None and bool(row.get("live"))
                     return (
                         ImportOutcome.ALREADY_IN if identical and live else ImportOutcome.DUPLICATE
@@ -780,9 +655,16 @@ class Organizer:
                 not_now = not_now or e
         if not_now is not None:
             raise not_now
-        if candidate is not None:
-            return _Leftover(candidate)
         return folder / numbered_name(stem, highest + 1, ext)
+
+    def _lost_track(self, base: Path, incoming: _Exact, rows: list[dict]) -> LostTrack | None:
+        if self.ctx.lost_tracks is None:
+            return None
+        try:
+            return self.ctx.lost_tracks.find(base, incoming, rows)
+        except LossUnknown as e:
+            tell_operator("import deferred: %s", e)
+            raise self._not_now() from e
 
     def _same_audio(self, source: Path, incoming: _Exact, existing: Path, row: dict | None) -> bool:
         """Does ``existing`` hold the same audio as ``source`` (exact hash ``incoming``)? Its
@@ -790,7 +672,7 @@ class Organizer:
         side, or a file unreadable for good, compares the bytes. Raises ``_AudioNotReadableNow``
         when ``existing`` (or, for the bytes, either file) cannot be read now."""
         if isinstance(incoming, ExactAudioHash):
-            theirs = _stored_hash(row) or self._decode_existing(existing)
+            theirs = stored_hash(row) or self._decode_existing(existing)
             if isinstance(theirs, ExactAudioHash):
                 return exact_match(incoming, theirs)
         try:

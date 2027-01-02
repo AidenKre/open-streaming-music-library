@@ -7,10 +7,13 @@ import 'package:drift/drift.dart'
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
+import 'package:frontend/api/server_answer.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/download/download_body.dart';
 import 'package:frontend/services/download/download_queue.dart';
+import 'package:frontend/services/download/track_request.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
@@ -21,21 +24,22 @@ import 'package:path/path.dart' as p;
 /// job completed, re-queues it for retry, or fails it.
 ///
 /// On [success], [sizeBytes] holds the number of bytes received. On
-/// [otherFailure], [errorMessage] is the human-readable failure.
+/// [otherFailure], [errorMessage] is the human-readable failure, [isFinal]
+/// says whether the server refused for good (`retryable: false`), and
+/// [serverSentence] is its own sentence for that, shown as it is.
 /// [authRequired] (a 401) is a wait, not a failure: the job stays queued.
 class DownloadOutcome {
   final DownloadOutcomeKind kind;
   final int sizeBytes;
   final String? errorMessage;
-
-  /// The server's own sentence for a refusal it says is final
-  /// (`retryable: false`), shown to the person as it is; null otherwise.
   final String? serverSentence;
+  final bool isFinal;
   const DownloadOutcome._(
     this.kind, {
     this.sizeBytes = 0,
     this.errorMessage,
     this.serverSentence,
+    this.isFinal = false,
   });
 
   static const cancelled = DownloadOutcome._(DownloadOutcomeKind.cancelled);
@@ -48,13 +52,15 @@ class DownloadOutcome {
   static const notVerified = DownloadOutcome._(DownloadOutcomeKind.notVerified);
   static DownloadOutcome success(int sizeBytes) =>
       DownloadOutcome._(DownloadOutcomeKind.success, sizeBytes: sizeBytes);
-  static DownloadOutcome otherFailure(
-    String message, {
-    String? serverSentence,
-  }) => DownloadOutcome._(
+  static DownloadOutcome otherFailure(String message) => DownloadOutcome._(
     DownloadOutcomeKind.otherFailure,
     errorMessage: message,
-    serverSentence: serverSentence,
+  );
+  static DownloadOutcome refused(ApiException e) => DownloadOutcome._(
+    DownloadOutcomeKind.otherFailure,
+    errorMessage: 'HTTP ${e.statusCode}',
+    serverSentence: e.finalRefusalMessage,
+    isFinal: e.retryable == false,
   );
 }
 
@@ -71,8 +77,6 @@ enum DownloadOutcomeKind {
   /// verified; nothing was sent. A wait, not a failure.
   notVerified,
 }
-
-class _DownloadCancelled implements Exception {}
 
 /// Runs the per-track HTTP download → file rename → DB commit pipeline.
 ///
@@ -155,9 +159,9 @@ class TrackDownloader {
   ///
   /// [onProgress] receives fractions in [0.0, 1.0] as bytes stream in.
   ///
-  /// [registerCanceller] is invoked once with a future-producing function
-  /// that, when called, cancels the HTTP stream cleanly. [unregisterCanceller]
-  /// is invoked once the stream has finished (regardless of outcome).
+  /// [registerCanceller] is invoked with a future-producing function that
+  /// cancels cleanly: once for the request and once for the body of its
+  /// answer. [unregisterCanceller] drops each when its part is over.
   ///
   /// [isCancelled] is the person's cancel of this job: it stops the work at
   /// every check up to the row swap; after the swap the download wins.
@@ -180,9 +184,7 @@ class TrackDownloader {
     } catch (e) {
       return DownloadOutcome.otherFailure(e.toString());
     }
-    if (!live()) {
-      return DownloadOutcome.cancelled;
-    }
+    if (!live()) return DownloadOutcome.cancelled;
 
     // Snapshot the track's local revision + source codec BEFORE the request
     // is sent. These are the fallbacks for servers that don't send
@@ -197,38 +199,21 @@ class TrackDownloader {
       return DownloadOutcome.otherFailure(e.toString());
     }
 
+    if (!live()) return DownloadOutcome.cancelled;
+
     http.StreamedResponse response;
     try {
-      response = await _apiClient.send(
-        () => http.Request(
-          'GET',
-          buildTrackStreamUri(
-            _apiClient.baseUrl,
-            job.uuidId,
-            quality: job.quality,
-          ),
-        ),
+      response = await askForTrack(
+        _apiClient,
+        job,
+        registerCanceller: registerCanceller,
+        unregisterCanceller: unregisterCanceller,
       );
-    } on ApiException catch (e) {
-      if (e.statusCode == 401) return DownloadOutcome.authRequired;
-      return DownloadOutcome.otherFailure(
-        'HTTP ${e.statusCode}',
-        serverSentence: e.finalRefusalMessage,
-      );
-    } on NetworkException {
-      // ApiClient already fired its onNetworkFailure hook for the exhausted
-      // handshake; report defensively too in case it wasn't wired.
-      _onNetworkFailure?.call();
-      return DownloadOutcome.networkFailure;
-    } on TokenWithheldException {
-      return DownloadOutcome.notVerified;
     } catch (e) {
-      // Defensive fallback for unexpected exceptions that escape ApiClient's
-      // typed exceptions — without this, the worker pool never marks the job
-      // failed and it stays stuck in `active`.
-      return DownloadOutcome.otherFailure(e.toString());
+      return _outcomeWithoutAnswer(e);
     }
     if (!live()) {
+      closeAnswer(response);
       return DownloadOutcome.cancelled;
     }
 
@@ -265,55 +250,17 @@ class TrackDownloader {
       if (await partial.exists()) await partial.delete();
 
       final total = response.contentLength ?? 0;
-      var received = 0;
       final openPartial = _openPartial;
-      final sink = openPartial == null
-          ? partial.openWrite()
-          : await openPartial(partial);
-      StreamSubscription<List<int>>? subscription;
-      final streamDone = Completer<void>();
-      registerCanceller(() async {
-        await subscription?.cancel();
-        if (!streamDone.isCompleted) {
-          streamDone.completeError(_DownloadCancelled());
-        }
-      });
-      try {
-        subscription = response.stream.listen(
-          (chunk) {
-            if (!live()) {
-              return;
-            }
-            sink.add(chunk);
-            received += chunk.length;
-            if (total > 0) {
-              onProgress(received / total);
-            }
-          },
-          onDone: () {
-            if (!streamDone.isCompleted) {
-              streamDone.complete();
-            }
-          },
-          onError: (Object error, StackTrace stackTrace) {
-            if (!streamDone.isCompleted) {
-              streamDone.completeError(error, stackTrace);
-            }
-          },
-          cancelOnError: true,
-        );
-        if (!live()) {
-          await subscription.cancel();
-          if (!streamDone.isCompleted) {
-            streamDone.completeError(_DownloadCancelled());
-          }
-        }
-        await streamDone.future;
-        await sink.flush();
-      } finally {
-        unregisterCanceller();
-        await sink.close();
-      }
+      final received = await writeDownloadBody(
+        response.stream,
+        openPartial == null ? partial.openWrite() : await openPartial(partial),
+        isWanted: live,
+        onReceived: (received) {
+          if (total > 0) onProgress(received / total);
+        },
+        registerCanceller: registerCanceller,
+        unregisterCanceller: unregisterCanceller,
+      );
 
       if (!live()) {
         await _deleteIfExists(partial);
@@ -366,7 +313,7 @@ class TrackDownloader {
       await _downloadCoverArtForTrack(job.uuidId);
 
       return DownloadOutcome.success(received);
-    } on _DownloadCancelled {
+    } on DownloadCancelled {
       try {
         if (await partial.exists()) await partial.delete();
       } catch (_) {}
@@ -388,6 +335,21 @@ class TrackDownloader {
       }
       return DownloadOutcome.otherFailure(e.toString());
     }
+  }
+
+  /// The outcome of a request that ended with [error] instead of an answer.
+  DownloadOutcome _outcomeWithoutAnswer(Object error) {
+    // Reported here too in case ApiClient's own hook was not wired.
+    if (error is NetworkException) _onNetworkFailure?.call();
+    return switch (error) {
+      ApiException(statusCode: 401) => DownloadOutcome.authRequired,
+      ApiException() => DownloadOutcome.refused(error),
+      NetworkException() => DownloadOutcome.networkFailure,
+      TokenWithheldException() => DownloadOutcome.notVerified,
+      http.RequestAbortedException() => DownloadOutcome.cancelled,
+      // Any other must end the job too, or it stays stuck in `active`.
+      _ => DownloadOutcome.otherFailure(error.toString()),
+    };
   }
 
   /// Performs the partial→destination rename and the DB row update under a
@@ -596,12 +558,12 @@ class TrackDownloader {
   /// send it:
   /// * `original` quality is always a passthrough -> the source codec.
   /// * any other preset transcodes to AAC (served as `audio/mp4`) unless the
-  ///   source's bitrate is already <= the preset, in which case the source is
-  ///   passed through under its own MIME type. So `audio/mp4` means AAC
-  ///   unless the source is itself AAC (a passthrough is indistinguishable
-  ///   and is AAC either way). An ALAC source is lossless -- its bitrate is
-  ///   never under a preset -- so at a preset it is always transcoded to AAC.
-  ///   Anything else is the source codec.
+  ///   source is lossy and its bitrate is already <= the preset, in which
+  ///   case it is passed through under its own MIME type. So `audio/mp4`
+  ///   means AAC unless the source is itself AAC (a passthrough is
+  ///   indistinguishable and is AAC either way). An ALAC source is lossless,
+  ///   so at a preset it is always transcoded to AAC. Anything else is the
+  ///   source codec.
   @visibleForTesting
   static String? resolveDownloadedCodec({
     required String? headerCodec,
@@ -613,7 +575,7 @@ class TrackDownloader {
     if (header != null && header.isNotEmpty) return header;
     if (quality == originalQuality) return sourceCodec;
     final mime = contentType?.split(';').first.trim().toLowerCase();
-    if (mime == 'audio/mp4') return 'aac';
+    if (mime == 'audio/mp4') return transcodedCodec;
     return sourceCodec;
   }
 
@@ -663,7 +625,7 @@ class TrackDownloader {
 
   Future<Directory> _prepareDownloadDir() async {
     final base = await _directoryProvider();
-    final dir = Directory(p.join(base.path, 'tracks'));
+    final dir = Directory(downloadsFolderIn(base));
     await dir.create(recursive: true);
     await _sweepLeftovers(dir);
     return dir;
@@ -922,7 +884,7 @@ class TrackDownloader {
   /// without following it). Throws when the app's files folder cannot be
   /// found.
   Future<_FolderLook> _lookAtDownloadsFolder() async {
-    final folder = p.join((await _directoryProvider()).path, 'tracks');
+    final folder = downloadsFolderIn(await _directoryProvider());
     return (
       folder: folder,
       linked:
@@ -955,8 +917,7 @@ class TrackDownloader {
   /// plain file) is not the app's folder and is left.
   Future<void> deleteDownloadDirectory() async {
     final path =
-        _downloadDir?.path ??
-        p.join((await _directoryProvider()).path, 'tracks');
+        _downloadDir?.path ?? downloadsFolderIn(await _directoryProvider());
     _downloadDir = null;
     _dirPreparation = null;
     try {
