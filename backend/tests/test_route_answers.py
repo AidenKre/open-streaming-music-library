@@ -971,7 +971,7 @@ def test_two_apps_in_one_process_each_answer_their_own_configured_quality(
     open_app_client: OpenAppClient,
 ) -> None:
     """As above, for the configured default quality a user without a stored
-    setting gets (the master admin's is stored at start-up)."""
+    setting gets."""
     answers = []
     for name, quality in (("one", "original"), ("two", "192")):
         with open_app_client(

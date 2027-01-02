@@ -393,7 +393,7 @@ Archives have no limit on unpacked size or number of audio files.
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `DEFAULT_STREAMING_QUALITY` | `original` | `original`, `320`, `256`, `192`, `128` (AAC kbps) | The streaming quality of everyone who has chosen none, and the fallback when a chosen one is invalid. A choice made in the app wins. |
+| `DEFAULT_STREAMING_QUALITY` | `original` | `original`, `320`, `256`, `192`, `128` (AAC kbps) | The streaming quality of everyone who has chosen none, and the fallback when a chosen one is invalid. A quality the user has chosen wins. |
 | `ENCODED_CACHE_SIZE_GB` | `5.0` | above 0 | Size of the cache of transcoded streams |
 | `ENCODED_CACHE_PREFETCH_WORKERS` | unset: `min(4, the work pool's hard maximum)` | at least 1 | Playback prefetch threads |
 | `PREFETCH_LOOKAHEAD` | `20` | whole number | How many tracks ahead playback prefetches |
