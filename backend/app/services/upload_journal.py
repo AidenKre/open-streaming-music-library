@@ -21,14 +21,10 @@ def writes_tags(claimed: dict) -> bool:
 
 
 def copy_needs_no_decode(claimed: dict) -> bool:
-    """An import that writes no tags, whose staged exact hash is current and
-    whose received SHA-256 is known: comparing its byte copy with that is enough."""
+    """Whether the exact hash of the upload's check is the work copy's too: the source is
+    compared with the received bytes, and a tag write proves the audio packets unchanged."""
     staged_row = claimed["identity"]
-    return (
-        not writes_tags(claimed)
-        and (staged_row["exact_state"] if staged_row is not None else None) == "current"
-        and claimed["received_sha256"] is not None
-    )
+    return staged_row is not None and staged_row["exact_state"] == "current"
 
 
 def validated_extension(detected: dict | None) -> str | None:

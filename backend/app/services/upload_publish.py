@@ -2,7 +2,6 @@
 track in one transaction, finish the item."""
 
 import errno
-import json
 import logging
 import os
 import re
@@ -283,13 +282,13 @@ class UploadPublisher:
         self, prepared: dict, final: Path, cover_art_id: int | EllipsisType | None = ...
     ) -> Track:
         now = int(self._clock())
-        meta = {k: v for k, v in json.loads(prepared["final_metadata"]).items() if k != "v"}
+        meta = TrackMetaData.model_validate_json(prepared["final_metadata"])
         if cover_art_id is not ...:
-            meta["cover_art_id"] = cover_art_id
+            meta.cover_art_id = cover_art_id
         return Track(
             uuid_id=prepared["reserved_track_uuid"],
             file_path=final,
-            metadata=TrackMetaData(**meta),
+            metadata=meta,
             created_at=now,
             last_updated=now,
             audio_identity=identity_from_columns(prepared),
