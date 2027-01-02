@@ -264,10 +264,14 @@ class UploadsStage {
 
   /// Shows the page alone, in a window [width] wide and as high as all its rows
   /// need.
-  Future<void> show(WidgetTester tester, {double width = 390}) async {
+  Future<void> show(
+    WidgetTester tester, {
+    double width = 390,
+    Widget page = const UploadsPage(),
+  }) async {
     await pumpApp(
       tester,
-      const UploadsPage(),
+      page,
       surface: Size(width, 2400),
       overrides: overrides,
       wrap: (page, overrides) => ProviderScope(

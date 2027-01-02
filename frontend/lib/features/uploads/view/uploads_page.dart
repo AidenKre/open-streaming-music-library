@@ -45,14 +45,24 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
   @override
   void initState() {
     super.initState();
-    _commands = ref.read(uploadsCommandsProvider)
-      ..setPageVisible(this, isVisible: true);
+    _commands = ref.read(uploadsCommandsProvider);
     // One that was asked while the page was away.
     _afterFrame(() {
       if (ref.read(uploadAddingStateProvider).question != null) {
         openFolderSheet(context, ref);
       }
     });
+  }
+
+  /// A hidden tab keeps the page, and so does a page opened over it.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _commands.setPageVisible(
+      this,
+      isVisible:
+          Visibility.of(context) && (ModalRoute.isCurrentOf(context) ?? true),
+    );
   }
 
   /// A panel that is opened while the page is being built does not get the

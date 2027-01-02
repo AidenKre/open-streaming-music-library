@@ -169,7 +169,7 @@ final uploadImportSyncProvider = Provider<UploadImportSync>((ref) {
         empty: const <UploadItemState, int>{},
         watch: store.watchStateCounts,
       )
-      // No binding to read (scope closing): nothing to watch.
+      // A failed count, or no binding to read (scope closing): nothing to do.
       .listen(sync.onStateCounts, onError: (Object _) {});
   ref.onDispose(() {
     unawaited(sub.cancel());

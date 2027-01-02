@@ -36,11 +36,12 @@ class UploadArrivals {
   /// read answers nothing.
   void observe(List<UploadItem> items, int nowMs) {
     final window = otherDeviceArrivalWindow.inMilliseconds;
-    while (_reads.isNotEmpty) {
-      final oldest = _reads.keys.first;
-      if (nowMs - _reads[oldest]!.atMs <= window) break;
-      _reads.remove(oldest);
-    }
+    // One pass: to ask for the first key again after each removal walks past
+    // all that were removed before it.
+    final expired = _reads.keys
+        .takeWhile((item) => nowMs - _reads[item]!.atMs > window)
+        .toList();
+    expired.forEach(_reads.remove);
     for (final item in items) {
       final now = item.state;
       // Taken out and put back, so the order stays that of the reads.

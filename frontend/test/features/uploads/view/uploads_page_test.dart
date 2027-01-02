@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/uploads/uploads.dart';
@@ -28,6 +30,7 @@ void main() {
   _endTests();
   _progressTests();
   _visibilityTests();
+  _hiddenPageTests();
 }
 
 void _commandTests() {
@@ -384,5 +387,46 @@ void _visibilityTests() {
     await tester.pumpWidget(const SizedBox());
     expect(find.byType(UploadsPage), findsNothing);
     expect(stage.commands.visible, isEmpty);
+  });
+}
+
+void _hiddenPageTests() {
+  testWidgets('a page on a hidden tab or under another page says that it is '
+      'not on screen', (tester) async {
+    final stage = UploadsStage();
+    final isTabShown = ValueNotifier(true);
+    addTearDown(isTabShown.dispose);
+    final navigator = GlobalKey<NavigatorState>();
+    Route<void> route(Widget page) =>
+        PageRouteBuilder(pageBuilder: (_, _, _) => page);
+    await stage.show(
+      tester,
+      page: ValueListenableBuilder(
+        valueListenable: isTabShown,
+        builder: (_, isShown, _) => Visibility(
+          visible: isShown,
+          maintainState: true,
+          child: Navigator(
+            key: navigator,
+            onGenerateRoute: (_) => route(const UploadsPage()),
+          ),
+        ),
+      ),
+    );
+    expect(stage.commands.visible, hasLength(1));
+
+    isTabShown.value = false;
+    await tester.pump();
+    expect(stage.commands.visible, isEmpty);
+    isTabShown.value = true;
+    await tester.pump();
+    expect(stage.commands.visible, hasLength(1));
+
+    unawaited(navigator.currentState!.push(route(const SizedBox())));
+    await tester.pumpAndSettle();
+    expect(stage.commands.visible, isEmpty);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(stage.commands.visible, hasLength(1));
   });
 }

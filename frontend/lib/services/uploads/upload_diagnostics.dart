@@ -75,7 +75,8 @@ String uploadsNeedYouText(int count) => countText(
   'files need your attention',
 );
 
-/// Emits on every change to the upload intents; zeros without a binding.
+/// Read again after writes to the upload intents and runs, at most once per
+/// [UploadIntentStore.countGap]; zeros without a binding.
 final uploadDiagnosticsProvider = StreamProvider.autoDispose<UploadDiagnostics>(
   (ref) {
     final db = ref.read(databaseProvider);

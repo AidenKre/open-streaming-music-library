@@ -1315,7 +1315,7 @@ class UploadIntentStore {
   /// hold no intent after this; a `preparing`, `sending` or `needs_folder`
   /// run is kept. Returns which operation ids of the request records older
   /// than the cutoff a remaining intent still references (as its review,
-  /// transfer or allocation (batch) id): with no such record no row is read.
+  /// transfer or allocation (batch) id): with no such record it returns none.
   Future<Set<String>> pruneEnded(
     String bindingToken, {
     required int updatedBeforeMs,
