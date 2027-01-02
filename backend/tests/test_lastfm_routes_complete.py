@@ -358,33 +358,49 @@ def test_a_token_that_will_not_decrypt_is_410_sends_nothing_and_binds_nothing(
         assert_no_secret(response.text, "the 410 body", secrets=[*SECRETS, other_key])
 
 
-def test_a_token_replaced_by_a_newer_connect_meanwhile_is_410_and_binds_nothing(
+def test_a_newer_connect_during_the_request_is_410_and_keeps_only_the_newer_token(
     lastfm_apps: AppsByState,
 ) -> None:
-    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_session("alpha", NEW_KEY))) as rig:
+    fake = FakeLastfm()
+    with shared_rig(lastfm_apps, fake=fake) as rig:
         owner = admin_id(rig)
         seed_token(rig, owner)
         newer = encrypt(planted.CREDENTIAL_KEY, "plantedNewerToken-0123456789abc")
 
-        def replace(_timeout: float | None) -> None:
+        def approve_after_a_newer_connect(_request: httpx.Request) -> httpx.Response:
             rig.db.store_lastfm_pending_token(
                 newer, rig.wall.ms + 600_000, rig.wall.ms, owner_id=owner
             )
+            return ok_session("alpha", NEW_KEY)
 
-        rig.gate_clock.on_wait.append(replace)
+        fake.queue(approve_after_a_newer_connect)
 
-        assert _error(rig.client.post(COMPLETE, json={}))[:2] == (410, "lastfm_approval_expired")
+        response = rig.client.post(COMPLETE, json={})
+
+        assert len(fake.requests) == 1
+        assert _error(response) == (410, "lastfm_approval_expired", False)
         row = must(connection_row(rig, owner))
         assert (row["session_key_enc"], row["pending_token_enc"]) == (None, newer)
 
 
-def test_a_disconnect_meanwhile_is_410_and_leaves_no_row(lastfm_apps: AppsByState) -> None:
-    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_session("alpha", NEW_KEY))) as rig:
+def test_a_disconnect_during_the_request_is_410_and_leaves_no_row(
+    lastfm_apps: AppsByState,
+) -> None:
+    fake = FakeLastfm()
+    with shared_rig(lastfm_apps, fake=fake) as rig:
         owner = admin_id(rig)
         seed_token(rig, owner)
-        rig.gate_clock.on_wait.append(lambda _t: rig.db.disconnect_lastfm(owner_id=owner))
 
-        assert _error(rig.client.post(COMPLETE, json={}))[:2] == (410, "lastfm_approval_expired")
+        def approve_after_a_disconnect(_request: httpx.Request) -> httpx.Response:
+            rig.db.disconnect_lastfm(owner_id=owner)
+            return ok_session("alpha", NEW_KEY)
+
+        fake.queue(approve_after_a_disconnect)
+
+        response = rig.client.post(COMPLETE, json={})
+
+        assert len(fake.requests) == 1
+        assert _error(response) == (410, "lastfm_approval_expired", False)
         assert connection_row(rig, owner) is None
 
 

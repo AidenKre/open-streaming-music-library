@@ -3,7 +3,7 @@
 A track whose master is missing still names its path, so a tag edit that
 moves the file and a conversion to another file type do not ask only whether
 a file is on disk at the new path: two rows would name one file
-(``tests/test_shared_master_path.py`` shows what a deletion then does). Both
+(``tests/test_shared_master_path.py``: what a deletion does with such rows). Both
 are refused exactly as when a file is at the path. The comparison is the
 catalog's own (``track_path_in_use``): any owner, letter case and Unicode
 form folded.
@@ -33,7 +33,6 @@ from tests.replace_matrix_rig import (
     check_settled,
 )
 from tests.rows import must
-from tests.test_shared_master_path import a_track_whose_master_is_missing
 
 PLACEMENT_FAILED = (
     "Conversion stopped: the converted file could not be put in place, so the original was kept."
@@ -41,6 +40,14 @@ PLACEMENT_FAILED = (
 TARGET_TRACK_TAKEN = (
     "Another track is recorded where the converted file would go, so the track was not converted."
 )
+
+
+def a_track_whose_master_is_missing(world: World, path: Path) -> str:
+    """Track A: its row names ``path``, its file is gone (removed by hand)."""
+    uuid_id = world.plant_track(path)
+    with world.outside():
+        path.unlink()
+    return uuid_id
 
 
 def _other_case(path: Path) -> Path:

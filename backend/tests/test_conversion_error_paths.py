@@ -28,7 +28,7 @@ from app.models import Track, TrackMetaData
 from app.services import file_ops, master_replace, transcoder
 from app.services.audio_identity import ExactUnavailable
 from app.services.ffmpeg_runner import FfmpegError
-from app.services.journal_settle import TRACK_CHANGED_TEXT, reconcile_journal
+from app.services.journal_settle import reconcile_journal
 from app.services.metadata import TagReadbackError, TagWriteError, write_metadata_tags
 from app.services.path_sanitize import PathEscapesRoot
 from app.services.recovery_audio import PROBE_OK, AudioReading
@@ -593,8 +593,8 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_su
     assert _reservation_count(db) == 0
 
 
-def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_behaves_as_before(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_still_succeeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     db, coordinator, source, job_id, _original, track = _flac_job_with_original(
         tmp_path, monkeypatch
@@ -607,9 +607,10 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_beha
 
     conv._run_submitted(coordinator)
 
-    # A busy database is not a full disk: settle_old_master only logs the busy error
-    # ("journal row kept"), the commit already happened, so the job stays done with
-    # its new values, and the journal row is kept for the next start.
+    # Kept and logged by the settle, not raised out of it as a failed job.
+    messages = [r.getMessage() for r in caplog.records]
+    assert f"journal row kept for {track.uuid_id}: OperationalError" in messages
+    assert not any("conversion job failed" in m for m in messages), messages
     job = must(db.get_conversion_job(job_id))
     assert job["status"] == "done", job
     assert job["error_text"] is None
@@ -626,9 +627,6 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_beha
 DELETING_TEXT = "This track is being deleted, so it was not converted."
 MASTER_MISSING_TEXT = "The track's file is missing on the server, so it was not converted."
 OUTSIDE_LIBRARY_TEXT = "This track's file is outside the library folder, so it was not converted."
-TRACK_CHANGED_SENTENCE = (
-    "The track changed after the conversion was asked for. The original was kept."
-)
 
 
 def _assert_whole_sentence(text: str) -> None:
@@ -652,12 +650,6 @@ def test_a_named_failure_is_stored_as_a_whole_sentence_without_a_path(
 
     assert text == expected
     _assert_whole_sentence(text)
-
-
-def test_the_track_changed_text_is_a_whole_sentence_kept_equal_in_both_modules() -> None:
-    assert conv_mod.TRACK_CHANGED_ERROR == TRACK_CHANGED_SENTENCE
-    assert TRACK_CHANGED_TEXT == conv_mod.TRACK_CHANGED_ERROR
-    _assert_whole_sentence(TRACK_CHANGED_SENTENCE)
 
 
 def test_a_failed_transcode_is_stored_as_the_conversion_failed_sentence(

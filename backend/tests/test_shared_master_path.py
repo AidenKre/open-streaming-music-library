@@ -1,86 +1,18 @@
-"""Two catalog rows must never come to name one file, and a deletion must
-never take a file that another track's row names.
+"""A deletion never takes a file that another track's row names.
 
-The way in: track A's master is missing; a tag edit (or a
-conversion to another file type) moves track B's file to the path A's row
-still names; deleting A then moves "A's master" into the deletion's holding
-folder and unlinks it: it is B's file.
-
-The first test runs that story end to end over the real database and real
-files: the real tag editor and the real conversion (the crash matrix's rig:
-only the media tools are faked), then the real deletion executor.
+Two rows naming one file is the state the unique index refuses and the writers
+never make (``tests/test_move_to_named_path.py``). A deletion that meets it
+anyway removes only its own catalog entry: the rows here are planted.
 """
 
-import contextlib
 import os
 import unicodedata
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from tests import deletion_world as deletion
-from tests.replace_matrix_rig import WRITERS, World, Writer
-from tests.rows import must
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
-
-
-def _deletion_view(world: World) -> deletion.World:
-    """The rig's library as the deletion helpers see it: the same database,
-    music folder and track locks."""
-    database = world.db._real
-    (world.music / ".deleting").mkdir(exist_ok=True)
-    return deletion.World(
-        tmp=world.tmp,
-        db=database,
-        music=world.music,
-        owner=world.owner,
-        sam=world.other,
-        locks=world.locks,
-        cover_art=CoverArtManager(
-            CoverArtContext(cover_art_dir=world.tmp / "art", database=database)
-        ),
-    )
-
-
-def a_track_whose_master_is_missing(world: World, path: Path) -> str:
-    """Track A: its row names ``path``, its file is gone (removed by hand)."""
-    uuid_id = world.plant_track(path)
-    with world.outside():
-        path.unlink()
-    return uuid_id
-
-
-@pytest.mark.parametrize("name", ["W1", "W2"])
-def test_deleting_a_track_never_takes_the_file_of_a_track_that_moved_to_its_path(
-    tmp_path: Path, replace_worlds: Callable[[Path, Writer], World], name: str
-) -> None:
-    """A's master is missing. B is edited (W1) or converted to another file
-    type (W2) so that its new path is the one A's row names. Then A is deleted.
-    Whatever each step answers, B still has its file afterwards."""
-    world = replace_worlds(tmp_path, WRITERS[name])
-    a = a_track_whose_master_is_missing(world, world.new)
-
-    with contextlib.suppress(Exception):  # a refused edit is a fine answer here
-        world.run_writer()
-
-    view = _deletion_view(world)
-    op = deletion.accept_job(view, (a, deletion.revision(view, a)))
-    with world.outside():
-        deletion.drain(deletion.make_executor(view))
-
-    assert deletion.item(view, op, a)["status"] == "deleted"
-    assert deletion.tombstone(view, a) is not None
-    b_path = Path(must(world.track())["file_path"])
-    assert os.path.isfile(b_path), "track B's file is gone: the deletion of A took it"
-    expected = world.writer.new_bytes if b_path == world.new else world.writer.old_bytes
-    assert b_path.read_bytes() == expected
-    assert deletion.files_under(world.music / ".deleting") == {}
-    assert deletion.live(view, world.uuid)
-
-
-# --- the deletion's side: a file another track's row names is left alone --------------------------
 
 
 @pytest.fixture

@@ -5,11 +5,10 @@ here: what a person ends up with does not depend on that layout. The
 organizer reads only the member's file name and its tags (``organizer.py``:
 ``sanitize_file_name(file_path.name)`` and ``get_track_metadata``; cover art is
 the embedded picture only; there is no title/album/artist/track fallback from
-folder names and no ``.cue``/``.lrc``/cover-file pickup), so the library path,
-the numbering of a taken name, the refusals and ``.imported/`` are the same."""
+folder names and no ``.cue``/``.lrc``/cover-file pickup), so the library path
+and the numbering of a taken name are the same."""
 
 import contextlib
-import shutil
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -29,12 +28,14 @@ from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import stored_tracks
 from tests.schema_fixtures import INIT_SQL
 
-# Tags per file name (an untagged member has none).
+# Tags per file name.
 TAGS = {
     "01 Song.flac": TrackMetaData(
         title="Song", artist="Radiohead", album="OK Computer", duration=1.0
     ),
 }
+# What the probe reads of a song without tags: its audio details alone.
+UNTAGGED = TrackMetaData(codec="mp3", duration=1.0)
 
 
 def _env(root: Path) -> tuple[OwnedTestDatabase, int, Organizer, Ingestor]:
@@ -57,8 +58,8 @@ def _env(root: Path) -> tuple[OwnedTestDatabase, int, Organizer, Ingestor]:
 
 @contextlib.contextmanager
 def _tags_by_name(names_to_tags: dict[str, TrackMetaData]) -> Iterator[None]:
-    def metadata(file_path: Path) -> TrackMetaData | None:
-        return names_to_tags.get(Path(file_path).name)
+    def metadata(file_path: Path) -> TrackMetaData:
+        return names_to_tags.get(Path(file_path).name, UNTAGGED)
 
     with (
         patch("app.services.organizer.get_track_metadata", side_effect=metadata),
@@ -85,14 +86,18 @@ def _library(root: Path) -> list[str]:
             "unpack-new/0/01 Song.flac",
             (ImportOutcome.IMPORTED, ["sam/Radiohead/OK Computer/01 Song.flac"]),
         ),
-        ("unpack-old/untagged/x.mp3", "unpack-new/3/x.mp3", (ImportOutcome.FAILS_CHECK, [])),
+        (
+            "unpack-old/untagged/x.mp3",
+            "unpack-new/3/x.mp3",
+            (ImportOutcome.IMPORTED, ["sam/x.mp3"]),
+        ),
     ],
 )
 def test_the_library_result_does_not_depend_on_the_unpack_folder(
     tmp_path: Path, old_layout: str, new_layout: str, expected: tuple[ImportOutcome, list[str]]
 ) -> None:
     """The same member at its old place and at its new place: same outcome,
-    same library path (tagged), same refusal (untagged)."""
+    same library path; a song without tags goes to the user's top folder."""
     results = []
     for layout, name in (("old", old_layout), ("new", new_layout)):
         root = tmp_path / layout
@@ -123,10 +128,8 @@ def test_an_archive_imports_by_tags_and_file_names_only(tmp_path: Path) -> None:
         z.writestr("OK Computer/Disc 1/01 Song.lrc", b"lyrics")
         z.writestr("__MACOSX/OK Computer/._cover.jpg", b"mac")
         z.writestr("untagged/x.mp3", b"no tags")
-    disc_tags = {"01 Song.flac": TAGS["01 Song.flac"]}  # both discs' file has the same name
-
     seen = []
-    with _tags_by_name(disc_tags):
+    with _tags_by_name(TAGS):  # both discs' file has the same name
         real = ingestor._ingest_member
 
         def member(path: Path, *, in_archive: bool = False) -> ImportOutcome:
@@ -138,15 +141,16 @@ def test_an_archive_imports_by_tags_and_file_names_only(tmp_path: Path) -> None:
 
     assert outcome is ImportOutcome.IMPORTED
     assert sorted(seen) == ["01 Song.flac", "01 Song.flac", "x.mp3"]  # audio only, by name
-    # One album folder from the tags; the second disc's taken name is numbered;
-    # covers, cue and lyrics files are never imported.
-    tracks = stored_tracks(db, owner_id=sam)
-    assert len(tracks) == 2
-    assert {Path(t.file_path).parent.name for t in tracks} == {"OK Computer"}
-    assert sorted(Path(t.file_path).name for t in tracks) == ["01 Song (2).flac", "01 Song.flac"]
-    # The untagged member is refused for its own content: the archive goes to
-    # .imported/ whole, and nothing of it stays in the workspace.
-    assert [p.name for p in (folder / ".imported").iterdir()] == ["album.zip"]
+    # One album folder from the tags, the second disc's taken name numbered; the
+    # untagged song in the user's top folder; covers, cue and lyrics never imported.
+    assert _library(tmp_path) == [
+        "sam/Radiohead/OK Computer/01 Song (2).flac",
+        "sam/Radiohead/OK Computer/01 Song.flac",
+        "sam/x.mp3",
+    ]
+    assert len(stored_tracks(db, owner_id=sam)) == 3
+    # Every song is in the library, so the archive is deleted, not set aside.
+    assert not archive.exists()
+    assert not (folder / ".imported").exists()
     workspace = tmp_path / "data" / "workspace"
     assert [p for p in workspace.rglob("*") if p.is_file()] == []
-    shutil.rmtree(tmp_path / "import-users")
