@@ -17,13 +17,8 @@ from app.database import DatabaseError
 from app.database.core import CoverArtGone, TrackPathTaken, _fold_path, effective_artist
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from app.services.audio_identity import (
-    AudioIdentity,
-    ExactAudioHash,
-    ExactUnavailable,
-    exact_match,
-    stored_hash,
-)
+from app.services import audio_identity
+from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable, exact_match
 from app.services.cover_art_manager import CoverArtAddResult, CoverArtTooManyPixels
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 
@@ -678,7 +673,7 @@ class Organizer:
         side, or a file unreadable for good, compares the bytes. Raises ``_AudioNotReadableNow``
         when ``existing`` (or, for the bytes, either file) cannot be read now."""
         if isinstance(incoming, ExactAudioHash):
-            theirs = stored_hash(row) or self._decode_existing(existing)
+            theirs = audio_identity.stored_hash(row) or self._decode_existing(existing)
             if isinstance(theirs, ExactAudioHash):
                 return exact_match(incoming, theirs)
         try:
