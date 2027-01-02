@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
+import 'package:frontend/ui/common/page_state.dart';
+import 'package:frontend/ui/design/shimmer.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../../../helpers/osml_app.dart';
@@ -99,21 +101,43 @@ void main() {
     );
   });
 
-  testWidgets('without an album the page says why, with a button only where '
-      'trying again can help', (tester) async {
-    for (final (state, message) in [
-      (_gone, exampleGoneMessage),
-      (_failedForGood, exampleLoadFailedMessage),
-    ]) {
-      await _show(tester, state);
-      expect(spokenLabels(tester).join('\n'), contains(message));
-      expect(find.byKey(ExamplePage.retryKey), findsNothing);
-      await teardownTree(tester);
-    }
+  _sharedPartTests();
+}
 
-    final commands = await _show(tester, _failed);
-    expect(spokenLabels(tester).join('\n'), contains(exampleLoadFailedMessage));
-    await tester.tap(find.byKey(ExamplePage.retryKey));
-    expect(commands.calls, ['retry']);
+void _sharedPartTests() {
+  group('in place of the album the shared part of a page', () {
+    testWidgets('says that the album is read, above a shimmer of rows', (
+      tester,
+    ) async {
+      await _show(tester, const ExampleState(status: LoadingStatus()));
+
+      expect(spokenLabels(tester).join('\n'), contains('Loading'));
+      expect(
+        find.descendant(
+          of: find.byType(PageState),
+          matching: find.byType(RowShimmer),
+        ),
+        findsWidgets,
+      );
+    });
+
+    testWidgets('says why there is none, with Try again only where trying '
+        'again can help', (tester) async {
+      for (final (state, message, offered) in [
+        (_gone, exampleGoneMessage, <String>[]),
+        (_failedForGood, exampleLoadFailedMessage, <String>[]),
+        (_failed, exampleLoadFailedMessage, ['retry']),
+      ]) {
+        final commands = await _show(tester, state);
+
+        expect(find.byType(PageState), findsOneWidget);
+        expect(spokenLabels(tester).join('\n'), contains(message));
+        final tryAgain = find.bySemanticsLabel('Try again');
+        expect(tryAgain, findsNWidgets(offered.length));
+        if (offered.isNotEmpty) await tester.tap(tryAgain);
+        expect(commands.calls, offered);
+        await teardownTree(tester);
+      }
+    });
   });
 }

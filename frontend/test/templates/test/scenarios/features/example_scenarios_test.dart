@@ -4,7 +4,6 @@ import 'package:frontend/scenarios/log_lines.dart';
 
 import '../../../../helpers/typed_parts.dart';
 import '../../../../scenarios/scenario_harness.dart';
-import '../../../app/features/example/example.dart';
 import '../../../app/features/example/example_viewmodel.dart';
 import '../../../app/scenarios/features/example_scenarios.dart';
 
@@ -16,7 +15,9 @@ void main() {
     final probe = ScenarioProbe(tester)
       ..onLine = (_) {
         spoken.add(spokenLabels(tester).join('\n'));
-        offersRetry.add(find.byKey(ExamplePage.retryKey).evaluate().isNotEmpty);
+        offersRetry.add(
+          find.bySemanticsLabel('Try again').evaluate().isNotEmpty,
+        );
       };
     probe.run(['example_retry'], exampleScenarios());
     await probe.pumpToEnd();
