@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/uploads/upload_diagnostics.dart';
+import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/ui/settings/sync_storage_settings.dart';
 import 'package:frontend/ui/settings/upload_diagnostics_view.dart';
 
@@ -67,6 +68,7 @@ void _waitingTests() {
 }
 
 void main() {
+  _paceTests();
   _waitingTests();
   group('counts', () {
     late AppDatabase db;
@@ -133,13 +135,12 @@ void main() {
       expect(d.quarantined, 0);
     });
 
-    test('follows run writes', () async {
+    testWidgets('follows run writes', (tester) async {
       final seen = <int>[];
       final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
         if (next.value != null) seen.add(next.value!.preparing);
       }, fireImmediately: true);
-      addTearDown(sub.close);
-      await pumpEventQueue();
+      await tester.pump(UploadIntentStore.countGap);
       // A write through the database API notifies the stream.
       await db.customInsert(
         "INSERT INTO upload_runs (run_id, local_binding_id, kind, label, "
@@ -147,16 +148,18 @@ void main() {
         "VALUES ('r1', '$token', 'folder', 'r1', 0, 'preparing', 1, 1)",
         updates: {db.uploadRuns},
       );
-      await pumpEventQueue();
+      await tester.pump(UploadIntentStore.countGap);
       await db.customUpdate(
         "UPDATE upload_runs SET state = 'sending' WHERE run_id = 'r1'",
         updates: {db.uploadRuns},
       );
-      await pumpEventQueue();
+      await tester.pump(UploadIntentStore.countGap);
       expect(seen.toSet().toList()..sort(), [0, 1]);
       expect(seen.first, 0);
       expect(seen.last, 0);
       expect(seen.contains(1), isTrue);
+      sub.close();
+      await tester.pump(UploadIntentStore.countGap);
     });
 
     test('the watch ends with its last listener', () async {
@@ -168,13 +171,12 @@ void main() {
       expect(c.exists(uploadDiagnosticsProvider), isFalse);
     });
 
-    test('follows writes', () async {
+    testWidgets('follows writes', (tester) async {
       final seen = <int>[];
       final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
         if (next.value != null) seen.add(next.value!.pending);
       }, fireImmediately: true);
-      addTearDown(sub.close);
-      await pumpEventQueue();
+      await tester.pump(UploadIntentStore.countGap);
       // A Drift write through the database API notifies the stream.
       await db
           .into(db.uploadIntents)
@@ -190,9 +192,11 @@ void main() {
               updatedAt: 1,
             ),
           );
-      await pumpEventQueue();
+      await tester.pump(UploadIntentStore.countGap);
       expect(seen.first, 0);
       expect(seen.last, 1);
+      sub.close();
+      await tester.pump(UploadIntentStore.countGap);
     });
   });
 
@@ -297,5 +301,33 @@ void main() {
         await expectText(2, 1, 1, '2 files waiting to send');
       },
     );
+  });
+}
+
+void _paceTests() {
+  testWidgets('a write soon after the last read of the counts waits for the '
+      'pace of the other counts', (tester) async {
+    final db = testDatabase();
+    final token = await seedTestBinding(db, reconciled: true);
+    final c = testContainer(db: db, disposeAtEnd: false);
+    final seen = <int>[];
+    final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
+      if (next.value != null) seen.add(next.value!.pending);
+    });
+    await tester.pump();
+    await tester.pump(UploadIntentStore.countGap);
+    for (final item in ['a', 'b', 'c']) {
+      await _insert(db, item, 'allocated', token: token);
+      db.markTablesUpdated([db.uploadIntents]);
+      await tester.pump();
+    }
+
+    expect(seen, [0, 1], reason: 'the first write is read at once');
+    await tester.pump(UploadIntentStore.countGap);
+    expect(seen, [0, 1, 3]);
+
+    sub.close();
+    c.dispose();
+    await tester.pump(UploadIntentStore.countGap);
   });
 }

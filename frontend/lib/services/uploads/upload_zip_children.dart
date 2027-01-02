@@ -155,7 +155,8 @@ class _ReadSoFar {
 /// (the page shows one archive's files at a time). While any file read so far
 /// is still being checked or imported, a list opened with `onRefreshed` is
 /// read again, only the pages holding such a file, at least [_refreshGap]
-/// after the previous read ended, until [close].
+/// after the previous read ended, until [close]. While the list is not
+/// [isShown] nothing is read again; the next [refresh] takes that up.
 class UploadZipChildren {
   UploadZipChildren(
     this._api, {
@@ -165,6 +166,11 @@ class UploadZipChildren {
   final Timer Function(Duration, void Function()) _timer;
 
   static const _refreshGap = Duration(seconds: 5);
+
+  /// Whether the list is shown now.
+  bool Function() isShown = _always;
+
+  static bool _always() => true;
 
   // The list opened last.
   String? _batchUuid;
@@ -307,7 +313,7 @@ class UploadZipChildren {
     _refreshTimer = _timer(_refreshGap, () {
       _refreshTimer = null;
       // A read running now schedules the next tick when it ends.
-      if (generation != _generation || _loading != null) return;
+      if (generation != _generation || _loading != null || !isShown()) return;
       final future = _refresh(generation).whenComplete(() {
         if (generation == _generation) _loading = null;
         _scheduleRefresh(generation);

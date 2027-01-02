@@ -6,6 +6,8 @@ import 'dart:async';
 
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/server_binding_repository.dart'
+    show SignedInRows;
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/clock.dart';
@@ -94,10 +96,7 @@ class UploadImportSync {
   /// arrived record is seen at the next one; the owed sync and the ordinary
   /// catalog sync still bring the tracks.)
   void onStateCounts(Map<UploadItemState, int> stateCounts) {
-    var arrived = 0;
-    for (final state in UploadStateGroup.reviewResolved.states) {
-      arrived += stateCounts[state] ?? 0;
-    }
+    final arrived = UploadStateGroup.reviewResolved.countIn(stateCounts);
     final before = _lastArrived;
     _lastArrived = arrived;
     if (before != null && arrived > before) {
@@ -161,25 +160,20 @@ final uploadImportSyncProvider = Provider<UploadImportSync>((ref) {
     clock: ref.read(clockProvider),
     minGap: UploadImportSync.syncGap,
   );
-  // Read while building: the work below runs later, possibly after dispose.
+  // Read while building: the counts are listened to later, possibly after
+  // dispose.
   final store = ref.read(uploadIntentStoreProvider);
-  final binding = ref.read(serverBindingRepositoryProvider);
-  StreamSubscription<Map<UploadItemState, int>>? sub;
-  var disposed = false;
+  final sub = ref
+      .read(serverBindingRepositoryProvider)
+      .watchForSignedIn(
+        empty: const <UploadItemState, int>{},
+        watch: store.watchStateCounts,
+      )
+      // No binding to read (scope closing): nothing to watch.
+      .listen(sync.onStateCounts, onError: (Object _) {});
   ref.onDispose(() {
-    disposed = true;
-    unawaited(sub?.cancel());
+    unawaited(sub.cancel());
     unawaited(sync.close());
   });
-  unawaited(() async {
-    final String? token;
-    try {
-      token = (await binding.current())?.localBindingId;
-    } catch (_) {
-      return; // no binding to read (scope closing): nothing to watch
-    }
-    if (disposed || token == null) return;
-    sub = store.watchStateCounts(token).listen(sync.onStateCounts);
-  }());
   return sync;
 });

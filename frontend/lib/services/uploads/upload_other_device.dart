@@ -12,24 +12,20 @@ import 'package:frontend/models/upload_item_state.dart';
 const otherDeviceArrivalWindow = Duration(minutes: 1);
 
 /// What this device saw of the uploads' items: each item's state at the
-/// previous read, and per batch the time of the last arrival seen.
+/// previous read, and per batch the time of the last arrival seen. A read
+/// changes it in place: taking over a large upload reads many pages, and no
+/// page may cost a copy of the pages before it.
 class UploadArrivals {
-  const UploadArrivals._(this._states, this._readAtMs, this._lastArrivalMs);
-
-  static const empty = UploadArrivals._({}, {}, {});
-
-  /// Item state at this device's previous read, by item UUID.
-  final Map<String, UploadItemState> _states;
-
-  /// This device's clock at that read, by item UUID.
-  final Map<String, int> _readAtMs;
+  /// This device's previous read of each item, by item UUID, the one read
+  /// longest ago first.
+  final _reads = <String, ({UploadItemState state, int atMs})>{};
 
   /// This device's clock at the last arrival it saw, by batch UUID.
-  final Map<String, int> _lastArrivalMs;
+  final _lastArrivalMs = <String, int>{};
 
   /// How many items' previous reads are kept.
   @visibleForTesting
-  int get trackedItems => _states.length;
+  int get trackedItems => _reads.length;
 
   /// Records a read of [items] at [nowMs]. An item `receiving`, or one that
   /// was waiting for its bytes at the previous read and has moved on (but
@@ -38,44 +34,38 @@ class UploadArrivals {
   /// nothing is known about when it changed.
   /// An item read more than the window before [nowMs] is not kept: such a
   /// read answers nothing.
-  UploadArrivals observe(List<UploadItem> items, int nowMs) {
+  void observe(List<UploadItem> items, int nowMs) {
     final window = otherDeviceArrivalWindow.inMilliseconds;
-    final states = <String, UploadItemState>{};
-    final readAt = <String, int>{};
-    for (final MapEntry(key: item, value: at) in _readAtMs.entries) {
-      if (nowMs - at > window) continue;
-      states[item] = _states[item]!;
-      readAt[item] = at;
+    while (_reads.isNotEmpty) {
+      final oldest = _reads.keys.first;
+      if (nowMs - _reads[oldest]!.atMs <= window) break;
+      _reads.remove(oldest);
     }
-    final arrivals = {..._lastArrivalMs};
     for (final item in items) {
       final now = item.state;
-      final before = _states[item.itemUuid];
-      final beforeAt = _readAtMs[item.itemUuid];
+      // Taken out and put back, so the order stays that of the reads.
+      final before = _reads.remove(item.itemUuid);
       final arrived =
           now == UploadItemState.receiving ||
           (before != null &&
-              beforeAt != null &&
-              nowMs - beforeAt <= window &&
-              UploadStateGroup.awaitingOrReceivingBytes.contains(before) &&
+              nowMs - before.atMs <= window &&
+              UploadStateGroup.awaitingOrReceivingBytes.contains(
+                before.state,
+              ) &&
               !UploadStateGroup.awaitingOrReceivingBytes.contains(now) &&
               !UploadStateGroup.noArrival.contains(now));
-      if (arrived) arrivals[item.batchUuid] = nowMs;
-      states[item.itemUuid] = now;
-      readAt[item.itemUuid] = nowMs;
+      if (arrived) _lastArrivalMs[item.batchUuid] = nowMs;
+      _reads[item.itemUuid] = (state: now, atMs: nowMs);
     }
-    return UploadArrivals._(states, readAt, arrivals);
   }
 
   /// Records at [nowMs] an arrival for each of [batchUuids] without reading
   /// its items: the server's own count of a `receiving` file in the batch
-  /// says a file is arriving now. Nothing else is copied or changed.
-  UploadArrivals seenReceiving(Set<String> batchUuids, int nowMs) {
-    if (batchUuids.isEmpty) return this;
-    return UploadArrivals._(_states, _readAtMs, {
-      ..._lastArrivalMs,
-      for (final batch in batchUuids) batch: nowMs,
-    });
+  /// says a file is arriving now.
+  void seenReceiving(Set<String> batchUuids, int nowMs) {
+    for (final batch in batchUuids) {
+      _lastArrivalMs[batch] = nowMs;
+    }
   }
 
   /// The batches with an arrival seen at most [otherDeviceArrivalWindow]

@@ -108,12 +108,15 @@ class UploadPolling {
   int? _listReadAt;
 
   /// Whether a hidden page may read the batch list now: not within
-  /// [hiddenInterval] of the last read, whatever the follow window says. A
-  /// clock set back to before the last read counts as due.
+  /// [hiddenInterval] of the last read, whatever the follow window says, less
+  /// half a [visibleInterval], as a read is made a moment after the tick that
+  /// asked for it and the next tick counts from that tick. A clock set back to
+  /// before the last read counts as due.
   bool get hiddenListDue =>
       _listReadAt == null ||
       _clock.nowUtcMs() < _listReadAt! ||
-      _clock.nowUtcMs() - _listReadAt! >= hiddenInterval.inMilliseconds;
+      _clock.nowUtcMs() - _listReadAt! >=
+          (hiddenInterval - visibleInterval ~/ 2).inMilliseconds;
 
   /// Until when (UTC ms) a hidden Uploads page still follows this device's
   /// own commits; null when nothing is followed.

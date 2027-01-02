@@ -46,6 +46,7 @@ Future<UploadBatchPage> Function(String?) pagesOf(
 };
 
 void main() {
+  _hiddenIntervalTests();
   group('the batch list and its changes', () {
     late FakeUploadsApi api;
     late UploadHarness h;
@@ -1373,5 +1374,51 @@ void main() {
 
     expect((await h.states())['u-2'], 'imported');
     expect(await runState(), UploadRunState.done);
+  });
+}
+
+void _hiddenIntervalTests() {
+  group('the hidden page\'s batch list', () {
+    test('is read at every slow tick, although a read is made sooner after '
+        'its tick than the one before', () async {
+      final h = await UploadHarness.create();
+      addTearDown(h.dispose);
+      final api = FakeUploadsApi()..onListBatches = pagesOf(() => []);
+      var untilRead = Duration.zero;
+      late final UploadPolling polling;
+      var read = Completer<void>();
+      polling = UploadPolling(
+        api: api,
+        clock: h.clock,
+        timer: h.timers.call,
+        isClosed: () => false,
+        isVisible: () => false,
+        isOffline: () => false,
+        onTick: () {},
+        requestPass: () {
+          h.clock.advance(untilRead);
+          if (polling.hiddenListDue) {
+            unawaited(polling.refreshBatches().then((_) => read.complete()));
+          } else {
+            read.complete();
+          }
+        },
+        anyRunActive: () async => true,
+      );
+      polling.arm(hiddenRun: true);
+
+      var sinceTick = Duration.zero;
+      for (final delay in [20, 15, 10, 5]) {
+        h.clock.advance(UploadPolling.hiddenInterval - sinceTick);
+        untilRead = Duration(milliseconds: delay);
+        read = Completer<void>();
+        h.timers.fire(UploadPolling.hiddenInterval);
+        await read.future;
+        sinceTick = untilRead;
+      }
+      polling.cancel();
+
+      expect(api.calls.where((c) => c == 'listBatches'), hasLength(4));
+    });
   });
 }

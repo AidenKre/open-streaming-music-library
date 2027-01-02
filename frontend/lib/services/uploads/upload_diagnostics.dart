@@ -9,6 +9,9 @@ import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/uploads/throttled_rows.dart';
+import 'package:frontend/services/uploads/upload_intent_store.dart'
+    show UploadIntentStore;
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -90,54 +93,58 @@ final uploadDiagnosticsProvider = StreamProvider.autoDispose<UploadDiagnostics>(
   },
 );
 
-Stream<UploadDiagnostics> _watchDiagnostics(AppDatabase db, String token) => db
-    .customSelect(
-      "SELECT 'intent' AS kind, last_state AS state, COUNT(*) AS n "
-      'FROM upload_intents WHERE local_binding_id = ?1 GROUP BY last_state '
-      'UNION ALL '
-      // Read on its own, so that both counts stay in their indexes.
-      "SELECT 'for_folder' AS kind, i.last_state, COUNT(*) "
-      'FROM upload_runs r CROSS JOIN upload_intents i '
-      'ON i.local_binding_id = r.local_binding_id AND i.run_id = r.run_id '
-      'WHERE r.local_binding_id = ?1 '
-      "AND r.state = '${UploadRunState.needsFolder}' "
-      'GROUP BY i.last_state '
-      'UNION ALL '
-      "SELECT 'run' AS kind, state, COUNT(*) AS n "
-      'FROM upload_runs WHERE local_binding_id = ?1 AND state IN '
-      "('${UploadRunState.preparing}', '${UploadRunState.needsFolder}') "
-      'GROUP BY state',
-      readsFrom: {db.uploadIntents, db.uploadRuns},
-      variables: [Variable<String>(token)],
-    )
-    .watch()
-    .map((rows) {
-      var pending = 0, quarantined = 0;
-      var waitingForFolder = 0, preparing = 0;
-      for (final r in rows) {
-        var n = r.read<int>('n');
-        final kind = r.read<String>('kind');
-        final state = r.read<String>('state');
-        if (kind == 'for_folder') {
-          if (!UploadStateGroup.needsBytesHere.contains(.of(state))) continue;
-          n = -n;
-        }
-        if (kind == 'run') {
-          if (state == UploadRunState.preparing) {
-            preparing += n;
-          } else if (state == UploadRunState.needsFolder) {
-            waitingForFolder += n;
-          }
-        } else if (UploadStateGroup.pending.contains(.of(state))) {
-          pending += n;
-        } else if (UploadStateGroup.quarantined.contains(.of(state))) {
-          quarantined += n;
-        }
+Stream<UploadDiagnostics> _watchDiagnostics(AppDatabase db, String token) {
+  final counts = db.customSelect(
+    "SELECT 'intent' AS kind, last_state AS state, COUNT(*) AS n "
+    'FROM upload_intents WHERE local_binding_id = ?1 GROUP BY last_state '
+    'UNION ALL '
+    // Read on its own, so that both counts stay in their indexes.
+    "SELECT 'for_folder' AS kind, i.last_state, COUNT(*) "
+    'FROM upload_runs r CROSS JOIN upload_intents i '
+    'ON i.local_binding_id = r.local_binding_id AND i.run_id = r.run_id '
+    'WHERE r.local_binding_id = ?1 '
+    "AND r.state = '${UploadRunState.needsFolder}' "
+    'GROUP BY i.last_state '
+    'UNION ALL '
+    "SELECT 'run' AS kind, state, COUNT(*) AS n "
+    'FROM upload_runs WHERE local_binding_id = ?1 AND state IN '
+    "('${UploadRunState.preparing}', '${UploadRunState.needsFolder}') "
+    'GROUP BY state',
+    variables: [Variable<String>(token)],
+  );
+  return throttledRows(
+    db,
+    counts,
+    tables: {db.uploadIntents, db.uploadRuns},
+    gap: UploadIntentStore.countGap,
+  ).map((rows) {
+    var pending = 0, quarantined = 0;
+    var waitingForFolder = 0, preparing = 0;
+    for (final r in rows) {
+      var n = r.read<int>('n');
+      final kind = r.read<String>('kind');
+      final state = r.read<String>('state');
+      if (kind == 'for_folder') {
+        if (!UploadStateGroup.needsBytesHere.contains(.of(state))) continue;
+        n = -n;
       }
-      return UploadDiagnostics(
-        pending: pending,
-        quarantined: quarantined,
-        waitingForFolder: waitingForFolder,
-        preparing: preparing,
-      );
-    });
+      if (kind == 'run') {
+        if (state == UploadRunState.preparing) {
+          preparing += n;
+        } else if (state == UploadRunState.needsFolder) {
+          waitingForFolder += n;
+        }
+      } else if (UploadStateGroup.pending.contains(.of(state))) {
+        pending += n;
+      } else if (UploadStateGroup.quarantined.contains(.of(state))) {
+        quarantined += n;
+      }
+    }
+    return UploadDiagnostics(
+      pending: pending,
+      quarantined: quarantined,
+      waitingForFolder: waitingForFolder,
+      preparing: preparing,
+    );
+  });
+}

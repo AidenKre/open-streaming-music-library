@@ -16,6 +16,7 @@ import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_polling.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
@@ -82,6 +83,7 @@ Future<UploadHarness> _archiveHarness(ValueListenable<bool> visible) async {
 }
 
 void main() {
+  _hiddenZipTests();
   late UploadHarness h;
   late ValueNotifier<bool> visible;
 
@@ -252,5 +254,56 @@ void main() {
     expect([for (final r in overview.rows) r.itemUuid], ['zip']);
     expect(overview.counts.total, 1);
     expect(overview.counts.readyForReview, 0);
+  });
+}
+
+void _hiddenZipTests() {
+  group('a ZIP unpacked while Uploads is hidden', () {
+    test('its songs are followed until they are imported', () async {
+      final visible = ValueNotifier(false);
+      final h = await _archiveHarness(visible);
+      addTearDown(() async {
+        await h.dispose();
+        visible.dispose();
+      });
+      final run = await h.runs.create(
+        h.token,
+        kind: UploadRunKind.files,
+        label: 'album.zip',
+        autoImport: true,
+      );
+      await h.runs.update(h.token, run.runId, state: UploadRunState.sending);
+      await h.db.customStatement('UPDATE upload_intents SET run_id = ?', [
+        run.runId,
+      ]);
+
+      var songState = 'validating';
+      List<Map<String, dynamic>> items() => [
+        itemJson('u-2', batchUuid: 'u-1', state: 'expanded'),
+        _child('song', state: songState),
+      ];
+      h.api.onListBatches = (after) async => UploadBatchPage.fromJson({
+        'batches': [
+          {
+            ...batchJson('u-1', itemCount: 2),
+            'state_counts': {'expanded': 1, songState: 1},
+          },
+        ],
+        'next_after': null,
+      });
+      h.api.onListItems = (batch, after) async =>
+          UploadItemPage.fromJson({'items': items(), 'next_after': null});
+      h.manager.request('start');
+      await h.pump();
+
+      for (final next in ['validating', 'committing', 'imported']) {
+        songState = next;
+        h.clock.advance(UploadPolling.hiddenInterval);
+        h.timers.fire();
+        await h.pump();
+      }
+
+      expect((await h.states())['song'], 'imported');
+    });
   });
 }

@@ -1089,7 +1089,7 @@ class UploadManager {
   /// and clock ([UploadArrivals]). In memory only.
   ValueListenable<Set<String>> get otherDeviceSending => _otherDeviceSending;
   final _otherDeviceSending = ValueNotifier<Set<String>>(const {});
-  UploadArrivals _arrivals = UploadArrivals.empty;
+  final _arrivals = UploadArrivals();
 
   /// The runs whose preparation holds files back after a failed known-files
   /// call (so their line says the server is awaited). In memory only.
@@ -2160,7 +2160,7 @@ class UploadManager {
           batch.batchUuid,
           abortTrigger: _closing.future,
         )) {
-          _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
+          _arrivals.observe(items, _clock.nowUtcMs());
           await _intents.adoptListedItems(token, items);
           await _intents.mirrorServerStates(token, items);
         }
@@ -2292,7 +2292,7 @@ class UploadManager {
       // A file another device is still sending is counted `receiving` by the
       // server: the line stays up although no item page is read for an
       // unchanged summary.
-      _arrivals = _arrivals.seenReceiving({
+      _arrivals.seenReceiving({
         for (final e in held.entries)
           if (e.value.contains(UploadItemState.onOtherDevice) &&
               (_polling.batches.value[e.key]?.stateCounts[UploadItemState
@@ -2328,7 +2328,7 @@ class UploadManager {
           batch,
           abortTrigger: _closing.future,
         )) {
-          _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
+          _arrivals.observe(items, _clock.nowUtcMs());
           await _intents.adoptListedItems(token, items);
           // A waiting row whose file arrived takes the server's state.
           await _intents.mirrorServerStates(token, [

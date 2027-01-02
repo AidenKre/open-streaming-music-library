@@ -25,6 +25,7 @@ import 'package:frontend/services/uploads/upload_intent_store.dart'
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
+import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Bytes sent per running transfer (the upload manager's progress), live.
@@ -218,40 +219,50 @@ final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
   );
 });
 
-/// How often the usage figures are read again while an item is in progress.
+/// How often the usage figures are read again while an item is in progress and
+/// the Uploads page is shown.
 const usageRefreshInterval = Duration(seconds: 30);
 
 /// The caller's storage use (`GET /tracks/uploads/usage`), kept fresh: read
-/// on [refresh] (the Uploads page asks when it opens), when a batch ends,
-/// and every [usageRefreshInterval] while an item of this device is in
-/// progress. Null until the first read; a read that cannot be made (offline,
-/// the server not verified, an error) leaves the last figures.
+/// on [refresh] (the Uploads page asks when it is shown) and, only while that
+/// page is shown, when a batch ends and every [usageRefreshInterval] while an
+/// item of this device is in progress. Null until the first read; a read that
+/// cannot be made (offline, the server not verified, an error) leaves the last
+/// figures.
 class UploadUsageNotifier extends Notifier<UploadUsage?> {
   Timer? _timer;
+  bool _isRunning = false;
   bool _reading = false;
   bool _readAgain = false;
 
   @override
   UploadUsage? build() {
+    final shown = ref.read(uploadsVisibilityProvider).visible;
+    void schedule() {
+      if (_isRunning && shown.value) {
+        _timer ??= Timer.periodic(usageRefreshInterval, (_) => refresh());
+      } else {
+        _timer?.cancel();
+        _timer = null;
+      }
+    }
+
+    shown.addListener(schedule);
     ref.onDispose(() {
+      shown.removeListener(schedule);
       _timer?.cancel();
       _timer = null;
     });
 
     ref.listen(uploadStateCountsProvider, (_, next) {
       final counts = next.value;
-      final running =
+      _isRunning =
           counts != null &&
           counts.entries.any((e) => e.value > 0 && _movesHere(e.key));
-      if (!running) {
-        // Local work that was in progress just ended: read the figures once,
-        // whatever the batch list saw.
-        if (_timer != null) unawaited(refresh());
-        _timer?.cancel();
-        _timer = null;
-      } else {
-        _timer ??= Timer.periodic(usageRefreshInterval, (_) => refresh());
-      }
+      // Local work that was in progress just ended: read the figures once,
+      // whatever the batch list saw.
+      if (!_isRunning && _timer != null) unawaited(refresh());
+      schedule();
     }, fireImmediately: true);
 
     // A batch that was in progress and now holds no item in progress ended.
@@ -264,7 +275,7 @@ class UploadUsageNotifier extends Notifier<UploadUsage?> {
         return old != null && _inProgress(old) && !_inProgress(b);
       });
       before = now;
-      if (ended) unawaited(refresh());
+      if (ended && shown.value) unawaited(refresh());
     }
 
     batches.addListener(onBatches);

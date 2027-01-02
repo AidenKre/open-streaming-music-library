@@ -261,13 +261,15 @@ class UploadRunStore {
   /// does nothing until a pick) and has an unfinished intent, which is
   /// found through `idx_upload_intents_run` (binding, run, state). The one
   /// variable is the binding token.
-  static final String activeSql = _activeStatement(finishedStates);
+  static final String activeSql =
+      '${_activeStatement(finishedStates)} AS active';
 
   /// Whether a run of this binding is active for the hidden Uploads page's
   /// poll: something can move without the person, so the run is `preparing`,
   /// or is neither `done` nor `needs_folder` and has a file that is neither
-  /// finished, held for review, nor waiting to be picked again. A read, with
-  /// no fence.
+  /// finished, held for review, nor waiting to be picked again. So is a file
+  /// of an unpacked ZIP in such a state: it is of no run, and its archive's
+  /// run is `done` once the archive is unpacked. A read, with no fence.
   Future<bool> anyActiveWhileHidden(String bindingToken) async {
     final row = await _db
         .customSelect(
@@ -280,15 +282,30 @@ class UploadRunStore {
   }
 
   /// The one statement behind [anyActiveWhileHidden]: [activeSql] with the
-  /// intents the person alone can move also left out.
-  static final String hiddenActiveSql = _activeStatement({
+  /// intents the person alone can move also left out, or a file of a ZIP in a
+  /// state that is not left out.
+  static final String hiddenActiveSql =
+      '''
+    ${_activeStatement(_leftOutWhileHidden)}
+    OR EXISTS (
+      SELECT 1 FROM upload_intents c
+      WHERE c.local_binding_id = ?1
+        AND c.last_state IN (${_sqlList(UploadItemState.values.toSet().difference(_leftOutWhileHidden))})
+        AND c.parent_item_uuid IS NOT NULL
+    ) AS active
+  ''';
+
+  static final _leftOutWhileHidden = {
     ...finishedStates,
     ...UploadStateGroup.reviewable.states,
     UploadItemState.needsReselect,
     UploadItemState.sourceChanged,
-  });
+  };
 
-  /// The statement of [activeSql], over the intent states in [leftOut].
+  static String _sqlList(Set<UploadItemState> states) =>
+      states.map((s) => "'${s.wireName}'").join(', ');
+
+  /// Whether a run is active over the intent states not in [leftOut].
   static String _activeStatement(Set<UploadItemState> leftOut) =>
       '''
     SELECT EXISTS (
@@ -304,10 +321,10 @@ class UploadRunStore {
               SELECT 1 FROM upload_intents i
               WHERE i.local_binding_id = r.local_binding_id
                 AND i.run_id = r.run_id
-                AND i.last_state NOT IN (${leftOut.map((s) => "'${s.wireName}'").join(', ')})
+                AND i.last_state NOT IN (${_sqlList(leftOut)})
             )
           )
         )
-    ) AS active
+    )
   ''';
 }

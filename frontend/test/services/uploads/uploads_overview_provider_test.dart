@@ -27,6 +27,7 @@ import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
+import 'package:frontend/services/uploads/uploads_visibility.dart';
 
 import '../../helpers/fake_session_service.dart';
 import '../../helpers/fake_uploads_api.dart';
@@ -783,6 +784,7 @@ void main() {
             uploadManagerProvider.overrideWithValue(manager),
           ],
         );
+        c.read(uploadsVisibilityProvider).setVisible(true);
         final sub = c.listen(uploadUsageProvider, (_, _) {});
         addTearDown(sub.close);
         await stateCountsListened.future;

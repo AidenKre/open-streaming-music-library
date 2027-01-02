@@ -2,10 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadItemPage;
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/services/app_lifecycle_service.dart';
 
+import '../../helpers/run_async_until.dart';
 import 'upload_children_harness.dart';
 
 void main() {
+  _outOfViewTests();
   _pagingTests();
   _failureTests();
   _goneTests();
@@ -398,5 +402,41 @@ void _shownAgainTests() {
     failed.commands.onShownAgain();
     await failed.container.pump();
     expect(failed.reads, [null]);
+  });
+}
+
+void _outOfViewTests() {
+  test('a page that is out of view asks nothing about files being checked, and '
+      'reads the list again when it is back', () async {
+    var checked = 'validating';
+    final h = _open((_) => page([archive(), file('c', state: checked)]));
+    await h.showsFiles();
+    final front = h.container.read(appIsInFrontProvider.notifier);
+    final hide = <void Function(), void Function()>{
+      () => front.changed(false): () => front.changed(true),
+      () => h.navigation.selectTab(.library): () =>
+          h.navigation.selectTab(.home),
+      () => h.navigation.open(const OpenSettings()): () => h.navigation.close(
+        h.container.read(navigationProvider).openPagesOf(.home).last,
+      ),
+    };
+
+    var reads = 1;
+    for (final MapEntry(key: leave, value: comeBack) in hide.entries) {
+      leave();
+      h.timers.fire();
+      await h.container.pump();
+      expect(h.reads, hasLength(reads));
+
+      comeBack();
+      await h.wasRead(++reads);
+      await turnsUntil(
+        () => h.timers.active.isNotEmpty,
+        reason: 'the next look at the checked file',
+      );
+    }
+    checked = 'imported';
+    h.timers.fire();
+    await h.shows((state) => state.files.single.statusText == 'Imported');
   });
 }

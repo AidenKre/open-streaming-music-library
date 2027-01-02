@@ -18,6 +18,7 @@ import 'package:frontend/services/uploads/upload_record_pruner.dart';
 
 import '../../helpers/delete_jobs_harness.dart' show DeleteJobsHarness;
 import '../../helpers/fake_clock.dart';
+import '../../helpers/query_probes.dart' show RowCounter;
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/upload_manager_harness.dart';
@@ -27,6 +28,7 @@ const _nowMs = 100 * _dayMs;
 const _otherBinding = 'other-binding';
 
 void main() {
+  _cleanStartTests();
   late AppDatabase db;
   late ServerBindingRepository binding;
   late UploadIntentStore intents;
@@ -646,4 +648,39 @@ class _HeldDelete extends QueryInterceptor {
     }
     return super.runDelete(executor, statement, args);
   }
+}
+
+void _cleanStartTests() {
+  group('a start without old records', () {
+    test('is handed no row of the files this device holds', () async {
+      final counter = RowCounter(
+        where: (sql) => sql.contains('upload_intents'),
+      );
+      final db = testDatabase(interceptor: counter);
+      final binding = ServerBindingRepository(db);
+      final clock = FakeClock(startUtcMs: _nowMs);
+      final token = await seedTestBinding(db, reconciled: true);
+      for (var i = 0; i < 3; i++) {
+        await db.customStatement(
+          'INSERT INTO upload_intents (item_uuid, batch_uuid, '
+          'selection_index, display_name, last_state, operation_uuid, '
+          'transfer_operation_uuid, local_binding_id, created_at, '
+          "updated_at) VALUES ('i$i', 'b$i', 0, 'f', 'allocated', 'o$i', "
+          "'t$i', ?, ?, ?)",
+          [token, _nowMs, _nowMs],
+        );
+      }
+      final pruner = UploadRecordPruner(
+        intents: UploadIntentStore(db: db, binding: binding, clock: clock),
+        submissions: DurableSubmission(db: db, binding: binding, clock: clock),
+        unfinishedDeletionJobs: () async => const {},
+        now: () => DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true),
+      );
+      counter.counting = true;
+
+      await pruner.runOnce(token);
+
+      expect(counter.rows, 0);
+    });
+  });
 }

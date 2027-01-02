@@ -7,8 +7,10 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/page_arrivals.dart';
 import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
 import 'package:frontend/services/uploads/upload_zip_children.dart';
@@ -40,12 +42,14 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
   /// It watches nothing, so it is built once.
   @override
   UploadChildrenState build() {
-    final reader = _reader = ref.read(newUploadZipChildrenProvider)();
+    final reader = _reader = ref.read(newUploadZipChildrenProvider)()
+      ..isShown = _isShown;
     ref.onDispose(() => reader.close(opened.itemUuid));
     keepWhileOpen(ref, opened);
     // Another tab or page no longer lies over this one.
-    listenForArrivals(ref, opened, () {
-      if (_listing == _Listing.listed) unawaited(_read());
+    listenForArrivals(ref, opened, onShownAgain);
+    ref.listen(appIsInFrontProvider, (_, _) {
+      if (_isShown()) onShownAgain();
     });
     ref.listen(_readingProvider(opened), (_, _) => _show());
     scheduleMicrotask(() {
@@ -53,6 +57,11 @@ class UploadChildrenViewModel extends ViewModel<UploadChildrenState>
     });
     return _currentState();
   }
+
+  /// Whether the app is in front with this page on top of the shown tab.
+  bool _isShown() =>
+      ref.read(appIsInFrontProvider) &&
+      ref.read(navigationProvider).pages.lastOrNull == opened;
 
   UploadChildrenState _currentState() {
     final reading = _reading;

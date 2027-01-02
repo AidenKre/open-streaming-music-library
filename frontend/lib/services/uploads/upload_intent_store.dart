@@ -1049,19 +1049,24 @@ class UploadIntentStore {
     List<String> batchUuids,
   ) {
     if (batchUuids.isEmpty) return Stream.value(const []);
+    final Stream<List<UploadIntent>> rows;
     if (batchUuids.length <= idsPerStatement) {
-      return _throttled(
+      rows = _throttled(
         _query(bindingToken)..where((t) => t.batchUuid.isIn(batchUuids)),
         {_db.uploadIntents},
-      ).map((rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)]);
+      );
+    } else {
+      final listed = batchUuids.toSet();
+      rows = _throttled(_query(bindingToken), {_db.uploadIntents}).map(
+        (all) => [
+          for (final r in all)
+            if (listed.contains(r.batchUuid)) r,
+        ],
+      );
     }
-    final listed = batchUuids.toSet();
-    return _throttled(_query(bindingToken), {_db.uploadIntents}).map(
-      (rows) => [
-        for (final r in rows)
-          if (listed.contains(r.batchUuid)) UploadIntentRecord._fromRow(r),
-      ],
-    );
+    return rows
+        .distinct(listEquals)
+        .map((rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)]);
   }
 
   /// Deletes the intents of [runId] that were never allocated, and the
@@ -1317,8 +1322,10 @@ class UploadIntentStore {
   /// fenced transaction it deletes the runs in a final state (`done`,
   /// `cancelled`, `stopped_at_limit`) last updated before the cutoff that
   /// hold no intent after this; a `preparing`, `sending` or `needs_folder`
-  /// run is kept. Returns the operation ids the remaining intents still
-  /// reference: their review, transfer and allocation (batch) ids.
+  /// run is kept. Returns the operation ids that the remaining intents still
+  /// reference (their review, transfer and allocation (batch) ids) among the
+  /// request records last updated before the cutoff: with no such record no
+  /// row is read.
   Future<Set<String>> pruneEnded(
     String bindingToken, {
     required int updatedBeforeMs,
@@ -1359,20 +1366,25 @@ class UploadIntentStore {
         UploadRunState.stoppedAtLimit,
       ],
     );
+    // A custom statement says nothing to the reads that an open page watches.
+    _db.markTablesUpdated([_db.uploadIntents, _db.uploadRuns]);
     final rows = await _db
         .customSelect(
-          'SELECT operation_uuid, transfer_operation_uuid, batch_uuid '
-          'FROM upload_intents WHERE local_binding_id = ?',
-          variables: [Variable.withString(bindingToken)],
+          [
+            for (final column in const [
+              'batch_uuid',
+              'operation_uuid',
+              'transfer_operation_uuid',
+            ])
+              'SELECT $column AS id FROM upload_intents '
+                  'WHERE local_binding_id = ?1 AND $column IN '
+                  '(SELECT operation_uuid FROM durable_submissions '
+                  'WHERE local_binding_id = ?1 AND updated_at < ?2)',
+          ].join(' UNION '),
+          variables: [Variable(bindingToken), Variable(updatedBeforeMs)],
         )
         .get();
-    return {
-      for (final r in rows) ...[
-        r.read<String>('batch_uuid'),
-        ?r.readNullable<String>('operation_uuid'),
-        ?r.readNullable<String>('transfer_operation_uuid'),
-      ],
-    };
+    return {for (final r in rows) r.read<String>('id')};
   });
 }
 

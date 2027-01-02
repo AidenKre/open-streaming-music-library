@@ -14,6 +14,7 @@ import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/upload_group.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
+import 'package:frontend/services/uploads/uploads_visibility.dart';
 
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/test_container.dart';
@@ -51,14 +52,22 @@ void main() {
   late ProviderContainer container;
   var reads = 0;
 
-  ProviderContainer make({bool disposeAtEnd = true}) => testContainer(
-    overrides: [
-      uploadsApiProvider.overrideWithValue(api),
-      uploadManagerProvider.overrideWithValue(manager),
-      uploadStateCountsProvider.overrideWith((ref) => counts.stream),
-    ],
-    disposeAtEnd: disposeAtEnd,
-  );
+  void show(bool isShown) =>
+      container.read(uploadsVisibilityProvider).setVisible(isShown);
+
+  /// A scope whose Uploads page is shown.
+  ProviderContainer make({bool disposeAtEnd = true}) {
+    final made = testContainer(
+      overrides: [
+        uploadsApiProvider.overrideWithValue(api),
+        uploadManagerProvider.overrideWithValue(manager),
+        uploadStateCountsProvider.overrideWith((ref) => counts.stream),
+      ],
+      disposeAtEnd: disposeAtEnd,
+    );
+    made.read(uploadsVisibilityProvider).setVisible(true);
+    return made;
+  }
 
   setUp(() {
     reads = 0;
@@ -163,6 +172,35 @@ void main() {
     container.dispose();
     await tester.pump(usageRefreshInterval * 3);
     expect(reads, 1);
+  });
+
+  testWidgets('a page that was left asks for no figures, also when the upload '
+      'ends, until it is shown again', (tester) async {
+    container = make();
+    final sub = container.listen(uploadUsageProvider, (_, _) {});
+    addTearDown(sub.close);
+    manager.batchesNotifier.value = {
+      'b1': _batch('b1', {'receiving': 1}),
+    };
+    counts.add(groupsByState({.transferring: 1}));
+    await tester.pump();
+
+    show(false);
+    await tester.pump(usageRefreshInterval * 3);
+    manager.batchesNotifier.value = {
+      'b1': _batch('b1', {'imported': 1}),
+    };
+    counts.add(groupsByState({.imported: 1}));
+    await tester.pump();
+    await tester.pump(usageRefreshInterval * 3);
+    expect(reads, 0);
+
+    counts.add(groupsByState({.transferring: 1}));
+    await tester.pump();
+    show(true);
+    await tester.pump(usageRefreshInterval);
+    expect(reads, 1);
+    show(false);
   });
 
   test('a read that cannot be made leaves the last figures', () async {

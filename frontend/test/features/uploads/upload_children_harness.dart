@@ -6,6 +6,7 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/uploads/upload_zip_children.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
@@ -55,6 +56,7 @@ class UploadChildrenHarness {
   final _overview = testValue<UploadsOverview?>(uploadsOverview(const []));
   late final container = testContainer(
     overrides: [
+      appIsInFrontProvider.overrideWithBuild((_, _) => true),
       uploadsOverviewProvider.overrideWith((ref) => ref.watch(_overview)),
       findUploadProvider.overrideWithValue(
         (id) async =>
