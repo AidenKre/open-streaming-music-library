@@ -629,7 +629,7 @@ def test_another_users_waiting_bytes_never_refuse_my_content(client: AppClient) 
 
 # ── every way a stream can end goes through the one terminal handler ──
 
-from tests.upload_stream import DISCONNECT, Gate, content_path, request  # noqa: E402
+from tests.upload_stream import DISCONNECT, FakeIdle, Gate, content_path, request  # noqa: E402
 
 
 def item_error(client: AppClient, item_uuid: str) -> tuple[str, str | None, int | None]:
@@ -1158,25 +1158,6 @@ def test_a_cancelled_transfer_is_seen_by_its_own_progress_write_too(client: AppC
 # ── the idle timeout ──────────────────────────────────────────────────
 
 
-class FakeIdle:
-    """Stands in for the idle sleep: records each requested bound and returns
-    only when the test says the time has passed."""
-
-    def __init__(self) -> None:
-        self.asked: list[float] = []
-        self._elapsed: anyio.Event | None = None
-
-    @property
-    def elapsed(self) -> anyio.Event:
-        if self._elapsed is None:
-            self._elapsed = anyio.Event()
-        return self._elapsed
-
-    async def __call__(self, seconds: float) -> None:
-        self.asked.append(seconds)
-        await self.elapsed.wait()
-
-
 @pytest.mark.parametrize("where", ["before-first-chunk", "mid-body"])
 def test_a_client_that_sends_nothing_for_the_idle_bound_is_cut_off(
     client: AppClient, where: str
@@ -1193,7 +1174,7 @@ def test_a_client_that_sends_nothing_for_the_idle_bound_is_cut_off(
         async with anyio.create_task_group() as tg:
             await start_put(tg, client, it, steps, results)
             await gate.reached.wait()
-            idle.elapsed.set()  # 30 seconds pass with no chunk
+            idle.advance(30)  # 30 seconds pass with no chunk
         return results
 
     results = run_concurrently(scenario)
@@ -1204,14 +1185,28 @@ def test_a_client_that_sends_nothing_for_the_idle_bound_is_cut_off(
     assert_ended_once(client, it, slots)
 
 
-def test_a_client_that_keeps_sending_is_never_cut_off(client: AppClient) -> None:
+def test_a_slow_upload_is_not_cut_off_while_each_silence_is_shorter_than_the_idle_bound(
+    client: AppClient,
+) -> None:
     _batch, [it] = allocate(client, DATA)
     rt = runtime(client)
-    rt.sleep = idle = FakeIdle()  # time never passes
+    rt.sleep = idle = FakeIdle()
+    gates = [Gate(), Gate()]
 
-    sent = put(client, it, [bytes([b]) for b in DATA])
+    async def scenario() -> list[Sent]:
+        results = []
+        async with anyio.create_task_group() as tg:
+            steps = [DATA[:5], gates[0], DATA[5:10], gates[1], DATA[10:]]
+            await start_put(tg, client, it, steps, results)
+            for gate in gates:
+                await gate.reached.wait()
+                idle.advance(20)  # 40 seconds in all, never 30 without a chunk
+                gate.open()
+        return results
 
-    assert sent.status == 200
+    results = run_concurrently(scenario)
+
+    assert results[0].status == 200
     assert set(idle.asked) == {30}
 
 
@@ -1404,7 +1399,7 @@ def test_a_client_that_stops_sending_without_closing_is_ended_and_frees_its_plac
             await start_put(tg, client, silent, [DATA[:5], gate, DATA[5:]], results)
             await gate.reached.wait()
             assert places_held(keep, sign_in) == 4  # counted while it is silent
-            idle.elapsed.set()  # the idle bound passes
+            idle.advance(30)  # the idle bound passes
         return results
 
     results = run_concurrently(scenario)

@@ -14,9 +14,10 @@ from fastapi.testclient import TestClient
 from app.database.database import Database
 from tests.conftest import ConfigureApp
 from tests.identity_worker_fixtures import sql
+from tests.owned_database import add_test_user
 from tests.rows import must
 from tests.test_upload_publish_app import tool_version_cache  # noqa: F401
-from tests.upload_commit_fixtures import journal
+from tests.upload_commit_fixtures import journal, ready_item
 from tests.upload_publish_fixtures import track_row
 from tests.upload_recovery_fixtures import World, art_ids
 from tests.upload_validation_fixtures import item_row
@@ -104,22 +105,24 @@ def test_art_released_meanwhile_is_resolved_again_from_the_file(world: World, po
     assert art_ids(world.db) == [meta["cover_art_id"]]
 
 
-def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(world: World) -> None:
-    """One unreadable row is logged and the rest still recover."""
-    bad = world.crash_at("before_link")
-    good = world.crash_at("before_link")
-    sql(
-        world.db,
-        "UPDATE upload_commit_journal SET final_metadata = 'not json'"
-        " WHERE owner_id = ? AND operation_uuid = ?",
-        (bad["owner_id"], bad["op"]),
-    )
+def test_one_users_failed_recovery_does_not_stop_the_next_users(
+    world: World, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    sam = add_test_user(world.db, "sam")
+    staged = ready_item(world.db, world.music / ".uploads", owner_id=sam)
+    # Sam's journal is the older one, so the pass comes to it first.
+    bad = world.crash_at("before_link", world.commit(staged, created_at=1))
+    good = world.crash_at("before_link", world.commit(created_at=2))
+    # Sam's library folder now leads outside the music folder.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (world.music / "sam").symlink_to(outside)
 
     world.recover()
 
     assert item_row(world.db, good)["state"] == "imported"
-    assert item_row(world.db, bad)["state"] != "imported"
-    assert track_row(world.db, bad["track"]) is None
+    assert journal(world.db, bad)["state"] == "prepared"
+    assert "upload commit recovery failed: LibraryChanged" in caplog.messages
 
 
 # ---- the registry step (app level) ----

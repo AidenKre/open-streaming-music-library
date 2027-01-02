@@ -43,6 +43,28 @@ class Gate:
         self.event.set()
 
 
+class FakeIdle:
+    """Stands in for the idle sleep, on a time only the test moves: records each
+    requested bound and returns once that much time has passed since the call."""
+
+    def __init__(self) -> None:
+        self.asked: list[float] = []
+        self._now = 0.0
+        self._sleepers: list[tuple[float, anyio.Event]] = []
+
+    async def __call__(self, seconds: float) -> None:
+        self.asked.append(seconds)
+        due = anyio.Event()
+        self._sleepers.append((self._now + seconds, due))
+        await due.wait()
+
+    def advance(self, seconds: float) -> None:
+        self._now += seconds
+        for deadline, due in self._sleepers:
+            if deadline <= self._now:
+                due.set()
+
+
 DISCONNECT = object()
 
 

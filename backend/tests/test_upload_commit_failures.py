@@ -22,12 +22,12 @@ import re
 from collections.abc import Callable, Iterator
 from os import stat_result
 from pathlib import Path
-from typing import NoReturn
+from typing import IO, NoReturn
 
 import pytest
 
 from app.core.upload_states import HoldReason
-from app.services import upload_errors
+from app.services import upload_commit, upload_errors
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.upload_commit import UploadCommitWorker
@@ -37,6 +37,7 @@ from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from tests.chmod_denial import without_access
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.owned_database import add_test_user
 from tests.pool_rig import no_room_question
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
@@ -229,18 +230,26 @@ def test_a_work_path_outside_the_owners_stage_is_never_written(
 
 
 def test_a_staged_source_outside_the_owners_stage_is_never_read(
-    db: OwnedTestDatabase, music: "Path", tmp_path: "Path"
+    db: OwnedTestDatabase, music: "Path", monkeypatch: pytest.MonkeyPatch
 ) -> None:
     commit = accept(db, _ready(db, music))
-    foreign = tmp_path / "elsewhere.flac"
-    foreign.write_bytes(b"someone else's")
+    # Another user's file with the same bytes: only its folder tells it apart.
+    foreign = _ready(db, music, owner_id=add_test_user(db, "sam"))["source"]
     sql(db, "UPDATE upload_commit_journal SET source_path = ?", (str(foreign),))
+    opened: list[str] = []
+
+    def recording_open(file: str, mode: str = "r") -> IO:
+        opened.append(str(file))
+        return open(file, mode)
+
+    monkeypatch.setattr(upload_commit, "open", recording_open, raising=False)
 
     assert make_commit_worker(db, music).process_one() == "failed"
 
+    assert str(foreign) not in opened
     assert not commit["work"].exists()
     assert journal(db, commit)["state"] == "failed"
-    assert foreign.read_bytes() == b"someone else's"
+    assert foreign.read_bytes() == commit["content"]
 
 
 def test_a_failure_before_prepared_never_removes_the_staged_source(
