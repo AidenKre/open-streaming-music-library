@@ -1099,7 +1099,7 @@ def test_two_same_named_archives_set_aside_at_once_are_both_kept(tmp_path: Path)
     # second set-aside cannot reach its move; a spy lock sees it fail to take
     # the lock and breaks the barrier at once, so nothing waits out a timeout.
     both_probed = threading.Barrier(2, timeout=5)  # guard only
-    real_rename = os.rename  # the set-aside's move (into the opened folder)
+    real_replace = os.replace  # the set-aside's move (into the opened folder)
     real_lock = ingestion._imported_lock
 
     class SpyLock:
@@ -1118,11 +1118,11 @@ def test_two_same_named_archives_set_aside_at_once_are_both_kept(tmp_path: Path)
         # Broken when serialized: the other set-aside waits for this one.
         with contextlib.suppress(threading.BrokenBarrierError):
             both_probed.wait()
-        return real_rename(src, dst, **kwargs)
+        return real_replace(src, dst, **kwargs)
 
     with (
         patch.object(ingestion, "_imported_lock", SpyLock()),
-        patch("app.services.ingestion.os.rename", side_effect=move_after_both_probed),
+        patch("app.services.ingestion.os.replace", side_effect=move_after_both_probed),
     ):
         threads = [
             threading.Thread(

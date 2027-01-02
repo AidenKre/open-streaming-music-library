@@ -102,7 +102,7 @@ def _rename_to_free_name(
     with _directory_locks.lock(directory_lock_key(parent)):
         if folder is None and parent.exists() and not parent.is_dir():
             raise NotADirectoryError(errno.ENOTDIR, "the destination's parent is not a directory")
-        if not _is_absent(new_name, folder=folder):
+        if not is_absent(new_name, folder=folder):
             raise FileExistsError(errno.EEXIST, "the destination already exists")
         if folder is None:
             parent.mkdir(parents=True, exist_ok=True)
@@ -470,14 +470,14 @@ def _rename_fallback(source: Path, destination: Path, before_fallback: Hook | No
     """Under the directory lock: the source renamed to a free ``destination``."""
     if before_fallback is not None:
         before_fallback("rename")
-    if not _is_absent(destination):
+    if not is_absent(destination):
         return None
     _rename_unless_arrived(lambda: os.rename(source, destination), os.lstat(source), destination)
     fsync_dir(destination.parent)
     return "moved"
 
 
-def _is_absent(name: str | Path, *, folder: int | None = None) -> bool:
+def is_absent(name: str | Path, *, folder: int | None = None) -> bool:
     """True only when ``name``, a path or a name in the opened ``folder``, is proven
     not to exist; other errors propagate."""
     try:
@@ -503,7 +503,7 @@ def _copy_through_temp(
     other moves into the folder do not wait for the measure and the copy."""
     parent = destination.parent
     with _directory_locks.lock(directory_lock_key(parent)):
-        if not _is_absent(destination):
+        if not is_absent(destination):
             return None  # a taken name is a collision, even on a nearly full disk
         if copy_floor_bytes is not None:
             _refuse_below_floor(source, parent, copy_floor_bytes)
@@ -547,7 +547,7 @@ def _create_temp(destination: Path) -> tuple[Path, int] | None:
     parent = destination.parent
     with _directory_locks.lock(directory_lock_key(parent)):
         _make_folders(parent)  # another placement's prune may have taken them while unlocked
-        if not _is_absent(destination):
+        if not is_absent(destination):
             return None
         return temp, os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
 
@@ -588,7 +588,7 @@ def _place_temp(temp: Path, destination: Path) -> str | None:
         except OSError as e:
             if e.errno not in FALLBACK_ERRNOS:
                 raise
-            if not _is_absent(destination):
+            if not is_absent(destination):
                 _remove_temp(temp)
                 return None
             _rename_unless_arrived(
@@ -618,7 +618,7 @@ def prune_empty_dirs(directory: Path, root: Path) -> None:
     current = directory.resolve()
     while current != root and current.is_relative_to(root):
         # One directory's lock at a time (acquired, used, released before
-        # moving to the parent) so this can never race move_file's own
+        # moving to the parent) so this can never race a move's
         # per-directory lock into a deadlock.
         with _directory_locks.lock(directory_lock_key(current)):
             try:

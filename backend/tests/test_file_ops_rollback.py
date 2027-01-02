@@ -120,14 +120,8 @@ def test_a_move_through_an_opened_folder_goes_back_into_that_folder(
         return False
 
     monkeypatch.setattr(file_ops, "_is_regular_file", swapped)
-    opened = os.open(song.parent, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        source = file_ops.OpenedSource(song, opened, song.name, ())
-        assert file_ops.move_file(song, destination, source=source) == file_ops.MoveResult(
-            moved=False
-        )
-    finally:
-        os.close(opened)
+    with opened_import_folder(song) as source:
+        assert file_ops.move_file(song, destination, source=source) == MoveResult(moved=False)
 
     assert list(other.iterdir()) == []
     assert (folder / "a" / "y" / "song.flac").read_bytes() == b"mine!"

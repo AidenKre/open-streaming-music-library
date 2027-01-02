@@ -27,7 +27,13 @@ from app.services.ffmpeg_runner import (
     ToolOptions,
     run_capture,
 )
-from app.services.file_ops import OpenedSource, left_its_path, opened_source, rename_into
+from app.services.file_ops import (
+    OpenedSource,
+    is_absent,
+    left_its_path,
+    opened_source,
+    rename_into,
+)
 from app.services.import_archive import (
     ArchiveChanged,
     ArchiveNoSpace,
@@ -822,7 +828,7 @@ def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Ide
     try:
         candidate = name
         n = 2
-        while _name_taken(candidate, folder):
+        while not is_absent(candidate, folder=folder):
             tail = f"-{n}{suffix}"
             candidate = cut_to_bytes(stem, _NAME_MAX_BYTES - utf8_len(tail)) + tail
             n += 1
@@ -837,16 +843,6 @@ def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Ide
     finally:
         os.close(folder)
     return imported_dir / candidate
-
-
-def _name_taken(name: str, folder: int) -> bool:
-    """Whether anything (a dangling link too) has ``name`` in the opened
-    ``folder``; a link is never followed."""
-    try:
-        os.stat(name, dir_fd=folder, follow_symlinks=False)
-    except FileNotFoundError:
-        return False
-    return True
 
 
 def is_music_file(file_path: Path) -> bool:
