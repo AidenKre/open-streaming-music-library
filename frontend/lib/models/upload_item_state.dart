@@ -7,11 +7,13 @@ enum UploadItemState {
   allocating(
     'allocating',
     chip: .waiting,
+    tallyGroup: null,
     groups: {.needsBytesHere, .inProgress, .cancellable, .unsent, .pending},
   ),
   allocated(
     'allocated',
     chip: .waiting,
+    tallyGroup: .queued,
     groups: {
       .awaitingBytes,
       .otherDeviceWaiting,
@@ -30,6 +32,7 @@ enum UploadItemState {
   transferring(
     'transferring',
     chip: .uploading,
+    tallyGroup: .uploading,
     groups: {
       .awaitingBytes,
       .otherDeviceWaiting,
@@ -46,6 +49,7 @@ enum UploadItemState {
   receiving(
     'receiving',
     chip: .uploading,
+    tallyGroup: .uploading,
     groups: {
       .awaitingOrReceivingBytes,
       .serverDriven,
@@ -58,11 +62,13 @@ enum UploadItemState {
   validating(
     'validating',
     chip: .uploading,
+    tallyGroup: .waitingToCheck,
     groups: {.pastTheirBytes, .serverDriven, .inProgress, .cancellable},
   ),
   reviewReady(
     'review_ready',
     chip: .toReview,
+    tallyGroup: .needReview,
     groups: {.reviewable, .pastTheirBytes, .cancellable},
   ),
 
@@ -70,11 +76,13 @@ enum UploadItemState {
   reviewSubmitted(
     'review_submitted',
     chip: .uploading,
+    tallyGroup: null,
     groups: {.pastTheirBytes, .inProgress, .reviewInFlight},
   ),
   committing(
     'committing',
     chip: .uploading,
+    tallyGroup: .importing,
     groups: {
       .pastTheirBytes,
       .serverDriven,
@@ -86,24 +94,33 @@ enum UploadItemState {
   imported(
     'imported',
     chip: .done,
+    tallyGroup: .imported,
     groups: {.ended, .pastTheirBytes, .reviewAccepted, .done, .reviewResolved},
   ),
   duplicate(
     'duplicate',
     chip: .done,
+    tallyGroup: .skipped,
     groups: {.ended, .pastTheirBytes, .reviewAccepted, .done, .reviewResolved},
   ),
 
   /// An unpacked ZIP.
-  expanded('expanded', chip: .done, groups: {.pastTheirBytes, .done}),
+  expanded(
+    'expanded',
+    chip: .done,
+    tallyGroup: null,
+    groups: {.pastTheirBytes, .done},
+  ),
   failed(
     'failed',
     chip: .failed,
+    tallyGroup: .failed,
     groups: {.pastTheirBytes, .failedForGood, .cancellable, .attention},
   ),
   duplicateConflict(
     'duplicate_conflict',
     chip: .toReview,
+    tallyGroup: .needReview,
     groups: {
       .reviewable,
       .pastTheirBytes,
@@ -115,24 +132,33 @@ enum UploadItemState {
   expired(
     'expired',
     chip: .failed,
+    tallyGroup: .expired,
     groups: {.ended, .pastTheirBytes, .failedForGood, .noArrival},
   ),
   cancelled(
     'cancelled',
     chip: .all,
+    tallyGroup: .cancelled,
     groups: {.ended, .failedForGood, .noArrival},
   ),
 
   /// The person cancelled the file; the server was not told yet.
-  cancelling('cancelling', chip: .all, groups: {.noArrival, .pending}),
+  cancelling(
+    'cancelling',
+    chip: .all,
+    tallyGroup: null,
+    groups: {.noArrival, .pending},
+  ),
   sourceChanged(
     'source_changed',
     chip: .failed,
+    tallyGroup: null,
     groups: {.cancellable, .unsent, .heldUnsent, .quarantined, .attention},
   ),
   needsReselect(
     'needs_reselect',
     chip: .failed,
+    tallyGroup: null,
     groups: {
       .needsBytesHere,
       .waitingForBytes,
@@ -146,6 +172,7 @@ enum UploadItemState {
   rejected(
     'rejected',
     chip: .failed,
+    tallyGroup: null,
     groups: {.cancellable, .quarantined, .attention},
   ),
 
@@ -154,15 +181,17 @@ enum UploadItemState {
   onOtherDevice(
     'on_other_device',
     chip: .waiting,
+    tallyGroup: null,
     groups: {.otherDeviceWaiting, .cancellable, .attention},
   ),
 
   /// A name that this version does not know. The row keeps the name.
-  unknown('unknown', chip: .all, groups: {});
+  unknown('unknown', chip: .all, tallyGroup: null, groups: {});
 
   const UploadItemState(
     this.wireName, {
     required this.chip,
+    required this.tallyGroup,
     required this.groups,
   });
 
@@ -180,7 +209,25 @@ enum UploadItemState {
   /// The chip an item is under by its state alone; [UploadFilter.all] = under
   /// All only.
   final UploadFilter chip;
+
+  /// The group the server's tally counts a file in this state in; null when
+  /// it is counted in none.
+  final UploadTallyGroup? tallyGroup;
   final Set<UploadStateGroup> groups;
+}
+
+/// The groups of a tally of upload items, as the server counts them.
+enum UploadTallyGroup {
+  imported,
+  skipped,
+  needReview,
+  failed,
+  waitingToCheck,
+  queued,
+  uploading,
+  importing,
+  cancelled,
+  expired,
 }
 
 /// What several places ask of an upload item's state. The states of a group

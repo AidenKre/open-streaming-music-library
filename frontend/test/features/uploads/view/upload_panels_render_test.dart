@@ -242,6 +242,10 @@ UploadChildEntry _file(
   offersReview: state == .reviewReady,
 );
 
+const _filesLine =
+    '7 files · 1 imported · 1 skipped (already in your library) · '
+    '1 needs review · 1 failed · 2 waiting to be checked · 1 importing';
+
 final _files = [
   _file('Still Air.flac', .validating),
   _file('Open Light.flac', .validating),
@@ -265,7 +269,7 @@ void _childrenTests() {
   for (final (name, state, said) in [
     (
       'files',
-      childrenState(files: _files, countsText: '4 valid · 1 failed'),
+      childrenState(files: _files, countsText: _filesLine),
       'Late Rain.mp3',
     ),
     ('loading', childrenState(status: const LoadingStatus()), 'Loading'),

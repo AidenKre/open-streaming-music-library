@@ -52,8 +52,8 @@ class ZipChildren {
   /// wasn't listed), which shows nothing.
   final int? skipped;
 
-  /// The line the Uploads page has over an upload, over these files, then the
-  /// ignored ones; an unknown ignored count is left out.
+  /// These files counted as the Uploads page counts an upload's, followed by
+  /// the number of ignored files, which is left out when unknown.
   String get countsText => joinKnownFacts([
     tallyText(
       total: children.length,
@@ -131,15 +131,17 @@ bool _isUnsettled(List<UploadChildRow> files) =>
 class UploadZipChildren {
   UploadZipChildren(
     this._api, {
-    required this.batchUuid,
-    required this.parentItemUuid,
+    required String batchUuid,
+    required String parentItemUuid,
     void Function(ZipChildren snapshot)? onRefreshed,
     Timer Function(Duration, void Function()) timer = Timer.new,
-  }) : _onRefreshed = onRefreshed,
+  }) : _batchUuid = batchUuid,
+       _parentItemUuid = parentItemUuid,
+       _onRefreshed = onRefreshed,
        _timer = timer;
   final UploadsApi _api;
-  final String batchUuid;
-  final String parentItemUuid;
+  final String _batchUuid;
+  final String _parentItemUuid;
   final Timer Function(Duration, void Function()) _timer;
 
   static const _refreshGap = Duration(seconds: 5);
@@ -309,7 +311,7 @@ class UploadZipChildren {
     // a different server, signed out, or offline with the server still
     // verified.
     return _api.listItems(
-      batchUuid,
+      _batchUuid,
       after: after,
       limit: uploadItemPageSize,
       wait: BindingWait.forPendingVerdict,
@@ -333,18 +335,18 @@ class UploadZipChildren {
     // the archive and its files are one contiguous run. The first item after
     // that run ends the list: later pages hold nothing of this archive.
     for (final item in page.items) {
-      if (item.itemUuid == parentItemUuid ||
-          item.parentItemUuid == parentItemUuid) {
+      if (item.itemUuid == _parentItemUuid ||
+          item.parentItemUuid == _parentItemUuid) {
         into.inBlockAtEnd = true;
       } else if (into.inBlockAtEnd) {
         into.ended = true;
         return into;
       }
-      if (item.itemUuid == parentItemUuid) {
+      if (item.itemUuid == _parentItemUuid) {
         into.holdsArchive = true;
         into.skipped = item.skippedMembers;
       }
-      if (item.parentItemUuid != parentItemUuid) continue;
+      if (item.parentItemUuid != _parentItemUuid) continue;
       final state = item.state;
       final code = item.error?.code;
       into.rows.add(

@@ -33,7 +33,7 @@ void _rowTests() {
       'Review tags, and nothing else', (tester) async {
     final stage = ChildrenStage(
       childrenState(
-        countsText: '1 valid · 1 failed',
+        countsText: '2 files · 1 needs review · 1 failed',
         files: [
           childEntry('b.flac', offersReview: true),
           childEntry(
@@ -47,7 +47,7 @@ void _rowTests() {
       ),
     );
     await stage.show(tester);
-    expect(find.text('1 valid · 1 failed'), findsOneWidget);
+    expect(find.text('2 files · 1 needs review · 1 failed'), findsOneWidget);
     final rows = tester.widgetList<JobRow>(find.byType(JobRow)).toList();
     expect([for (final row in rows) row.title], ['b.flac', 'a.flac']);
     expect([for (final row in rows) row.cover], [null, null]);
@@ -169,7 +169,7 @@ final _states = {
     canUseServer: false,
   ),
   'listed': childrenState(
-    countsText: '2 valid · 0 failed',
+    countsText: '1 file · 1 needs review',
     files: [childEntry('a.flac', offersReview: true)],
   ),
   'failed': childrenState(

@@ -158,7 +158,7 @@ class UploadItem {
   };
 }
 
-/// The server's count of a batch's items by group (`UploadTallyOut`).
+/// A count of upload items by the server's groups (`UploadTallyOut`).
 class UploadTally {
   const UploadTally({
     required this.imported,
@@ -190,19 +190,19 @@ class UploadTally {
   /// One file per state of [states], in the group the server's tally has for
   /// it; a state in none of them is not counted.
   factory UploadTally.of(Iterable<UploadItemState> states) {
-    int count(Set<UploadItemState> group) =>
-        states.where(group.contains).length;
+    int count(UploadTallyGroup group) =>
+        states.where((state) => state.tallyGroup == group).length;
     return UploadTally(
-      imported: count(const {.imported}),
-      skipped: count(const {.duplicate}),
-      needReview: count(const {.reviewReady, .duplicateConflict}),
-      failed: count(const {.failed}),
-      waitingToCheck: count(const {.validating}),
-      queued: count(const {.allocated}),
-      uploading: count(const {.transferring, .receiving}),
-      importing: count(const {.committing}),
-      cancelled: count(const {.cancelled}),
-      expired: count(const {.expired}),
+      imported: count(.imported),
+      skipped: count(.skipped),
+      needReview: count(.needReview),
+      failed: count(.failed),
+      waitingToCheck: count(.waitingToCheck),
+      queued: count(.queued),
+      uploading: count(.uploading),
+      importing: count(.importing),
+      cancelled: count(.cancelled),
+      expired: count(.expired),
     );
   }
 
